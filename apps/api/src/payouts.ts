@@ -1,0 +1,302 @@
+import { Hono } from "hono";
+import { getUserContext, requireRole } from "./auth";
+import { requireDatabase } from "./db";
+
+type Env = {
+  WITHDRAWAL_MIN_ZAR?: string;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+export const payoutsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+payoutsRouter.get("/kyc/status", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const profile = await database
+    .prepare(
+      `
+      SELECT seller_id, status, provider_reference, reviewed_at
+      FROM kyc_profiles
+      WHERE seller_id = ?1
+      `
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!profile) {
+    return context.json({ sellerId: user.id, status: "not_started" });
+  }
+
+  return context.json({
+    sellerId: String(profile.seller_id),
+    status: String(profile.status),
+    providerReference: profile.provider_reference ? String(profile.provider_reference) : null,
+    reviewedAt: profile.reviewed_at ? String(profile.reviewed_at) : null
+  });
+});
+
+payoutsRouter.post("/kyc/submit", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    providerReference?: string;
+  };
+
+  await database
+    .prepare(
+      `
+      INSERT OR REPLACE INTO kyc_profiles (
+        seller_id, status, provider_reference, reviewed_at, created_at, updated_at
+      )
+      VALUES (
+        ?1,
+        'pending',
+        ?2,
+        NULL,
+        COALESCE((SELECT created_at FROM kyc_profiles WHERE seller_id = ?1), CURRENT_TIMESTAMP),
+        CURRENT_TIMESTAMP
+      )
+      `
+    )
+    .bind(user.id, payload.providerReference || null)
+    .run();
+
+  return context.json({ ok: true, status: "pending" });
+});
+
+payoutsRouter.post("/kyc/review", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const payload = (await context.req.json()) as {
+    sellerId: string;
+    status: "verified" | "rejected";
+  };
+
+  await database
+    .prepare(
+      `
+      UPDATE kyc_profiles
+      SET status = ?1,
+          reviewed_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE seller_id = ?2
+      `
+    )
+    .bind(payload.status, payload.sellerId)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+payoutsRouter.get("/seller/balance", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const balance = await database
+    .prepare(
+      `
+      SELECT available_amount, pending_amount, updated_at
+      FROM seller_balances
+      WHERE seller_id = ?1
+      `
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  return context.json({
+    sellerId: user.id,
+    availableAmount: Number(balance?.available_amount || 0),
+    pendingAmount: Number(balance?.pending_amount || 0),
+    updatedAt: balance?.updated_at ? String(balance.updated_at) : null
+  });
+});
+
+payoutsRouter.post("/seller/withdrawals", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const minimum = Number(context.env.WITHDRAWAL_MIN_ZAR || "100");
+  const payload = (await context.req.json()) as {
+    amount: number;
+    bankAccountMasked: string;
+  };
+
+  // Validate amount is a positive finite number
+  if (typeof payload.amount !== "number" || !isFinite(payload.amount) || payload.amount <= 0) {
+    return context.json({ error: "Withdrawal amount must be a positive number." }, 400);
+  }
+
+  if (payload.amount < minimum) {
+    return context.json({ error: `Minimum withdrawal is R${minimum}.` }, 400);
+  }
+
+  const kyc = await database
+    .prepare(
+      `
+      SELECT status
+      FROM kyc_profiles
+      WHERE seller_id = ?1
+      `
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!kyc || String(kyc.status) !== "verified") {
+    return context.json({ error: "KYC must be verified before withdrawal." }, 400);
+  }
+
+  const balance = await database
+    .prepare(
+      `
+      SELECT available_amount
+      FROM seller_balances
+      WHERE seller_id = ?1
+      `
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  const available = Number(balance?.available_amount || 0);
+  if (available < payload.amount) {
+    return context.json({ error: "Insufficient available balance." }, 400);
+  }
+
+  const withdrawalId = crypto.randomUUID();
+  await database
+    .prepare(
+      `
+      INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
+      VALUES (?1, ?2, ?3, ?4, 'requested')
+      `
+    )
+    .bind(withdrawalId, user.id, payload.amount, payload.bankAccountMasked)
+    .run();
+
+  await database
+    .prepare(
+      `
+      UPDATE seller_balances
+      SET available_amount = available_amount - ?1,
+          pending_amount = pending_amount + ?1,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE seller_id = ?2
+      `
+    )
+    .bind(payload.amount, user.id)
+    .run();
+
+  return context.json({ id: withdrawalId, status: "requested", etaBusinessDays: "3-5" }, 201);
+});
+
+payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const id = context.req.param("id");
+  const payload = (await context.req.json()) as {
+    status: "paid" | "rejected";
+    notes?: string;
+  };
+
+  const withdrawal = await database
+    .prepare(
+      `
+      SELECT seller_id, amount, status
+      FROM withdrawal_requests
+      WHERE id = ?1
+      `
+    )
+    .bind(id)
+    .first<Record<string, unknown>>();
+
+  if (!withdrawal) {
+    return context.json({ error: "Withdrawal request not found." }, 404);
+  }
+
+  await database
+    .prepare(
+      `
+      UPDATE withdrawal_requests
+      SET status = ?1,
+          notes = ?2,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?3
+      `
+    )
+    .bind(payload.status, payload.notes || null, id)
+    .run();
+
+  if (payload.status === "paid") {
+    await database
+      .prepare(
+        `
+        UPDATE seller_balances
+        SET pending_amount = MAX(pending_amount - ?1, 0),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE seller_id = ?2
+        `
+      )
+      .bind(Number(withdrawal.amount), String(withdrawal.seller_id))
+      .run();
+  }
+
+  if (payload.status === "rejected") {
+    await database
+      .prepare(
+        `
+        UPDATE seller_balances
+        SET pending_amount = MAX(pending_amount - ?1, 0),
+            available_amount = available_amount + ?1,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE seller_id = ?2
+        `
+      )
+      .bind(Number(withdrawal.amount), String(withdrawal.seller_id))
+      .run();
+  }
+
+  return context.json({ ok: true });
+});

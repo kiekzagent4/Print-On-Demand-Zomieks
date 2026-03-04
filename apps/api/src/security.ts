@@ -1,0 +1,321 @@
+/**
+ * Security utilities for Zomieks API
+ * - Password hashing (PBKDF2 via Web Crypto)
+ * - JWT tokens (HS256 via Web Crypto)
+ * - Rate limiting
+ * - Input sanitization
+ * - Audit logging
+ */
+
+import type { Context } from "hono";
+
+/* ------------------------------------------------------------------ */
+/* Constant-time comparison                                            */
+/* ------------------------------------------------------------------ */
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  const encoder = new TextEncoder();
+  const bufA = encoder.encode(a);
+  const bufB = encoder.encode(b);
+  let result = 0;
+  for (let i = 0; i < bufA.length; i++) {
+    result |= bufA[i] ^ bufB[i];
+  }
+  return result === 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Password Hashing (PBKDF2-SHA256)                                    */
+/* ------------------------------------------------------------------ */
+
+const PBKDF2_ITERATIONS = 100_000;
+const SALT_LENGTH = 16;
+const KEY_LENGTH = 32;
+
+function buf2hex(buffer: ArrayBuffer): string {
+  return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hex2buf(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < hex.length; i += 2) {
+    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
+  }
+  return bytes;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_LENGTH));
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: salt.buffer as ArrayBuffer, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+    keyMaterial,
+    KEY_LENGTH * 8,
+  );
+  return `pbkdf2:${PBKDF2_ITERATIONS}:${buf2hex(salt.buffer as ArrayBuffer)}:${buf2hex(derivedBits)}`;
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split(":");
+  if (parts[0] !== "pbkdf2" || parts.length !== 4) return false;
+  const iterations = parseInt(parts[1], 10);
+  const salt = hex2buf(parts[2]);
+  const expectedHash = parts[3];
+
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: salt.buffer as ArrayBuffer, iterations, hash: "SHA-256" },
+    keyMaterial,
+    KEY_LENGTH * 8,
+  );
+  return timingSafeEqual(buf2hex(derivedBits), expectedHash);
+}
+
+/* ------------------------------------------------------------------ */
+/* JWT tokens (HS256)                                                  */
+/* ------------------------------------------------------------------ */
+
+const JWT_EXPIRY_SECONDS = 60 * 60; // 1 hour (short-lived; use refresh tokens for longer sessions)
+const REFRESH_TOKEN_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 7 days
+
+function base64url(input: Uint8Array | string): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function base64urlDecode(input: string): Uint8Array {
+  const padded = input + "==".slice(0, (4 - (input.length % 4)) % 4);
+  const binary = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function hmacSign(message: string, secret: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return base64url(new Uint8Array(sig));
+}
+
+async function hmacVerify(message: string, signature: string, secret: string): Promise<boolean> {
+  const expected = await hmacSign(message, secret);
+  return timingSafeEqual(expected, signature);
+}
+
+export interface JWTPayload {
+  sub: string;
+  role: string;
+  email?: string;
+  name?: string;
+  storeSlug?: string;
+  iat: number;
+  exp: number;
+}
+
+export async function createJWT(
+  payload: Omit<JWTPayload, "iat" | "exp">,
+  secret: string,
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload: JWTPayload = {
+    ...payload,
+    iat: now,
+    exp: now + JWT_EXPIRY_SECONDS,
+  };
+  const header = base64url('{"alg":"HS256","typ":"JWT"}');
+  const body = base64url(JSON.stringify(fullPayload));
+  const signature = await hmacSign(`${header}.${body}`, secret);
+  return `${header}.${body}.${signature}`;
+}
+
+export async function verifyJWT(token: string, secret: string): Promise<JWTPayload | null> {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [header, body, signature] = parts;
+  const valid = await hmacVerify(`${header}.${body}`, signature, secret);
+  if (!valid) return null;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body))) as JWTPayload;
+    if (payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Create a longer-lived refresh token (7 days).
+ * Contains only subject + role, not the full payload.
+ */
+export async function createRefreshToken(
+  payload: Pick<JWTPayload, "sub" | "role">,
+  secret: string,
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload = {
+    sub: payload.sub,
+    role: payload.role,
+    type: "refresh",
+    iat: now,
+    exp: now + REFRESH_TOKEN_EXPIRY_SECONDS,
+  };
+  const header = base64url('{"alg":"HS256","typ":"JWT"}');
+  const body = base64url(JSON.stringify(fullPayload));
+  const signature = await hmacSign(`${header}.${body}`, secret);
+  return `${header}.${body}.${signature}`;
+}
+
+/**
+ * Verify a refresh token. Returns the payload if valid, null otherwise.
+ */
+export async function verifyRefreshToken(
+  token: string,
+  secret: string,
+): Promise<{ sub: string; role: string } | null> {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [header, body, signature] = parts;
+  const valid = await hmacVerify(`${header}.${body}`, signature, secret);
+  if (!valid) return null;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body))) as {
+      sub: string;
+      role: string;
+      type: string;
+      exp: number;
+    };
+    if (payload.type !== "refresh") return null;
+    if (payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return { sub: payload.sub, role: payload.role };
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rate Limiting (in-memory, per-worker instance)                      */
+/* ------------------------------------------------------------------ */
+
+const rateLimitMap = new Map<string, number[]>();
+const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
+const RATE_LIMIT_MAX_KEYS = 10_000; // eviction threshold
+
+export function checkRateLimit(
+  key: string,
+  maxRequests: number = 10,
+  windowMs: number = RATE_LIMIT_WINDOW_MS,
+): boolean {
+  const now = Date.now();
+
+  // Evict stale keys when map gets too large
+  if (rateLimitMap.size > RATE_LIMIT_MAX_KEYS) {
+    for (const [k, timestamps] of rateLimitMap) {
+      if (timestamps.every((ts) => now - ts >= windowMs)) {
+        rateLimitMap.delete(k);
+      }
+    }
+  }
+
+  const timestamps = rateLimitMap.get(key) || [];
+  const valid = timestamps.filter((ts) => now - ts < windowMs);
+  if (valid.length >= maxRequests) {
+    rateLimitMap.set(key, valid);
+    return false; // rate limited
+  }
+  valid.push(now);
+  rateLimitMap.set(key, valid);
+  return true; // allowed
+}
+
+/* ------------------------------------------------------------------ */
+/* Input Sanitization                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Strip basic XSS vectors from user input */
+export function sanitizeInput(input: string): string {
+  return input
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#x27;")
+    .replace(/\//g, "&#x2F;");
+}
+
+/** Sanitize a plain text field (strips HTML tags but preserves line breaks) */
+export function sanitizeText(input: string): string {
+  return input.replace(/<[^>]*>/g, "").trim();
+}
+
+/** Validate email format */
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+/* ------------------------------------------------------------------ */
+/* CSP & Security Headers Middleware                                    */
+/* ------------------------------------------------------------------ */
+
+export function securityHeaders() {
+  return async (context: Context, next: () => Promise<void>) => {
+    await next();
+    context.res.headers.set("X-Content-Type-Options", "nosniff");
+    context.res.headers.set("X-Frame-Options", "DENY");
+    context.res.headers.set("X-XSS-Protection", "1; mode=block");
+    context.res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    context.res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
+    context.res.headers.set(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:;",
+    );
+    context.res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Audit Logging                                                       */
+/* ------------------------------------------------------------------ */
+
+export async function auditLog(
+  db: D1Database,
+  adminId: string,
+  action: string,
+  targetType?: string,
+  targetId?: string,
+  details?: string,
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO audit_log (id, admin_id, action, target_type, target_id, details)
+         VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4, ?5)`,
+      )
+      .bind(adminId, action, targetType || null, targetId || null, details || null)
+      .run();
+  } catch (err) {
+    console.error("[AUDIT] Failed to write audit log:", err);
+  }
+}

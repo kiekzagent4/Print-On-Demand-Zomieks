@@ -1,0 +1,101 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "db-reset-and-start",
+      "type": "shell",
+      "command": "echo 'Killing API...' && kill $(lsof -i :8787 -t 2>/dev/null) 2>/dev/null; kill $(lsof -i :43641 -t 2>/dev/null) 2>/dev/null; sleep 3; echo 'Wiping DB...' && rm -rf apps/api/.wrangler/state && echo 'DB wiped.' && cd apps/api && echo y | npx wrangler d1 migrations apply zomieks-pod --local 2>&1 && echo '--- Migrations done ---' && echo y | npx wrangler d1 execute zomieks-pod --local --file=seed.sql 2>&1 && echo '=== DB seeded ===' && npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "start-api",
+      "type": "shell",
+      "command": "kill $(lsof -i :8787 -t 2>/dev/null) 2>/dev/null; sleep 1; cd apps/api && npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "start-web",
+      "type": "shell",
+      "command": "cd apps/web && npx vite --host",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "install-deps",
+      "type": "shell",
+      "command": "kill $(lsof -i :8787 -t 2>/dev/null) 2>/dev/null; sleep 2; rm -rf apps/api/.wrangler/state && echo 'DB reset.' && cd apps/api && echo y | npx wrangler d1 migrations apply zomieks-pod --local && echo y | npx wrangler d1 execute zomieks-pod --local --file=seed.sql && echo '=== Database ready ===' && npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "install-router",
+      "type": "shell",
+      "command": "npm install react-router-dom --workspace=apps/web",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "restart-web",
+      "type": "shell",
+      "command": "kill $(lsof -i :5173 -t 2>/dev/null) 2>/dev/null; sleep 1; cd apps/web && npx vite --host",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "proxy-test",
+      "type": "shell",
+      "command": "TOKEN=$(curl -s -X POST http://127.0.0.1:8787/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"demo@zomieks.co.za\",\"password\":\"seller123\"}' | python3 -c 'import sys,json; print(json.load(sys.stdin)[\"token\"])') && curl -s -X PUT http://127.0.0.1:8787/seller/theme -H 'Content-Type: application/json' -H \"Authorization: Bearer $TOKEN\" -d '{\"primaryColor\":\"#7b2cbf\",\"secondaryColor\":\"#5a189a\"}' && curl -s -X PUT http://127.0.0.1:8787/seller/storefront -H 'Content-Type: application/json' -H \"Authorization: Bearer $TOKEN\" -d '{\"menu\":{\"title\":\"The Monochrome Collective\",\"links\":[\"Home\",\"Products\",\"Track Order\"]},\"banner\":{\"heading\":\"Bold prints. Two colours. Endless style.\",\"imageUrl\":null},\"products\":{\"layout\":\"grid\",\"showReviews\":false},\"footer\":{\"trackOrderEnabled\":true,\"socialLinks\":[],\"layoutBgColor\":\"#111827\",\"layoutTextColor\":\"#ffffff\"}}' && echo ' --- Restored demo store ---'",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "curl-test",
+      "type": "shell",
+      "command": "echo '--- API health ---' && curl -sv http://127.0.0.1:8787/health 2>&1 && echo '' && echo '--- Login test ---' && curl -sv -X POST http://127.0.0.1:8787/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"demo@zomieks.co.za\",\"password\":\"seller123\"}' 2>&1 && echo '' && echo '--- Register test ---' && curl -sv -X POST http://127.0.0.1:8787/auth/register -H 'Content-Type: application/json' -d '{\"name\":\"Test\",\"email\":\"test@test.com\",\"password\":\"test123\",\"storeSlug\":\"test-store\"}' 2>&1",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "npm-install",
+      "type": "shell",
+      "command": "npm install",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "typecheck-design-tool",
+      "type": "shell",
+      "command": "cd packages/design-tool && npx tsc --noEmit 2>&1; echo EXIT:$?",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "typecheck-web",
+      "type": "shell",
+      "command": "cd apps/web && npx tsc --noEmit 2>&1; echo EXIT:$?",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    }
+  ]
+}

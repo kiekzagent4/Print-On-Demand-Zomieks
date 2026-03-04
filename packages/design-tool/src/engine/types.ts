@@ -1,0 +1,140 @@
+/* ------------------------------------------------------------------ *
+ *  Design object model — native Canvas 2D engine types                *
+ * ------------------------------------------------------------------ */
+
+/** Unique object identifier. */
+export type ObjectId = string;
+
+/** Generate a short unique id. */
+export function uid(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/* ---- Base object ------------------------------------------------- */
+
+export interface BaseObject {
+  id: ObjectId;
+  type: "text" | "image";
+  /** Centre-x in canvas coordinates. */
+  x: number;
+  /** Centre-y in canvas coordinates. */
+  y: number;
+  /** Unscaled width. */
+  width: number;
+  /** Unscaled height. */
+  height: number;
+  scaleX: number;
+  scaleY: number;
+  /** Rotation in radians. */
+  rotation: number;
+  /** Layer ordering index (higher = on top). */
+  zIndex: number;
+  /** Whether the object is currently visible. */
+  visible: boolean;
+  /** Lock object from user interaction. */
+  locked: boolean;
+}
+
+/* ---- Text object ------------------------------------------------- */
+
+export interface TextObject extends BaseObject {
+  type: "text";
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  fill: string;
+  fontWeight: "normal" | "bold";
+  fontStyle: "normal" | "italic";
+  /** Percentage of fontSize: 0 = normal, positive = wider. */
+  letterSpacing: number;
+  /** Text shadow. null = none. */
+  shadow: { offsetX: number; offsetY: number; blur: number; color: string } | null;
+  /** Text outline (stroke). null = none. */
+  outline: { width: number; color: string } | null;
+  /** Text alignment within bounding box. */
+  textAlign: "left" | "center" | "right";
+}
+
+/* ---- Image object ------------------------------------------------ */
+
+export interface ImageObject extends BaseObject {
+  type: "image";
+  /** The original image source URL or blob URL. */
+  src: string;
+  /** Pre-decoded bitmap for fast rendering. */
+  bitmap: ImageBitmap | null;
+  /** HTMLImageElement fallback. */
+  imageElement: HTMLImageElement | null;
+  /** Original natural dimensions (before any scaling). */
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
+/* ---- Union ------------------------------------------------------- */
+
+export type DesignObject = TextObject | ImageObject;
+
+/* ---- Selection & interaction ------------------------------------- */
+
+/** Which handle of a selected object the pointer is on. */
+export type HandleType =
+  | "tl" | "tr" | "bl" | "br"   // corner resize
+  | "rotate"                     // rotation handle
+  | "body"                       // drag the object
+  | null;                        // not on any handle
+
+export interface SelectionState {
+  objectId: ObjectId | null;
+  handle: HandleType;
+}
+
+/* ---- Snap guide -------------------------------------------------- */
+
+export interface SnapGuide {
+  axis: "x" | "y";
+  position: number; // canvas coordinate
+}
+
+/* ---- Serialisable design state ----------------------------------- */
+
+export interface SerializedTextObject {
+  type: "text";
+  id: string;
+  x: number; y: number;
+  width: number; height: number;
+  scaleX: number; scaleY: number;
+  rotation: number; zIndex: number;
+  text: string;
+  fontFamily: string; fontSize: number;
+  fill: string;
+  fontWeight: "normal" | "bold";
+  fontStyle: "normal" | "italic";
+  letterSpacing: number;
+  textAlign: "left" | "center" | "right";
+  shadow: TextObject["shadow"];
+  outline: TextObject["outline"];
+}
+
+export interface SerializedImageObject {
+  type: "image";
+  id: string;
+  x: number; y: number;
+  width: number; height: number;
+  scaleX: number; scaleY: number;
+  rotation: number; zIndex: number;
+  src: string;
+  naturalWidth: number; naturalHeight: number;
+}
+
+export type SerializedObject = SerializedTextObject | SerializedImageObject;
+
+export interface DesignState {
+  objects: SerializedObject[];
+  tshirtColor: string;
+}
+
+/* ---- Legacy compat re-exports ------------------------------------ */
+
+export type DesignElement = { type: "text" | "image"; id: string };
+export type TextElement = DesignElement & { type: "text" };
+export type ImageElement = DesignElement & { type: "image" };

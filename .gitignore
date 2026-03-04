@@ -1,0 +1,12 @@
+node_modules
+dist
+.wrangler
+.wrangler-data
+.DS_Store
+*.log
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.playwright-mcp
+CREDENTIALS.md
+/tmp

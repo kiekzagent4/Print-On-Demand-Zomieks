@@ -1,0 +1,23 @@
+{
+  "name": "zomieks-pod",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace @zomieks/web",
+    "dev:api": "npm run dev --workspace @zomieks/api",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "e2e": "cd e2e && npx playwright test",
+    "e2e:headed": "cd e2e && npx playwright test --headed",
+    "e2e:ui": "cd e2e && npx playwright test --ui",
+    "e2e:debug": "cd e2e && npx playwright test --debug",
+    "e2e:auth": "cd e2e && npx playwright test tests/seller-login.spec.ts tests/admin-login.spec.ts",
+    "e2e:api": "cd e2e && npx playwright test tests/api-health.spec.ts",
+    "e2e:report": "cd e2e && npx playwright show-report",
+    "e2e:install": "cd e2e && npm install && npx playwright install --with-deps chromium"
+  }
+}

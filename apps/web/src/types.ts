@@ -1,0 +1,45 @@
+export type Product = {
+  id: string;
+  name: string;
+  basePrice: number;
+  markup: number;
+  designText: string;
+  designImageUrl: string | null;
+  tshirtColor: string;
+  status: "draft" | "published";
+};
+
+export type ProductInsight = {
+  id: string;
+  order_count: number;
+  gross_sales: number;
+  seller_earnings: number;
+  review_count: number;
+  avg_rating: number | null;
+};
+
+export type StorefrontSettings = {
+  menu: { title: string; links: string[] };
+  banner: { heading: string; imageUrl: string | null };
+  products: { layout: string; showReviews: boolean };
+  footer: { trackOrderEnabled: boolean; socialLinks: string[]; layoutBgColor?: string; layoutTextColor?: string; bgColor?: string; textColor?: string };
+};
+
+export type StorefrontTemplate = {
+  id: string;
+  name: string;
+  settings: StorefrontSettings;
+};
+
+export type PublicStorefront = {
+  sellerId: string;
+  settings: StorefrontSettings;
+  products: Array<{
+    id: string;
+    name: string;
+    basePrice: number;
+    markup: number;
+    salePrice: number;
+    designImageUrl: string | null;
+  }>;
+};

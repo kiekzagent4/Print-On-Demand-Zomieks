@@ -1,0 +1,190 @@
+/* ------------------------------------------------------------------ *
+ *  usePointerInteraction — hook for drag / resize / rotate            *
+ *                                                                      *
+ *  Features:                                                           *
+ *   - RAF-throttled pointermove (PERF-6)                              *
+ *   - Snap-to-centre alignment guides (UX-1)                          *
+ *   - Safezone hard-clamping                                          *
+ *   - Proportional corner resize                                      *
+ *   - Rotation via handle                                             *
+ *   - Double-click text → inline edit                                 *
+ * ------------------------------------------------------------------ */
+
+import { useEffect, useRef, useCallback } from "react";
+import type { CanvasEngine } from "./CanvasEngine";
+import type { HandleType, DesignObject } from "./types";
+import { hitTest } from "./hitTest";
+
+interface PointerInteractionOptions {
+  engine: CanvasEngine | null;
+  /** Callback when an object is modified (for undo history). */
+  onModified?: () => void;
+  /** Callback when a text object is double-clicked for inline edit. */
+  onTextEdit?: (objectId: string) => void;
+}
+
+export function usePointerInteraction(
+  canvasRef: React.RefObject<HTMLCanvasElement | null>,
+  options: PointerInteractionOptions,
+): void {
+  const { engine, onModified, onTextEdit } = options;
+
+  // Interaction state tracked in refs for perf (no re-renders during drag)
+  const dragging = useRef(false);
+  const activeHandle = useRef<HandleType>(null);
+  const activeObjectId = useRef<string | null>(null);
+  const dragStart = useRef<{ x: number; y: number; objX: number; objY: number }>({ x: 0, y: 0, objX: 0, objY: 0 });
+  const scaleStart = useRef<{ scaleX: number; scaleY: number; dist: number }>({ scaleX: 1, scaleY: 1, dist: 1 });
+  const rotateStart = useRef<{ startAngle: number; objRotation: number }>({ startAngle: 0, objRotation: 0 });
+  const rafPending = useRef(false);
+  const lastPointer = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lastClickTime = useRef(0);
+  const lastClickId = useRef<string | null>(null);
+
+  const handlePointerDown = useCallback((e: PointerEvent) => {
+    if (!engine) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+    const result = hitTest(cx, cy, engine.getObjects(), engine.getSelectedId(), engine.getDpr());
+
+    // Double-click detection for text editing
+    const now = Date.now();
+    if (result.objectId && result.objectId === lastClickId.current && now - lastClickTime.current < 350) {
+      const obj = engine.getObject(result.objectId);
+      if (obj?.type === "text") {
+        onTextEdit?.(result.objectId);
+        lastClickTime.current = 0;
+        return;
+      }
+    }
+    lastClickTime.current = now;
+    lastClickId.current = result.objectId;
+
+    if (!result.objectId) {
+      engine.clearSelection();
+      return;
+    }
+
+    engine.selectObject(result.objectId);
+    activeObjectId.current = result.objectId;
+    activeHandle.current = result.handle;
+    dragging.current = true;
+
+    const obj = engine.getObject(result.objectId);
+    if (!obj) return;
+
+    if (result.handle === "body" || result.handle === null) {
+      dragStart.current = { x: cx, y: cy, objX: obj.x, objY: obj.y };
+    } else if (result.handle === "rotate") {
+      const angle = Math.atan2(cy - obj.y, cx - obj.x);
+      rotateStart.current = { startAngle: angle, objRotation: obj.rotation };
+    } else {
+      // Corner resize
+      const dist = Math.hypot(cx - obj.x, cy - obj.y);
+      scaleStart.current = { scaleX: obj.scaleX, scaleY: obj.scaleY, dist: dist || 1 };
+    }
+
+    canvas.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  }, [engine, canvasRef, onTextEdit]);
+
+  const processMove = useCallback(() => {
+    rafPending.current = false;
+    if (!engine || !dragging.current || !activeObjectId.current) return;
+
+    const obj = engine.getObject(activeObjectId.current);
+    if (!obj) return;
+
+    const { x: cx, y: cy } = lastPointer.current;
+    const handle = activeHandle.current;
+
+    if (handle === "body" || handle === null) {
+      // Drag
+      let newX = dragStart.current.objX + (cx - dragStart.current.x);
+      let newY = dragStart.current.objY + (cy - dragStart.current.y);
+
+      // Compute snap guides
+      const tempObj = { ...obj, x: newX, y: newY };
+      const snap = engine.computeSnapGuides(tempObj as DesignObject);
+      newX += snap.dx;
+      newY += snap.dy;
+
+      engine.moveObject(obj.id, newX, newY);
+      engine.clampToSafezone(obj);
+    } else if (handle === "rotate") {
+      const angle = Math.atan2(cy - obj.y, cx - obj.x);
+      let newRotation = rotateStart.current.objRotation + (angle - rotateStart.current.startAngle);
+
+      // Snap to 0°, 90°, 180°, 270° (within 5°)
+      const snapAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2, -Math.PI];
+      for (const sa of snapAngles) {
+        if (Math.abs(newRotation - sa) < 0.087) { // ~5 degrees
+          newRotation = sa;
+          break;
+        }
+      }
+
+      engine.rotateObject(obj.id, newRotation);
+    } else {
+      // Corner resize (proportional)
+      const dist = Math.hypot(cx - obj.x, cy - obj.y);
+      const ratio = dist / scaleStart.current.dist;
+      const newScaleX = scaleStart.current.scaleX * ratio;
+      const newScaleY = scaleStart.current.scaleY * ratio;
+      engine.resizeObject(obj.id, newScaleX, newScaleY);
+      engine.clampScaleToSafezone(obj);
+    }
+
+    engine.markDirty();
+  }, [engine]);
+
+  const handlePointerMove = useCallback((e: PointerEvent) => {
+    if (!engine || !dragging.current) return;
+
+    const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+    lastPointer.current = { x: cx, y: cy };
+
+    // RAF throttle — only process once per animation frame
+    if (!rafPending.current) {
+      rafPending.current = true;
+      requestAnimationFrame(processMove);
+    }
+  }, [engine, processMove]);
+
+  const handlePointerUp = useCallback((e: PointerEvent) => {
+    if (!engine) return;
+    if (dragging.current && activeObjectId.current) {
+      engine.clearSnapGuides();
+      onModified?.();
+    }
+    dragging.current = false;
+    activeHandle.current = null;
+    activeObjectId.current = null;
+    canvasRef.current?.releasePointerCapture(e.pointerId);
+  }, [engine, canvasRef, onModified]);
+
+  // Attach / detach listeners
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !engine) return;
+
+    canvas.addEventListener("pointerdown", handlePointerDown);
+    canvas.addEventListener("pointermove", handlePointerMove);
+    canvas.addEventListener("pointerup", handlePointerUp);
+    canvas.addEventListener("pointercancel", handlePointerUp);
+
+    // Prevent context menu on canvas
+    const preventCtx = (e: Event) => e.preventDefault();
+    canvas.addEventListener("contextmenu", preventCtx);
+
+    return () => {
+      canvas.removeEventListener("pointerdown", handlePointerDown);
+      canvas.removeEventListener("pointermove", handlePointerMove);
+      canvas.removeEventListener("pointerup", handlePointerUp);
+      canvas.removeEventListener("pointercancel", handlePointerUp);
+      canvas.removeEventListener("contextmenu", preventCtx);
+    };
+  }, [canvasRef, engine, handlePointerDown, handlePointerMove, handlePointerUp]);
+}

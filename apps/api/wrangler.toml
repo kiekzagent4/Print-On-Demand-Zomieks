@@ -1,0 +1,19 @@
+name = "zomieks-api"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[vars]
+PLATFORM_FEE_PERCENT = "15"
+DEFAULT_CURRENCY = "ZAR"
+WITHDRAWAL_MIN_ZAR = "100"
+OZOW_CALLBACK_SECRET = "replace-me"
+JWT_SECRET = "dev-only-change-in-production-32chars!"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zomieks-pod"
+database_id = "replace-with-your-d1-database-id"
+
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "zomieks-pod-assets"

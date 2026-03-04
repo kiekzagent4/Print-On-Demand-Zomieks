@@ -1,0 +1,293 @@
+import { useState, useEffect } from "react";
+import { useSearchParams, Link } from "react-router-dom";
+import { API_BASE as API } from "../../lib/api";
+
+type CheckoutState = "form" | "processing" | "success" | "error";
+
+interface CartItem {
+  productId: string;
+  productName: string;
+  price: number;
+  quantity: number;
+  sellerId: string;
+  imageUrl?: string;
+}
+
+export function CheckoutPage() {
+  const [params] = useSearchParams();
+  const [state, setState] = useState<CheckoutState>("form");
+  const [item, setItem] = useState<CartItem | null>(null);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [province, setProvince] = useState("");
+  const [postalCode, setPostalCode] = useState("");
+  const [coupon, setCoupon] = useState("");
+  const [orderRef, setOrderRef] = useState("");
+  const [error, setError] = useState("");
+
+  // Load product from query params
+  useEffect(() => {
+    const productId = params.get("productId");
+    const productName = params.get("productName") || "Product";
+    const price = parseFloat(params.get("price") || "0");
+    const sellerId = params.get("sellerId") || "";
+    const imageUrl = params.get("imageUrl") || undefined;
+
+    if (productId && price > 0) {
+      setItem({ productId, productName, price, quantity: 1, sellerId, imageUrl });
+    }
+  }, [params]);
+
+  const total = item ? item.price * item.quantity : 0;
+
+  const handleCheckout = async () => {
+    if (!item) return;
+    if (!email) { setError("Email is required"); return; }
+    if (!name) { setError("Full name is required"); return; }
+
+    setState("processing");
+    setError("");
+
+    try {
+      const res = await fetch(`${API}/checkout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: item.productId,
+          quantity: item.quantity,
+          buyerEmail: email,
+          buyerName: name,
+          buyerPhone: phone,
+          shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
+          couponCode: coupon || undefined,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Checkout failed");
+      }
+
+      const data = await res.json();
+      setOrderRef(data.orderRef);
+
+      // Simulate OZOW redirect — in production this would redirect to OZOW payment page
+      // For now we simulate a successful payment after a short delay
+      setTimeout(async () => {
+        // Simulate OZOW webhook callback
+        try {
+          await fetch(`${API}/payments/ozow/webhook`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              TransactionReference: data.providerReference,
+              Status: "Complete",
+              Amount: data.checkout.amount,
+            }),
+          });
+        } catch {
+          // Webhook might fail in dev, that's ok
+        }
+        setState("success");
+      }, 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Checkout failed");
+      setState("error");
+    }
+  };
+
+  if (!item) {
+    return (
+      <div className="checkout-page">
+        <div className="checkout-card">
+          <h2>No product selected</h2>
+          <p style={{ color: "var(--color-text-secondary)" }}>
+            Please select a product from a store to begin checkout.
+          </p>
+          <Link to="/" className="btn" style={{ textDecoration: "none", marginTop: "var(--space-4)", display: "inline-block" }}>
+            Go Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (state === "success") {
+    return (
+      <div className="checkout-page">
+        <div className="checkout-card" style={{ textAlign: "center" }}>
+          <div style={{ fontSize: "3rem", marginBottom: "var(--space-4)" }}>✅</div>
+          <h2>Payment Successful!</h2>
+          <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
+            Your order <strong>{orderRef}</strong> has been placed.
+            You'll receive a confirmation email at <strong>{email}</strong>.
+          </p>
+          <div className="card" style={{ textAlign: "left", marginBottom: "var(--space-4)" }}>
+            <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+              <strong>Note:</strong> All sales are final. No refunds or exchanges.
+              You can track your order using the reference above.
+            </p>
+          </div>
+          <Link
+            to={`/track-order?ref=${orderRef}`}
+            className="btn"
+            style={{ textDecoration: "none" }}
+          >
+            Track Your Order
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (state === "processing") {
+    return (
+      <div className="checkout-page">
+        <div className="checkout-card" style={{ textAlign: "center" }}>
+          <div className="spinner" style={{ margin: "0 auto var(--space-6)" }} />
+          <h2>Processing Payment…</h2>
+          <p style={{ color: "var(--color-text-secondary)" }}>
+            Connecting to OZOW for secure instant EFT payment.
+            Please do not close this window.
+          </p>
+          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(99, 102, 241, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(99, 102, 241, 0.2)" }}>
+            <p style={{ fontSize: "0.85rem", color: "#a5b4fc", margin: 0 }}>
+              💳 OZOW Instant EFT — Secure bank-to-bank payment
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="checkout-page">
+      <div className="checkout-layout">
+        {/* Order summary */}
+        <div className="checkout-summary">
+          <h3 style={{ marginBottom: "var(--space-4)" }}>Order Summary</h3>
+          <div className="checkout-item">
+            {item.imageUrl && (
+              <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" />
+            )}
+            <div className="checkout-item__info">
+              <div style={{ fontWeight: 600 }}>{item.productName}</div>
+              <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
+                Qty: {item.quantity}
+              </div>
+            </div>
+            <div style={{ fontWeight: 700 }}>R{item.price.toFixed(2)}</div>
+          </div>
+          <div className="checkout-divider" />
+
+          {/* Coupon */}
+          <div style={{ display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Coupon code"
+              value={coupon}
+              onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+              style={{ flex: 1 }}
+            />
+            <button type="button" className="btn-outline btn-sm">Apply</button>
+          </div>
+
+          <div className="checkout-totals">
+            <div className="checkout-totals__row">
+              <span>Subtotal</span>
+              <span>R{total.toFixed(2)}</span>
+            </div>
+            <div className="checkout-totals__row">
+              <span>Shipping</span>
+              <span style={{ color: "var(--color-success)" }}>Included</span>
+            </div>
+            <div className="checkout-divider" />
+            <div className="checkout-totals__row checkout-totals__total">
+              <span>Total</span>
+              <span>R{total.toFixed(2)}</span>
+            </div>
+          </div>
+
+          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(248, 113, 113, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
+            <p style={{ fontSize: "0.8rem", color: "#fca5a5", margin: 0 }}>
+              ⚠️ All sales are final. No refunds or exchanges.
+            </p>
+          </div>
+        </div>
+
+        {/* Checkout form */}
+        <div className="checkout-form">
+          <h3 style={{ marginBottom: "var(--space-4)" }}>Shipping Details</h3>
+
+          {error && (
+            <div style={{ background: "rgba(248, 113, 113, 0.1)", color: "#fca5a5", padding: "0.75rem 1rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
+              {error}
+            </div>
+          )}
+
+          <div className="form-group">
+            <label className="form-label">Full Name *</label>
+            <input type="text" className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Email *</label>
+            <input type="email" className="form-input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Phone</label>
+            <input type="tel" className="form-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="082 123 4567" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Street Address</label>
+            <input type="text" className="form-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="123 Main Street" />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+            <div className="form-group">
+              <label className="form-label">City</label>
+              <input type="text" className="form-input" value={city} onChange={(e) => setCity(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Province</label>
+              <select className="form-input" value={province} onChange={(e) => setProvince(e.target.value)}>
+                <option value="">Select…</option>
+                <option>Eastern Cape</option>
+                <option>Free State</option>
+                <option>Gauteng</option>
+                <option>KwaZulu-Natal</option>
+                <option>Limpopo</option>
+                <option>Mpumalanga</option>
+                <option>North West</option>
+                <option>Northern Cape</option>
+                <option>Western Cape</option>
+              </select>
+            </div>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Postal Code</label>
+            <input type="text" className="form-input" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="2000" />
+          </div>
+
+          <button
+            type="button"
+            className="btn w-full"
+            style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", fontSize: "1rem" }}
+            onClick={handleCheckout}
+            disabled={state !== "form"}
+          >
+            💳 Pay R{total.toFixed(2)} with OZOW
+          </button>
+
+          <div style={{ textAlign: "center", marginTop: "var(--space-3)" }}>
+            <p style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+              Secure payment via OZOW instant EFT. Bank-to-bank, no card needed.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

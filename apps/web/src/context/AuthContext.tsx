@@ -1,0 +1,192 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { API_BASE } from "../lib/api";
+
+export type UserRole = "buyer" | "seller" | "admin";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  role: UserRole;
+  name: string;
+  storeSlug?: string;
+};
+
+type AuthContextValue = {
+  user: AuthUser | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string, storeSlug: string) => Promise<void>;
+  adminLogin: (email: string, passphrase: string) => Promise<void>;
+  logout: () => void;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+const STORAGE_KEY = "zomieks_auth";
+const TOKEN_KEY = "zomieks_token";
+const REFRESH_TOKEN_KEY = "zomieks_refresh_token";
+
+function loadStoredUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+function storeUser(user: AuthUser | null) {
+  if (user) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  } else {
+    localStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+function storeToken(token: string | null) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+function storeRefreshToken(refreshToken: string | null) {
+  if (refreshToken) {
+    localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  } else {
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+  }
+}
+
+function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Hydrate from localStorage on mount, then validate session against server
+  useEffect(() => {
+    const stored = loadStoredUser();
+    if (stored) {
+      setUser(stored);
+      // Validate the stored session is still valid (seller might have been deleted by DB reset)
+      const token = getToken();
+      if (token) {
+        fetch(`${API_BASE}/auth/session`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((res) => {
+            if (!res.ok) {
+              // Session is invalid — clear everything
+              console.warn("Session invalid (account may have been deleted). Logging out.");
+              setUser(null);
+              storeUser(null);
+              storeToken(null);
+              storeRefreshToken(null);
+            }
+          })
+          .catch(() => {
+            // Network error — keep the stored session for now
+          })
+          .finally(() => setLoading(false));
+        return;
+      }
+    }
+    setLoading(false);
+  }, []);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    if (!res.ok || !data.user) {
+      throw new Error(data.error || "Login failed");
+    }
+    setUser(data.user);
+    storeUser(data.user);
+    storeToken(data.token || null);
+    storeRefreshToken(data.refreshToken || null);
+  }, []);
+
+  const register = useCallback(
+    async (name: string, email: string, password: string, storeSlug: string) => {
+      const res = await fetch(`${API_BASE}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password, storeSlug }),
+      });
+      const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+      if (!res.ok || !data.user) {
+        throw new Error(data.error || "Registration failed");
+      }
+      setUser(data.user);
+      storeUser(data.user);
+      storeToken(data.token || null);
+      storeRefreshToken(data.refreshToken || null);
+    },
+    [],
+  );
+
+  const adminLogin = useCallback(async (email: string, passphrase: string) => {
+    const res = await fetch(`${API_BASE}/admin/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, passphrase }),
+    });
+    const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    if (!res.ok || !data.user) {
+      throw new Error(data.error || "Admin login failed");
+    }
+    setUser(data.user);
+    storeUser(data.user);
+    storeToken(data.token || null);
+    storeRefreshToken(data.refreshToken || null);
+  }, []);
+
+  const logout = useCallback(() => {
+    setUser(null);
+    storeUser(null);
+    storeToken(null);
+    storeRefreshToken(null);
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ user, loading, login, register, adminLogin, logout }),
+    [user, loading, login, register, adminLogin, logout],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used within <AuthProvider>");
+  return ctx;
+}
+
+/**
+ * Helper: returns headers to authenticate API requests for the current user.
+ * Uses JWT Bearer token if available, falls back to legacy headers.
+ */
+export function getAuthHeaders(_user?: AuthUser | null): Record<string, string> {
+  const token = getToken();
+  if (token) {
+    return { Authorization: `Bearer ${token}` };
+  }
+  return {};
+}

@@ -1,0 +1,501 @@
+import { Hono } from "hono";
+import { getUserContext, requireRole } from "./auth";
+import { requireDatabase } from "./db";
+import { checkRateLimit, isValidEmail } from "./security";
+
+type Env = {
+  PLATFORM_FEE_PERCENT: string;
+  DEFAULT_CURRENCY: string;
+  OZOW_CALLBACK_SECRET?: string;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+/** Allowed order statuses */
+const VALID_ORDER_STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shipped", "delivered", "cancelled", "refunded"] as const;
+const VALID_FULFILLMENT_STATUSES = ["awaiting_payment", "processing", "submitted", "printing", "shipped", "delivered", "cancelled"] as const;
+
+export const ordersRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+ordersRouter.post("/checkout", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  // Rate limit: 20 checkout attempts per IP per minute
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!checkRateLimit(`checkout:${ip}`, 20)) {
+    return context.json({ error: "Too many requests. Please try again later." }, 429);
+  }
+
+  const payload = (await context.req.json()) as {
+    productId: string;
+    quantity?: number;
+    buyerEmail: string;
+    couponCode?: string;
+    referralCode?: string;
+  };
+
+  // Validate buyer email
+  if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
+    return context.json({ error: "A valid email address is required." }, 400);
+  }
+
+  const quantity = payload.quantity && payload.quantity > 0 ? payload.quantity : 1;
+  const productResult = await database
+    .prepare(
+      `
+      SELECT id, seller_id, name, base_price, markup
+      FROM products
+      WHERE id = ?1
+      `
+    )
+    .bind(payload.productId)
+    .first<Record<string, unknown>>();
+
+  if (!productResult) {
+    return context.json({ error: "Product not found." }, 404);
+  }
+
+  const productName = String(productResult.name);
+  const sellerId = String(productResult.seller_id);
+  const unitPrice = Number(productResult.base_price) + Number(productResult.markup);
+  const grossSubtotal = unitPrice * quantity;
+  let discountAmount = 0;
+
+  if (payload.couponCode) {
+    const coupon = await database
+      .prepare(
+        `
+        SELECT id, discount_type, discount_value, active, max_uses, uses_count
+        FROM seller_coupons
+        WHERE seller_id = ?1 AND code = ?2
+        `
+      )
+      .bind(sellerId, payload.couponCode.toUpperCase())
+      .first<Record<string, unknown>>();
+
+    if (coupon && Number(coupon.active) === 1) {
+      const maxUses = coupon.max_uses ? Number(coupon.max_uses) : null;
+      const used = Number(coupon.uses_count || 0);
+      if (!maxUses || used < maxUses) {
+        if (String(coupon.discount_type) === "percent") {
+          discountAmount = grossSubtotal * (Number(coupon.discount_value) / 100);
+        } else {
+          discountAmount = Number(coupon.discount_value);
+        }
+
+        // Atomic increment with max_uses guard to prevent race condition
+        const updated = await database
+          .prepare(
+            `
+            UPDATE seller_coupons
+            SET uses_count = uses_count + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?1 AND (max_uses IS NULL OR uses_count < max_uses)
+            `
+          )
+          .bind(String(coupon.id))
+          .run();
+
+        // If no rows updated, coupon was used up between read and write
+        if (!updated.meta?.changes) {
+          discountAmount = 0;
+        }
+      }
+    }
+  }
+
+  const subtotal = Math.max(grossSubtotal - discountAmount, 0);
+  const feePercent = Number(context.env.PLATFORM_FEE_PERCENT || "15");
+  const platformFee = subtotal * (feePercent / 100);
+  const sellerAmount = subtotal - platformFee;
+
+  const orderId = crypto.randomUUID();
+  const paymentId = crypto.randomUUID();
+  const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const providerReference = `OZOW-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+
+  // P7: Batch all checkout DB writes into a single round-trip
+  const batchStatements = [
+    database
+      .prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`)
+      .bind(sellerId, `${sellerId}@zomieks.local`),
+    database
+      .prepare(`INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`)
+      .bind(sellerId),
+    database
+      .prepare(
+        `INSERT INTO orders (
+          id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal,
+          platform_fee, seller_amount, currency, status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending_payment', 'awaiting_payment')`
+      )
+      .bind(
+        orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
+        quantity, unitPrice, subtotal, platformFee, sellerAmount,
+        context.env.DEFAULT_CURRENCY || "ZAR"
+      ),
+    database
+      .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)
+      .bind(paymentId, orderId, providerReference, subtotal),
+  ];
+
+  // Conditional: look up referral code and add event insert to batch
+  if (payload.referralCode) {
+    const referralCode = payload.referralCode.toUpperCase();
+    const referral = await database
+      .prepare(`SELECT id FROM referral_codes WHERE code = ?1 AND active = 1`)
+      .bind(referralCode)
+      .first<Record<string, unknown>>();
+
+    if (referral) {
+      batchStatements.push(
+        database
+          .prepare(`INSERT INTO referral_events (id, referral_code_id, order_id, event_type, metadata_json) VALUES (?1, ?2, ?3, 'checkout_started', ?4)`)
+          .bind(crypto.randomUUID(), String(referral.id), orderId, JSON.stringify({ referralCode }))
+      );
+    }
+  }
+
+  await database.batch(batchStatements);
+
+  return context.json({
+    orderId,
+    orderRef,
+    providerReference,
+    checkout: {
+      provider: "ozow",
+      redirectUrl: `/checkout/simulated?orderRef=${encodeURIComponent(orderRef)}`,
+      amount: subtotal,
+      discountAmount,
+      currency: context.env.DEFAULT_CURRENCY || "ZAR",
+      productName
+    }
+  });
+});
+
+ordersRouter.post("/payments/ozow/webhook", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const payload = (await context.req.json()) as {
+    providerReference: string;
+    status: "paid" | "failed";
+    signature?: string;
+  };
+
+  // S8: Validate webhook signature
+  const callbackSecret = context.env.OZOW_CALLBACK_SECRET;
+  if (callbackSecret && callbackSecret !== "replace-me") {
+    const expectedSig = `${payload.providerReference}|${payload.status}|${callbackSecret}`;
+    // Simple HMAC check: signature should be SHA256(providerReference|status|secret)
+    const encoder = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw", encoder.encode(callbackSecret),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+    );
+    const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(`${payload.providerReference}|${payload.status}`));
+    const expectedHex = [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (!payload.signature || payload.signature !== expectedHex) {
+      return context.json({ error: "Invalid webhook signature." }, 403);
+    }
+  }
+
+  const payment = await database
+    .prepare(
+      `
+      SELECT id, order_id, status
+      FROM payments
+      WHERE provider_reference = ?1
+      `
+    )
+    .bind(payload.providerReference)
+    .first<Record<string, unknown>>();
+
+  if (!payment) {
+    return context.json({ error: "Payment not found." }, 404);
+  }
+
+  const paymentId = String(payment.id);
+  const orderId = String(payment.order_id);
+  const paymentStatus = payload.status === "paid" ? "paid" : "failed";
+
+  await database
+    .prepare(
+      `
+      UPDATE payments
+      SET status = ?1,
+          payload_json = ?2,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?3
+      `
+    )
+    .bind(paymentStatus, JSON.stringify(payload), paymentId)
+    .run();
+
+  if (paymentStatus === "failed") {
+    await database
+      .prepare(
+        `
+        UPDATE orders
+        SET status = 'payment_failed',
+            fulfillment_status = 'awaiting_payment',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?1
+        `
+      )
+      .bind(orderId)
+      .run();
+
+    return context.json({ ok: true, status: "payment_failed" });
+  }
+
+  const order = await database
+    .prepare(
+      `
+      SELECT seller_id, seller_amount
+      FROM orders
+      WHERE id = ?1
+      `
+    )
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!order) {
+    return context.json({ error: "Order not found for payment." }, 404);
+  }
+
+  await database
+    .prepare(
+      `
+      UPDATE orders
+      SET status = 'paid',
+          fulfillment_status = 'processing',
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?1
+      `
+    )
+    .bind(orderId)
+    .run();
+
+  await database
+    .prepare(
+      `
+      UPDATE seller_balances
+      SET pending_amount = pending_amount + ?1,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE seller_id = ?2
+      `
+    )
+    .bind(Number(order.seller_amount), String(order.seller_id))
+    .run();
+
+  const referralEvents = await database
+    .prepare(
+      `
+      SELECT referral_code_id
+      FROM referral_events
+      WHERE order_id = ?1 AND event_type = 'checkout_started'
+      `
+    )
+    .bind(orderId)
+    .all();
+
+  // P6: Batch referral updates instead of N+1 loop
+  const referralStatements: D1PreparedStatement[] = [];
+  for (const event of referralEvents.results || []) {
+    const referralCodeId = String((event as Record<string, unknown>).referral_code_id);
+    referralStatements.push(
+      database
+        .prepare(
+          `INSERT INTO referral_events (id, referral_code_id, order_id, event_type, metadata_json)
+           VALUES (?1, ?2, ?3, 'conversion_paid', ?4)`
+        )
+        .bind(crypto.randomUUID(), referralCodeId, orderId, JSON.stringify(payload)),
+      database
+        .prepare(
+          `UPDATE referral_codes
+           SET conversions_count = conversions_count + 1, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?1`
+        )
+        .bind(referralCodeId),
+    );
+  }
+  if (referralStatements.length > 0) {
+    await database.batch(referralStatements);
+  }
+
+  await database
+    .prepare(
+      `
+      INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json)
+      VALUES (?1, ?2, 'local-fulfillment', ?3, 'submitted', ?4)
+      `
+    )
+    .bind(crypto.randomUUID(), orderId, payload.providerReference, JSON.stringify(payload))
+    .run();
+
+  return context.json({ ok: true, status: "paid" });
+});
+
+ordersRouter.get("/orders/track/:reference", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json(
+      {
+        reference: context.req.param("reference"),
+        status: "Processing",
+        etaBusinessDays: "3-5",
+        note: "Tracking is managed by platform support only."
+      },
+      200
+    );
+  }
+
+  const reference = context.req.param("reference");
+  const order = await database
+    .prepare(
+      `
+      SELECT order_ref, status, fulfillment_status, updated_at
+      FROM orders
+      WHERE order_ref = ?1
+      `
+    )
+    .bind(reference)
+    .first<Record<string, unknown>>();
+
+  if (!order) {
+    return context.json({ error: "Order not found." }, 404);
+  }
+
+  const timeline = await database
+    .prepare(
+      `
+      SELECT event_type, created_at
+      FROM fulfillment_events
+      WHERE order_id = (SELECT id FROM orders WHERE order_ref = ?1)
+      ORDER BY created_at ASC
+      `
+    )
+    .bind(reference)
+    .all();
+
+  return context.json({
+    reference: String(order.order_ref),
+    status: String(order.status),
+    fulfillmentStatus: String(order.fulfillment_status),
+    etaBusinessDays: "3-5",
+    updatedAt: String(order.updated_at),
+    timeline: timeline.results || [],
+    note: "Customer details are hidden from sellers by platform policy."
+  });
+});
+
+ordersRouter.get("/seller/orders", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const result = await database
+    .prepare(
+      `
+      SELECT order_ref, product_id, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
+      FROM orders
+      WHERE seller_id = ?1
+      ORDER BY created_at DESC
+      `
+    )
+    .bind(user.id)
+    .all();
+
+  return context.json({ orders: result.results || [] });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: All platform orders                                        */
+/* ------------------------------------------------------------------ */
+ordersRouter.get("/admin/orders", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  // P11: Cursor-based pagination
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+
+  let query = `SELECT o.id, o.order_ref, o.buyer_email, o.buyer_name,
+              o.product_id, p.name AS product_name, p.design_image_url,
+              o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
+              o.status, o.fulfillment_status, o.created_at,
+              s.name AS seller_name, s.store_slug
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       LEFT JOIN sellers s ON s.id = o.seller_id`;
+
+  const binds: unknown[] = [];
+  if (cursor) {
+    query += ` WHERE o.created_at < ?1`;
+    binds.push(cursor);
+  }
+  query += ` ORDER BY o.created_at DESC LIMIT ?${binds.length + 1}`;
+  binds.push(limit + 1); // fetch one extra to determine if there's a next page
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((items[items.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ orders: items, nextCursor });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Update order status                                        */
+/* ------------------------------------------------------------------ */
+ordersRouter.put("/admin/orders/:orderId/status", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const { orderId } = context.req.param();
+  const body = await context.req.json<{ status: string; fulfillmentStatus?: string }>();
+
+  // Validate status values
+  if (body.status && !(VALID_ORDER_STATUSES as readonly string[]).includes(body.status)) {
+    return context.json({ error: `Invalid status. Allowed: ${VALID_ORDER_STATUSES.join(", ")}` }, 400);
+  }
+  if (body.fulfillmentStatus && !(VALID_FULFILLMENT_STATUSES as readonly string[]).includes(body.fulfillmentStatus)) {
+    return context.json({ error: `Invalid fulfillment status. Allowed: ${VALID_FULFILLMENT_STATUSES.join(", ")}` }, 400);
+  }
+
+  await database
+    .prepare(
+      `UPDATE orders
+       SET status = COALESCE(?2, status),
+           fulfillment_status = COALESCE(?3, fulfillment_status),
+           updated_at = datetime('now')
+       WHERE id = ?1`
+    )
+    .bind(orderId, body.status || null, body.fulfillmentStatus || null)
+    .run();
+
+  return context.json({ ok: true });
+});

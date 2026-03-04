@@ -1,0 +1,203 @@
+import { type FormEvent, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
+import { useAuth } from "../context/AuthContext";
+
+function getErrorFlair(msg: string): { icon: string; title: string; detail: string; color: string; bg: string; border: string } {
+  const m = msg.toLowerCase();
+  if (m.includes("invalid email or password") || m.includes("invalid password"))
+    return { icon: "🔐", title: "Incorrect credentials", detail: "Double-check your email and password and try again.", color: "#b91c1c", bg: "rgba(239,68,68,0.07)", border: "#ef4444" };
+  if (m.includes("too many login") || m.includes("too many requests"))
+    return { icon: "⏱️", title: "Slow down!", detail: "Too many attempts. Take a breath and try again in a moment.", color: "#92400e", bg: "rgba(245,158,11,0.08)", border: "#f59e0b" };
+  if (m.includes("email is required") || m.includes("email"))
+    return { icon: "📧", title: "Email needed", detail: msg, color: "#1e40af", bg: "rgba(59,130,246,0.07)", border: "#3b82f6" };
+  if (m.includes("password"))
+    return { icon: "🔑", title: "Password issue", detail: msg, color: "#b91c1c", bg: "rgba(239,68,68,0.07)", border: "#ef4444" };
+  if (m.includes("database") || m.includes("server") || m.includes("misconfiguration"))
+    return { icon: "⚙️", title: "Server hiccup", detail: "Something went wrong on our end. Please try again in a moment.", color: "#6b21a8", bg: "rgba(124,58,237,0.07)", border: "#7c3aed" };
+  if (m.includes("account no longer") || m.includes("stale"))
+    return { icon: "👻", title: "Session expired", detail: "Looks like your account needs a fresh login. Please sign in again.", color: "#b91c1c", bg: "rgba(239,68,68,0.07)", border: "#ef4444" };
+  return { icon: "⚠️", title: "Oops!", detail: msg, color: "#b91c1c", bg: "rgba(239,68,68,0.07)", border: "#ef4444" };
+}
+
+export function LoginPage() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!email.trim()) {
+      setError("Email is required");
+      return;
+    }
+    setLoading(true);
+    try {
+      await login(email.trim(), password);
+      navigate("/dashboard");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Login failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: "100%",
+    padding: "0.85rem 1rem",
+    fontSize: "0.95rem",
+    border: "1.5px solid rgba(0,0,0,0.1)",
+    borderRadius: 12,
+    outline: "none",
+    background: "rgba(255,255,255,0.8)",
+    color: "#0f172a",
+    transition: "border-color 0.2s, box-shadow 0.2s",
+    fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+    boxSizing: "border-box",
+  };
+
+  const labelStyle: React.CSSProperties = {
+    display: "block",
+    fontSize: "0.85rem",
+    fontWeight: 600,
+    color: "#334155",
+    marginBottom: "0.4rem",
+  };
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+      background: "radial-gradient(ellipse 80% 60% at 50% -20%, rgba(124,58,237,0.12) 0%, transparent 70%), #f8fafc",
+      padding: "2rem 1rem",
+      position: "relative",
+      overflow: "hidden",
+    }}>
+      {/* Background orbs */}
+      <div style={{ position: "absolute", top: "10%", left: "5%", width: 350, height: 350, borderRadius: "50%", background: "radial-gradient(circle, rgba(124,58,237,0.08), transparent 70%)", filter: "blur(50px)", pointerEvents: "none" }} />
+      <div style={{ position: "absolute", bottom: "10%", right: "5%", width: 400, height: 400, borderRadius: "50%", background: "radial-gradient(circle, rgba(236,72,153,0.06), transparent 70%)", filter: "blur(60px)", pointerEvents: "none" }} />
+
+      <motion.div
+        initial={{ opacity: 0, y: 30 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+        style={{
+          width: "100%",
+          maxWidth: 440,
+          background: "rgba(255,255,255,0.75)",
+          backdropFilter: "blur(20px) saturate(180%)",
+          borderRadius: 28,
+          border: "1px solid rgba(255,255,255,0.6)",
+          boxShadow: "0 25px 60px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04)",
+          padding: "3rem 2.5rem",
+          position: "relative",
+          zIndex: 10,
+        }}
+      >
+        {/* Logo */}
+        <Link to="/" style={{ textDecoration: "none", display: "flex", alignItems: "center", gap: "0.5rem", justifyContent: "center", marginBottom: "0.75rem" }}>
+          <div style={{ width: 36, height: 36, borderRadius: 10, background: "linear-gradient(135deg,#7c3aed,#c084fc)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 18 }}>Z</div>
+          <span style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em" }}>Zomieks</span>
+        </Link>
+
+        <p style={{ textAlign: "center", color: "#64748b", fontSize: "1rem", marginBottom: "2rem" }}>Welcome back</p>
+
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+          {error && (() => {
+            const f = getErrorFlair(error);
+            return (
+              <motion.div
+                key={error}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0, transition: { type: "spring", stiffness: 500, damping: 30 } }}
+                style={{
+                  background: f.bg,
+                  borderLeft: `3px solid ${f.border}`,
+                  borderRadius: "0 12px 12px 0",
+                  border: `1px solid ${f.border}30`,
+                  borderLeftColor: f.border,
+                  borderLeftWidth: 3,
+                  padding: "0.75rem 1rem",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "0.6rem",
+                }}
+              >
+                <span style={{ fontSize: "1.1rem", lineHeight: 1.3, flexShrink: 0 }}>{f.icon}</span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "0.85rem", color: f.color, marginBottom: "0.15rem" }}>{f.title}</div>
+                  <div style={{ fontSize: "0.8rem", color: f.color, opacity: 0.85, lineHeight: 1.4 }}>{f.detail}</div>
+                </div>
+              </motion.div>
+            );
+          })()}
+
+          <div>
+            <label htmlFor="email" style={labelStyle}>Email Address</label>
+            <input
+              id="email"
+              type="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoFocus
+              style={inputStyle}
+              onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+              onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="password" style={labelStyle}>Password</label>
+            <input
+              id="password"
+              type="password"
+              placeholder="Enter password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={inputStyle}
+              onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+              onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+            />
+          </div>
+
+          <motion.button
+            type="submit"
+            disabled={loading}
+            whileHover={{ scale: loading ? 1 : 1.02 }}
+            whileTap={{ scale: loading ? 1 : 0.98 }}
+            style={{
+              width: "100%",
+              padding: "0.9rem",
+              background: loading ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
+              color: "#fff",
+              border: "none",
+              borderRadius: 12,
+              fontWeight: 700,
+              fontSize: "1rem",
+              cursor: loading ? "not-allowed" : "pointer",
+              boxShadow: "0 8px 25px rgba(124,58,237,0.3)",
+              transition: "background 0.2s",
+              fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+              marginTop: "0.25rem",
+            }}
+          >
+            {loading ? "Signing in…" : "Sign In"}
+          </motion.button>
+
+          <p style={{ textAlign: "center", color: "#64748b", fontSize: "0.9rem", margin: 0 }}>
+            Don't have an account?{" "}
+            <Link to="/register" style={{ color: "#7c3aed", fontWeight: 600, textDecoration: "none" }}>Create one</Link>
+          </p>
+        </form>
+      </motion.div>
+    </div>
+  );
+}

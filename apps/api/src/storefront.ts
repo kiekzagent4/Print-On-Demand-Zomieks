@@ -1,0 +1,584 @@
+import { Hono } from "hono";
+import { getUserContext, requireRole } from "./auth";
+import { requireDatabase } from "./db";
+
+type Env = {
+  DB?: D1Database;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+const defaultSettings = {
+  menu: { title: "Zomieks Store", links: ["Home", "Products", "Track Order"] },
+  banner: { heading: "Create. Sell. Scale.", imageUrl: null as string | null },
+  products: { layout: "grid", showReviews: true },
+  footer: { trackOrderEnabled: true, socialLinks: ["instagram", "tiktok"], layoutBgColor: "#111827", layoutTextColor: "#ffffff" }
+};
+
+const defaultTemplates = [
+  {
+    id: "default-classic",
+    name: "Classic",
+    settings: defaultSettings
+  },
+  {
+    id: "default-bold",
+    name: "Bold Launch",
+    settings: {
+      menu: { title: "Launch Store", links: ["Home", "Collections", "Track Order"] },
+      banner: { heading: "Drop New Designs Weekly", imageUrl: null as string | null },
+      products: { layout: "grid", showReviews: true },
+      footer: { trackOrderEnabled: true, socialLinks: ["instagram", "facebook"] }
+    }
+  }
+];
+
+export const storefrontRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+storefrontRouter.get("/seller/storefront", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const row = await database
+    .prepare(
+      `
+      SELECT menu_json, banner_json, products_json, footer_json
+      FROM storefront_settings
+      WHERE seller_id = ?1
+      `
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!row) {
+    return context.json(defaultSettings);
+  }
+
+  return context.json({
+    menu: JSON.parse(String(row.menu_json)),
+    banner: JSON.parse(String(row.banner_json)),
+    products: JSON.parse(String(row.products_json)),
+    footer: JSON.parse(String(row.footer_json))
+  });
+});
+
+storefrontRouter.get("/seller/storefront/templates", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const result = await database
+    .prepare(
+      `
+      SELECT id, name, menu_json, banner_json, products_json, footer_json, updated_at
+      FROM storefront_templates
+      WHERE seller_id = ?1
+      ORDER BY updated_at DESC
+      `
+    )
+    .bind(user.id)
+    .all();
+
+  const templates = (result.results || []).map((row) => {
+    const value = row as Record<string, unknown>;
+    return {
+      id: String(value.id),
+      name: String(value.name),
+      settings: {
+        menu: JSON.parse(String(value.menu_json)),
+        banner: JSON.parse(String(value.banner_json)),
+        products: JSON.parse(String(value.products_json)),
+        footer: JSON.parse(String(value.footer_json))
+      },
+      updatedAt: String(value.updated_at)
+    };
+  });
+
+  return context.json({ defaults: defaultTemplates, templates });
+});
+
+storefrontRouter.post("/seller/storefront/templates", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    name?: string;
+    settings?: typeof defaultSettings;
+  };
+
+  const name = (payload.name || "My Template").trim().slice(0, 60);
+  const templateId = crypto.randomUUID();
+  const settings = payload.settings || defaultSettings;
+
+  await database
+    .prepare(
+      `
+      INSERT OR IGNORE INTO sellers (id, email, role)
+      VALUES (?1, ?2, 'seller')
+      `
+    )
+    .bind(user.id, `${user.id}@zomieks.local`)
+    .run();
+
+  await database
+    .prepare(
+      `
+      INSERT INTO storefront_templates (
+        id,
+        seller_id,
+        name,
+        menu_json,
+        banner_json,
+        products_json,
+        footer_json,
+        updated_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CURRENT_TIMESTAMP)
+      `
+    )
+    .bind(
+      templateId,
+      user.id,
+      name || "My Template",
+      JSON.stringify(settings.menu),
+      JSON.stringify(settings.banner),
+      JSON.stringify(settings.products),
+      JSON.stringify(settings.footer)
+    )
+    .run();
+
+  return context.json({ id: templateId }, 201);
+});
+
+storefrontRouter.post("/seller/storefront/templates/:id/apply", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const templateId = context.req.param("id");
+  const template = await database
+    .prepare(
+      `
+      SELECT menu_json, banner_json, products_json, footer_json
+      FROM storefront_templates
+      WHERE id = ?1 AND seller_id = ?2
+      `
+    )
+    .bind(templateId, user.id)
+    .first<Record<string, unknown>>();
+
+  if (!template) {
+    return context.json({ error: "Template not found." }, 404);
+  }
+
+  await database
+    .prepare(
+      `
+      INSERT OR REPLACE INTO storefront_settings (
+        seller_id,
+        menu_json,
+        banner_json,
+        products_json,
+        footer_json,
+        updated_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)
+      `
+    )
+    .bind(
+      user.id,
+      String(template.menu_json),
+      String(template.banner_json),
+      String(template.products_json),
+      String(template.footer_json)
+    )
+    .run();
+
+  return context.json({ ok: true });
+});
+
+storefrontRouter.put("/seller/storefront", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+
+  // Verify seller still exists in DB (may have been deleted by DB reset)
+  const exists = await database
+    .prepare("SELECT id FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first();
+  if (!exists) {
+    return context.json({ error: "Seller account not found. Please log out and register again." }, 404);
+  }
+
+  const payload = (await context.req.json()) as typeof defaultSettings;
+
+  await database
+    .prepare(
+      `
+      INSERT OR REPLACE INTO storefront_settings (
+        seller_id,
+        menu_json,
+        banner_json,
+        products_json,
+        footer_json,
+        updated_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, CURRENT_TIMESTAMP)
+      `
+    )
+    .bind(
+      user.id,
+      JSON.stringify(payload.menu),
+      JSON.stringify(payload.banner),
+      JSON.stringify(payload.products),
+      JSON.stringify(payload.footer)
+    )
+    .run();
+
+  return context.json({ ok: true });
+});
+
+storefrontRouter.get("/stores/:sellerId", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const sellerId = context.req.param("sellerId");
+
+  // Try slug first, then fallback to sellerId
+  let resolvedSellerId = sellerId;
+  const bySlug = await database
+    .prepare("SELECT id FROM sellers WHERE store_slug = ?1")
+    .bind(sellerId)
+    .first<Record<string, unknown>>();
+  if (bySlug) {
+    resolvedSellerId = String(bySlug.id);
+  }
+
+  // P4: Parallelize the 3 independent queries instead of sequential
+  const [sellerInfo, settings, productsResult] = await Promise.all([
+    database
+      .prepare(`SELECT name, store_slug, logo_url, primary_color, secondary_color, font_family, template_id,
+                gradient_enabled, background_pattern, hero_subtitle, hero_cta_text, products_title,
+                favicon_url, seo_description, og_image_url,
+                menu_style, footer_style, footer_tagline, card_style, card_shadow, banner_overlay
+                FROM sellers WHERE id = ?1`)
+      .bind(resolvedSellerId)
+      .first<Record<string, unknown>>(),
+    database
+      .prepare(
+        `SELECT menu_json, banner_json, products_json, footer_json, updated_at
+         FROM storefront_settings
+         WHERE seller_id = ?1`
+      )
+      .bind(resolvedSellerId)
+      .first<Record<string, unknown>>(),
+    database
+      .prepare(
+        `SELECT id, name, base_price, markup, design_image_url
+         FROM products
+         WHERE seller_id = ?1 AND status = 'published'
+         ORDER BY updated_at DESC`
+      )
+      .bind(resolvedSellerId)
+      .all(),
+  ]);
+
+  const products = (productsResult.results || []).map((row) => {
+    const value = row as Record<string, unknown>;
+    const basePrice = Number(value.base_price);
+    const markup = Number(value.markup);
+    return {
+      id: String(value.id),
+      name: String(value.name),
+      basePrice,
+      markup,
+      salePrice: basePrice + markup,
+      designImageUrl: value.design_image_url ? String(value.design_image_url) : null
+    };
+  });
+
+  if (!settings && products.length === 0 && !sellerInfo) {
+    return context.json({ error: "Storefront not found." }, 404);
+  }
+
+  // P14: Cache storefront data at the edge for 60s, serve stale for 5min
+  const response = context.json({
+    sellerId: resolvedSellerId,
+    storeName: sellerInfo ? String(sellerInfo.name || "Store") : "Store",
+    storeSlug: sellerInfo?.store_slug ? String(sellerInfo.store_slug) : null,
+    theme: sellerInfo ? {
+      logoUrl: sellerInfo.logo_url ? String(sellerInfo.logo_url) : null,
+      primaryColor: String(sellerInfo.primary_color || "#4f46e5"),
+      secondaryColor: String(sellerInfo.secondary_color || "#7c3aed"),
+      fontFamily: String(sellerInfo.font_family || "Inter"),
+      templateId: String(sellerInfo.template_id || "starter"),
+      gradientEnabled: sellerInfo.gradient_enabled !== 0 && sellerInfo.gradient_enabled !== "0",
+      backgroundPattern: String(sellerInfo.background_pattern || ""),
+      heroSubtitle: String(sellerInfo.hero_subtitle || ""),
+      heroCtaText: String(sellerInfo.hero_cta_text || "Shop Now"),
+      productsTitle: String(sellerInfo.products_title || "Products"),
+      faviconUrl: sellerInfo.favicon_url ? String(sellerInfo.favicon_url) : null,
+      seoDescription: String(sellerInfo.seo_description || ""),
+      ogImageUrl: sellerInfo.og_image_url ? String(sellerInfo.og_image_url) : null,
+      menuStyle: String(sellerInfo.menu_style || "default"),
+      footerStyle: String(sellerInfo.footer_style || "classic"),
+      footerTagline: String(sellerInfo.footer_tagline || ""),
+      cardStyle: String(sellerInfo.card_style || "rounded"),
+      cardShadow: String(sellerInfo.card_shadow || "medium"),
+      bannerOverlay: Number(sellerInfo.banner_overlay || 0),
+    } : null,
+    settings: settings
+      ? {
+          menu: JSON.parse(String(settings.menu_json)),
+          banner: JSON.parse(String(settings.banner_json)),
+          products: JSON.parse(String(settings.products_json)),
+          footer: JSON.parse(String(settings.footer_json)),
+          updatedAt: String(settings.updated_at)
+        }
+      : defaultSettings,
+    products
+  });
+  response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+  return response;
+});
+
+/* ------------------------------------------------------------------ */
+/* Seller theme / website builder settings                             */
+/* ------------------------------------------------------------------ */
+// Public policies endpoint (no auth needed)
+storefrontRouter.get("/policies", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const row = await database
+    .prepare("SELECT privacy_policy, terms_conditions, refund_policy, updated_at FROM platform_policies WHERE id = 'default'")
+    .first<Record<string, unknown>>();
+
+  return context.json({
+    policies: row || { privacy_policy: "", terms_conditions: "", refund_policy: "" },
+  });
+});
+
+storefrontRouter.get("/seller/theme", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const seller = await database
+    .prepare(`SELECT name, store_slug, logo_url, primary_color, secondary_color, font_family, template_id,
+              gradient_enabled, background_pattern, hero_subtitle, hero_cta_text, products_title,
+              favicon_url, seo_description, og_image_url,
+              menu_style, footer_style, footer_tagline, card_style, card_shadow, banner_overlay
+              FROM sellers WHERE id = ?1`)
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!seller) {
+    return context.json({ error: "Seller not found." }, 404);
+  }
+
+  return context.json({
+    storeName: String(seller.name || ""),
+    storeSlug: seller.store_slug ? String(seller.store_slug) : null,
+    logoUrl: seller.logo_url ? String(seller.logo_url) : null,
+    primaryColor: String(seller.primary_color || "#4f46e5"),
+    secondaryColor: String(seller.secondary_color || "#7c3aed"),
+    fontFamily: String(seller.font_family || "Inter"),
+    templateId: String(seller.template_id || "starter"),
+    gradientEnabled: seller.gradient_enabled !== 0 && seller.gradient_enabled !== "0",
+    backgroundPattern: String(seller.background_pattern || ""),
+    heroSubtitle: String(seller.hero_subtitle || ""),
+    heroCtaText: String(seller.hero_cta_text || "Shop Now"),
+    productsTitle: String(seller.products_title || "Products"),
+    faviconUrl: seller.favicon_url ? String(seller.favicon_url) : null,
+    seoDescription: String(seller.seo_description || ""),
+    ogImageUrl: seller.og_image_url ? String(seller.og_image_url) : null,
+    menuStyle: String(seller.menu_style || "default"),
+    footerStyle: String(seller.footer_style || "classic"),
+    footerTagline: String(seller.footer_tagline || ""),
+    cardStyle: String(seller.card_style || "rounded"),
+    cardShadow: String(seller.card_shadow || "medium"),
+    bannerOverlay: Number(seller.banner_overlay || 0),
+  });
+});
+
+storefrontRouter.put("/seller/theme", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+
+  // Verify seller still exists in DB (may have been deleted by DB reset)
+  const exists = await database
+    .prepare("SELECT id FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first();
+  if (!exists) {
+    return context.json({ error: "Seller account not found. Please log out and register again." }, 404);
+  }
+
+  const payload = (await context.req.json()) as {
+    storeName?: string;
+    logoUrl?: string | null;
+    primaryColor?: string;
+    secondaryColor?: string;
+    fontFamily?: string;
+    templateId?: string;
+    gradientEnabled?: boolean;
+    backgroundPattern?: string;
+    heroSubtitle?: string;
+    heroCtaText?: string;
+    productsTitle?: string;
+    faviconUrl?: string | null;
+    seoDescription?: string;
+    ogImageUrl?: string | null;
+    menuStyle?: string;
+    footerStyle?: string;
+    footerTagline?: string;
+    cardStyle?: string;
+    cardShadow?: string;
+    bannerOverlay?: number;
+  };
+
+  // Input validation
+  const hexColorRegex = /^#[0-9a-fA-F]{6}$/;
+  if (payload.primaryColor && !hexColorRegex.test(payload.primaryColor)) {
+    return context.json({ error: "Invalid primary color format. Use #RRGGBB." }, 400);
+  }
+  if (payload.secondaryColor && !hexColorRegex.test(payload.secondaryColor)) {
+    return context.json({ error: "Invalid secondary color format. Use #RRGGBB." }, 400);
+  }
+  if (payload.storeName && payload.storeName.length > 100) {
+    return context.json({ error: "Store name must be 100 characters or less." }, 400);
+  }
+  if (payload.seoDescription && payload.seoDescription.length > 300) {
+    return context.json({ error: "SEO description must be 300 characters or less." }, 400);
+  }
+  if (payload.bannerOverlay !== undefined && (payload.bannerOverlay < 0 || payload.bannerOverlay > 1)) {
+    return context.json({ error: "Banner overlay must be between 0 and 1." }, 400);
+  }
+  const validMenuStyles = ["default", "centered", "minimal", "transparent"];
+  if (payload.menuStyle && !validMenuStyles.includes(payload.menuStyle)) {
+    return context.json({ error: "Invalid menu style." }, 400);
+  }
+  const validFooterStyles = ["classic", "centered", "minimal", "columns"];
+  if (payload.footerStyle && !validFooterStyles.includes(payload.footerStyle)) {
+    return context.json({ error: "Invalid footer style." }, 400);
+  }
+  const validCardStyles = ["rounded", "sharp", "pill", "minimal", "elevated"];
+  if (payload.cardStyle && !validCardStyles.includes(payload.cardStyle)) {
+    return context.json({ error: "Invalid card style." }, 400);
+  }
+  const validCardShadows = ["none", "small", "medium", "large"];
+  if (payload.cardShadow && !validCardShadows.includes(payload.cardShadow)) {
+    return context.json({ error: "Invalid card shadow." }, 400);
+  }
+
+  await database
+    .prepare(
+      `UPDATE sellers SET
+         name = COALESCE(?2, name),
+         logo_url = COALESCE(?3, logo_url),
+         primary_color = COALESCE(?4, primary_color),
+         secondary_color = COALESCE(?5, secondary_color),
+         font_family = COALESCE(?6, font_family),
+         template_id = COALESCE(?7, template_id),
+         gradient_enabled = COALESCE(?8, gradient_enabled),
+         background_pattern = COALESCE(?9, background_pattern),
+         hero_subtitle = COALESCE(?10, hero_subtitle),
+         hero_cta_text = COALESCE(?11, hero_cta_text),
+         products_title = COALESCE(?12, products_title),
+         favicon_url = COALESCE(?13, favicon_url),
+         seo_description = COALESCE(?14, seo_description),
+         og_image_url = COALESCE(?15, og_image_url),
+         menu_style = COALESCE(?16, menu_style),
+         footer_style = COALESCE(?17, footer_style),
+         footer_tagline = COALESCE(?18, footer_tagline),
+         card_style = COALESCE(?19, card_style),
+         card_shadow = COALESCE(?20, card_shadow),
+         banner_overlay = COALESCE(?21, banner_overlay)
+       WHERE id = ?1`
+    )
+    .bind(
+      user.id,
+      payload.storeName || null,
+      payload.logoUrl !== undefined ? payload.logoUrl : null,
+      payload.primaryColor || null,
+      payload.secondaryColor || null,
+      payload.fontFamily || null,
+      payload.templateId || null,
+      payload.gradientEnabled !== undefined ? (payload.gradientEnabled ? 1 : 0) : null,
+      payload.backgroundPattern !== undefined ? payload.backgroundPattern : null,
+      payload.heroSubtitle !== undefined ? payload.heroSubtitle : null,
+      payload.heroCtaText !== undefined ? payload.heroCtaText : null,
+      payload.productsTitle !== undefined ? payload.productsTitle : null,
+      payload.faviconUrl !== undefined ? payload.faviconUrl : null,
+      payload.seoDescription !== undefined ? payload.seoDescription : null,
+      payload.ogImageUrl !== undefined ? payload.ogImageUrl : null,
+      payload.menuStyle || null,
+      payload.footerStyle || null,
+      payload.footerTagline !== undefined ? payload.footerTagline : null,
+      payload.cardStyle || null,
+      payload.cardShadow || null,
+      payload.bannerOverlay !== undefined ? payload.bannerOverlay : null,
+    )
+    .run();
+
+  // Audit log
+  try {
+    await database
+      .prepare(`INSERT INTO storefront_audit_log (id, seller_id, action, details) VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3)`)
+      .bind(user.id, "theme_update", JSON.stringify({ templateId: payload.templateId, menuStyle: payload.menuStyle, footerStyle: payload.footerStyle }))
+      .run();
+  } catch { /* audit log is best-effort */ }
+
+  return context.json({ ok: true });
+});

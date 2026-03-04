@@ -1,0 +1,258 @@
+import { Hono } from "hono";
+import { getUserContext, requireRole } from "./auth";
+import { requireDatabase } from "./db";
+import { checkRateLimit } from "./security";
+
+type Env = {
+  DB?: D1Database;
+  ASSETS?: R2Bucket;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+export const assetsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+function sanitizeFileName(name: string) {
+  return name.replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 120) || "upload";
+}
+
+function bufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+assetsRouter.post("/seller/assets", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  // S17: Rate limit uploads — 10 per minute per user
+  const user = getUserContext(context);
+  if (!checkRateLimit(`asset-upload:${user.id}`, 10)) {
+    return context.json({ error: "Too many uploads. Please wait a moment." }, 429);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const bucket = context.env.ASSETS;
+
+  const formData = await context.req.formData();
+  const fileValue = formData.get("file");
+
+  if (!(fileValue instanceof File)) {
+    return context.json({ error: "Upload requires a file field named 'file'." }, 400);
+  }
+
+  const maxSize = 10 * 1024 * 1024;
+  if (fileValue.size > maxSize) {
+    return context.json({ error: "File exceeds 10MB limit." }, 400);
+  }
+
+  const contentType = fileValue.type || "application/octet-stream";
+  if (!contentType.startsWith("image/")) {
+    return context.json({ error: "Only image uploads are supported." }, 400);
+  }
+
+  // S15: Per-seller storage quota (50MB default)
+  const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
+  const storageUsed = await database
+    .prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM seller_assets WHERE seller_id = ?1`)
+    .bind(user.id)
+    .first<{ total: number }>();
+
+  if ((storageUsed?.total || 0) + fileValue.size > MAX_STORAGE_BYTES) {
+    return context.json({ error: `Storage quota exceeded. You have used ${Math.round((storageUsed?.total || 0) / 1024 / 1024)}MB of ${MAX_STORAGE_BYTES / 1024 / 1024}MB.` }, 400);
+  }
+
+  const assetId = crypto.randomUUID();
+  const safeName = sanitizeFileName(fileValue.name || "image");
+  const r2Key = `${user.id}/${assetId}-${safeName}`;
+  const fileBytes = await fileValue.arrayBuffer();
+
+  // Store in R2 if available; otherwise store base64 in DB (dev fallback)
+  let storedInR2 = false;
+  if (bucket) {
+    await bucket.put(r2Key, fileBytes, { httpMetadata: { contentType } });
+    storedInR2 = true;
+  }
+
+  await database
+    .prepare(
+      `
+      INSERT OR IGNORE INTO sellers (id, email, role)
+      VALUES (?1, ?2, 'seller')
+      `
+    )
+    .bind(user.id, `${user.id}@zomieks.local`)
+    .run();
+
+  // Convert to base64 for DB-only storage
+  const base64Data = storedInR2 ? null : bufferToBase64(fileBytes);
+
+  await database
+    .prepare(
+      `
+      INSERT INTO seller_assets (id, seller_id, r2_key, file_name, content_type, size_bytes, data_base64)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+      `
+    )
+    .bind(assetId, user.id, r2Key, safeName, contentType, fileValue.size, base64Data)
+    .run();
+
+  return context.json(
+    {
+      assetId,
+      assetUrl: `/assets/${assetId}`,
+      fileName: safeName,
+      contentType,
+      sizeBytes: fileValue.size
+    },
+    201
+  );
+});
+
+assetsRouter.get("/seller/assets", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const results = await database
+    .prepare(
+      `
+      SELECT id, file_name, content_type, size_bytes, created_at
+      FROM seller_assets
+      WHERE seller_id = ?1
+      ORDER BY created_at DESC
+      `
+    )
+    .bind(user.id)
+    .all();
+
+  const assets = (results.results || []).map((row) => {
+    const value = row as Record<string, unknown>;
+    return {
+      id: String(value.id),
+      fileName: String(value.file_name),
+      contentType: String(value.content_type),
+      sizeBytes: Number(value.size_bytes),
+      createdAt: String(value.created_at),
+      assetUrl: `/assets/${String(value.id)}`
+    };
+  });
+
+  return context.json({ assets });
+});
+
+assetsRouter.delete("/seller/assets/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const bucket = context.env.ASSETS;
+
+  const user = getUserContext(context);
+  const id = context.req.param("id");
+
+  const asset = await database
+    .prepare(
+      `
+      SELECT r2_key
+      FROM seller_assets
+      WHERE id = ?1 AND seller_id = ?2
+      `
+    )
+    .bind(id, user.id)
+    .first<Record<string, unknown>>();
+
+  if (!asset) {
+    return context.json({ error: "Asset not found." }, 404);
+  }
+
+  if (bucket) {
+    try { await bucket.delete(String(asset.r2_key)); } catch { /* R2 delete best-effort */ }
+  }
+
+  await database
+    .prepare(
+      `
+      DELETE FROM seller_assets
+      WHERE id = ?1 AND seller_id = ?2
+      `
+    )
+    .bind(id, user.id)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+assetsRouter.get("/assets/:id", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const bucket = context.env.ASSETS;
+
+  const id = context.req.param("id");
+  const asset = await database
+    .prepare(
+      `
+      SELECT r2_key, content_type, data_base64
+      FROM seller_assets
+      WHERE id = ?1
+      `
+    )
+    .bind(id)
+    .first<Record<string, unknown>>();
+
+  if (!asset) {
+    return context.json({ error: "Asset not found." }, 404);
+  }
+
+  // Try R2 first
+  if (bucket) {
+    const object = await bucket.get(String(asset.r2_key));
+    if (object?.body) {
+      return new Response(object.body, {
+        headers: {
+          "content-type": String(asset.content_type || "application/octet-stream"),
+          "cache-control": "public, max-age=31536000, immutable"
+        }
+      });
+    }
+  }
+
+  // Fallback: serve from base64 in DB (dev mode)
+  const base64 = asset.data_base64 ? String(asset.data_base64) : null;
+  if (base64) {
+    const binary = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    return new Response(binary, {
+      headers: {
+        "content-type": String(asset.content_type || "application/octet-stream"),
+        "cache-control": "public, max-age=31536000, immutable"
+      }
+    });
+  }
+
+  return context.json({ error: "Asset content not found." }, 404);
+});

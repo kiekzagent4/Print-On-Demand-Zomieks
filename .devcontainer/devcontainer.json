@@ -1,0 +1,24 @@
+{
+  "name": "ZomieksPOD",
+  "forwardPorts": [5173, 8787],
+  "portsAttributes": {
+    "5173": {
+      "label": "Frontend (Vite)",
+      "onAutoForward": "openBrowserOnce",
+      "protocol": "http"
+    },
+    "8787": {
+      "label": "Backend API (Wrangler)",
+      "onAutoForward": "notify",
+      "protocol": "http"
+    }
+  },
+  "postStartCommand": "cd /workspaces/ZomieksPOD/apps/api && npm install 2>/dev/null || true",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "cloudflare.cloudflare-workers-bindings-extension"
+      ]
+    }
+  }
+}

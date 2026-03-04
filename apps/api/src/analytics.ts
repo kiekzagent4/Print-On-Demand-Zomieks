@@ -1,0 +1,313 @@
+import { Hono } from "hono";
+import { getUserContext, requireRole } from "./auth";
+import { requireDatabase } from "./db";
+import { checkRateLimit } from "./security";
+
+export const analyticsRouter = new Hono();
+
+/* ------------------------------------------------------------------ */
+/*  SELLER: Dashboard Analytics Data                                  */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/seller/analytics", async (c) => {
+  const authError = requireRole(c, ["seller"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(c);
+
+  const period = c.req.query("period") || "30d";
+  const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
+  const timeMod = `-${days} days`;
+
+  // 1. KPI cards
+  const kpis = await db
+    .prepare(
+      `SELECT
+         (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)) AS totalRevenue,
+         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)) AS totalOrders,
+         (SELECT COUNT(*) FROM products WHERE seller_id = ?1) AS totalProducts,
+         (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)) AS totalViews
+      `
+    )
+    .bind(user.id, timeMod)
+    .first<Record<string, number>>();
+
+  const totalRevenue = Number(kpis?.totalRevenue || 0);
+  const totalOrders = Number(kpis?.totalOrders || 0);
+  const totalProducts = Number(kpis?.totalProducts || 0);
+  const totalViews = Number(kpis?.totalViews || 0);
+  
+  const averageOrderValue = totalOrders > 0 ? (totalRevenue / totalOrders) : 0;
+  const conversionRate = totalViews > 0 ? (totalOrders / totalViews) * 100 : 0;
+
+  // 2. Orders by Status
+  const statusCounts = await db
+    .prepare(
+      `SELECT status, COUNT(*) as count 
+       FROM orders 
+       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
+       GROUP BY status`
+    )
+    .bind(user.id, timeMod)
+    .all();
+
+  // 3. Revenue Over Time
+  const revTime = await db
+    .prepare(
+      `SELECT DATE(created_at) AS date, COALESCE(SUM(subtotal), 0) AS revenue, COUNT(*) AS orders
+       FROM orders
+       WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)
+       GROUP BY date ORDER BY date`
+    )
+    .bind(user.id, timeMod)
+    .all();
+
+  // 4. Top Products
+  const topProds = await db
+    .prepare(
+      `SELECT p.name, SUM(o.quantity) AS sales, SUM(o.subtotal) AS revenue
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       WHERE o.seller_id = ?1 AND o.status IN ('paid','completed','shipped','delivered') AND o.created_at >= DATE('now', ?2)
+       GROUP BY o.product_id
+       ORDER BY sales DESC
+       LIMIT 5`
+    )
+    .bind(user.id, timeMod)
+    .all();
+
+  return c.json({
+    totalRevenue,
+    totalOrders,
+    totalProducts,
+    averageOrderValue,
+    conversionRate,
+    topProducts: topProds.results || [],
+    revenueOverTime: revTime.results || [],
+    ordersByStatus: statusCounts.results || [],
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  SELLER: Daily stats for last N days (page views, orders, revenue) */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/seller/analytics/daily", async (c) => {
+  const authError = requireRole(c, ["seller"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(c);
+  const days = parseInt(c.req.query("days") || "30", 10);
+  const timeMod = `-${days} days`;
+
+  // Page views per day
+  const views = await db
+    .prepare(
+      `SELECT DATE(viewed_at) AS day, COUNT(*) AS views
+       FROM page_views
+       WHERE seller_id = ?1
+         AND viewed_at >= DATE('now', ?2)
+       GROUP BY day ORDER BY day`
+    )
+    .bind(user.id, timeMod)
+    .all();
+
+  // Orders per day
+  const orders = await db
+    .prepare(
+      `SELECT DATE(created_at) AS day,
+              COUNT(*) AS orders,
+              SUM(subtotal) AS revenue,
+              SUM(seller_amount) AS earnings
+       FROM orders
+       WHERE seller_id = ?1
+         AND created_at >= DATE('now', ?2)
+       GROUP BY day ORDER BY day`
+    )
+    .bind(user.id, timeMod)
+    .all();
+
+  // Checkout events (for conversion funnel)
+  const checkouts = await db
+    .prepare(
+      `SELECT DATE(created_at) AS day,
+              event_type,
+              COUNT(*) AS cnt
+       FROM checkout_events
+       WHERE seller_id = ?1
+         AND created_at >= DATE('now', ?2)
+       GROUP BY day, event_type ORDER BY day`
+    )
+    .bind(user.id, timeMod)
+    .all();
+
+  return c.json({
+    views: views.results || [],
+    orders: orders.results || [],
+    checkouts: checkouts.results || [],
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  SELLER: Summary KPIs                                              */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/seller/analytics/summary", async (c) => {
+  const authError = requireRole(c, ["seller"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(c);
+
+  const kpis = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', '-30 days')) AS views_30d,
+         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', '-30 days')) AS orders_30d,
+         (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS revenue_30d,
+         (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS earnings_30d,
+         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1) AS total_orders,
+         (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed')) AS total_earnings,
+         (SELECT COUNT(*) FROM products WHERE seller_id = ?1) AS product_count`
+    )
+    .bind(user.id)
+    .all();
+
+  return c.json({ summary: (kpis.results || [])[0] || {} });
+});
+
+/* ------------------------------------------------------------------ */
+/*  PUBLIC: Record a page view (called by public storefront)          */
+/* ------------------------------------------------------------------ */
+analyticsRouter.post("/analytics/pageview", async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  // Rate limit: 60 pageview records per IP per minute
+  const ip = c.req.header("cf-connecting-ip") || "unknown";
+  if (!checkRateLimit(`pageview:${ip}`, 60)) {
+    return c.json({ error: "Too many requests." }, 429);
+  }
+
+  const body = await c.req.json<{ sellerId: string; path?: string }>();
+  if (!body.sellerId) return c.json({ error: "sellerId required" }, 400);
+
+  await db
+    .prepare(
+      `INSERT INTO page_views (id, seller_id, path, viewed_at)
+       VALUES (lower(hex(randomblob(16))), ?1, ?2, datetime('now'))`
+    )
+    .bind(body.sellerId, body.path || "/")
+    .run();
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  PUBLIC: Record a checkout event                                   */
+/* ------------------------------------------------------------------ */
+analyticsRouter.post("/analytics/checkout-event", async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  // Rate limit: 30 checkout events per IP per minute
+  const ip = c.req.header("cf-connecting-ip") || "unknown";
+  if (!checkRateLimit(`checkout-event:${ip}`, 30)) {
+    return c.json({ error: "Too many requests." }, 429);
+  }
+
+  const body = await c.req.json<{
+    sellerId: string;
+    orderId?: string;
+    eventType: string;
+  }>();
+  if (!body.sellerId || !body.eventType) {
+    return c.json({ error: "sellerId and eventType required" }, 400);
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO checkout_events (id, seller_id, order_id, event_type, created_at)
+       VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, datetime('now'))`
+    )
+    .bind(body.sellerId, body.orderId || null, body.eventType)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Platform-wide KPIs                                         */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/admin/analytics/summary", async (c) => {
+  const authError = requireRole(c, ["admin"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  const kpis = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM sellers) AS total_sellers,
+         (SELECT COUNT(*) FROM orders) AS total_orders,
+         (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE status IN ('paid','completed')) AS total_revenue,
+         (SELECT COALESCE(SUM(platform_fee), 0) FROM orders WHERE status IN ('paid','completed')) AS total_platform_fees,
+         (SELECT COUNT(*) FROM orders WHERE created_at >= DATE('now', '-30 days')) AS orders_30d,
+         (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS revenue_30d,
+         (SELECT COUNT(*) FROM page_views WHERE viewed_at >= DATE('now', '-30 days')) AS views_30d,
+         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-30 days')) AS new_sellers_30d`
+    )
+    .all();
+
+  return c.json({ summary: (kpis.results || [])[0] || {} });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Daily platform stats for last N days                       */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/admin/analytics/daily", async (c) => {
+  const authError = requireRole(c, ["admin"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+  const days = parseInt(c.req.query("days") || "30", 10);
+  const timeMod = `-${days} days`;
+
+  const views = await db
+    .prepare(
+      `SELECT DATE(viewed_at) AS day, COUNT(*) AS views
+       FROM page_views
+       WHERE viewed_at >= DATE('now', ?1)
+       GROUP BY day ORDER BY day`
+    )
+    .bind(timeMod)
+    .all();
+
+  const orders = await db
+    .prepare(
+      `SELECT DATE(created_at) AS day,
+              COUNT(*) AS orders,
+              SUM(subtotal) AS revenue,
+              SUM(platform_fee) AS platform_fees
+       FROM orders
+       WHERE created_at >= DATE('now', ?1)
+       GROUP BY day ORDER BY day`
+    )
+    .bind(timeMod)
+    .all();
+
+  const signups = await db
+    .prepare(
+      `SELECT DATE(created_at) AS day, COUNT(*) AS signups
+       FROM sellers
+       WHERE created_at >= DATE('now', ?1)
+       GROUP BY day ORDER BY day`
+    )
+    .bind(timeMod)
+    .all();
+
+  return c.json({
+    views: views.results || [],
+    orders: orders.results || [],
+    signups: signups.results || [],
+  });
+});

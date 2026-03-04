@@ -1,0 +1,102 @@
+import React, { Suspense } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { AuthProvider } from "./context/AuthContext";
+import { DashboardProvider } from "./context/DashboardContext";
+import { ProtectedRoute } from "./components/ProtectedRoute";
+import { PublicLayout } from "./layouts/PublicLayout";
+import { DashboardLayout } from "./layouts/DashboardLayout";
+import { ToastProvider } from "./components/Toast";
+
+/* ---- P1: Lazy-load all page components for route-based code splitting ---- */
+const LandingPage = React.lazy(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
+const LoginPage = React.lazy(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
+const RegisterPage = React.lazy(() => import("./pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
+const AdminLoginPage = React.lazy(() => import("./pages/AdminLoginPage").then(m => ({ default: m.AdminLoginPage })));
+const OverviewPage = React.lazy(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
+const ProductsPage = React.lazy(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
+const FinancesPage = React.lazy(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
+const AnalyticsPage = React.lazy(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
+const WebsiteBuilderPage = React.lazy(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
+const AdminDashboardPage = React.lazy(() => import("./pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
+const AdminProductsPage = React.lazy(() => import("./pages/admin/AdminProductsPage").then(m => ({ default: m.AdminProductsPage })));
+const AdminKycPage = React.lazy(() => import("./pages/admin/AdminKycPage").then(m => ({ default: m.AdminKycPage })));
+const AdminOrdersPage = React.lazy(() => import("./pages/admin/AdminOrdersPage").then(m => ({ default: m.AdminOrdersPage })));
+const AdminSettingsPage = React.lazy(() => import("./pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
+const AdminPoliciesPage = React.lazy(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
+const PublicStorefrontPage = React.lazy(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
+const TrackOrderPage = React.lazy(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
+const CheckoutPage = React.lazy(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
+const PolicyPage = React.lazy(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
+
+/** Minimal loading indicator shown while lazy chunks download */
+function PageFallback() {
+  return (
+    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "60vh" }}>
+      <div style={{ width: 32, height: 32, border: "3px solid #e5e7eb", borderTopColor: "#4f46e5", borderRadius: "50%", animation: "spin 0.6s linear infinite" }} />
+      <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
+    </div>
+  );
+}
+
+/** Wraps seller/admin dashboard routes with the shared ViewModel provider */
+function DashboardRoutes() {
+  return (
+    <DashboardProvider>
+      <DashboardLayout />
+    </DashboardProvider>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <ToastProvider>
+      <BrowserRouter>
+        <Suspense fallback={<PageFallback />}>
+        <Routes>
+          {/* ---- Public routes ------------------------------------ */}
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/store/:storeSlug" element={<PublicStorefrontPage />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/track-order" element={<TrackOrderPage />} />
+            <Route path="/policies/:type" element={<PolicyPage />} />
+          </Route>
+
+          {/* ---- Auth (no layout) --------------------------------- */}
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/admin/login" element={<AdminLoginPage />} />
+
+          {/* ---- Seller Dashboard (protected) --------------------- */}
+          <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
+            <Route element={<DashboardRoutes />}>
+              <Route path="/dashboard" element={<OverviewPage />} />
+              <Route path="/dashboard/products" element={<ProductsPage />} />
+              <Route path="/dashboard/storefront" element={<WebsiteBuilderPage />} />
+              <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
+              <Route path="/dashboard/finances" element={<FinancesPage />} />
+            </Route>
+          </Route>
+
+          {/* ---- Admin (protected, admin only) -------------------- */}
+          <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+            <Route element={<DashboardRoutes />}>
+              <Route path="/admin" element={<AdminDashboardPage />} />
+              <Route path="/admin/products" element={<AdminProductsPage />} />
+              <Route path="/admin/kyc" element={<AdminKycPage />} />
+              <Route path="/admin/orders" element={<AdminOrdersPage />} />
+              <Route path="/admin/policies" element={<AdminPoliciesPage />} />
+              <Route path="/admin/settings" element={<AdminSettingsPage />} />
+            </Route>
+          </Route>
+
+          {/* ---- Catch-all → landing ----------------------------- */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        </Suspense>
+      </BrowserRouter>
+      </ToastProvider>
+    </AuthProvider>
+  );
+}

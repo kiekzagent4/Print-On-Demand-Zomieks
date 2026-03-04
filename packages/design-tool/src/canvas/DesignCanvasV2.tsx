@@ -1,0 +1,284 @@
+/* ------------------------------------------------------------------ *
+ *  DesignCanvas — React wrapper around the native Canvas 2D engine    *
+ *                                                                      *
+ *  Uses dual stacked canvases:                                        *
+ *   - Bottom: scaffold (t-shirt, background, safezone)                *
+ *   - Top:    user objects + selection chrome + snap guides            *
+ * ------------------------------------------------------------------ */
+
+import {
+  useEffect,
+  useRef,
+  useImperativeHandle,
+  forwardRef,
+  useState,
+  useCallback,
+} from "react";
+import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE } from "../templates/tshirt";
+import { CanvasEngine } from "../engine/CanvasEngine";
+import { usePointerInteraction } from "../engine/usePointerInteraction";
+import type { DesignObject, TextObject } from "../engine/types";
+
+/* ------------------------------------------------------------------ *
+ *  Public handle                                                      *
+ * ------------------------------------------------------------------ */
+
+export type CanvasHandle = {
+  getEngine: () => CanvasEngine | null;
+  toJSON: () => string;
+  loadFromJSON: (json: string) => Promise<void>;
+  addText: () => void;
+  addImage: (url: string, fileName: string) => Promise<void>;
+  deleteSelected: () => void;
+  bringForward: () => void;
+  sendBackward: () => void;
+  /** Export only the print area at specified DPI (default 300). */
+  exportPrintArea: (dpi?: number) => Promise<Blob>;
+  /** Export full mockup. */
+  exportFullMockup: () => Promise<Blob>;
+};
+
+/* ----------- Compat alias (matches old Fabric handle name) -------- */
+export type FabricCanvasHandle = CanvasHandle;
+
+/* ------------------------------------------------------------------ *
+ *  Props                                                              *
+ * ------------------------------------------------------------------ */
+
+type DesignCanvasProps = {
+  tshirtColor: string;
+  onSelectionChange?: (hasSelection: boolean, obj: DesignObject | null) => void;
+  onModified?: () => void;
+};
+
+/* ------------------------------------------------------------------ *
+ *  Inline text editing overlay                                        *
+ * ------------------------------------------------------------------ */
+
+function InlineTextEditor({
+  obj,
+  engine,
+  onDone,
+}: {
+  obj: TextObject;
+  engine: CanvasEngine;
+  onDone: () => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null!);
+
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+
+  const sz = CHEST_SAFEZONE;
+  const canvasEl = (engine as any).userCanvas as HTMLCanvasElement;
+  const rect = canvasEl?.getBoundingClientRect();
+  const scaleX = rect ? rect.width / CANVAS_W : 1;
+  const scaleY = rect ? rect.height / CANVAS_H : 1;
+
+  return (
+    <textarea
+      ref={ref}
+      defaultValue={obj.text}
+      onBlur={(e) => {
+        engine.updateTextProps(obj.id, { text: e.target.value });
+        onDone();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      style={{
+        position: "absolute",
+        left: (obj.x - obj.width * obj.scaleX / 2) * scaleX,
+        top: (obj.y - obj.height * obj.scaleY / 2) * scaleY,
+        width: Math.max(obj.width * obj.scaleX * scaleX, 60),
+        minHeight: obj.height * obj.scaleY * scaleY,
+        fontSize: obj.fontSize * Math.min(scaleX, scaleY) * obj.scaleX,
+        fontFamily: obj.fontFamily,
+        fontWeight: obj.fontWeight,
+        fontStyle: obj.fontStyle,
+        color: obj.fill,
+        textAlign: obj.textAlign,
+        background: "rgba(255,255,255,0.92)",
+        border: "2px solid #4f46e5",
+        borderRadius: 4,
+        padding: "2px 4px",
+        resize: "none",
+        outline: "none",
+        zIndex: 100,
+        boxSizing: "border-box",
+        lineHeight: 1.25,
+        transform: `rotate(${obj.rotation}rad)`,
+        transformOrigin: "top left",
+      }}
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ *  Component                                                          *
+ * ------------------------------------------------------------------ */
+
+export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
+  function DesignCanvas({ tshirtColor, onSelectionChange, onModified }, ref) {
+    const scaffoldRef = useRef<HTMLCanvasElement>(null!);
+    const userRef = useRef<HTMLCanvasElement>(null!);
+    const engineRef = useRef<CanvasEngine | null>(null);
+    const [engine, setEngine] = useState<CanvasEngine | null>(null);
+    const [editingTextId, setEditingTextId] = useState<string | null>(null);
+
+    /* ---- Initialise engine ---------------------------------------- */
+
+    useEffect(() => {
+      const eng = new CanvasEngine(scaffoldRef.current, userRef.current);
+      engineRef.current = eng;
+      setEngine(eng);
+
+      eng.onSelectionChange = (_id, obj) => {
+        onSelectionChange?.(!!_id, obj);
+      };
+
+      eng.onModified = () => onModified?.();
+
+      return () => {
+        eng.dispose();
+        engineRef.current = null;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    /* ---- Update tshirt colour ------------------------------------- */
+
+    useEffect(() => {
+      if (engine) {
+        engine.setTshirtColor(tshirtColor);
+      }
+    }, [engine, tshirtColor]);
+
+    /* ---- Pointer interactions ------------------------------------- */
+
+    const handleModified = useCallback(() => {
+      onModified?.();
+    }, [onModified]);
+
+    const handleTextEdit = useCallback((objectId: string) => {
+      setEditingTextId(objectId);
+    }, []);
+
+    usePointerInteraction(userRef, {
+      engine,
+      onModified: handleModified,
+      onTextEdit: handleTextEdit,
+    });
+
+    /* ---- Imperative handle ---------------------------------------- */
+
+    useImperativeHandle(ref, () => ({
+      getEngine: () => engineRef.current,
+
+      toJSON: () => engineRef.current?.toJSON() ?? "{}",
+
+      loadFromJSON: async (json: string) => {
+        if (!engineRef.current) return;
+        await engineRef.current.loadFromJSON(json);
+      },
+
+      addText: () => {
+        if (!engineRef.current) return;
+        engineRef.current.addText();
+      },
+
+      addImage: async (url: string, fileName: string) => {
+        if (!engineRef.current) return;
+        await engineRef.current.addImage(url, fileName);
+      },
+
+      deleteSelected: () => {
+        if (!engineRef.current) return;
+        engineRef.current.deleteSelected();
+      },
+
+      bringForward: () => {
+        if (!engineRef.current) return;
+        engineRef.current.bringForward();
+      },
+
+      sendBackward: () => {
+        if (!engineRef.current) return;
+        engineRef.current.sendBackward();
+      },
+
+      exportPrintArea: (dpi = 300) => {
+        if (!engineRef.current) return Promise.reject(new Error("No engine"));
+        return engineRef.current.exportPrintArea(dpi);
+      },
+
+      exportFullMockup: () => {
+        if (!engineRef.current) return Promise.reject(new Error("No engine"));
+        return engineRef.current.exportFullMockup();
+      },
+    }));
+
+    /* ---- Render --------------------------------------------------- */
+
+    const editingObj = editingTextId
+      ? (engine?.getObject(editingTextId) as TextObject | undefined)
+      : undefined;
+
+    return (
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          maxWidth: CANVAS_W,
+        }}
+      >
+        {/* Scaffold layer (bottom) */}
+        <canvas
+          ref={scaffoldRef}
+          style={{
+            width: "100%",
+            maxWidth: CANVAS_W,
+            height: "auto",
+            borderRadius: 16,
+            display: "block",
+          }}
+        />
+
+        {/* User objects layer (top) — receives all pointer events */}
+        <canvas
+          ref={userRef}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            width: "100%",
+            maxWidth: CANVAS_W,
+            height: "auto",
+            borderRadius: 16,
+            touchAction: "none",
+            cursor: "default",
+            boxShadow: "0 4px 24px rgba(43, 73, 168, 0.10)",
+          }}
+        />
+
+        {/* Inline text editor overlay */}
+        {editingObj && engine && (
+          <InlineTextEditor
+            obj={editingObj}
+            engine={engine}
+            onDone={() => {
+              setEditingTextId(null);
+              onModified?.();
+              engine.markDirty();
+            }}
+          />
+        )}
+      </div>
+    );
+  },
+);

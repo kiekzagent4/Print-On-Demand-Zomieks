@@ -1,0 +1,208 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Product, ProductInsight, StorefrontSettings, StorefrontTemplate } from "../types";
+import { readJson, readJsonIfOk } from "../lib/apiClient";
+import type { AnalyticsSummary, CouponSummary, ReferralSummary, SessionUser } from "./dashboardViewModel.types";
+import type { SessionHeaders } from "./sessionHeaders.types";
+import { FREE_LISTING_LIMIT, FREE_PLAN_CODE } from "./subscription.constants";
+import { KYC_STATUS_NOT_STARTED } from "./kyc.constants";
+import type {
+  BalanceResponse,
+  GrowthResponse,
+  InsightsResponse,
+  KycStatusResponse,
+  ProductsResponse,
+  SessionResponse,
+  SubscriptionResponse,
+  TemplatesResponse
+} from "./dashboardApi.types";
+import {
+  applyAnalyticsPayload,
+  applyBalancePayload,
+  applyGrowthPayload,
+  applyInsightsPayload,
+  applyKycStatusPayload,
+  applyProductsPayload,
+  applySubscriptionPayload,
+  applyTemplatesPayload
+} from "./dashboardData.appliers";
+import { DEFAULT_SESSION_USER } from "./session.constants";
+import { DASHBOARD_PRODUCTS_LOCAL_MODE_ERROR } from "./actionErrors.constants";
+import type { SellerStorefrontResponse } from "./storefrontApi.types";
+import { buildDashboardEndpointUrl, DASHBOARD_ENDPOINTS, type DashboardEndpoint } from "./dashboardEndpoints";
+import { fetchDashboardEndpointIfOk } from "./dashboardFetchers";
+import { fetchDashboardBootstrapResponses } from "./dashboardBootstrap.fetchers";
+
+type UseDashboardDataArgs = {
+  apiBaseUrl: string;
+  initialProducts: Product[];
+  onStorefrontLoaded: (settings: StorefrontSettings) => void;
+};
+
+export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoaded }: UseDashboardDataArgs) {
+  const [session, setSession] = useState<SessionUser>(DEFAULT_SESSION_USER);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [kycStatus, setKycStatus] = useState(KYC_STATUS_NOT_STARTED);
+  const [availableBalance, setAvailableBalance] = useState(0);
+  const [pendingBalance, setPendingBalance] = useState(0);
+  const [planCode, setPlanCode] = useState(FREE_PLAN_CODE);
+  const [listingLimit, setListingLimit] = useState(FREE_LISTING_LIMIT);
+  const [analytics, setAnalytics] = useState<AnalyticsSummary>({
+    totalOrders: 0,
+    grossSales: 0,
+    sellerEarnings: 0,
+    totalProducts: 0,
+    avgOrdersPerProduct: 0
+  });
+  const [coupons, setCoupons] = useState<CouponSummary[]>([]);
+  const [referrals, setReferrals] = useState<ReferralSummary[]>([]);
+  const [productInsights, setProductInsights] = useState<Record<string, ProductInsight>>({});
+  const [defaultTemplates, setDefaultTemplates] = useState<StorefrontTemplate[]>([]);
+  const [storefrontTemplates, setStorefrontTemplates] = useState<StorefrontTemplate[]>([]);
+
+  const applyIfPresent = <TPayload>(payload: TPayload | null | undefined, onPayload: (value: TPayload) => void) => {
+    if (payload) {
+      onPayload(payload);
+    }
+  };
+
+  const sessionHeaders = useMemo<SessionHeaders>(
+    (): SessionHeaders => {
+      // S1-fix: Use JWT Bearer token from localStorage (legacy headers removed from API)
+      const token = localStorage.getItem("zomieks_token");
+      if (token) {
+        return { Authorization: `Bearer ${token}` };
+      }
+      return {};
+    },
+    [session.id, session.role]
+  );
+
+  const refreshProducts = async () => {
+    setLoadingProducts(true);
+    try {
+      const response = await fetch(buildDashboardEndpointUrl(apiBaseUrl, DASHBOARD_ENDPOINTS.products), {
+        headers: sessionHeaders
+      });
+      if (!response.ok) {
+        setProducts(initialProducts);
+        setErrorMessage(DASHBOARD_PRODUCTS_LOCAL_MODE_ERROR);
+        return;
+      }
+
+      const payload = await readJson<ProductsResponse>(response);
+
+      applyProductsPayload(payload, initialProducts, setProducts);
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
+  const refreshDashboardPayload = async <TPayload>(endpoint: DashboardEndpoint, onPayload: (payload: TPayload) => void) => {
+    const payload = await fetchDashboardEndpointIfOk<TPayload>(apiBaseUrl, endpoint, sessionHeaders);
+    applyIfPresent(payload, onPayload);
+  };
+
+  const refreshBalance = async () => {
+    await refreshDashboardPayload<BalanceResponse>(DASHBOARD_ENDPOINTS.sellerBalance, (payload) =>
+      applyBalancePayload(payload, setAvailableBalance, setPendingBalance)
+    );
+  };
+
+  const refreshInsights = async () => {
+    await refreshDashboardPayload<InsightsResponse>(DASHBOARD_ENDPOINTS.sellerProductInsights, (payload) =>
+      applyInsightsPayload(payload, setProductInsights)
+    );
+  };
+
+  const refreshGrowth = async () => {
+    await refreshDashboardPayload<GrowthResponse>(DASHBOARD_ENDPOINTS.sellerGrowth, (payload) =>
+      applyGrowthPayload(payload, setCoupons, setReferrals)
+    );
+  };
+
+  const refreshTemplates = async () => {
+    await refreshDashboardPayload<TemplatesResponse>(DASHBOARD_ENDPOINTS.sellerStorefrontTemplates, (payload) =>
+      applyTemplatesPayload(payload, setDefaultTemplates, setStorefrontTemplates)
+    );
+  };
+
+  useEffect(() => {
+    const loadSession = async () => {
+      const payload = await fetchDashboardEndpointIfOk<SessionResponse>(
+        apiBaseUrl,
+        DASHBOARD_ENDPOINTS.authSession,
+        sessionHeaders
+      );
+      applyIfPresent(payload, (sessionPayload) => setSession(sessionPayload.user));
+    };
+
+    const loadDashboard = async () => {
+      const applyBootstrapPayload = async <TPayload>(
+        response: Response,
+        onPayload: (payload: TPayload) => void
+      ) => {
+        const payload = await readJsonIfOk<TPayload>(response);
+        applyIfPresent(payload, onPayload);
+      };
+
+      const {
+        kycResponse,
+        balanceResponse,
+        subscriptionResponse,
+        analyticsResponse,
+        growthResponse,
+        storefrontResponse,
+        insightsResponse
+      } = await fetchDashboardBootstrapResponses(apiBaseUrl, sessionHeaders);
+
+      await applyBootstrapPayload<KycStatusResponse>(kycResponse, (payload) => applyKycStatusPayload(payload, setKycStatus));
+      await applyBootstrapPayload<BalanceResponse>(balanceResponse, (payload) =>
+        applyBalancePayload(payload, setAvailableBalance, setPendingBalance)
+      );
+      await applyBootstrapPayload<SubscriptionResponse>(subscriptionResponse, (payload) =>
+        applySubscriptionPayload(payload, setPlanCode, setListingLimit)
+      );
+      await applyBootstrapPayload<AnalyticsSummary>(analyticsResponse, (payload) => applyAnalyticsPayload(payload, setAnalytics));
+      await applyBootstrapPayload<GrowthResponse>(growthResponse, (payload) => applyGrowthPayload(payload, setCoupons, setReferrals));
+      await applyBootstrapPayload<SellerStorefrontResponse>(storefrontResponse, onStorefrontLoaded);
+      await applyBootstrapPayload<InsightsResponse>(insightsResponse, (payload) => applyInsightsPayload(payload, setProductInsights));
+
+      await refreshTemplates();
+    };
+
+    void loadSession();
+    void refreshProducts();
+    void loadDashboard();
+  }, [apiBaseUrl, sessionHeaders, onStorefrontLoaded]);
+
+  return {
+    session,
+    sessionHeaders,
+    products,
+    setProducts,
+    loadingProducts,
+    errorMessage,
+    setErrorMessage,
+    kycStatus,
+    setKycStatus,
+    availableBalance,
+    pendingBalance,
+    planCode,
+    setPlanCode,
+    listingLimit,
+    setListingLimit,
+    analytics,
+    coupons,
+    referrals,
+    productInsights,
+    defaultTemplates,
+    storefrontTemplates,
+    refreshBalance,
+    refreshInsights,
+    refreshGrowth,
+    refreshTemplates,
+    refreshProducts
+  };
+}
