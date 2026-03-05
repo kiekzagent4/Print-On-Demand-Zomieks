@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
+import { MockupPreview } from "@zomieks/design-tool";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -46,6 +47,7 @@ type StoreProduct = {
   markup: number;
   salePrice: number;
   designImageUrl: string | null;
+  tshirtColor: string;
 };
 
 type StoreData = {
@@ -423,19 +425,18 @@ export function PublicStorefrontPage() {
                   (e.currentTarget as HTMLElement).style.boxShadow = "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)";
                 }}
                 onClick={() => {
-                  const params = new URLSearchParams({
-                    productId: p.id,
-                    productName: p.name,
-                    price: p.salePrice.toString(),
-                    sellerId: store.sellerId,
-                    ...(p.designImageUrl ? { imageUrl: p.designImageUrl } : {}),
-                  });
-                  navigate(`/checkout?${params.toString()}`);
+                  // B6: Navigate to PDP instead of checkout
+                  navigate(`/store/${storeSlug}/product/${p.id}`);
                 }}
               >
                 <div style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+                  {/* B8: Render t-shirt mockup instead of flat design image */}
                   {p.designImageUrl ? (
-                    <img src={p.designImageUrl} alt={p.name} style={{ width: "80%", height: "80%", objectFit: "contain" }} />
+                    <MockupPreview
+                      designImageUrl={p.designImageUrl}
+                      tshirtColor={p.tshirtColor || "#FFFFFF"}
+                      width={280}
+                    />
                   ) : (
                     <span style={{ fontSize: "4rem" }}>👕</span>
                   )}

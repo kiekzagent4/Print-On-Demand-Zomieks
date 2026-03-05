@@ -19,6 +19,12 @@ import { CanvasEngine } from "../engine/CanvasEngine";
 import { usePointerInteraction } from "../engine/usePointerInteraction";
 import type { DesignObject, TextObject } from "../engine/types";
 
+/* ---- A3: Font list shared with TextControlsV2 -------------------- */
+const DESIGN_FONTS = [
+  "Inter", "Playfair Display", "Space Grotesk", "Pacifico",
+  "Oswald", "Bebas Neue", "Raleway", "Montserrat",
+];
+
 /* ------------------------------------------------------------------ *
  *  Public handle                                                      *
  * ------------------------------------------------------------------ */
@@ -36,6 +42,17 @@ export type CanvasHandle = {
   exportPrintArea: (dpi?: number) => Promise<Blob>;
   /** Export full mockup. */
   exportFullMockup: () => Promise<Blob>;
+  /** C11: Align selected object within safezone. */
+  alignObject: (alignment: "left" | "centerH" | "right" | "top" | "centerV" | "bottom") => void;
+  /** C12: Duplicate selected object. */
+  duplicateSelected: () => void;
+  /** C13: Zoom control. */
+  setZoom: (zoom: number) => void;
+  getZoom: () => number;
+  resetView: () => void;
+  /** C14: Grid toggle. */
+  setShowGrid: (show: boolean) => void;
+  getShowGrid: () => boolean;
 };
 
 /* ----------- Compat alias (matches old Fabric handle name) -------- */
@@ -144,6 +161,16 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
 
       eng.onModified = () => onModified?.();
 
+      // A3: Preload fonts before first meaningful render
+      if (typeof document !== "undefined" && document.fonts) {
+        const loads = DESIGN_FONTS.map((f) =>
+          document.fonts.load(`16px "${f}"`).catch(() => {}),
+        );
+        Promise.all(loads).then(() => {
+          eng.markAllDirty();
+        });
+      }
+
       return () => {
         eng.dispose();
         engineRef.current = null;
@@ -174,6 +201,25 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       onModified: handleModified,
       onTextEdit: handleTextEdit,
     });
+
+    /* ---- C13: Zoom via Ctrl+Wheel --------------------------------- */
+
+    useEffect(() => {
+      const canvas = userRef.current;
+      if (!canvas || !engine) return;
+
+      const handleWheel = (e: WheelEvent) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        const delta = -e.deltaY * 0.002;
+        const newZoom = engine.getZoom() + delta;
+        const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+        engine.setZoom(newZoom, cx, cy);
+      };
+
+      canvas.addEventListener("wheel", handleWheel, { passive: false });
+      return () => canvas.removeEventListener("wheel", handleWheel);
+    }, [engine]);
 
     /* ---- Imperative handle ---------------------------------------- */
 
@@ -221,6 +267,36 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
         if (!engineRef.current) return Promise.reject(new Error("No engine"));
         return engineRef.current.exportFullMockup();
       },
+
+      // C11: Alignment
+      alignObject: (alignment) => {
+        if (!engineRef.current) return;
+        engineRef.current.alignObject(alignment);
+      },
+
+      // C12: Duplicate
+      duplicateSelected: () => {
+        if (!engineRef.current) return;
+        engineRef.current.duplicateSelected();
+      },
+
+      // C13: Zoom
+      setZoom: (zoom: number) => {
+        if (!engineRef.current) return;
+        engineRef.current.setZoom(zoom);
+      },
+      getZoom: () => engineRef.current?.getZoom() ?? 1,
+      resetView: () => {
+        if (!engineRef.current) return;
+        engineRef.current.resetView();
+      },
+
+      // C14: Grid
+      setShowGrid: (show: boolean) => {
+        if (!engineRef.current) return;
+        engineRef.current.setShowGrid(show);
+      },
+      getShowGrid: () => engineRef.current?.getShowGrid() ?? false,
     }));
 
     /* ---- Render --------------------------------------------------- */

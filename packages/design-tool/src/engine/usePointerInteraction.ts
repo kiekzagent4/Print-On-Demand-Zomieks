@@ -105,6 +105,13 @@ export function usePointerInteraction(
       let newX = dragStart.current.objX + (cx - dragStart.current.x);
       let newY = dragStart.current.objY + (cy - dragStart.current.y);
 
+      // C14: Grid snapping (when grid is enabled)
+      if (engine.getShowGrid()) {
+        const snapped = engine.snapToGrid(newX, newY);
+        newX = snapped.x;
+        newY = snapped.y;
+      }
+
       // Compute snap guides
       const tempObj = { ...obj, x: newX, y: newY };
       const snap = engine.computeSnapGuides(tempObj as DesignObject);
@@ -119,11 +126,22 @@ export function usePointerInteraction(
 
       // Snap to 0°, 90°, 180°, 270° (within 5°)
       const snapAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2, -Math.PI];
-      for (const sa of snapAngles) {
-        if (Math.abs(newRotation - sa) < 0.087) { // ~5 degrees
-          newRotation = sa;
+      const snapLabels = ["0°", "90°", "180°", "270°", "180°"];
+      let snapped = false;
+      for (let i = 0; i < snapAngles.length; i++) {
+        if (Math.abs(newRotation - snapAngles[i]) < 0.087) { // ~5 degrees
+          newRotation = snapAngles[i];
+          // B10: Show snap-angle tooltip
+          const corners = engine.getObject(obj.id);
+          if (corners) {
+            engine.showSnapAngle(snapLabels[i], [obj.x, obj.y - (obj.height * obj.scaleY) / 2 - 40]);
+          }
+          snapped = true;
           break;
         }
+      }
+      if (!snapped) {
+        engine.clearSnapAngle();
       }
 
       engine.rotateObject(obj.id, newRotation);

@@ -27,6 +27,7 @@ const PublicStorefrontPage = React.lazy(() => import("./pages/public/PublicStore
 const TrackOrderPage = React.lazy(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = React.lazy(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
 const PolicyPage = React.lazy(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
+const ProductDetailPage = React.lazy(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
 function PageFallback() {
@@ -58,6 +59,7 @@ export function App() {
           <Route element={<PublicLayout />}>
             <Route path="/" element={<LandingPage />} />
             <Route path="/store/:storeSlug" element={<PublicStorefrontPage />} />
+            <Route path="/store/:storeSlug/product/:productId" element={<ProductDetailPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />

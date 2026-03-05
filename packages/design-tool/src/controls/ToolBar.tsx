@@ -1,6 +1,9 @@
 /* ------------------------------------------------------------------ *
- *  ToolBar — delete, undo/redo, layer ordering, rotation lock         *
+ *  ToolBar — delete, undo/redo, layer ordering, align, duplicate,     *
+ *  grid toggle, zoom indicator                                        *
  * ------------------------------------------------------------------ */
+
+type AlignType = "left" | "centerH" | "right" | "top" | "centerV" | "bottom";
 
 type ToolBarProps = {
   hasSelection: boolean;
@@ -11,6 +14,16 @@ type ToolBarProps = {
   onRedo: () => void;
   onBringForward: () => void;
   onSendBackward: () => void;
+  /** C11: Alignment */
+  onAlign?: (alignment: AlignType) => void;
+  /** C12: Duplicate */
+  onDuplicate?: () => void;
+  /** C14: Grid */
+  showGrid?: boolean;
+  onToggleGrid?: () => void;
+  /** C13: Zoom */
+  zoom?: number;
+  onResetZoom?: () => void;
 };
 
 const btnBase: React.CSSProperties = {
@@ -31,6 +44,13 @@ const btnDisabled: React.CSSProperties = {
   cursor: "default",
 };
 
+const btnSmall: React.CSSProperties = {
+  ...btnBase,
+  padding: "4px 6px",
+  fontSize: "0.72rem",
+  minWidth: 28,
+};
+
 export function ToolBar({
   hasSelection,
   canUndo,
@@ -40,6 +60,12 @@ export function ToolBar({
   onRedo,
   onBringForward,
   onSendBackward,
+  onAlign,
+  onDuplicate,
+  showGrid,
+  onToggleGrid,
+  zoom = 1,
+  onResetZoom,
 }: ToolBarProps) {
   return (
     <div
@@ -86,6 +112,19 @@ export function ToolBar({
         🗑 Delete
       </button>
 
+      {/* C12: Duplicate */}
+      <button
+        type="button"
+        onClick={onDuplicate}
+        disabled={!hasSelection}
+        title="Duplicate (Ctrl+D)"
+        style={hasSelection ? btnBase : btnDisabled}
+      >
+        ⧉ Duplicate
+      </button>
+
+      <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+
       <button
         type="button"
         onClick={onBringForward}
@@ -104,6 +143,69 @@ export function ToolBar({
       >
         ↓ Backward
       </button>
+
+      <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+
+      {/* C11: Alignment helpers */}
+      {hasSelection && onAlign && (
+        <>
+          {([
+            ["left", "⫷", "Align Left"],
+            ["centerH", "⫿", "Center Horizontal"],
+            ["right", "⫸", "Align Right"],
+            ["top", "⫠", "Align Top"],
+            ["centerV", "⫟", "Center Vertical"],
+            ["bottom", "⫡", "Align Bottom"],
+          ] as [AlignType, string, string][]).map(([type, icon, title]) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => onAlign(type)}
+              title={title}
+              style={btnSmall}
+            >
+              {icon}
+            </button>
+          ))}
+          <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+        </>
+      )}
+
+      {/* C14: Grid toggle */}
+      {onToggleGrid && (
+        <button
+          type="button"
+          onClick={onToggleGrid}
+          title={showGrid ? "Hide Grid" : "Show Grid"}
+          style={{
+            ...btnBase,
+            background: showGrid ? "#eef2ff" : "#f1f5f9",
+            color: showGrid ? "#4f46e5" : "#334155",
+            borderColor: showGrid ? "#c7d2fe" : "#e2e8f0",
+          }}
+        >
+          ⊞ Grid
+        </button>
+      )}
+
+      {/* C13: Zoom indicator */}
+      {onResetZoom && (
+        <button
+          type="button"
+          onClick={onResetZoom}
+          title="Reset zoom to 100% (double-click)"
+          style={{
+            ...btnBase,
+            fontSize: "0.72rem",
+            fontWeight: 700,
+            color: zoom !== 1 ? "#4f46e5" : "#94a3b8",
+            minWidth: 54,
+            textAlign: "center",
+          }}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+      )}
 
       {hasSelection && (
         <span style={{ fontSize: "0.7rem", color: "#94a3b8", marginLeft: 4 }}>

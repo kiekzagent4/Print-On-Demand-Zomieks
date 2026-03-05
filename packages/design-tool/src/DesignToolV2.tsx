@@ -58,6 +58,9 @@ export function DesignTool({
   );
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
+  const [exportDpi, setExportDpi] = useState(300); // C15
+  const [showGrid, setShowGrid] = useState(false); // C14
+  const [zoom, setZoomState] = useState(1); // C13
 
   /** Currently-selected design object. */
   const [selectedObject, setSelectedObject] = useState<DesignObject | null>(null);
@@ -193,6 +196,42 @@ export function DesignTool({
     pushHistory();
   }, [pushHistory]);
 
+  /* ---- C11: Alignment --------------------------------------------- */
+
+  const onAlign = useCallback(
+    (alignment: "left" | "centerH" | "right" | "top" | "centerV" | "bottom") => {
+      if (!canvasHandle.current) return;
+      canvasHandle.current.alignObject(alignment);
+      pushHistory();
+    },
+    [pushHistory],
+  );
+
+  /* ---- C12: Duplicate --------------------------------------------- */
+
+  const onDuplicate = useCallback(() => {
+    if (!canvasHandle.current) return;
+    canvasHandle.current.duplicateSelected();
+    pushHistory();
+  }, [pushHistory]);
+
+  /* ---- C13: Zoom reset ------------------------------------------- */
+
+  const onResetZoom = useCallback(() => {
+    if (!canvasHandle.current) return;
+    canvasHandle.current.resetView();
+    setZoomState(1);
+  }, []);
+
+  /* ---- C14: Grid toggle ------------------------------------------ */
+
+  const onToggleGrid = useCallback(() => {
+    if (!canvasHandle.current) return;
+    const next = !showGrid;
+    setShowGrid(next);
+    canvasHandle.current.setShowGrid(next);
+  }, [showGrid]);
+
   /* ---- Text property updates ------------------------------------- */
 
   const onUpdateText = useCallback(
@@ -240,7 +279,7 @@ export function DesignTool({
     if (!canvasHandle.current) return;
     setExporting(true);
     try {
-      const blob = await canvasHandle.current.exportPrintArea(300);
+      const blob = await canvasHandle.current.exportPrintArea(exportDpi);
       const state: DesignState = {
         objects: JSON.parse(canvasHandle.current.toJSON()).objects ?? [],
         tshirtColor,
@@ -251,7 +290,7 @@ export function DesignTool({
     } finally {
       setExporting(false);
     }
-  }, [tshirtColor, onDesignExport]);
+  }, [tshirtColor, onDesignExport, exportDpi]);
 
   /* ---- Keyboard shortcuts ----------------------------------------- */
 
@@ -268,6 +307,11 @@ export function DesignTool({
         e.preventDefault();
         onRedo();
       }
+      // C12: Duplicate shortcut
+      if ((e.ctrlKey || e.metaKey) && e.key === "d") {
+        e.preventDefault();
+        onDuplicate();
+      }
       if (e.key === "Delete" || e.key === "Backspace") {
         if (hasSelection) {
           e.preventDefault();
@@ -277,7 +321,7 @@ export function DesignTool({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onUndo, onRedo, onDelete, hasSelection]);
+  }, [onUndo, onRedo, onDelete, onDuplicate, hasSelection]);
 
   /* ---- Render ----------------------------------------------------- */
 
@@ -350,6 +394,29 @@ export function DesignTool({
 
         <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: 0 }} />
 
+        {/* C15: Export quality selector */}
+        <div style={{ display: "grid", gap: 4 }}>
+          <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4b5563" }}>
+            Export Quality
+          </label>
+          <select
+            value={exportDpi}
+            onChange={(e) => setExportDpi(Number(e.target.value))}
+            style={{
+              border: "1px solid #d0d7f4",
+              borderRadius: 8,
+              padding: "6px 8px",
+              fontSize: "0.85rem",
+              width: "100%",
+              boxSizing: "border-box",
+              background: "#fff",
+            }}
+          >
+            <option value={150}>Preview (150 DPI — 1240×1752 px)</option>
+            <option value={300}>Print Quality (300 DPI — 2480×3503 px)</option>
+          </select>
+        </div>
+
         <button
           type="button"
           onClick={handleExport}
@@ -380,6 +447,12 @@ export function DesignTool({
           onRedo={onRedo}
           onBringForward={onBringForward}
           onSendBackward={onSendBackward}
+          onAlign={onAlign}
+          onDuplicate={onDuplicate}
+          showGrid={showGrid}
+          onToggleGrid={onToggleGrid}
+          zoom={zoom}
+          onResetZoom={onResetZoom}
         />
 
         <DesignCanvas
@@ -398,7 +471,8 @@ export function DesignTool({
           }}
         >
           Click to select · Drag to move · Corner handles to resize · Rotate via handle ·
-          Double-click text to edit · Design is confined to the chest print area
+          Double-click text to edit · Ctrl+D to duplicate · Ctrl+Scroll to zoom ·
+          Design is confined to the chest print area
         </p>
       </div>
     </div>
