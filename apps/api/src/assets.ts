@@ -22,10 +22,11 @@ function sanitizeFileName(name: string) {
 }
 
 function bufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
   let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  const bytes = new Uint8Array(buffer);
+  const len = bytes.byteLength;
+  for (let i = 0; i < len; i += 8192) {
+    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 8192)));
   }
   return btoa(binary);
 }
@@ -236,7 +237,8 @@ assetsRouter.get("/assets/:id", async (context) => {
       return new Response(object.body, {
         headers: {
           "content-type": String(asset.content_type || "application/octet-stream"),
-          "cache-control": "public, max-age=31536000, immutable"
+          "cache-control": "public, max-age=31536000, immutable",
+          "access-control-allow-origin": "*"
         }
       });
     }
@@ -249,7 +251,8 @@ assetsRouter.get("/assets/:id", async (context) => {
     return new Response(binary, {
       headers: {
         "content-type": String(asset.content_type || "application/octet-stream"),
-        "cache-control": "public, max-age=31536000, immutable"
+        "cache-control": "public, max-age=31536000, immutable",
+        "access-control-allow-origin": "*"
       }
     });
   }

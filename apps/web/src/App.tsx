@@ -11,9 +11,12 @@ import { ToastProvider } from "./components/Toast";
 const LandingPage = React.lazy(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
 const LoginPage = React.lazy(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
 const RegisterPage = React.lazy(() => import("./pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = React.lazy(() => import("./pages/ForgotPasswordPage").then(m => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = React.lazy(() => import("./pages/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
 const AdminLoginPage = React.lazy(() => import("./pages/AdminLoginPage").then(m => ({ default: m.AdminLoginPage })));
 const OverviewPage = React.lazy(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
 const ProductsPage = React.lazy(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
+const DesignPage = React.lazy(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
 const FinancesPage = React.lazy(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
 const AnalyticsPage = React.lazy(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
 const WebsiteBuilderPage = React.lazy(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
@@ -22,6 +25,8 @@ const AdminProductsPage = React.lazy(() => import("./pages/admin/AdminProductsPa
 const AdminKycPage = React.lazy(() => import("./pages/admin/AdminKycPage").then(m => ({ default: m.AdminKycPage })));
 const AdminOrdersPage = React.lazy(() => import("./pages/admin/AdminOrdersPage").then(m => ({ default: m.AdminOrdersPage })));
 const AdminSettingsPage = React.lazy(() => import("./pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
+const AdminEmailSettingsPage = React.lazy(() => import("./pages/admin/AdminEmailSettingsPage").then(m => ({ default: m.AdminEmailSettingsPage })));
+const AdminOzowSettingsPage = React.lazy(() => import("./pages/admin/AdminOzowSettingsPage").then(m => ({ default: m.AdminOzowSettingsPage })));
 const AdminPoliciesPage = React.lazy(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
 const PublicStorefrontPage = React.lazy(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = React.lazy(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
@@ -68,6 +73,8 @@ export function App() {
           {/* ---- Auth (no layout) --------------------------------- */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
@@ -75,6 +82,7 @@ export function App() {
             <Route element={<DashboardRoutes />}>
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
+              <Route path="/dashboard/products/design" element={<DesignPage />} />
               <Route path="/dashboard/storefront" element={<WebsiteBuilderPage />} />
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
               <Route path="/dashboard/finances" element={<FinancesPage />} />
@@ -90,6 +98,8 @@ export function App() {
               <Route path="/admin/orders" element={<AdminOrdersPage />} />
               <Route path="/admin/policies" element={<AdminPoliciesPage />} />
               <Route path="/admin/settings" element={<AdminSettingsPage />} />
+              <Route path="/admin/settings/email" element={<AdminEmailSettingsPage />} />
+              <Route path="/admin/settings/ozow" element={<AdminOzowSettingsPage />} />
             </Route>
           </Route>
 

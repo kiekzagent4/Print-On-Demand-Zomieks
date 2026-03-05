@@ -310,7 +310,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       .first<Record<string, unknown>>(),
     database
       .prepare(
-        `SELECT id, name, base_price, markup, design_image_url, tshirt_color
+        `SELECT id, name, base_price, markup, design_image_url, tshirt_color, sellable_colors, preview_color
          FROM products
          WHERE seller_id = ?1 AND status = 'published'
          ORDER BY updated_at DESC`
@@ -330,7 +330,9 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       markup,
       salePrice: basePrice + markup,
       designImageUrl: value.design_image_url ? String(value.design_image_url) : null,
-      tshirtColor: String(value.tshirt_color || "#FFFFFF"),
+      tshirtColor: String(value.tshirt_color || "#1A1A1A"),
+      sellableColors: (() => { try { return JSON.parse(String(value.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
+      previewColor: String(value.preview_color || "#1A1A1A"),
     };
   });
 

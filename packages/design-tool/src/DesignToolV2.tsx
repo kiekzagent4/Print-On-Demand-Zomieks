@@ -13,6 +13,7 @@ import { ColorPicker } from "./controls/ColorPicker";
 import { TextControls } from "./controls/TextControlsV2";
 import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
+import { LayersPanel } from "./controls/LayersPanel";
 
 /* ------------------------------------------------------------------ *
  *  Public API                                                         *
@@ -20,7 +21,6 @@ import { ToolBar } from "./controls/ToolBar";
 
 export type DesignToolProps = {
   basePrice: number;
-  platformFeePercent: number;
   /** Called when the user clicks "Finish Design". */
   onDesignExport?: (blob: Blob, state: DesignState) => void;
   /** Called whenever the markup value changes. */
@@ -42,7 +42,6 @@ const HISTORY_DEBOUNCE_MS = 300;
 
 export function DesignTool({
   basePrice,
-  platformFeePercent,
   onDesignExport,
   onMarkupChange,
   initialState,
@@ -51,6 +50,15 @@ export function DesignTool({
 
   const canvasHandle = useRef<CanvasHandle>(null!);
 
+  /* ---- View / Side state ------------------------------------------ */
+  const [currentView, setCurrentView] = useState<"front" | "back">("front");
+  
+  // Store objects for multi-page/multi-view design.
+  const viewsRef = useRef<Record<"front" | "back", string>>({
+    front: `{"objects":[]}`,
+    back: `{"objects":[]}`,
+  });
+
   /* ---- Core state ------------------------------------------------- */
 
   const [tshirtColor, setTshirtColor] = useState(
@@ -58,9 +66,66 @@ export function DesignTool({
   );
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
-  const [exportDpi, setExportDpi] = useState(300); // C15
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
+
+  /* ---- Sellable / preview color state ----------------------------- */
+  const BUYER_COLORS = [
+    { name: "White", hex: "#FFFFFF" },
+    { name: "Black", hex: "#1A1A1A" },
+  ] as const;
+
+  const [sellableColors, setSellableColors] = useState<string[]>(
+    initialState?.sellableColors ?? ["#FFFFFF", "#1A1A1A"],
+  );
+  const [previewColor, setPreviewColor] = useState(
+    initialState?.previewColor ?? TSHIRT_COLORS[0].hex,
+  );
+
+  /* ---- Auto-save to localStorage ---------------------------------- */
+  const AUTOSAVE_KEY = "zomieks-design-autosave";
+  const [showRestore, setShowRestore] = useState(false);
+
+  // Check for autosave on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(AUTOSAVE_KEY);
+      if (saved && !initialState) setShowRestore(true);
+    } catch { /* ignore */ }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const restoreAutosave = useCallback(() => {
+    try {
+      const saved = localStorage.getItem(AUTOSAVE_KEY);
+      if (!saved || !canvasHandle.current) return;
+      const data = JSON.parse(saved);
+      if (data.canvasJson) canvasHandle.current.loadFromJSON(data.canvasJson);
+      if (data.tshirtColor) setTshirtColor(data.tshirtColor);
+      if (data.markup) setMarkup(data.markup);
+      if (data.sellableColors) setSellableColors(data.sellableColors);
+      if (data.previewColor) setPreviewColor(data.previewColor);
+    } catch { /* ignore */ }
+    setShowRestore(false);
+  }, []);
+
+  const dismissAutosave = useCallback(() => {
+    setShowRestore(false);
+    try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* ignore */ }
+  }, []);
+
+  // Auto-save every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (!canvasHandle.current) return;
+      try {
+        const canvasJson = canvasHandle.current.toJSON();
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
+          canvasJson, tshirtColor, markup, sellableColors, previewColor,
+        }));
+      } catch { /* quota exceeded — ignore */ }
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [tshirtColor, markup, sellableColors, previewColor]);
 
   /** Currently-selected design object. */
   const [selectedObject, setSelectedObject] = useState<DesignObject | null>(null);
@@ -140,9 +205,16 @@ export function DesignTool({
 
   useEffect(() => {
     if (!initialState || !canvasHandle.current) return;
+    
     // Parse the new format (objects array) or try legacy canvasJson
+    const stateStrBack = JSON.stringify({ objects: initialState.objects_back ?? [] });
+    viewsRef.current.back = stateStrBack;
+    
     const stateStr = (initialState as any).canvasJson ?? JSON.stringify({ objects: initialState.objects ?? [] });
-    canvasHandle.current.loadFromJSON(stateStr);
+    viewsRef.current.front = stateStr;
+
+    // Load active view
+    canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- Selection tracking from canvas ----------------------------- */
@@ -157,6 +229,9 @@ export function DesignTool({
 
   const handleCanvasModified = useCallback(() => {
     pushHistory();
+    // Sync layers panel
+    const engine = canvasHandle.current?.getEngine();
+    if (engine) setLayerObjects([...engine.getObjects()]);
   }, [pushHistory]);
 
   /* ---- Element actions -------------------------------------------- */
@@ -232,6 +307,23 @@ export function DesignTool({
     canvasHandle.current.setShowGrid(next);
   }, [showGrid]);
 
+  /* ---- View / Shirt side switcher --------------------------------- */
+
+  const switchView = useCallback((newView: "front" | "back") => {
+    if (!canvasHandle.current || newView === currentView) return;
+    
+    // Save current view
+    viewsRef.current[currentView] = canvasHandle.current.toJSON();
+    
+    // Switch state
+    setCurrentView(newView);
+    setSelectedObject(null);
+    setHasSelection(false);
+    
+    // Restore new view (wrap in await just in case, but usually fast)
+    Promise.resolve(canvasHandle.current.loadFromJSON(viewsRef.current[newView] || `{"objects":[]}`));
+  }, [currentView]);
+
   /* ---- Text property updates ------------------------------------- */
 
   const onUpdateText = useCallback(
@@ -245,6 +337,72 @@ export function DesignTool({
     },
     [],
   );
+
+  /* ---- Layers panel callbacks ------------------------------------- */
+
+  const [layerObjects, setLayerObjects] = useState<DesignObject[]>([]);
+
+  // Sync layer list from engine on every modification
+  const syncLayers = useCallback(() => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    setLayerObjects([...engine.getObjects()]);
+  }, []);
+
+  // Refresh layers after any modification
+  const handleCanvasModifiedWithLayers = useCallback(() => {
+    pushHistory();
+    syncLayers();
+  }, [pushHistory, syncLayers]);
+
+  const onLayerSelect = useCallback((id: string) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    engine.selectObject(id);
+    const obj = engine.getObject(id);
+    setSelectedObject(obj ?? null);
+    setHasSelection(!!obj);
+  }, []);
+
+  const onLayerReorder = useCallback((id: string, direction: "up" | "down" | "top" | "bottom") => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    // Temporarily select the target
+    engine.selectObject(id);
+    switch (direction) {
+      case "up": engine.bringForward(); break;
+      case "down": engine.sendBackward(); break;
+      case "top": engine.bringToFront(); break;
+      case "bottom": engine.sendToBack(); break;
+    }
+    syncLayers();
+    pushHistory();
+  }, [syncLayers, pushHistory]);
+
+  const onLayerToggleVisibility = useCallback((id: string) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    engine.toggleVisibility(id);
+    syncLayers();
+  }, [syncLayers]);
+
+  const onLayerDelete = useCallback((id: string) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    engine.deleteById(id);
+    if (selectedObject?.id === id) {
+      setSelectedObject(null);
+      setHasSelection(false);
+    }
+    syncLayers();
+    pushHistory();
+  }, [selectedObject, syncLayers, pushHistory]);
+
+  // Initial sync + after view switch
+  useEffect(() => {
+    const t = setTimeout(syncLayers, 300);
+    return () => clearTimeout(t);
+  }, [currentView, syncLayers]);
 
   /* ---- Color change ----------------------------------------------- */
 
@@ -260,10 +418,8 @@ export function DesignTool({
 
   const pricing = useMemo(() => {
     const salePrice = basePrice + markup;
-    const fee = salePrice * (platformFeePercent / 100);
-    const payout = salePrice - fee;
-    return { salePrice, fee, payout };
-  }, [basePrice, markup, platformFeePercent]);
+    return { salePrice, profit: markup };
+  }, [basePrice, markup]);
 
   const handleMarkupChange = useCallback(
     (value: number) => {
@@ -279,18 +435,26 @@ export function DesignTool({
     if (!canvasHandle.current) return;
     setExporting(true);
     try {
-      const blob = await canvasHandle.current.exportPrintArea(exportDpi);
+      // Refresh current active view state
+      viewsRef.current[currentView] = canvasHandle.current.toJSON();
+      
+      const blob = await canvasHandle.current.exportPrintArea(300);
       const state: DesignState = {
-        objects: JSON.parse(canvasHandle.current.toJSON()).objects ?? [],
+        objects: JSON.parse(viewsRef.current["front"]).objects ?? [],
+        objects_back: JSON.parse(viewsRef.current["back"]).objects ?? [],
         tshirtColor,
+        sellableColors,
+        previewColor,
       };
       onDesignExport?.(blob, state);
+      // Clear auto-save on successful export
+      try { localStorage.removeItem("zomieks-design-autosave"); } catch { /* ignore */ }
     } catch (err) {
       console.error("Design export failed:", err);
     } finally {
       setExporting(false);
     }
-  }, [tshirtColor, onDesignExport, exportDpi]);
+  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport]);
 
   /* ---- Keyboard shortcuts ----------------------------------------- */
 
@@ -326,6 +490,28 @@ export function DesignTool({
   /* ---- Render ----------------------------------------------------- */
 
   return (
+    <div style={{ display: "grid", gap: 16 }}>
+      {/* Auto-save restore banner */}
+      {showRestore && (
+        <div style={{
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "8px 14px", background: "#fef3c7", borderRadius: 10,
+          border: "1px solid #f59e0b", fontSize: "0.82rem",
+        }}>
+          <span>📝 Unsaved design found. Restore it?</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" onClick={restoreAutosave}
+              style={{ background: "#f59e0b", color: "#fff", border: "none", borderRadius: 6, padding: "4px 12px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem" }}>
+              Restore
+            </button>
+            <button type="button" onClick={dismissAutosave}
+              style={{ background: "transparent", color: "#92400e", border: "1px solid #f59e0b", borderRadius: 6, padding: "4px 12px", cursor: "pointer", fontSize: "0.8rem" }}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
     <div
       style={{
         display: "grid",
@@ -384,37 +570,71 @@ export function DesignTool({
             }}
           />
           <div style={{ fontSize: "0.8rem", color: "#64748b", display: "grid", gap: 2 }}>
+            <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
             <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
-            <span>Platform fee ({platformFeePercent}%): R{pricing.fee.toFixed(2)}</span>
             <span style={{ color: "#16a34a", fontWeight: 600 }}>
-              Your profit: R{pricing.payout.toFixed(2)}
+              Your profit: R{pricing.profit.toFixed(2)}
             </span>
           </div>
         </div>
 
         <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: 0 }} />
 
-        {/* C15: Export quality selector */}
-        <div style={{ display: "grid", gap: 4 }}>
+        {/* Sellable colors */}
+        <div style={{ display: "grid", gap: 6 }}>
           <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4b5563" }}>
-            Export Quality
+            Colors to Sell
           </label>
-          <select
-            value={exportDpi}
-            onChange={(e) => setExportDpi(Number(e.target.value))}
-            style={{
-              border: "1px solid #d0d7f4",
-              borderRadius: 8,
-              padding: "6px 8px",
-              fontSize: "0.85rem",
-              width: "100%",
-              boxSizing: "border-box",
-              background: "#fff",
-            }}
-          >
-            <option value={150}>Preview (150 DPI — 1240×1752 px)</option>
-            <option value={300}>Print Quality (300 DPI — 2480×3503 px)</option>
-          </select>
+          {BUYER_COLORS.map((c) => (
+            <label key={c.hex} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={sellableColors.includes(c.hex)}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    setSellableColors((prev) => [...prev, c.hex]);
+                  } else {
+                    // Must keep at least one
+                    if (sellableColors.length > 1) {
+                      const next = sellableColors.filter((h) => h !== c.hex);
+                      setSellableColors(next);
+                      // If preview color was removed, switch to the remaining one
+                      if (previewColor === c.hex) setPreviewColor(next[0]);
+                    }
+                  }
+                }}
+              />
+              <span style={{
+                width: 18, height: 18, borderRadius: 4,
+                background: c.hex, border: "1px solid #cbd5e1",
+                display: "inline-block",
+              }} />
+              {c.name}
+            </label>
+          ))}
+        </div>
+
+        {/* Preview color */}
+        <div style={{ display: "grid", gap: 6 }}>
+          <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4b5563" }}>
+            Website Preview Color
+          </label>
+          {BUYER_COLORS.filter((c) => sellableColors.includes(c.hex)).map((c) => (
+            <label key={c.hex} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="previewColor"
+                checked={previewColor === c.hex}
+                onChange={() => setPreviewColor(c.hex)}
+              />
+              <span style={{
+                width: 18, height: 18, borderRadius: 4,
+                background: c.hex, border: "1px solid #cbd5e1",
+                display: "inline-block",
+              }} />
+              {c.name}
+            </label>
+          ))}
         </div>
 
         <button
@@ -434,10 +654,72 @@ export function DesignTool({
         >
           {exporting ? "Exporting…" : "✓ Finish Design"}
         </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (!canvasHandle.current) return;
+            const svg = canvasHandle.current.exportSVG();
+            const blob = new Blob([svg], { type: "image/svg+xml" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "design.svg";
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          style={{
+            background: "#fff",
+            color: "#4f46e5",
+            border: "1px solid #c7d2fe",
+            borderRadius: 10,
+            padding: "8px 16px",
+            cursor: "pointer",
+            fontWeight: 600,
+            fontSize: "0.82rem",
+          }}
+        >
+          ⬇ Export SVG
+        </button>
       </div>
 
       {/* RIGHT PANEL — canvas + toolbar */}
       <div style={{ display: "grid", gap: 8 }}>
+        
+        {/* View Switcher */}
+        <div style={{ display: "flex", gap: 8, background: "#fff", padding: "8px", borderRadius: 8, border: "1px solid #e2e8f0" }}>
+          <button
+            type="button"
+            onClick={() => switchView("front")}
+            style={{
+              flex: 1,
+              padding: "6px 12px",
+              borderRadius: 6,
+              border: "1px solid #d1d5db",
+              background: currentView === "front" ? "#f3f4f6" : "#fff",
+              fontWeight: currentView === "front" ? 700 : 500,
+              cursor: "pointer"
+            }}
+          >
+            👕 Front View
+          </button>
+          <button
+            type="button"
+            onClick={() => switchView("back")}
+            style={{
+              flex: 1,
+              padding: "6px 12px",
+              borderRadius: 6,
+              border: "1px solid #d1d5db",
+              background: currentView === "back" ? "#f3f4f6" : "#fff",
+              fontWeight: currentView === "back" ? 700 : 500,
+              cursor: "pointer"
+            }}
+          >
+            👕 Back View
+          </button>
+        </div>
+
         <ToolBar
           hasSelection={hasSelection}
           canUndo={canUndo}
@@ -474,7 +756,74 @@ export function DesignTool({
           Double-click text to edit · Ctrl+D to duplicate · Ctrl+Scroll to zoom ·
           Design is confined to the chest print area
         </p>
+
+        {/* Layers Panel */}
+        <LayersPanel
+          objects={layerObjects}
+          selectedId={selectedObject?.id ?? null}
+          onSelect={onLayerSelect}
+          onReorder={onLayerReorder}
+          onToggleVisibility={onLayerToggleVisibility}
+          onDelete={onLayerDelete}
+        />
+
+        {/* Arc / Curved Text Control */}
+        {selectedObject?.type === "text" && (
+          <div style={{
+            background: "#fff",
+            border: "1px solid #e2e8f0",
+            borderRadius: 10,
+            padding: "10px 12px",
+            display: "grid",
+            gap: 6,
+          }}>
+            <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              Text Curve
+            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>⌒</span>
+              <input
+                type="range"
+                min={-500}
+                max={500}
+                step={10}
+                value={(selectedObject as TextObject).arcRadius ?? 0}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  onUpdateText(selectedObject.id, { arcRadius: val });
+                  handleCanvasModified();
+                }}
+                style={{ flex: 1, cursor: "pointer" }}
+                title="Curve text along an arc"
+              />
+              <span style={{ fontSize: "0.72rem", color: "#64748b", minWidth: 36, textAlign: "right" }}>
+                {(selectedObject as TextObject).arcRadius ?? 0}
+              </span>
+              {(selectedObject as TextObject).arcRadius !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateText(selectedObject.id, { arcRadius: 0 });
+                    handleCanvasModified();
+                  }}
+                  style={{
+                    background: "none",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 4,
+                    padding: "2px 6px",
+                    cursor: "pointer",
+                    fontSize: "0.7rem",
+                    color: "#64748b",
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+    </div>
     </div>
   );
 }

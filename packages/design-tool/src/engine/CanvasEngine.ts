@@ -30,6 +30,7 @@ import type {
 } from "./types";
 import { uid } from "./types";
 import { getCorners, getAABB } from "./hitTest";
+import { generateProceduralWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
 
 /* ------------------------------------------------------------------ *
  *  Constants                                                          *
@@ -56,6 +57,7 @@ export class CanvasEngine {
   private objects: DesignObject[] = [];
   private nextZIndex = 1;
   private tshirtColor = "#FFFFFF";
+  private sideView: "front" | "back" = "front";
   private scaffoldDirty = true;
   private userDirty = true;
   private animFrameId = 0;
@@ -65,6 +67,7 @@ export class CanvasEngine {
   private _scaffoldCache: OffscreenCanvas | null = null;
   private _scaffoldCacheColor: string | null = null;
   private _scaffoldCacheGrid: boolean = false;
+  private _scaffoldCacheSide: "front" | "back" = "front";
 
   /* ---- Zoom / Pan (C13) ------------------------------------------ */
   private _zoom = 1;
@@ -164,7 +167,8 @@ export class CanvasEngine {
     if (
       this._scaffoldCache &&
       this._scaffoldCacheColor === this.tshirtColor &&
-      this._scaffoldCacheGrid === this._showGrid
+      this._scaffoldCacheGrid === this._showGrid &&
+      this._scaffoldCacheSide === this.sideView
     ) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -193,15 +197,25 @@ export class CanvasEngine {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Collar
-    ctx.beginPath();
-    ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.fillStyle = "#f5f8ff";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.18)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    // Collar (only on front view)
+    if (this.sideView === "front") {
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = "#f5f8ff";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.18)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      // Simulate straight back neck
+      ctx.beginPath();
+      ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
+      ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
+      ctx.strokeStyle = "rgba(0,0,0,0.18)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
 
     // Safezone overlay
     this.drawSafezoneOverlay(ctx);
@@ -223,6 +237,7 @@ export class CanvasEngine {
         this._scaffoldCache = cache;
         this._scaffoldCacheColor = this.tshirtColor;
         this._scaffoldCacheGrid = this._showGrid;
+        this._scaffoldCacheSide = this.sideView;
       }
     } catch { /* fallback: no caching */ }
   }
@@ -321,7 +336,12 @@ export class CanvasEngine {
       ctx.scale(obj.scaleX, obj.scaleY);
 
       if (obj.type === "text") {
-        this.renderText(ctx, obj);
+        const textObj = obj as TextObject;
+        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+          this.renderCurvedText(ctx, textObj);
+        } else {
+          this.renderText(ctx, textObj);
+        }
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj);
       }
@@ -404,6 +424,76 @@ export class CanvasEngine {
     // Reset letter spacing
     if (obj.letterSpacing && obj.letterSpacing !== 0) {
       (ctx as any).letterSpacing = "0px";
+    }
+  }
+
+  /* ---- Curved text rendering ------------------------------------- */
+
+  private renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
+    const radius = Math.abs(obj.arcRadius);
+    const clockwise = obj.arcRadius > 0;
+    const text = obj.text;
+    const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
+    ctx.font = style;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // Measure total arc length needed
+    const charWidths: number[] = [];
+    let totalWidth = 0;
+    for (let i = 0; i < text.length; i++) {
+      const w = ctx.measureText(text[i]).width + (obj.letterSpacing || 0);
+      charWidths.push(w);
+      totalWidth += w;
+    }
+
+    // Calculate the angular span
+    const totalAngle = totalWidth / radius;
+    let startAngle = -totalAngle / 2;
+
+    // If curving upward (positive arcRadius), characters go along top of arc
+    // If curving downward (negative), go along the bottom
+    const direction = clockwise ? 1 : -1;
+
+    for (let i = 0; i < text.length; i++) {
+      const halfCharAngle = (charWidths[i] / 2) / radius;
+      const angle = startAngle + halfCharAngle;
+
+      ctx.save();
+
+      // Position on the arc
+      const x = radius * Math.sin(angle * direction);
+      const y = -radius * Math.cos(angle * direction) + (clockwise ? radius : -radius);
+
+      ctx.translate(x, y);
+      ctx.rotate(angle * direction);
+
+      // Shadow
+      if (obj.shadow) {
+        ctx.save();
+        ctx.shadowOffsetX = obj.shadow.offsetX;
+        ctx.shadowOffsetY = obj.shadow.offsetY;
+        ctx.shadowBlur = obj.shadow.blur;
+        ctx.shadowColor = obj.shadow.color;
+        ctx.fillStyle = obj.fill;
+        ctx.fillText(text[i], 0, 0);
+        ctx.restore();
+      }
+
+      // Outline
+      if (obj.outline) {
+        ctx.strokeStyle = obj.outline.color;
+        ctx.lineWidth = obj.outline.width;
+        ctx.lineJoin = "round";
+        ctx.strokeText(text[i], 0, 0);
+      }
+
+      ctx.fillStyle = obj.fill;
+      ctx.fillText(text[i], 0, 0);
+
+      ctx.restore();
+
+      startAngle += (charWidths[i] / radius);
     }
   }
 
@@ -564,7 +654,15 @@ export class CanvasEngine {
    *  PUBLIC API — Object manipulation                                 *
    * ================================================================ */
 
-  /* ---- T-shirt colour -------------------------------------------- */
+  /* ---- T-shirt colour / side ------------------------------------- */
+
+  setSideView(side: "front" | "back"): void {
+    if (this.sideView === side) return;
+    this.sideView = side;
+    this._scaffoldCache = null;
+    this.scaffoldDirty = true;
+    this.markDirty();
+  }
 
   setTshirtColor(color: string): void {
     this.tshirtColor = color;
@@ -604,6 +702,7 @@ export class CanvasEngine {
       shadow: null,
       outline: null,
       textAlign: "center",
+      arcRadius: 0,
     };
 
     // Measure text to set width/height
@@ -749,6 +848,39 @@ export class CanvasEngine {
       sel.zIndex = below.zIndex;
       below.zIndex = tmp;
       if (sel.zIndex === below.zIndex) sel.zIndex--;
+    }
+    this.userDirty = true;
+  }
+
+  bringToFront(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    const maxZ = Math.max(...this.objects.map((o) => o.zIndex));
+    sel.zIndex = maxZ + 1;
+    this.userDirty = true;
+  }
+
+  sendToBack(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    const minZ = Math.min(...this.objects.map((o) => o.zIndex));
+    sel.zIndex = minZ - 1;
+    this.userDirty = true;
+  }
+
+  toggleVisibility(id: string): void {
+    const obj = this.objects.find((o) => o.id === id);
+    if (obj) {
+      obj.visible = !obj.visible;
+      this.userDirty = true;
+    }
+  }
+
+  deleteById(id: string): void {
+    this.objects = this.objects.filter((o) => o.id !== id);
+    if (this.selectedId === id) {
+      this.selectedId = null;
+      this.onSelectionChange?.(null, null);
     }
     this.userDirty = true;
   }
@@ -1070,6 +1202,7 @@ export class CanvasEngine {
           textAlign: t.textAlign,
           shadow: t.shadow,
           outline: t.outline,
+          arcRadius: t.arcRadius ?? 0,
         } satisfies SerializedTextObject;
       } else {
         const img = obj as ImageObject;
@@ -1107,7 +1240,7 @@ export class CanvasEngine {
 
         if (s.type === "text") {
           const t = s as SerializedTextObject;
-          const obj: TextObject = { ...t, visible: true, locked: false };
+          const obj: TextObject = { ...t, visible: true, locked: false, arcRadius: t.arcRadius ?? 0 };
           this.measureText(obj);
           textObjects.push(obj);
         } else if (s.type === "image") {
@@ -1231,7 +1364,12 @@ export class CanvasEngine {
       ctx.scale(obj.scaleX, obj.scaleY);
 
       if (obj.type === "text") {
-        this.renderText(ctx as CanvasRenderingContext2D, obj as TextObject);
+        const textObj = obj as TextObject;
+        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+          this.renderCurvedText(ctx as CanvasRenderingContext2D, textObj);
+        } else {
+          this.renderText(ctx as CanvasRenderingContext2D, textObj);
+        }
       } else if (obj.type === "image") {
         this.renderImage(ctx as CanvasRenderingContext2D, obj as ImageObject);
       }
@@ -1294,13 +1432,90 @@ export class CanvasEngine {
       ctx.translate(obj.x, obj.y);
       ctx.rotate(obj.rotation);
       ctx.scale(obj.scaleX, obj.scaleY);
-      if (obj.type === "text") this.renderText(ctx, obj as TextObject);
-      else if (obj.type === "image") this.renderImage(ctx, obj as ImageObject);
+      if (obj.type === "text") {
+        const textObj = obj as TextObject;
+        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+          this.renderCurvedText(ctx as CanvasRenderingContext2D, textObj);
+        } else {
+          this.renderText(ctx as CanvasRenderingContext2D, textObj);
+        }
+      } else if (obj.type === "image") {
+        this.renderImage(ctx as CanvasRenderingContext2D, obj as ImageObject);
+      }
+
       ctx.restore();
     }
 
     return new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
+        "image/png",
+        1.0,
+      );
+    });
+  }
+
+  /**
+   * Export a realistic mockup with fabric texture displacement applied.
+   */
+  async exportRealisticMockup(displacementUrl?: string): Promise<Blob> {
+    // First get the standard mockup as a canvas
+    const exportW = CANVAS_W * 2;
+    const exportH = CANVAS_H * 2;
+    const baseCanvas = document.createElement("canvas");
+    baseCanvas.width = exportW;
+    baseCanvas.height = exportH;
+    const ctx = baseCanvas.getContext("2d")!;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+
+    // Draw scaffold
+    const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+    grad.addColorStop(0, "#f5f8ff");
+    grad.addColorStop(1, "#eef2ff");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    ctx.beginPath();
+    const [first, ...rest] = TSHIRT_PATH;
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.fillStyle = this.tshirtColor;
+    ctx.fill();
+
+    // Draw user objects
+    const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
+    for (const obj of sorted) {
+      ctx.save();
+      ctx.translate(obj.x, obj.y);
+      ctx.rotate(obj.rotation);
+      ctx.scale(obj.scaleX, obj.scaleY);
+      if (obj.type === "text") {
+        const textObj = obj as TextObject;
+        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+          this.renderCurvedText(ctx, textObj);
+        } else {
+          this.renderText(ctx, textObj);
+        }
+      } else if (obj.type === "image") {
+        this.renderImage(ctx, obj as ImageObject);
+      }
+      ctx.restore();
+    }
+
+    // Apply displacement overlay
+    let resultCanvas: HTMLCanvasElement;
+    if (displacementUrl) {
+      resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.35);
+    } else {
+      // Generate procedural wrinkle map
+      const wrinkleMap = generateProceduralWrinkleMap(exportW, exportH);
+      const wrinkleUrl = wrinkleMap.toDataURL("image/png");
+      resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.25);
+    }
+
+    return new Promise<Blob>((resolve, reject) => {
+      resultCanvas.toBlob(
         (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
         "image/png",
         1.0,

@@ -18,6 +18,8 @@ type StoreProduct = {
   salePrice: number;
   designImageUrl: string | null;
   tshirtColor: string;
+  sellableColors: string[];
+  previewColor: string;
 };
 
 type StoreData = {
@@ -32,12 +34,12 @@ type StoreData = {
   products: StoreProduct[];
 };
 
-/* ---- B7: Available buyer color choices (Black & White only) ------ */
+/* ---- Color palette lookup --------------------------------------- */
 
-const BUYER_COLORS = [
-  { name: "White", hex: "#FFFFFF", border: "#ddd" },
-  { name: "Black", hex: "#1A1A1A", border: "#1A1A1A" },
-];
+const ALL_BUYER_COLORS: Record<string, { name: string; border: string }> = {
+  "#FFFFFF": { name: "White", border: "#ddd" },
+  "#1A1A1A": { name: "Black", border: "#1A1A1A" },
+};
 
 /* ------------------------------------------------------------------ *
  *  Component                                                          *
@@ -53,21 +55,21 @@ export function ProductDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   // B7: Color selection
-  const [selectedColor, setSelectedColor] = useState<string>("#FFFFFF");
+  const [selectedColor, setSelectedColor] = useState<string>("#1A1A1A");
 
   /* ---- Fetch store + product ------------------------------------- */
 
   useEffect(() => {
     if (!storeSlug) return;
     setLoading(true);
-    fetch(`${API_BASE}/storefront/${storeSlug}`)
+    fetch(`${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`)
       .then((r) => r.json())
       .then((data: StoreData) => {
         setStore(data);
         const found = data.products.find((p) => p.id === productId);
         if (found) {
           setProduct(found);
-          setSelectedColor(found.tshirtColor || "#FFFFFF");
+          setSelectedColor(found.previewColor || found.tshirtColor || "#1A1A1A");
         } else {
           setError("Product not found.");
         }
@@ -173,7 +175,7 @@ export function ProductDetailPage() {
             R{product.salePrice.toFixed(2)}
           </div>
 
-          {/* B7: Color selector (Black & White) */}
+          {/* B7: Color selector — dynamic from seller's sellable colors */}
           <div>
             <div
               style={{
@@ -183,31 +185,36 @@ export function ProductDetailPage() {
                 marginBottom: "0.5rem",
               }}
             >
-              Color: <strong>{BUYER_COLORS.find((c) => c.hex === selectedColor)?.name || "Custom"}</strong>
+              Color: <strong>{ALL_BUYER_COLORS[selectedColor]?.name || "Custom"}</strong>
             </div>
+            {(product.sellableColors?.length ?? 0) > 1 && (
             <div style={{ display: "flex", gap: 10 }}>
-              {BUYER_COLORS.map((c) => (
+              {(product.sellableColors ?? ["#FFFFFF", "#1A1A1A"]).map((hex) => {
+                const info = ALL_BUYER_COLORS[hex] || { name: hex, border: "#ccc" };
+                return (
                 <button
-                  key={c.hex}
+                  key={hex}
                   type="button"
-                  onClick={() => setSelectedColor(c.hex)}
-                  title={c.name}
+                  onClick={() => setSelectedColor(hex)}
+                  title={info.name}
                   style={{
                     width: 40,
                     height: 40,
                     borderRadius: "50%",
-                    border: selectedColor === c.hex
+                    border: selectedColor === hex
                       ? `3px solid ${primary}`
-                      : `2px solid ${c.border}`,
-                    background: c.hex,
+                      : `2px solid ${info.border}`,
+                    background: hex,
                     cursor: "pointer",
-                    outline: selectedColor === c.hex ? `2px solid ${primary}33` : "none",
+                    outline: selectedColor === hex ? `2px solid ${primary}33` : "none",
                     outlineOffset: 2,
                     transition: "all 0.15s",
                   }}
                 />
-              ))}
+                );
+              })}
             </div>
+            )}
           </div>
 
           {/* Product details */}

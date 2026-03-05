@@ -16,6 +16,7 @@ type AdminOrder = {
   seller_amount: number;
   status: string;
   fulfillment_status: string;
+  tshirt_color: string;
   created_at: string;
   seller_name: string;
   store_slug: string;
@@ -69,6 +70,69 @@ export function AdminOrdersPage() {
       URL.revokeObjectURL(url);
     } catch {
       alert("Failed to download print file.");
+    }
+  };
+
+  /** Print-ready A4 download: composites buyer's color + design at 300 DPI */
+  const downloadA4PrintFile = async (order: AdminOrder) => {
+    if (!order.design_image_url) {
+      alert("No design file available for this product.");
+      return;
+    }
+    try {
+      // A4 at 300 DPI = 2480 × 3508 px
+      const A4_W = 2480;
+      const A4_H = 3508;
+      const canvas = document.createElement("canvas");
+      canvas.width = A4_W;
+      canvas.height = A4_H;
+      const ctx = canvas.getContext("2d")!;
+
+      // Fill with buyer's t-shirt color
+      ctx.fillStyle = order.tshirt_color || "#FFFFFF";
+      ctx.fillRect(0, 0, A4_W, A4_H);
+
+      // Load the transparent design image
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.crossOrigin = "anonymous";
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = order.design_image_url!;
+      });
+
+      // Draw design centered on A4, maintaining aspect ratio
+      // Use 80% of width for margin
+      const maxW = A4_W * 0.8;
+      const maxH = A4_H * 0.8;
+      const imgRatio = img.naturalWidth / img.naturalHeight;
+      const areaRatio = maxW / maxH;
+      let drawW: number, drawH: number;
+      if (imgRatio > areaRatio) {
+        drawW = maxW;
+        drawH = maxW / imgRatio;
+      } else {
+        drawH = maxH;
+        drawW = maxH * imgRatio;
+      }
+      const dx = (A4_W - drawW) / 2;
+      const dy = (A4_H - drawH) / 2;
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+
+      // Export as PNG
+      canvas.toBlob((blob) => {
+        if (!blob) { alert("Export failed."); return; }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `A4-print-${order.order_ref}-${(order.product_name || "design").replace(/\s+/g, "-")}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, "image/png", 1.0);
+    } catch {
+      alert("Failed to generate A4 print file.");
     }
   };
 
@@ -143,6 +207,7 @@ export function AdminOrdersPage() {
                 <th>Reference</th>
                 <th>Seller</th>
                 <th>Product</th>
+                <th>Color</th>
                 <th>Customer</th>
                 <th>Total</th>
                 <th>Fee</th>
@@ -159,6 +224,13 @@ export function AdminOrdersPage() {
                   </td>
                   <td style={{ fontSize: "0.85rem" }}>{o.seller_name || o.store_slug || "—"}</td>
                   <td style={{ fontSize: "0.85rem" }}>{o.product_name || "—"}</td>
+                  <td>
+                    <span style={{
+                      display: "inline-block", width: 20, height: 20, borderRadius: 4,
+                      background: o.tshirt_color || "#fff",
+                      border: "1px solid #ccc", verticalAlign: "middle",
+                    }} title={o.tshirt_color === "#FFFFFF" ? "White" : o.tshirt_color === "#1A1A1A" ? "Black" : o.tshirt_color} />
+                  </td>
                   <td style={{ fontSize: "0.85rem" }}>{o.buyer_email}</td>
                   <td style={{ fontWeight: 600 }}>R{(o.subtotal || 0).toFixed(2)}</td>
                   <td style={{ color: "var(--color-success)", fontSize: "0.85rem" }}>
@@ -176,10 +248,20 @@ export function AdminOrdersPage() {
                         type="button"
                         className="btn-sm btn-outline"
                         onClick={() => downloadPrintFile(o)}
-                        title="Download print file"
+                        title="Download raw design"
                         disabled={!o.design_image_url}
                       >
-                        ⬇ Print
+                        ⬇ Raw
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-sm btn-outline"
+                        onClick={() => downloadA4PrintFile(o)}
+                        title="Download A4 print-ready file with t-shirt color"
+                        disabled={!o.design_image_url}
+                        style={{ background: "var(--color-primary)", color: "#fff", border: "none" }}
+                      >
+                        🖨️ A4 Print
                       </button>
                       <select
                         className="btn-sm btn-outline"

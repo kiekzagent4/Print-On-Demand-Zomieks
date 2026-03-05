@@ -72,8 +72,8 @@ export const COLLAR = {
 export type TshirtColor = { name: string; hex: string; contrast: string };
 
 export const TSHIRT_COLORS: TshirtColor[] = [
-  { name: "White",    hex: "#FFFFFF", contrast: "#333333" },
   { name: "Black",    hex: "#1A1A1A", contrast: "#FFFFFF" },
+  { name: "White",    hex: "#FFFFFF", contrast: "#333333" },
   { name: "Navy",     hex: "#1B2A4A", contrast: "#FFFFFF" },
   { name: "Red",      hex: "#C0392B", contrast: "#FFFFFF" },
   { name: "Grey",     hex: "#7F8C8D", contrast: "#FFFFFF" },

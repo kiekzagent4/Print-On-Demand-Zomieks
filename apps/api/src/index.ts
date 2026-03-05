@@ -11,6 +11,7 @@ import { insightsRouter } from "./insights";
 import { adminRouter } from "./admin";
 import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
+import { fulfillmentRouter } from "./fulfillment";
 import {
   hashPassword,
   verifyPassword,
@@ -92,6 +93,125 @@ app.get("/health", (context) => {
   });
 });
 
+// DEV-ONLY: Apply missing ALTER TABLE migrations via HTTP
+app.post("/dev/migrate", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "No DB" }, 503);
+
+  const alterStatements = [
+    "ALTER TABLE seller_assets ADD COLUMN data_base64 TEXT",
+    "ALTER TABLE products ADD COLUMN sellable_colors TEXT DEFAULT '[\"#FFFFFF\",\"#1A1A1A\"]'",
+    "ALTER TABLE products ADD COLUMN preview_color TEXT DEFAULT '#1A1A1A'",
+    "ALTER TABLE orders ADD COLUMN tshirt_color TEXT DEFAULT '#FFFFFF'",
+    "ALTER TABLE products ADD COLUMN design_json TEXT DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN reset_token TEXT DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN reset_token_expires DATETIME DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN is_email_verified BOOLEAN DEFAULT FALSE",
+    "ALTER TABLE sellers ADD COLUMN email_verification_token TEXT DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN kyc_status TEXT DEFAULT 'pending'",
+    "ALTER TABLE sellers ADD COLUMN bank_details TEXT",
+    "ALTER TABLE admin_users ADD COLUMN passphrase_hash TEXT",
+    "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+  ];
+
+  const createStatements = [
+    `CREATE TABLE IF NOT EXISTS sys_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_host', 'smtp.secureserver.net')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_port', '465')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_user', 'info@zomieks.com')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_pass', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_site_code', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_private_key', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_api_key', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_is_test', 'true')`,
+    `CREATE TABLE IF NOT EXISTS product_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS product_views (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, view_name TEXT NOT NULL, mockup_url TEXT NOT NULL, safezone_json TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS fabric_palettes (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, color_name TEXT NOT NULL, hex_code TEXT, texture_url TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  ];
+
+  const results: string[] = [];
+  for (const sql of alterStatements) {
+    try {
+      await database.prepare(sql).run();
+      results.push("OK: " + sql.substring(0, 60));
+    } catch (e: unknown) {
+      const msg = (e as Error).message;
+      if (msg.includes("duplicate column")) {
+        results.push("SKIP (exists): " + sql.substring(0, 60));
+      } else {
+        results.push("ERR: " + msg);
+      }
+    }
+  }
+  for (const sql of createStatements) {
+    try {
+      await database.prepare(sql).run();
+      results.push("OK: " + sql.substring(0, 60));
+    } catch (e: unknown) {
+      results.push("ERR: " + (e as Error).message);
+    }
+  }
+  return context.json({ migrated: true, results });
+});
+
+// DEV-ONLY: Apply seed data via HTTP (remove in production)
+app.post("/dev/seed", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "No DB" }, 503);
+
+  const seedStatements = [
+    `INSERT OR IGNORE INTO sellers (id, email, role, store_slug, name, created_at) VALUES ('seed-seller-001', 'demo@zomieks.co.za', 'seller', 'demo-store', 'Demo Store', '2026-01-01T08:00:00Z')`,
+    `UPDATE sellers SET primary_color = '#7b2cbf', secondary_color = '#5a189a', font_family = 'Inter', template_id = 'starter', gradient_enabled = 1, hero_subtitle = 'Premium Black & White tees, made to order in South Africa.', hero_cta_text = 'Shop Now', products_title = 'Our Collection' WHERE id = 'seed-seller-001'`,
+    `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES ('seed-seller-001', 1250.00, 350.00)`,
+    `INSERT OR IGNORE INTO kyc_profiles (seller_id, status) VALUES ('seed-seller-001', 'verified')`,
+    `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json, template_id, primary_color, secondary_color, font_family) VALUES ('seed-seller-001', '{"title":"The Monochrome Collective","links":["Home","Products","Track Order"]}', '{"heading":"Bold prints. Two colours. Endless style.","imageUrl":null}', '{"layout":"grid","showReviews":false}', '{"trackOrderEnabled":true,"socialLinks":[],"layoutBgColor":"#111827","layoutTextColor":"#ffffff"}', 'starter', '#7b2cbf', '#5a189a', 'Inter')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-01', 'seed-seller-001', 'Classic White Logo Tee', 120.00, 80.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-10T09:00:00Z', '2026-01-10T09:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-01', 'seed-seller-001', 'Minimal Black Chest Tee', 120.00, 90.00, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-11T10:00:00Z', '2026-01-11T10:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-02', 'seed-seller-001', 'White Statement Tee', 120.00, 100.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-15T11:00:00Z', '2026-01-15T11:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-02', 'seed-seller-001', 'Black Oversized Drop Tee', 130.00, 95.00, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-20T12:00:00Z', '2026-01-20T12:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-draft', 'seed-seller-001', 'Untitled White Design', 120.00, 60.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'draft', '2026-02-01T08:00:00Z', '2026-02-01T08:00:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-001', 'ZPD-000001', 'prod-seed-white-01', 'seed-seller-001', 'customer1@example.com', 1, 200.00, 200.00, 30.00, 170.00, 'ZAR', 'paid', 'fulfilled', '2026-02-05T09:30:00Z', '2026-02-05T09:30:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-002', 'ZPD-000002', 'prod-seed-black-01', 'seed-seller-001', 'customer2@example.com', 2, 210.00, 420.00, 63.00, 357.00, 'ZAR', 'paid', 'in_production', '2026-02-10T14:00:00Z', '2026-02-10T14:00:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-003', 'ZPD-000003', 'prod-seed-white-02', 'seed-seller-001', 'customer3@example.com', 1, 220.00, 220.00, 33.00, 187.00, 'ZAR', 'paid', 'shipped', '2026-02-18T10:15:00Z', '2026-02-18T10:15:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-004', 'ZPD-000004', 'prod-seed-black-02', 'seed-seller-001', 'customer4@example.com', 1, 225.00, 225.00, 33.75, 191.25, 'ZAR', 'pending_payment', 'awaiting_payment', '2026-02-28T16:45:00Z', '2026-02-28T16:45:00Z')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '7')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_colors', 'White,Black')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_garments', 'Unisex Crew Neck Tee')`,
+  ];
+
+  const results: string[] = [];
+  for (const sql of seedStatements) {
+    try {
+      await database.prepare(sql).run();
+      results.push("OK");
+    } catch (e: unknown) {
+      results.push(`ERR: ${(e as Error).message}`);
+    }
+  }
+
+  // Hash password for demo seller
+  try {
+    const pw = await hashPassword("seller123");
+    await database.prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2").bind(pw, "seed-seller-001").run();
+    results.push("Password hashed OK");
+  } catch (e: unknown) {
+    results.push(`Password hash ERR: ${(e as Error).message}`);
+  }
+
+  // Create admin user
+  try {
+    const adminPw = await hashPassword("zomieks-admin-2026");
+    await database.prepare(`INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash, created_at) VALUES ('admin-001', 'admin@zomieks.co.za', '', ?1, '2026-01-01T00:00:00Z')`).bind(adminPw).run();
+    results.push("Admin user OK");
+  } catch (e: unknown) {
+    results.push(`Admin user ERR: ${(e as Error).message}`);
+  }
+
+  return context.json({ seeded: true, results });
+});
+
 app.post("/pricing/calculate", async (context) => {
   const payload = (await context.req.json()) as {
     basePrice: number;
@@ -120,6 +240,7 @@ app.route("/", insightsRouter);
 app.route("/", adminRouter);
 app.route("/", assetsRouter);
 app.route("/", analyticsRouter);
+app.route("/fulfillment", fulfillmentRouter);
 
 app.get("/auth/session", async (context) => {
   const user = getUserContext(context);
@@ -322,6 +443,71 @@ app.post("/auth/login", async (context) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Auth: Forgot / Reset Password                                      */
+/* ------------------------------------------------------------------ */
+app.post("/auth/forgot-password", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const body = (await context.req.json()) as { email?: string };
+  if (!body.email?.trim()) {
+    return context.json({ error: "Email is required." }, 400);
+  }
+
+  const email = body.email.trim().toLowerCase();
+  const seller = await database
+    .prepare("SELECT id FROM sellers WHERE email = ?1")
+    .bind(email)
+    .first<Record<string, unknown>>();
+
+  if (seller) {
+    const token = crypto.randomUUID();
+    const expires = new Date(Date.now() + 1000 * 60 * 60).toISOString(); // 1 hour
+
+    await database
+      .prepare("UPDATE sellers SET reset_token = ?1, reset_token_expires = ?2 WHERE id = ?3")
+      .bind(token, expires, seller.id)
+      .run();
+
+    console.log(`Mock Email to ${email}, Reset Token: ${token}`);
+  }
+
+  return context.json({ ok: true, message: "If that email is registered, we've sent a reset link." });
+});
+
+app.post("/auth/reset-password", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const body = (await context.req.json()) as { token?: string; newPassword?: string };
+  if (!body.token || !body.newPassword || body.newPassword.length < 8) {
+    return context.json({ error: "Invalid token or password too short (min 8 chars)." }, 400);
+  }
+
+  const seller = await database
+    .prepare("SELECT id FROM sellers WHERE reset_token = ?1 AND reset_token_expires > CURRENT_TIMESTAMP")
+    .bind(body.token)
+    .first<Record<string, unknown>>();
+
+  if (!seller) {
+    return context.json({ error: "Invalid or expired token." }, 400);
+  }
+
+  const passwordHash = await hashPassword(body.newPassword);
+
+  await database
+    .prepare("UPDATE sellers SET password_hash = ?1, reset_token = NULL, reset_token_expires = NULL WHERE id = ?2")
+    .bind(passwordHash, seller.id)
+    .run();
+
+  return context.json({ ok: true, message: "Password has been reset successfully." });
+});
+
+/* ------------------------------------------------------------------ */
 /* Auth: Admin login (separate, with passphrase)                       */
 /* ------------------------------------------------------------------ */
 app.post("/admin/auth/login", async (context) => {
@@ -343,7 +529,7 @@ app.post("/admin/auth/login", async (context) => {
 
   // Try hashed passphrase first, fall back to plain text for migration
   const admin = await database
-    .prepare("SELECT id, email, name, passphrase, passphrase_hash FROM admin_users WHERE email = ?1")
+    .prepare("SELECT id, email, passphrase, passphrase_hash FROM admin_users WHERE email = ?1")
     .bind(body.email.trim().toLowerCase())
     .first<Record<string, unknown>>();
 
@@ -363,7 +549,7 @@ app.post("/admin/auth/login", async (context) => {
       // Hash the passphrase and persist so plaintext is never needed again
       const hashed = await hashPassword(body.passphrase);
       await database
-        .prepare("UPDATE admin_users SET passphrase_hash = ?1, passphrase = NULL WHERE id = ?2")
+        .prepare("UPDATE admin_users SET passphrase_hash = ?1, passphrase = '' WHERE id = ?2")
         .bind(hashed, String(admin.id))
         .run();
     }
@@ -377,7 +563,7 @@ app.post("/admin/auth/login", async (context) => {
   const jwtSecret = context.env.JWT_SECRET;
   if (!jwtSecret) return context.json({ error: "Server misconfiguration." }, 500);
   const token = await createJWT(
-    { sub: String(admin.id), role: "admin", email: String(admin.email), name: String(admin.name || "Admin") },
+    { sub: String(admin.id), role: "admin", email: String(admin.email), name: "Admin" },
     jwtSecret,
   );
   const refreshToken = await createRefreshToken({ sub: String(admin.id), role: "admin" }, jwtSecret);
@@ -420,13 +606,13 @@ app.post("/auth/refresh", async (context) => {
   // Look up the user to get full profile for the new access token
   if (payload.role === "admin") {
     const admin = await database
-      .prepare("SELECT id, email, name FROM admin_users WHERE id = ?1")
+      .prepare("SELECT id, email FROM admin_users WHERE id = ?1")
       .bind(payload.sub)
       .first<Record<string, unknown>>();
     if (!admin) return context.json({ error: "User not found." }, 401);
 
     const token = await createJWT(
-      { sub: String(admin.id), role: "admin", email: String(admin.email), name: String(admin.name || "Admin") },
+      { sub: String(admin.id), role: "admin", email: String(admin.email), name: "Admin" },
       jwtSecret,
     );
     return context.json({ token });
@@ -483,7 +669,7 @@ app.get("/products", async (context) => {
   const result = await database
     .prepare(
       `
-      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at
+      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_json, tshirt_color, status, created_at, updated_at
       FROM products
       WHERE seller_id = ?1
       ORDER BY updated_at DESC
@@ -513,6 +699,8 @@ app.post("/products", async (context) => {
     designText?: string;
     designImageUrl?: string | null;
     tshirtColor?: string;
+    sellableColors?: string;
+    previewColor?: string;
     status?: "draft" | "published";
   };
 
@@ -554,13 +742,15 @@ app.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
+      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_json, tshirt_color, sellable_colors, preview_color, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
     )
     .bind(
       id, user.id, payload.name, payload.basePrice, payload.markup,
       payload.designText || "", payload.designImageUrl || null,
-      payload.tshirtColor || "White", payload.status || "draft"
+      payload.designJson || null,
+      payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
+      payload.previewColor || "#1A1A1A", payload.status || "draft"
     )
     .run();
 
@@ -584,7 +774,10 @@ app.patch("/products/:id", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designJson?: string | null;
     tshirtColor?: string;
+    sellableColors?: string;
+    previewColor?: string;
     status?: "draft" | "published";
   };
 
@@ -611,10 +804,13 @@ app.patch("/products/:id", async (context) => {
           markup = ?3,
           design_text = ?4,
           design_image_url = ?5,
-          tshirt_color = ?6,
-          status = ?7,
+          design_json = ?6,
+          tshirt_color = ?7,
+          sellable_colors = ?8,
+          preview_color = ?9,
+          status = ?10,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?8 AND seller_id = ?9
+      WHERE id = ?11 AND seller_id = ?12
       `
     )
     .bind(
@@ -623,7 +819,10 @@ app.patch("/products/:id", async (context) => {
       payload.markup,
       payload.designText || "",
       payload.designImageUrl || null,
-      payload.tshirtColor || "White",
+      payload.designJson || null,
+      payload.tshirtColor || "#1A1A1A",
+      payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
+      payload.previewColor || "#1A1A1A",
       payload.status || "draft",
       id,
       user.id
@@ -649,7 +848,7 @@ app.delete("/products/:id", async (context) => {
   const user = getUserContext(context);
   const id = context.req.param("id");
 
-  await database
+  const result = await database
     .prepare(
       `
       DELETE FROM products
@@ -658,6 +857,10 @@ app.delete("/products/:id", async (context) => {
     )
     .bind(id, user.id)
     .run();
+
+  if (!result.meta.changes) {
+    return context.json({ error: "Product not found or not owned by you." }, 404);
+  }
 
   return context.json({ ok: true });
 });

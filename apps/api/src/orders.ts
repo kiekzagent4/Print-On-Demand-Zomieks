@@ -40,6 +40,7 @@ ordersRouter.post("/checkout", async (context) => {
     buyerEmail: string;
     couponCode?: string;
     referralCode?: string;
+    tshirtColor?: string;
   };
 
   // Validate buyer email
@@ -134,13 +135,13 @@ ordersRouter.post("/checkout", async (context) => {
       .prepare(
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal,
-          platform_fee, seller_amount, currency, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending_payment', 'awaiting_payment')`
+          platform_fee, seller_amount, currency, tshirt_color, status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
-        context.env.DEFAULT_CURRENCY || "ZAR"
+        context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF"
       ),
     database
       .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)
@@ -439,10 +440,10 @@ ordersRouter.get("/admin/orders", async (context) => {
   const limit = Math.min(Number(context.req.query("limit") || 50), 100);
   const cursor = context.req.query("cursor");
 
-  let query = `SELECT o.id, o.order_ref, o.buyer_email, o.buyer_name,
+  let query = `SELECT o.id, o.order_ref, o.buyer_email,
               o.product_id, p.name AS product_name, p.design_image_url,
               o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
-              o.status, o.fulfillment_status, o.created_at,
+              o.status, o.fulfillment_status, o.tshirt_color, o.created_at,
               s.name AS seller_name, s.store_slug
        FROM orders o
        LEFT JOIN products p ON p.id = o.product_id

@@ -11,6 +11,7 @@ interface CartItem {
   quantity: number;
   sellerId: string;
   imageUrl?: string;
+  tshirtColor: string;
 }
 
 export function CheckoutPage() {
@@ -35,9 +36,10 @@ export function CheckoutPage() {
     const price = parseFloat(params.get("price") || "0");
     const sellerId = params.get("sellerId") || "";
     const imageUrl = params.get("imageUrl") || undefined;
+    const tshirtColor = params.get("color") || "#1A1A1A";
 
     if (productId && price > 0) {
-      setItem({ productId, productName, price, quantity: 1, sellerId, imageUrl });
+      setItem({ productId, productName, price, quantity: 1, sellerId, imageUrl, tshirtColor });
     }
   }, [params]);
 
@@ -63,6 +65,7 @@ export function CheckoutPage() {
           buyerPhone: phone,
           shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
           couponCode: coupon || undefined,
+          tshirtColor: item.tshirtColor,
         }),
       });
 
@@ -175,8 +178,10 @@ export function CheckoutPage() {
             )}
             <div className="checkout-item__info">
               <div style={{ fontWeight: 600 }}>{item.productName}</div>
-              <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
+              <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
                 Qty: {item.quantity}
+                <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
+                {item.tshirtColor === "#FFFFFF" ? "White" : item.tshirtColor === "#1A1A1A" ? "Black" : ""}
               </div>
             </div>
             <div style={{ fontWeight: 700 }}>R{item.price.toFixed(2)}</div>

@@ -7,7 +7,10 @@ type ProductCreateDraft = {
   status: "draft";
   designText: string;
   designImageUrl: string | null;
+  designJson: string | null;
   tshirtColor: string;
+  sellableColors: string;
+  previewColor: string;
 };
 
 export function buildNewProductDraft(): ProductCreateDraft {
@@ -18,7 +21,10 @@ export function buildNewProductDraft(): ProductCreateDraft {
     status: "draft",
     designText: "",
     designImageUrl: null,
-    tshirtColor: "#FFFFFF",
+    designJson: null,
+    tshirtColor: "#1A1A1A",
+    sellableColors: JSON.stringify(["#FFFFFF", "#1A1A1A"]),
+    previewColor: "#1A1A1A",
   };
 }
 
@@ -30,7 +36,10 @@ export function mapDraftToProduct(id: string, draft: ProductCreateDraft): Produc
     markup: draft.markup,
     designText: draft.designText,
     designImageUrl: draft.designImageUrl,
+    designJson: draft.designJson,
     tshirtColor: draft.tshirtColor,
+    sellableColors: JSON.parse(draft.sellableColors),
+    previewColor: draft.previewColor,
     status: draft.status,
   };
 }
@@ -43,6 +52,9 @@ export function mapProductToSavePayload(product: Product) {
     status: product.status,
     designText: product.designText,
     designImageUrl: product.designImageUrl,
+    designJson: product.designJson,
     tshirtColor: product.tshirtColor,
+    sellableColors: JSON.stringify(product.sellableColors),
+    previewColor: product.previewColor,
   };
 }

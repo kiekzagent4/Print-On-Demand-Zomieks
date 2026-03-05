@@ -48,6 +48,8 @@ type StoreProduct = {
   salePrice: number;
   designImageUrl: string | null;
   tshirtColor: string;
+  sellableColors: string[];
+  previewColor: string;
 };
 
 type StoreData = {
@@ -434,7 +436,7 @@ export function PublicStorefrontPage() {
                   {p.designImageUrl ? (
                     <MockupPreview
                       designImageUrl={p.designImageUrl}
-                      tshirtColor={p.tshirtColor || "#FFFFFF"}
+                      tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"}
                       width={280}
                     />
                   ) : (

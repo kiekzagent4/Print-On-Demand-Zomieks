@@ -18,6 +18,7 @@ import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE } from "../templates/tshirt";
 import { CanvasEngine } from "../engine/CanvasEngine";
 import { usePointerInteraction } from "../engine/usePointerInteraction";
 import type { DesignObject, TextObject } from "../engine/types";
+import { exportToSVG } from "../engine/exportSVG";
 
 /* ---- A3: Font list shared with TextControlsV2 -------------------- */
 const DESIGN_FONTS = [
@@ -53,6 +54,8 @@ export type CanvasHandle = {
   /** C14: Grid toggle. */
   setShowGrid: (show: boolean) => void;
   getShowGrid: () => boolean;
+  /** Export design as SVG string. */
+  exportSVG: () => string;
 };
 
 /* ----------- Compat alias (matches old Fabric handle name) -------- */
@@ -64,6 +67,7 @@ export type FabricCanvasHandle = CanvasHandle;
 
 type DesignCanvasProps = {
   tshirtColor: string;
+  sideView?: "front" | "back";
   onSelectionChange?: (hasSelection: boolean, obj: DesignObject | null) => void;
   onModified?: () => void;
 };
@@ -141,7 +145,7 @@ function InlineTextEditor({
  * ------------------------------------------------------------------ */
 
 export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
-  function DesignCanvas({ tshirtColor, onSelectionChange, onModified }, ref) {
+  function DesignCanvas({ tshirtColor, sideView = "front", onSelectionChange, onModified }, ref) {
     const scaffoldRef = useRef<HTMLCanvasElement>(null!);
     const userRef = useRef<HTMLCanvasElement>(null!);
     const engineRef = useRef<CanvasEngine | null>(null);
@@ -152,6 +156,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
 
     useEffect(() => {
       const eng = new CanvasEngine(scaffoldRef.current, userRef.current);
+      eng.setTshirtColor(tshirtColor);
       engineRef.current = eng;
       setEngine(eng);
 
@@ -178,13 +183,19 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    /* ---- Update tshirt colour ------------------------------------- */
+    /* ---- Update tshirt colour and side ----------------------------- */
 
     useEffect(() => {
       if (engine) {
         engine.setTshirtColor(tshirtColor);
       }
     }, [engine, tshirtColor]);
+
+    useEffect(() => {
+      if (engine) {
+        engine.setSideView(sideView);
+      }
+    }, [engine, sideView]);
 
     /* ---- Pointer interactions ------------------------------------- */
 
@@ -297,6 +308,13 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
         engineRef.current.setShowGrid(show);
       },
       getShowGrid: () => engineRef.current?.getShowGrid() ?? false,
+
+      // SVG Export
+      exportSVG: () => {
+        if (!engineRef.current) return "<svg></svg>";
+        const objects = engineRef.current.getObjects();
+        return exportToSVG(objects);
+      },
     }));
 
     /* ---- Render --------------------------------------------------- */

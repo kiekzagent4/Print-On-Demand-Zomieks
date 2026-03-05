@@ -59,16 +59,20 @@ export function useProductActions({
   };
 
   const removeProduct = async (id: string) => {
-    const response = await fetch(productByIdUrl(id), {
-      method: "DELETE",
-      headers: sessionHeaders
-    });
+    try {
+      const response = await fetch(productByIdUrl(id), {
+        method: "DELETE",
+        headers: sessionHeaders
+      });
 
-    if (!ensureResponseOk(response, onError, PRODUCT_DELETE_FAILED_ERROR)) {
-      return;
+      if (!ensureResponseOk(response, onError, PRODUCT_DELETE_FAILED_ERROR)) {
+        return;
+      }
+
+      setProducts((current) => current.filter((product) => product.id !== id));
+    } catch {
+      onError(PRODUCT_DELETE_FAILED_ERROR);
     }
-
-    setProducts((current) => current.filter((product) => product.id !== id));
   };
 
   const saveProduct = async (product: Product) => {
@@ -83,6 +87,7 @@ export function useProductActions({
     }
 
     clearError();
+    await refreshProducts();
   };
 
   const addProduct = async (): Promise<string | null> => {
@@ -169,7 +174,7 @@ export function useProductActions({
     }
 
     await saveProduct({ ...product, status: publish ? "published" : "draft" });
-    await refreshProducts();
+
   };
 
   return {

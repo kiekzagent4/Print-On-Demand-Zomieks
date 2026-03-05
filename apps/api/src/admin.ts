@@ -248,3 +248,111 @@ adminRouter.put("/admin/policies", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ------------------------------------------------------------------ */
+/*  Email Settings                                                    */
+/* ------------------------------------------------------------------ */
+adminRouter.get("/admin/settings/email", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const row = await database
+    .prepare(`SELECT value FROM sys_settings WHERE key = 'smtp_config'`)
+    .first();
+
+  let settings = { smtp_host: "", smtp_port: "", smtp_user: "", smtp_pass: "" };
+  if (row && row.value) {
+    try {
+      settings = JSON.parse(row.value as string);
+    } catch (e) {}
+  }
+
+  return context.json(settings);
+});
+
+adminRouter.post("/admin/settings/email", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{
+    smtp_host?: string;
+    smtp_port?: string;
+    smtp_user?: string;
+    smtp_pass?: string;
+  }>();
+
+  const value = JSON.stringify({
+    smtp_host: body.smtp_host || "",
+    smtp_port: body.smtp_port || "",
+    smtp_user: body.smtp_user || "",
+    smtp_pass: body.smtp_pass || "",
+  });
+
+  await database
+    .prepare(
+      `INSERT INTO sys_settings (key, value) VALUES ('smtp_config', ?1)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+    )
+    .bind(value)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Ozow Settings                                                     */
+/* ------------------------------------------------------------------ */
+adminRouter.get("/admin/settings/ozow", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const row = await database
+    .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
+    .first();
+
+  let settings = { ozow_site_code: "", ozow_private_key: "", ozow_api_key: "", ozow_is_test: true };
+  if (row && row.value) {
+    try {
+      settings = JSON.parse(row.value as string);
+    } catch (e) {}
+  }
+
+  return context.json(settings);
+});
+
+adminRouter.post("/admin/settings/ozow", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{
+    ozow_site_code?: string;
+    ozow_private_key?: string;
+    ozow_api_key?: string;
+    ozow_is_test?: boolean;
+  }>();
+
+  const value = JSON.stringify({
+    ozow_site_code: body.ozow_site_code || "",
+    ozow_private_key: body.ozow_private_key || "",
+    ozow_api_key: body.ozow_api_key || "",
+    ozow_is_test: body.ozow_is_test ?? true,
+  });
+
+  await database
+    .prepare(
+      `INSERT INTO sys_settings (key, value) VALUES ('ozow_config', ?1)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+    )
+    .bind(value)
+    .run();
+
+  return context.json({ ok: true });
+});

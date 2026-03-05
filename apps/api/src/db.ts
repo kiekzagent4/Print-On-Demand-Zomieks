@@ -8,6 +8,7 @@ export type ProductRecord = {
   markup: number;
   designText: string;
   designImageUrl: string | null;
+  designJson: string | null;
   tshirtColor: string;
   status: "draft" | "published";
   createdAt: string;
@@ -31,6 +32,7 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     markup: Number(row.markup),
     designText: String(row.design_text),
     designImageUrl: row.design_image_url ? String(row.design_image_url) : null,
+    designJson: row.design_json ? String(row.design_json) : null,
     tshirtColor: String(row.tshirt_color || "White"),
     status: (String(row.status) as "draft" | "published") || "draft",
     createdAt: String(row.created_at),

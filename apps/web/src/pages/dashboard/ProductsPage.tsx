@@ -1,67 +1,12 @@
-import { useCallback, useState, lazy, Suspense } from "react";
+import { useNavigate } from "react-router-dom";
 import { MockupPreview } from "@zomieks/design-tool";
-import type { DesignState } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
-
-/* P2: Lazy-load the DesignTool only when the modal opens */
-const LazyDesignTool = lazy(() =>
-  import("@zomieks/design-tool").then(m => ({ default: m.DesignTool }))
-);
 
 export function ProductsPage() {
   const vm = useDashboard();
+  const navigate = useNavigate();
 
-  /* ---- Design tool modal state ----------------------------------- */
-  const [designToolOpen, setDesignToolOpen] = useState(false);
-  const [designMarkup, setDesignMarkup] = useState(60);
-
-  const [saving, setSaving] = useState(false);
-
-  const handleDesignExport = useCallback(
-    async (blob: Blob, state: DesignState) => {
-      setSaving(true);
-      try {
-        const tshirtColor = state.tshirtColor;
-
-        // Extract text from design objects for search/description purposes
-        let designText = "";
-        try {
-          // New format: state.objects is an array of design objects
-          const objects: Array<{ type?: string; text?: string }> = state.objects ?? [];
-          designText = objects
-            .filter((o) => o.type === "text" && o.text)
-            .map((o) => o.text)
-            .join(" | ");
-        } catch {
-          // parse failed — leave designText empty
-        }
-
-        // 1. Create the product record and get its ID
-        const productId = await vm.addProduct();
-        if (!productId) return; // limit reached or error
-
-        // 2. Upload design image to R2 for a permanent URL
-        const designImageUrl = await vm.uploadDesignAsset(blob);
-
-        // 3. Save with the real product ID + permanent image URL
-        await vm.saveProduct({
-          id: productId,
-          name: "Custom T-Shirt",
-          basePrice: 180,
-          markup: designMarkup,
-          designText,
-          designImageUrl,
-          tshirtColor,
-          status: "draft",
-        });
-
-        setDesignToolOpen(false);
-      } finally {
-        setSaving(false);
-      }
-    },
-    [vm, designMarkup],
-  );
+  /* ---- Design tool navigation ----------------------------------- */
 
   return (
     <>
@@ -72,7 +17,7 @@ export function ProductsPage() {
             Manage your product designs. Plan: {vm.planCode} · {vm.products.length}/{vm.listingLimit} listings used
           </p>
         </div>
-        <button type="button" className="btn btn-lg" onClick={() => setDesignToolOpen(true)}>
+        <button type="button" className="btn btn-lg" onClick={() => navigate("/dashboard/products/design")}>
           + New Design
         </button>
       </div>
@@ -80,40 +25,6 @@ export function ProductsPage() {
       {vm.errorMessage && (
         <div style={{ background: "var(--color-danger-light)", color: "var(--color-danger)", padding: "0.75rem 1rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)" }}>
           {vm.errorMessage}
-        </div>
-      )}
-
-      {/* Design Tool modal */}
-      {designToolOpen && (
-        <div style={{
-          position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 100,
-          display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--space-4)",
-          backdropFilter: "blur(4px)"
-        }}>
-          <div className="ana-card" style={{ maxWidth: 1100, width: "100%", maxHeight: "95vh", overflow: "auto", position: "relative" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Design Your Product</h2>
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setDesignToolOpen(false)}>
-                ✕ Close
-              </button>
-            </div>
-            <Suspense fallback={<div style={{ display: "flex", justifyContent: "center", padding: "3rem" }}><div className="spinner" /></div>}>
-              <LazyDesignTool
-                basePrice={180}
-                platformFeePercent={15}
-                onDesignExport={handleDesignExport}
-                onMarkupChange={setDesignMarkup}
-              />
-            </Suspense>
-            {saving && (
-              <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.7)", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "inherit" }}>
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
-                  <div className="spinner" />
-                  <span style={{ fontWeight: 600 }}>Saving product…</span>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -129,7 +40,7 @@ export function ProductsPage() {
           <p style={{ color: "var(--color-text-muted)", marginBottom: "1.5rem", maxWidth: "400px", marginInline: "auto" }}>
             Create your first custom design to start selling. It only takes a few minutes to set up!
           </p>
-          <button type="button" className="btn btn-lg" onClick={() => setDesignToolOpen(true)} style={{ marginTop: "1.5rem" }}>
+          <button type="button" className="btn btn-lg" onClick={() => navigate("/dashboard/products/design")} style={{ marginTop: "1.5rem" }}>
             Create Your First Design
           </button>
         </div>
@@ -141,7 +52,6 @@ export function ProductsPage() {
         }}>
           {vm.products.map((product) => {
             const salePrice = product.basePrice + product.markup;
-            const sellerShare = salePrice * 0.85;
             const insight = vm.productInsights[product.id];
 
             return (
@@ -163,10 +73,10 @@ export function ProductsPage() {
                   <div style={{ fontSize: "1.25rem", color: "var(--color-primary)", fontWeight: 700, marginBottom: "1rem" }}>R{salePrice.toFixed(2)}</div>
                   
                   <div style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: "0.25rem" }}>
-                    Base: R{product.basePrice.toFixed(2)} | Markup: R{product.markup.toFixed(2)}
+                    Base cost: R{product.basePrice.toFixed(2)} | Markup: R{product.markup.toFixed(2)}
                   </div>
                   <div style={{ fontSize: "0.85rem", color: "var(--color-success)", fontWeight: 600, marginBottom: "1rem" }}>
-                    Your Earnings: ~R{sellerShare.toFixed(2)}
+                    Your Profit: R{product.markup.toFixed(2)}
                   </div>
                   
                   {insight && insight.order_count > 0 && (
@@ -195,6 +105,11 @@ export function ProductsPage() {
                       <button type="button" className="btn" style={{ flex: 1 }} onClick={() => vm.saveProduct(product)}>
                         Save
                       </button>
+                      <button type="button" className="btn-outline" onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>
+                        Edit Design
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
                       {product.status === "published" ? (
                         <button type="button" className="btn-outline" onClick={() => vm.publishProduct(product, false)}>
                           Unpublish

@@ -18,12 +18,15 @@ const ADMIN_NAV = [
   { to: "/admin/orders", icon: "📦", label: "Orders & Print" },
   { to: "/admin/policies", icon: "📜", label: "Policies" },
   { to: "/admin/settings", icon: "⚙️", label: "Settings" },
+  { to: "/admin/settings/email", icon: "✉️", label: "Email Settings" },
+  { to: "/admin/settings/ozow", icon: "💳", label: "Ozow Settings" },
 ];
 
 function pageTitleFromPath(path: string): string {
   const map: Record<string, string> = {
     "/dashboard": "Overview",
     "/dashboard/products": "Products",
+    "/dashboard/products/design": "Design Tool",
     "/dashboard/storefront": "Website Builder",
     "/dashboard/analytics": "Analytics",
     "/dashboard/finances": "Finances",
@@ -33,6 +36,8 @@ function pageTitleFromPath(path: string): string {
     "/admin/orders": "Orders & Print Files",
     "/admin/policies": "Policies",
     "/admin/settings": "Platform Settings",
+    "/admin/settings/email": "Email Settings",
+    "/admin/settings/ozow": "Ozow Settings",
   };
   return map[path] ?? "Dashboard";
 }

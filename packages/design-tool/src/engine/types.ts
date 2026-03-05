@@ -53,6 +53,8 @@ export interface TextObject extends BaseObject {
   outline: { width: number; color: string } | null;
   /** Text alignment within bounding box. */
   textAlign: "left" | "center" | "right";
+  /** Arc radius for curved text. 0 = straight. Positive = curve up, negative = curve down. */
+  arcRadius: number;
 }
 
 /* ---- Image object ------------------------------------------------ */
@@ -113,6 +115,7 @@ export interface SerializedTextObject {
   textAlign: "left" | "center" | "right";
   shadow: TextObject["shadow"];
   outline: TextObject["outline"];
+  arcRadius: number;
 }
 
 export interface SerializedImageObject {
@@ -130,7 +133,10 @@ export type SerializedObject = SerializedTextObject | SerializedImageObject;
 
 export interface DesignState {
   objects: SerializedObject[];
+  objects_back?: SerializedObject[];
   tshirtColor: string;
+  sellableColors: string[];
+  previewColor: string;
 }
 
 /* ---- Legacy compat re-exports ------------------------------------ */

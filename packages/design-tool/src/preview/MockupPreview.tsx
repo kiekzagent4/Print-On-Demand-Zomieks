@@ -32,7 +32,10 @@ function loadImage(
 
   const tryLoad = (src: string, fallback: boolean) => {
     const image = new Image();
-    image.crossOrigin = "anonymous";
+    // Do NOT set crossOrigin if it is a same-origin or proxied request
+    if (src.startsWith("http") && !src.includes(window.location.host)) {
+      image.crossOrigin = "anonymous";
+    }
     image.onload = () => onSuccess(image);
     image.onerror = () => {
       if (!fallback && url.startsWith("data:image/svg+xml")) {

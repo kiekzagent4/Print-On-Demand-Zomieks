@@ -300,3 +300,51 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ------------------------------------------------------------------ */
+/*  V2: Payout via Bank Transfer (requires KYC on sellers table)      */
+/* ------------------------------------------------------------------ */
+payoutsRouter.post("/payout_requests", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const payload = await context.req.json<{ amount: number }>();
+
+  // 1. Check if user KYC is approved and has bank details
+  const seller = await database
+    .prepare(`SELECT kyc_status, bank_details FROM sellers WHERE id = ?1`)
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!seller || seller.kyc_status !== "approved") {
+    return context.json({ error: "KYC must be approved to request payout." }, 403);
+  }
+
+  if (!seller.bank_details) {
+    return context.json({ error: "Bank details must be provided before payout." }, 400);
+  }
+
+  // TODO: Add further logic (Check balance, insert payout request, etc.)
+
+  return context.json({ ok: true, message: "Payout requested successfully." });
+});
+
+payoutsRouter.put("/bank_details", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const payload = await context.req.json<{ bank_details: string }>();
+
+  await database
+    .prepare(`UPDATE sellers SET bank_details = ?1 WHERE id = ?2`)
+    .bind(payload.bank_details, user.id)
+    .run();
+
+  return context.json({ ok: true });
+});

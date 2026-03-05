@@ -1,0 +1,156 @@
+import { useCallback, useState, useMemo, lazy, Suspense } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import type { DesignState } from "@zomieks/design-tool";
+import { useDashboard } from "../../context/DashboardContext";
+
+const LazyDesignTool = lazy(() =>
+  import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
+);
+
+export function DesignPage() {
+  const vm = useDashboard();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const editProductId = searchParams.get("edit");
+  const editProduct = useMemo(
+    () => (editProductId ? vm.products.find((p) => p.id === editProductId) : null),
+    [editProductId, vm.products],
+  );
+
+  const [designMarkup, setDesignMarkup] = useState(editProduct?.markup ?? 60);
+  const [saving, setSaving] = useState(false);
+
+  const initialState = useMemo(() => {
+    if (!editProduct) return undefined;
+    const base: DesignState = {
+      objects: [],
+      tshirtColor: editProduct.tshirtColor,
+      sellableColors: editProduct.sellableColors,
+      previewColor: editProduct.previewColor,
+    };
+    if (editProduct.designJson) {
+      try {
+        const parsed = JSON.parse(editProduct.designJson);
+        base.objects = parsed.objects ?? [];
+        (base as any).canvasJson = editProduct.designJson;
+      } catch { /* ignore */ }
+    }
+    return base;
+  }, [editProduct]);
+
+  const handleDesignExport = useCallback(
+    async (blob: Blob, state: DesignState) => {
+      setSaving(true);
+      try {
+        const tshirtColor = state.tshirtColor;
+        const sellableColors = state.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
+        const previewColor = state.previewColor ?? tshirtColor;
+        const designJson = JSON.stringify({ objects: state.objects ?? [] });
+
+        let designText = "";
+        try {
+          const objects: Array<{ type?: string; text?: string }> = state.objects ?? [];
+          designText = objects
+            .filter((o) => o.type === "text" && o.text)
+            .map((o) => o.text)
+            .join(" | ");
+        } catch { /* ignore */ }
+
+        let productId = editProductId;
+        if (!productId) {
+          productId = await vm.addProduct();
+          if (!productId) return;
+        }
+
+        const designImageUrl = await vm.uploadDesignAsset(blob);
+        if (!designImageUrl) {
+            // Upload failed. Exit early to avoid wiping the design image.
+            return;
+        }
+
+        await vm.saveProduct({
+          id: productId,
+          name: editProduct?.name ?? "Custom T-Shirt",
+          basePrice: 180,
+          markup: designMarkup,
+          designText,
+          designImageUrl,
+          designJson,
+          tshirtColor,
+          sellableColors,
+          previewColor,
+          status: editProduct?.status ?? "draft",
+        });
+
+        navigate("/dashboard/products");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [vm, designMarkup, navigate, editProductId, editProduct],
+  );
+
+  return (
+    <div style={{ position: "relative" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: "1.25rem", fontWeight: 700 }}>
+            {editProduct ? "Edit Design" : "Design Your Product"}
+          </h1>
+          <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+            Create your custom t-shirt design, set your price, and choose which colors to sell.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-ghost btn-sm"
+          onClick={() => navigate("/dashboard/products")}
+        >
+          ← Back to Products
+        </button>
+      </div>
+
+      {vm.errorMessage && (
+        <div style={{ background: "var(--color-danger-light)", color: "var(--color-danger)", padding: "0.75rem 1rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)" }}>
+          {vm.errorMessage}
+        </div>
+      )}
+
+      <Suspense
+        fallback={
+          <div style={{ display: "flex", justifyContent: "center", padding: "3rem" }}>
+            <div className="spinner" />
+          </div>
+        }
+      >
+        <LazyDesignTool
+          basePrice={180}
+          onDesignExport={handleDesignExport}
+          onMarkupChange={setDesignMarkup}
+          initialState={initialState}
+        />
+      </Suspense>
+
+      {saving && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "rgba(255,255,255,0.7)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: "var(--radius-md)",
+            zIndex: 10,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
+            <div className="spinner" />
+            <span style={{ fontWeight: 600 }}>Saving product…</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -13,7 +13,7 @@
       "protocol": "http"
     }
   },
-  "postStartCommand": "cd /workspaces/ZomieksPOD/apps/api && npm install 2>/dev/null || true",
+  "postStartCommand": "bash /workspaces/ZomieksPOD/autostart.sh",
   "customizations": {
     "vscode": {
       "extensions": [

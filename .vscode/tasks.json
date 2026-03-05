@@ -12,6 +12,19 @@
       "problemMatcher": []
     },
     {
+      "label": "Auto-start Servers",
+      "type": "shell",
+      "command": "bash ${workspaceFolder}/autostart.sh",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "runOptions": {
+        "runOn": "folderOpen"
+      },
+      "problemMatcher": []
+    },
+    {
       "label": "start-api",
       "type": "shell",
       "command": "kill $(lsof -i :8787 -t 2>/dev/null) 2>/dev/null; sleep 1; cd apps/api && npm run dev",
