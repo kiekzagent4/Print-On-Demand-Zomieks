@@ -27,28 +27,40 @@ type ToolBarProps = {
 };
 
 const btnBase: React.CSSProperties = {
-  background: "#f1f5f9",
-  color: "#334155",
+  background: "#ffffff",
+  color: "#475569",
   border: "1px solid #e2e8f0",
   borderRadius: 8,
-  padding: "6px 12px",
+  padding: "7px 14px",
   cursor: "pointer",
   fontWeight: 600,
   fontSize: "0.78rem",
-  transition: "background 0.15s",
+  transition: "all 0.15s ease",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
 };
 
 const btnDisabled: React.CSSProperties = {
   ...btnBase,
   opacity: 0.4,
   cursor: "default",
+  boxShadow: "none",
 };
 
 const btnSmall: React.CSSProperties = {
   ...btnBase,
-  padding: "4px 6px",
+  padding: "5px 8px",
   fontSize: "0.72rem",
-  minWidth: 28,
+  minWidth: 30,
+};
+
+const separatorStyle: React.CSSProperties = {
+  width: 1,
+  height: 24,
+  background: "linear-gradient(180deg, transparent, #e2e8f0, transparent)",
+  margin: "0 2px",
 };
 
 export function ToolBar({
@@ -74,7 +86,11 @@ export function ToolBar({
         gap: 6,
         flexWrap: "wrap",
         alignItems: "center",
-        padding: "6px 0",
+        padding: "8px 12px",
+        background: "#ffffff",
+        borderRadius: 12,
+        border: "1px solid #e2e8f0",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
       }}
     >
       <button
@@ -96,7 +112,7 @@ export function ToolBar({
         ↪ Redo
       </button>
 
-      <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+      <span style={separatorStyle} />
 
       <button
         type="button"
@@ -118,12 +134,12 @@ export function ToolBar({
         onClick={onDuplicate}
         disabled={!hasSelection}
         title="Duplicate (Ctrl+D)"
-        style={hasSelection ? btnBase : btnDisabled}
+        style={hasSelection ? { ...btnBase, background: "#f0fdf4", color: "#16a34a", borderColor: "#bbf7d0" } : btnDisabled}
       >
         ⧉ Duplicate
       </button>
 
-      <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+      <span style={separatorStyle} />
 
       <button
         type="button"
@@ -144,7 +160,7 @@ export function ToolBar({
         ↓ Backward
       </button>
 
-      <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+      <span style={separatorStyle} />
 
       {/* C11: Alignment helpers */}
       {hasSelection && onAlign && (
@@ -167,7 +183,7 @@ export function ToolBar({
               {icon}
             </button>
           ))}
-          <span style={{ width: 1, height: 20, background: "#e2e8f0" }} />
+          <span style={separatorStyle} />
         </>
       )}
 
@@ -179,8 +195,8 @@ export function ToolBar({
           title={showGrid ? "Hide Grid" : "Show Grid"}
           style={{
             ...btnBase,
-            background: showGrid ? "#eef2ff" : "#f1f5f9",
-            color: showGrid ? "#4f46e5" : "#334155",
+            background: showGrid ? "#eef2ff" : "#ffffff",
+            color: showGrid ? "#4f46e5" : "#475569",
             borderColor: showGrid ? "#c7d2fe" : "#e2e8f0",
           }}
         >
@@ -199,6 +215,7 @@ export function ToolBar({
             fontSize: "0.72rem",
             fontWeight: 700,
             color: zoom !== 1 ? "#4f46e5" : "#94a3b8",
+            background: zoom !== 1 ? "#eef2ff" : "#ffffff",
             minWidth: 54,
             textAlign: "center",
           }}
@@ -208,8 +225,8 @@ export function ToolBar({
       )}
 
       {hasSelection && (
-        <span style={{ fontSize: "0.7rem", color: "#94a3b8", marginLeft: 4 }}>
-          Drag corners to resize · Rotate handle to rotate
+        <span style={{ fontSize: "0.7rem", color: "#94a3b8", marginLeft: 6, fontStyle: "italic" }}>
+          Drag corners to resize · Rotate via handle
         </span>
       )}
     </div>

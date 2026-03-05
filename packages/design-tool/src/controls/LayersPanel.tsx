@@ -17,10 +17,12 @@ const layerBtn: React.CSSProperties = {
   background: "none",
   border: "none",
   cursor: "pointer",
-  padding: "2px 4px",
+  padding: "3px 5px",
   fontSize: "0.75rem",
-  opacity: 0.6,
+  opacity: 0.5,
   lineHeight: 1,
+  borderRadius: 4,
+  transition: "all 0.15s ease",
 };
 
 function getLabel(obj: DesignObject): string {
@@ -46,27 +48,49 @@ export function LayersPanel({
   return (
     <div style={{
       display: "grid",
-      gap: 2,
-      background: "#fff",
+      gap: 3,
+      background: "#ffffff",
       border: "1px solid #e2e8f0",
-      borderRadius: 10,
-      padding: 8,
-      maxHeight: 260,
+      borderRadius: 12,
+      padding: 10,
+      maxHeight: 280,
       overflowY: "auto",
+      boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
     }}>
       <div style={{
         fontSize: "0.72rem",
         fontWeight: 700,
         color: "#64748b",
         textTransform: "uppercase",
-        letterSpacing: "0.05em",
-        padding: "2px 4px",
+        letterSpacing: "0.06em",
+        padding: "4px 6px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
       }}>
-        Layers ({objects.length})
+        <span>Layers</span>
+        <span style={{
+          background: "#f1f5f9",
+          padding: "2px 8px",
+          borderRadius: 10,
+          fontSize: "0.7rem",
+          fontWeight: 600,
+          color: "#94a3b8",
+        }}>
+          {objects.length}
+        </span>
       </div>
 
       {sorted.length === 0 && (
-        <div style={{ fontSize: "0.75rem", color: "#94a3b8", padding: "8px 4px", textAlign: "center" }}>
+        <div style={{
+          fontSize: "0.78rem",
+          color: "#94a3b8",
+          padding: "14px 6px",
+          textAlign: "center",
+          background: "#fafbfc",
+          borderRadius: 8,
+          border: "1px dashed #e2e8f0",
+        }}>
           No layers yet — add text or images
         </div>
       )}
@@ -81,13 +105,13 @@ export function LayersPanel({
               display: "flex",
               alignItems: "center",
               gap: 6,
-              padding: "5px 6px",
-              borderRadius: 6,
-              background: isSelected ? "#eef2ff" : "transparent",
+              padding: "6px 8px",
+              borderRadius: 8,
+              background: isSelected ? "#f0f0ff" : "transparent",
               border: isSelected ? "1px solid #c7d2fe" : "1px solid transparent",
               cursor: "pointer",
               fontSize: "0.78rem",
-              transition: "background 0.1s",
+              transition: "all 0.15s ease",
             }}
           >
             {/* Visibility toggle */}

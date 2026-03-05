@@ -11,11 +11,20 @@ type ColorPickerProps = {
 
 export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#3b434c", letterSpacing: "0.03em", textTransform: "uppercase" }}>
-        Shirt Colour
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <span style={{
+        fontSize: "0.75rem",
+        fontWeight: 700,
+        color: "#475569",
+        letterSpacing: "0.06em",
+        textTransform: "uppercase",
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+      }}>
+        <span style={{ fontSize: "1rem" }}>🎨</span> Shirt Colour
       </span>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {TSHIRT_COLORS.map((c) => {
           const active = c.hex === selectedColor;
           const isLight = c.hex === "#FFFFFF" || c.hex === "#D4C5A9" || c.hex === "#9CAF88" || c.hex === "#E8A0BF";
@@ -29,35 +38,40 @@ export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) 
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: 3,
-                padding: "4px 6px",
+                gap: 4,
+                padding: "5px 6px",
                 borderRadius: 10,
                 border: active ? "2px solid #7b2cbf" : "2px solid transparent",
                 background: active ? "#f5edff" : "transparent",
                 cursor: "pointer",
                 outline: "none",
-                transition: "border 0.15s, background 0.15s",
-                minWidth: 42,
+                transition: "all 0.2s ease",
+                minWidth: 44,
+                transform: active ? "scale(1.05)" : "scale(1)",
               }}
               aria-label={c.name}
               aria-pressed={active}
             >
               <span
                 style={{
-                  width: 26,
-                  height: 26,
+                  width: 28,
+                  height: 28,
                   borderRadius: "50%",
                   background: c.hex,
                   display: "block",
-                  border: isLight ? "1px solid #d1d5db" : "1px solid rgba(0,0,0,0.08)",
-                  boxShadow: active ? "0 0 0 2px rgba(123,44,191,0.2)" : "none",
+                  border: isLight ? "1.5px solid #d1d5db" : "1.5px solid rgba(0,0,0,0.08)",
+                  boxShadow: active
+                    ? "0 0 0 3px rgba(123,44,191,0.2), 0 2px 4px rgba(0,0,0,0.1)"
+                    : "0 1px 3px rgba(0,0,0,0.08)",
+                  transition: "all 0.2s ease",
                 }}
               />
               <span style={{
-                fontSize: "0.65rem",
+                fontSize: "0.62rem",
                 fontWeight: active ? 700 : 500,
                 color: active ? "#7b2cbf" : "#64748b",
                 whiteSpace: "nowrap",
+                transition: "color 0.15s ease",
               }}>
                 {c.name}
               </span>

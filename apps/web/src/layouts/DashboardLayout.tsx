@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
@@ -46,6 +46,12 @@ export function DashboardLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Close mobile sidebar on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
 
   if (!user) return null;
 
@@ -55,6 +61,14 @@ export function DashboardLayout() {
 
   return (
     <div className="dashboard-layout">
+      {/* Mobile overlay */}
+      {mobileOpen && (
+        <div
+          className="sidebar-overlay sidebar-overlay--visible"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
       <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`}>
         <div className="sidebar__header">
@@ -65,7 +79,7 @@ export function DashboardLayout() {
             onClick={() => setCollapsed(!collapsed)}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {collapsed ? "→" : "←"}
+            {collapsed ? "›" : "‹"}
           </button>
         </div>
 
@@ -121,13 +135,31 @@ export function DashboardLayout() {
               </div>
             )}
           </div>
+          {!collapsed && (
+            <button
+              type="button"
+              className="sidebar__logout-btn"
+              onClick={logout}
+            >
+              ↗ Sign Out
+            </button>
+          )}
         </div>
       </aside>
 
       {/* Main */}
       <div className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`}>
         <header className="dashboard-topbar">
-          <span className="dashboard-topbar__title">{pageTitle}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileOpen(!mobileOpen)}
+            >
+              ☰
+            </button>
+            <span className="dashboard-topbar__title">{pageTitle}</span>
+          </div>
           <div className="dashboard-topbar__actions">
             <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
               {user.email}
@@ -141,10 +173,10 @@ export function DashboardLayout() {
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
-              initial={{ opacity: 0, y: 15 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
               style={{ width: "100%", height: "100%" }}
             >
               <Outlet />
