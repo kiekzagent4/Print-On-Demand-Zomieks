@@ -15,6 +15,8 @@ import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
 
+const BRAND_COLOR = "#7b2cbf";
+
 /* ------------------------------------------------------------------ *
  *  Public API                                                         *
  * ------------------------------------------------------------------ */
@@ -647,7 +649,7 @@ export function DesignTool({
                     }
                   }
                 }}
-                style={{ accentColor: "#7b2cbf" }}
+                style={{ accentColor: BRAND_COLOR }}
               />
               <span style={{
                 width: 20, height: 20, borderRadius: 5,
@@ -687,7 +689,7 @@ export function DesignTool({
                 name="previewColor"
                 checked={previewColor === c.hex}
                 onChange={() => setPreviewColor(c.hex)}
-                style={{ accentColor: "#7b2cbf" }}
+                style={{ accentColor: BRAND_COLOR }}
               />
               <span style={{
                 width: 20, height: 20, borderRadius: 5,
@@ -889,7 +891,7 @@ export function DesignTool({
                   onUpdateText(selectedObject.id, { arcRadius: val });
                   handleCanvasModified();
                 }}
-                style={{ flex: 1, cursor: "pointer", accentColor: "#7b2cbf" }}
+                style={{ flex: 1, cursor: "pointer", accentColor: BRAND_COLOR }}
                 title="Curve text along an arc"
               />
               <span style={{

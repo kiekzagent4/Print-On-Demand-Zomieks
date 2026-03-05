@@ -5,6 +5,8 @@
 
 import type { DesignObject, TextObject } from "../engine/types";
 
+const BRAND_COLOR = "#7b2cbf";
+
 const FONT_FAMILIES = [
   "Inter, system-ui, sans-serif",
   "Georgia, serif",
@@ -140,7 +142,7 @@ export function TextControls({
                 max={72}
                 value={textObj.fontSize ?? 24}
                 onChange={(e) => update({ fontSize: Number(e.target.value) })}
-                style={{ width: "100%", accentColor: "#7b2cbf" }}
+                style={{ width: "100%", accentColor: BRAND_COLOR }}
               />
             </div>
           </div>
@@ -228,7 +230,7 @@ export function TextControls({
                         : null,
                     })
                   }
-                  style={{ accentColor: "#7b2cbf" }}
+                  style={{ accentColor: BRAND_COLOR }}
                 />
                 Shadow
               </label>
@@ -241,7 +243,7 @@ export function TextControls({
                       type="range" min={0} max={20}
                       value={textObj.shadow.blur}
                       onChange={(e) => update({ shadow: { ...textObj.shadow!, blur: Number(e.target.value) } })}
-                      style={{ width: "100%", accentColor: "#7b2cbf" }}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
                     />
                   </div>
                   <div>
@@ -268,7 +270,7 @@ export function TextControls({
                         : null,
                     })
                   }
-                  style={{ accentColor: "#7b2cbf" }}
+                  style={{ accentColor: BRAND_COLOR }}
                 />
                 Outline
               </label>
@@ -280,7 +282,7 @@ export function TextControls({
                     type="range" min={1} max={8}
                     value={textObj.outline.width}
                     onChange={(e) => update({ outline: { ...textObj.outline!, width: Number(e.target.value) } })}
-                    style={{ width: 60, accentColor: "#7b2cbf" }}
+                    style={{ width: 60, accentColor: BRAND_COLOR }}
                   />
                   <label style={{ color: "#94a3b8", fontWeight: 500 }}>Colour</label>
                   <input
@@ -299,7 +301,7 @@ export function TextControls({
                   type="range" min={-2} max={10} step={0.5}
                   value={textObj.letterSpacing}
                   onChange={(e) => update({ letterSpacing: Number(e.target.value) })}
-                  style={{ width: "100%", accentColor: "#7b2cbf" }}
+                  style={{ width: "100%", accentColor: BRAND_COLOR }}
                 />
               </div>
             </div>
