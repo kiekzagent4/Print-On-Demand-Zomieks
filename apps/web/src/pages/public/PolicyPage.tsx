@@ -242,13 +242,11 @@ function getTermsContent(): JSX.Element {
       </p>
       <p>You may not copy, modify, distribute, reverse-engineer, or create derivative works of any part of the Platform without our prior written consent.</p>
 
-      <h2>9. Subscription Plans</h2>
+      <h2>9. Platform Pricing</h2>
       <ul>
-        <li><strong>Free Plan:</strong> Includes 1 free product listing, website builder with all 10 templates, canvas design tool, basic analytics, and community support.</li>
-        <li><strong>Pro Plan (R199/month):</strong> Includes unlimited product listings, priority fulfilment, advanced analytics, OZOW payments, priority email support, SEO controls, and audit logging.</li>
-        <li>The Pro Plan is billed monthly. You may cancel at any time; cancellation takes effect at the end of the current billing period.</li>
-        <li>No refunds are provided for partial billing periods on the Pro Plan.</li>
-        <li>Zomieks reserves the right to modify subscription pricing with 30 days' notice.</li>
+        <li><strong>Free Plan:</strong> Zomieks is completely free to use. All sellers get unlimited product listings, the full website builder with all templates, the canvas design tool, analytics dashboard, OZOW instant payments, SEO controls, and community support at no monthly cost.</li>
+        <li><strong>Platform Fee:</strong> Zomieks charges a 15% platform fee on each completed sale. This fee covers printing, fulfilment, payment processing, and platform infrastructure.</li>
+        <li>Zomieks reserves the right to modify the platform fee percentage with 30 days' notice.</li>
       </ul>
 
       <h2>10. Limitation of Liability</h2>

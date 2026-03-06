@@ -698,6 +698,7 @@ app.post("/products", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designJson?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -726,7 +727,7 @@ app.post("/products", async (context) => {
       .prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`)
       .bind(user.id, `${user.id}@zomieks.local`),
     database
-      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 1)`)
+      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 9999)`)
       .bind(user.id),
   ]);
 

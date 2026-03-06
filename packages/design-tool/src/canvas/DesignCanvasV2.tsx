@@ -43,6 +43,8 @@ export type CanvasHandle = {
   exportPrintArea: (dpi?: number) => Promise<Blob>;
   /** Export full mockup. */
   exportFullMockup: () => Promise<Blob>;
+  /** Export realistic mockup with fabric displacement. */
+  exportRealisticMockup: () => Promise<Blob>;
   /** C11: Align selected object within safezone. */
   alignObject: (alignment: "left" | "centerH" | "right" | "top" | "centerV" | "bottom") => void;
   /** C12: Duplicate selected object. */
@@ -277,6 +279,11 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       exportFullMockup: () => {
         if (!engineRef.current) return Promise.reject(new Error("No engine"));
         return engineRef.current.exportFullMockup();
+      },
+
+      exportRealisticMockup: () => {
+        if (!engineRef.current) return Promise.reject(new Error("No engine"));
+        return engineRef.current.exportRealisticMockup();
       },
 
       // C11: Alignment

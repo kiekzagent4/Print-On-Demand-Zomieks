@@ -1,12 +1,11 @@
 /* ------------------------------------------------------------------ *
  *  MockupPreview — read-only t-shirt + design thumbnail               *
  *  Uses raw Canvas 2D (not Fabric) to stay lightweight in product     *
- *  listings where we just need a static image overlay.                *
+ *  listings while still producing realistic mockup quality.           *
  * ------------------------------------------------------------------ */
 
 import { useEffect, useRef, useState } from "react";
-import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE } from "../templates/tshirt";
-import { drawBackground, drawTshirt } from "../renderers/drawTshirt";
+import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE, TSHIRT_PATH, COLLAR } from "../templates/tshirt";
 
 type MockupPreviewProps = {
   /** URL of the design image to overlay on the chest area. */
@@ -64,6 +63,80 @@ function loadImage(
   };
 }
 
+/** Draw a realistic t-shirt with fabric shading, shadow, and collar depth. */
+function drawRealisticTshirt(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  w: number,
+  h: number,
+): void {
+  const sx = w / CANVAS_W;
+  const sy = h / CANVAS_H;
+
+  // Scale all path coordinates
+  const scaledPath = TSHIRT_PATH.map(([px, py]): [number, number] => [px * sx, py * sy]);
+
+  // Drop shadow
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.10)";
+  ctx.shadowBlur = 14 * Math.min(sx, sy);
+  ctx.shadowOffsetY = 5 * sy;
+  ctx.beginPath();
+  const [first, ...rest] = scaledPath;
+  ctx.moveTo(first[0], first[1]);
+  for (const [px, py] of rest) ctx.lineTo(px, py);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+
+  // Clean fill
+  ctx.beginPath();
+  ctx.moveTo(first[0], first[1]);
+  for (const [px, py] of rest) ctx.lineTo(px, py);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.08)";
+  ctx.lineWidth = 1.2 * Math.min(sx, sy);
+  ctx.stroke();
+
+  // Fabric shading gradient
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(first[0], first[1]);
+  for (const [px, py] of rest) ctx.lineTo(px, py);
+  ctx.closePath();
+  ctx.clip();
+  const fabricGrad = ctx.createRadialGradient(
+    w / 2, h * 0.38, 20 * Math.min(sx, sy),
+    w / 2, h * 0.38, w * 0.48,
+  );
+  fabricGrad.addColorStop(0, "rgba(255,255,255,0.06)");
+  fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
+  fabricGrad.addColorStop(1, "rgba(0,0,0,0.04)");
+  ctx.fillStyle = fabricGrad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+
+  // Collar with depth
+  const cx = COLLAR.cx * sx;
+  const cy = COLLAR.cy * sy;
+  const rx = COLLAR.rx * sx;
+  const ry = COLLAR.ry * sy;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.closePath();
+  const collarGrad = ctx.createRadialGradient(cx, cy - 2 * sy, 3 * Math.min(sx, sy), cx, cy, rx);
+  collarGrad.addColorStop(0, "#f0f4ff");
+  collarGrad.addColorStop(1, "#e0e6f0");
+  ctx.fillStyle = collarGrad;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.12)";
+  ctx.lineWidth = 1 * Math.min(sx, sy);
+  ctx.stroke();
+}
+
 export function MockupPreview({
   designImageUrl,
   tshirtColor = "#FFFFFF",
@@ -98,9 +171,15 @@ export function MockupPreview({
     const sx = w / CANVAS_W;
     const sy = h / CANVAS_H;
 
-    ctx.clearRect(0, 0, w, h);
-    drawBackground(ctx, w, h);
-    drawTshirt(ctx, tshirtColor, w, h);
+    // Studio background
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#f8faff");
+    grad.addColorStop(0.5, "#f1f5ff");
+    grad.addColorStop(1, "#e8eeff");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    drawRealisticTshirt(ctx, tshirtColor, w, h);
 
     if (img) {
       const dx = CHEST_SAFEZONE.x * sx;
@@ -121,6 +200,8 @@ export function MockupPreview({
       const offsetX = dx + (dw - drawW) / 2;
       const offsetY = dy + (dh - drawH) / 2;
 
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
     }
   }, [tshirtColor, img]);
@@ -136,7 +217,7 @@ export function MockupPreview({
         width,
         height,
         borderRadius: 10,
-        boxShadow: "0 2px 10px rgba(43, 73, 168, 0.08)",
+        boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
       }}
     />
   );

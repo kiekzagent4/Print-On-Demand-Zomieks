@@ -30,7 +30,7 @@ import type {
 } from "./types";
 import { uid } from "./types";
 import { getCorners, getAABB } from "./hitTest";
-import { generateProceduralWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
+import { generateProceduralWrinkleMap, generateHDWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
 
 /* ------------------------------------------------------------------ *
  *  Constants                                                          *
@@ -178,14 +178,20 @@ export class CanvasEngine {
       return;
     }
 
-    // Background gradient
+    // Background — studio-style gradient
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#f5f8ff");
-    grad.addColorStop(1, "#eef2ff");
+    grad.addColorStop(0, "#f8faff");
+    grad.addColorStop(0.5, "#f1f5ff");
+    grad.addColorStop(1, "#e8eeff");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // T-shirt body
+    // Drop shadow for 3D depth
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.10)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
     ctx.beginPath();
     const [first, ...rest] = TSHIRT_PATH;
     ctx.moveTo(first[0], first[1]);
@@ -193,27 +199,80 @@ export class CanvasEngine {
     ctx.closePath();
     ctx.fillStyle = this.tshirtColor;
     ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.12)";
-    ctx.lineWidth = 2;
+    ctx.restore();
+
+    // T-shirt body (clean fill without shadow)
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.fillStyle = this.tshirtColor;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.10)";
+    ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    // Fabric shading — radial gradient for natural highlight/shadow
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.clip();
+    const fabricGrad = ctx.createRadialGradient(
+      w / 2, h * 0.38, 25,
+      w / 2, h * 0.38, w * 0.48,
+    );
+    fabricGrad.addColorStop(0, "rgba(255,255,255,0.07)");
+    fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
+    fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
+    ctx.fillStyle = fabricGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle centre seam stitch (from collar to hem)
+    const seamTop = COLLAR.cy + COLLAR.ry + 2;  // just below collar
+    const seamBottom = CANVAS_H - 65;            // just above hem
+    ctx.setLineDash([2.5, 3.5]);
+    ctx.strokeStyle = "rgba(0,0,0,0.04)";
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, seamTop);
+    ctx.lineTo(w / 2, seamBottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
 
     // Collar (only on front view)
     if (this.sideView === "front") {
       ctx.beginPath();
       ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
       ctx.closePath();
-      ctx.fillStyle = "#f5f8ff";
+      // Collar gradient for depth
+      const collarGrad = ctx.createRadialGradient(
+        COLLAR.cx, COLLAR.cy - 3, 4,
+        COLLAR.cx, COLLAR.cy, COLLAR.rx,
+      );
+      collarGrad.addColorStop(0, "#f0f4ff");
+      collarGrad.addColorStop(1, "#e0e6f0");
+      ctx.fillStyle = collarGrad;
       ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.18)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(0,0,0,0.14)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Inner collar ring
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy + 2, COLLAR.rx - 3, COLLAR.ry - 3, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(0,0,0,0.05)";
+      ctx.lineWidth = 0.8;
       ctx.stroke();
     } else {
-      // Simulate straight back neck
+      // Back neck
       ctx.beginPath();
       ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
       ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-      ctx.strokeStyle = "rgba(0,0,0,0.18)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
 
@@ -1391,23 +1450,36 @@ export class CanvasEngine {
 
   /**
    * Export the full mockup (tshirt + design) as a PNG.
+   * Enhanced with realistic shadows, seam stitching, and fabric depth.
    */
   async exportFullMockup(): Promise<Blob> {
-    const exportW = CANVAS_W * 2;
-    const exportH = CANVAS_H * 2;
+    const scale = 4; // 4× for HD quality
+    const exportW = CANVAS_W * scale;
+    const exportH = CANVAS_H * scale;
     const canvas = document.createElement("canvas");
     canvas.width = exportW;
     canvas.height = exportH;
     const ctx = canvas.getContext("2d")!;
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // Draw scaffold
+    // Enable high-quality rendering
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    // Background — soft studio-style gradient
     const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    grad.addColorStop(0, "#f5f8ff");
-    grad.addColorStop(1, "#eef2ff");
+    grad.addColorStop(0, "#f8faff");
+    grad.addColorStop(0.5, "#f1f5ff");
+    grad.addColorStop(1, "#e8eeff");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
+    // Drop shadow beneath shirt for depth
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.12)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 8;
     ctx.beginPath();
     const [first, ...rest] = TSHIRT_PATH;
     ctx.moveTo(first[0], first[1]);
@@ -1415,15 +1487,80 @@ export class CanvasEngine {
     ctx.closePath();
     ctx.fillStyle = this.tshirtColor;
     ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.12)";
-    ctx.lineWidth = 2;
+    ctx.restore();
+
+    // T-shirt body (no shadow layer)
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.fillStyle = this.tshirtColor;
+    ctx.fill();
+
+    // Subtle edge stroke
+    ctx.strokeStyle = "rgba(0,0,0,0.10)";
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
+    // Fabric shading gradient overlay — lighter at chest, darker at sides
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.clip();
+    const fabricGrad = ctx.createRadialGradient(
+      CANVAS_W / 2, CANVAS_H * 0.38, 30,
+      CANVAS_W / 2, CANVAS_H * 0.38, CANVAS_W * 0.5,
+    );
+    fabricGrad.addColorStop(0, "rgba(255,255,255,0.08)");
+    fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
+    fabricGrad.addColorStop(1, "rgba(0,0,0,0.06)");
+    ctx.fillStyle = fabricGrad;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.restore();
+
+    // Seam stitching — vertical centre line
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.clip();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = "rgba(0,0,0,0.05)";
+    ctx.lineWidth = 0.8;
+    const exportSeamTop = COLLAR.cy + COLLAR.ry + 2;
+    const exportSeamBottom = CANVAS_H - 65;
+    ctx.beginPath();
+    ctx.moveTo(CANVAS_W / 2, exportSeamTop);
+    ctx.lineTo(CANVAS_W / 2, exportSeamBottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Collar with depth
     ctx.beginPath();
     ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
     ctx.closePath();
-    ctx.fillStyle = "#f5f8ff";
+    const collarGrad = ctx.createRadialGradient(
+      COLLAR.cx, COLLAR.cy - 4, 5,
+      COLLAR.cx, COLLAR.cy, COLLAR.rx,
+    );
+    collarGrad.addColorStop(0, "#f0f4ff");
+    collarGrad.addColorStop(1, "#e2e8f0");
+    ctx.fillStyle = collarGrad;
     ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.15)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Inner collar shadow
+    ctx.beginPath();
+    ctx.ellipse(COLLAR.cx, COLLAR.cy + 3, COLLAR.rx - 4, COLLAR.ry - 4, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(0,0,0,0.06)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
     // Draw user objects
     const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
@@ -1457,24 +1594,36 @@ export class CanvasEngine {
 
   /**
    * Export a realistic mockup with fabric texture displacement applied.
+   * Uses 4× rendering with HD wrinkle maps for professional quality.
    */
   async exportRealisticMockup(displacementUrl?: string): Promise<Blob> {
-    // First get the standard mockup as a canvas
-    const exportW = CANVAS_W * 2;
-    const exportH = CANVAS_H * 2;
+    const scale = 4; // 4× for HD
+    const exportW = CANVAS_W * scale;
+    const exportH = CANVAS_H * scale;
     const baseCanvas = document.createElement("canvas");
     baseCanvas.width = exportW;
     baseCanvas.height = exportH;
     const ctx = baseCanvas.getContext("2d")!;
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // Draw scaffold
+    // Enable high-quality rendering
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    // Studio background
     const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    grad.addColorStop(0, "#f5f8ff");
-    grad.addColorStop(1, "#eef2ff");
+    grad.addColorStop(0, "#f8faff");
+    grad.addColorStop(0.5, "#f1f5ff");
+    grad.addColorStop(1, "#e8eeff");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
+    // Drop shadow beneath shirt
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.12)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 8;
     ctx.beginPath();
     const [first, ...rest] = TSHIRT_PATH;
     ctx.moveTo(first[0], first[1]);
@@ -1482,6 +1631,33 @@ export class CanvasEngine {
     ctx.closePath();
     ctx.fillStyle = this.tshirtColor;
     ctx.fill();
+    ctx.restore();
+
+    // T-shirt body
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.fillStyle = this.tshirtColor;
+    ctx.fill();
+
+    // Fabric shading
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(first[0], first[1]);
+    for (const [px, py] of rest) ctx.lineTo(px, py);
+    ctx.closePath();
+    ctx.clip();
+    const fabricGrad = ctx.createRadialGradient(
+      CANVAS_W / 2, CANVAS_H * 0.38, 30,
+      CANVAS_W / 2, CANVAS_H * 0.38, CANVAS_W * 0.5,
+    );
+    fabricGrad.addColorStop(0, "rgba(255,255,255,0.06)");
+    fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
+    fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
+    ctx.fillStyle = fabricGrad;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.restore();
 
     // Draw user objects
     const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
@@ -1503,15 +1679,15 @@ export class CanvasEngine {
       ctx.restore();
     }
 
-    // Apply displacement overlay
+    // Apply displacement overlay with HD wrinkle map
     let resultCanvas: HTMLCanvasElement;
     if (displacementUrl) {
       resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.35);
     } else {
-      // Generate procedural wrinkle map
-      const wrinkleMap = generateProceduralWrinkleMap(exportW, exportH);
+      // Use HD wrinkle map for better quality
+      const wrinkleMap = generateHDWrinkleMap(exportW, exportH);
       const wrinkleUrl = wrinkleMap.toDataURL("image/png");
-      resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.25);
+      resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.28);
     }
 
     return new Promise<Blob>((resolve, reject) => {

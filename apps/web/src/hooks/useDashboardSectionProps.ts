@@ -92,7 +92,6 @@ function mapCheckoutProps(vm: DashboardViewModel): CheckoutProps {
 function mapSubscriptionProps(vm: DashboardViewModel): SubscriptionProps {
   return {
     analytics: vm.analytics,
-    onUpgradePlan: vm.upgradePlan
   };
 }
 

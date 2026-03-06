@@ -38,7 +38,7 @@ billingRouter.get("/seller/subscription", async (context) => {
       status: "active",
       billingCycle: "monthly",
       amountZar: 0,
-      listingLimit: 1,
+      listingLimit: 9999,
       currentPeriodEnd: null
     });
   }
