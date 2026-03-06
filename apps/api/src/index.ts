@@ -698,6 +698,7 @@ app.post("/products", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designJson?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;

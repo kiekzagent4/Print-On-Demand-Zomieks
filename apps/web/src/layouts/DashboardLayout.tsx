@@ -6,9 +6,11 @@ import { useAuth } from "../context/AuthContext";
 const SELLER_NAV = [
   { to: "/dashboard", icon: "📊", label: "Overview", end: true },
   { to: "/dashboard/products", icon: "👕", label: "Products" },
+  { to: "/dashboard/orders", icon: "📦", label: "Orders" },
   { to: "/dashboard/storefront", icon: "🏪", label: "Website Builder" },
   { to: "/dashboard/analytics", icon: "📈", label: "Analytics" },
   { to: "/dashboard/finances", icon: "💰", label: "Finances" },
+  { to: "/dashboard/growth", icon: "🚀", label: "Growth" },
 ];
 
 const ADMIN_NAV = [
@@ -27,9 +29,11 @@ function pageTitleFromPath(path: string): string {
     "/dashboard": "Overview",
     "/dashboard/products": "Products",
     "/dashboard/products/design": "Design Tool",
+    "/dashboard/orders": "Orders",
     "/dashboard/storefront": "Website Builder",
     "/dashboard/analytics": "Analytics",
     "/dashboard/finances": "Finances",
+    "/dashboard/growth": "Growth & Marketing",
     "/admin": "Admin Dashboard",
     "/admin/products": "Product Pricing",
     "/admin/kyc": "KYC Review",

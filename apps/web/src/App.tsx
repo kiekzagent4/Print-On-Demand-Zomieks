@@ -17,8 +17,10 @@ const AdminLoginPage = React.lazy(() => import("./pages/AdminLoginPage").then(m 
 const OverviewPage = React.lazy(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
 const ProductsPage = React.lazy(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
 const DesignPage = React.lazy(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
+const OrdersPage = React.lazy(() => import("./pages/dashboard/OrdersPage").then(m => ({ default: m.OrdersPage })));
 const FinancesPage = React.lazy(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
 const AnalyticsPage = React.lazy(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
+const GrowthPage = React.lazy(() => import("./pages/dashboard/GrowthPage").then(m => ({ default: m.GrowthPage })));
 const WebsiteBuilderPage = React.lazy(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
 const AdminDashboardPage = React.lazy(() => import("./pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
 const AdminProductsPage = React.lazy(() => import("./pages/admin/AdminProductsPage").then(m => ({ default: m.AdminProductsPage })));
@@ -83,9 +85,11 @@ export function App() {
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />
+              <Route path="/dashboard/orders" element={<OrdersPage />} />
               <Route path="/dashboard/storefront" element={<WebsiteBuilderPage />} />
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
               <Route path="/dashboard/finances" element={<FinancesPage />} />
+              <Route path="/dashboard/growth" element={<GrowthPage />} />
             </Route>
           </Route>
 
