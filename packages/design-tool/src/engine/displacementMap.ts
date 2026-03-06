@@ -1,19 +1,66 @@
 /* ------------------------------------------------------------------ *
- *  Displacement Map Mockup Renderer                                    *
+ *  Displacement Map Mockup Renderer — HD Quality                      *
  *                                                                      *
- *  Applies a displacement/wrinkle map overlay on top of the design    *
- *  to create realistic fabric texture appearance on mockups.           *
- *  Uses Canvas 2D globalCompositeOperation for blending.              *
+ *  Multi-pass compositing pipeline to make flat designs look like     *
+ *  they naturally sit on real fabric. Uses Canvas 2D composite ops    *
+ *  for high-performance GPU-accelerated blending.                     *
  * ------------------------------------------------------------------ */
 
+/* ---- Simplex-style noise for fabric texture ---------------------- */
+
+function hash2d(x: number, y: number): number {
+  let h = x * 374761393 + y * 668265263;
+  h = (h ^ (h >> 13)) * 1274126177;
+  return ((h ^ (h >> 16)) & 0x7fffffff) / 0x7fffffff;
+}
+
+function smoothNoise(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  // Smooth interpolation (hermite)
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const n00 = hash2d(ix, iy);
+  const n10 = hash2d(ix + 1, iy);
+  const n01 = hash2d(ix, iy + 1);
+  const n11 = hash2d(ix + 1, iy + 1);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+/** Multi-octave fractal noise. Returns 0-1. */
+function fbmNoise(x: number, y: number, octaves = 5): number {
+  let value = 0;
+  let amplitude = 0.5;
+  let frequency = 1;
+  let maxValue = 0;
+  for (let i = 0; i < octaves; i++) {
+    value += smoothNoise(x * frequency, y * frequency) * amplitude;
+    maxValue += amplitude;
+    amplitude *= 0.5;
+    frequency *= 2.0;
+  }
+  return value / maxValue;
+}
+
+/* ---- Blending pipeline ------------------------------------------- */
+
 /**
- * Apply a displacement-style overlay to make flat designs look like they
- * sit naturally on fabric. Uses multiply + overlay composite blending.
+ * Apply a multi-pass displacement overlay for realistic fabric appearance.
  *
- * @param designCanvas — The canvas containing the flat design render
- * @param displacementUrl — URL to a grayscale wrinkle/fabric texture image
- * @param intensity — How strongly the texture affects the result (0-1)
- * @returns A new canvas with the composited result
+ * Pipeline:
+ *   1. Base design (source)
+ *   2. Multiply pass — darkens creases
+ *   3. Soft-light pass — subtle highlight/shadow modulation
+ *   4. Overlay pass — enhances contrast in fabric folds
+ *   5. Edge vignette — soft darkening around shirt edges for 3D depth
+ *
+ * @param designCanvas — Canvas with the flat mockup render
+ * @param displacementUrl — Grayscale wrinkle/fabric texture URL
+ * @param intensity — Overall effect strength (0-1, default 0.35)
  */
 export async function applyDisplacementOverlay(
   designCanvas: HTMLCanvasElement | OffscreenCanvas,
@@ -38,19 +85,36 @@ export async function applyDisplacementOverlay(
   result.height = height;
   const ctx = result.getContext("2d")!;
 
-  // Step 1: Draw the original design
-  ctx.drawImage(designCanvas as any, 0, 0);
+  // Pass 1: Draw original design
+  ctx.drawImage(designCanvas as HTMLCanvasElement, 0, 0);
 
-  // Step 2: Apply multiply blend with the displacement texture
-  // This darkens areas where the fabric has creases
+  // Pass 2: Multiply blend — darkens crease areas
   ctx.globalCompositeOperation = "multiply";
   ctx.globalAlpha = intensity;
   ctx.drawImage(displacementImg, 0, 0, width, height);
 
-  // Step 3: Apply soft-light for subtle highlights on raised areas
+  // Pass 3: Soft-light — modulates mid-tones for fabric depth
   ctx.globalCompositeOperation = "soft-light";
-  ctx.globalAlpha = intensity * 0.6;
+  ctx.globalAlpha = intensity * 0.7;
   ctx.drawImage(displacementImg, 0, 0, width, height);
+
+  // Pass 4: Overlay — enhances contrast in fold areas
+  ctx.globalCompositeOperation = "overlay";
+  ctx.globalAlpha = intensity * 0.25;
+  ctx.drawImage(displacementImg, 0, 0, width, height);
+
+  // Pass 5: Edge vignette for 3D depth
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = 0.12;
+  const vigGrad = ctx.createRadialGradient(
+    width / 2, height * 0.42, width * 0.18,
+    width / 2, height * 0.42, width * 0.52,
+  );
+  vigGrad.addColorStop(0, "rgba(255,255,255,1)");
+  vigGrad.addColorStop(0.6, "rgba(240,240,240,1)");
+  vigGrad.addColorStop(1, "rgba(180,180,190,1)");
+  ctx.fillStyle = vigGrad;
+  ctx.fillRect(0, 0, width, height);
 
   // Reset
   ctx.globalCompositeOperation = "source-over";
@@ -59,9 +123,12 @@ export async function applyDisplacementOverlay(
   return result;
 }
 
+/* ---- Procedural wrinkle map generators --------------------------- */
+
 /**
- * Generate a procedural wrinkle texture as a canvas.
- * Used as a fallback when no displacement map image is provided.
+ * Generate a high-quality procedural wrinkle/fabric texture.
+ * Uses multi-octave noise with directional fabric weave pattern,
+ * vertical seam highlights, and shoulder fold lines.
  */
 export function generateProceduralWrinkleMap(
   width: number,
@@ -72,23 +139,49 @@ export function generateProceduralWrinkleMap(
   canvas.height = height;
   const ctx = canvas.getContext("2d")!;
 
-  // Base gray
+  // Base neutral gray
   ctx.fillStyle = "#808080";
   ctx.fillRect(0, 0, width, height);
 
-  // Add procedural noise-like wrinkle patterns
   const imageData = ctx.getImageData(0, 0, width, height);
   const data = imageData.data;
+
+  const cx = width / 2;
+  const cy = height * 0.42; // chest centre
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
-      // Simple sine-based fabric texture
-      const wave1 = Math.sin(x * 0.02 + y * 0.01) * 15;
-      const wave2 = Math.sin(x * 0.005 + y * 0.03) * 10;
-      const wave3 = Math.sin((x + y) * 0.015) * 8;
-      const noise = (Math.random() - 0.5) * 6;
-      const val = 128 + wave1 + wave2 + wave3 + noise;
+      const nx = x / width;
+      const ny = y / height;
+
+      // Large-scale fabric folds (low frequency)
+      const fold1 = fbmNoise(nx * 3.0, ny * 2.5, 3) * 20 - 10;
+      // Medium wrinkles
+      const fold2 = fbmNoise(nx * 8.0 + 5.3, ny * 6.0 + 2.1, 4) * 12 - 6;
+      // Fine fabric weave texture (high frequency)
+      const weave = (Math.sin(x * 0.8) * Math.cos(y * 0.8)) * 3;
+      // Micro grain
+      const grain = (Math.random() - 0.5) * 4;
+
+      // Vertical centre seam — subtle light line
+      const distFromCenter = Math.abs(x - cx) / width;
+      const seamLine = distFromCenter < 0.005 ? 8 : 0;
+
+      // Shoulder fold emphasis (diagonal lines from collar area)
+      const shoulderL = Math.abs((x - cx) + (y - height * 0.12) * 1.5);
+      const shoulderR = Math.abs((x - cx) - (y - height * 0.12) * 1.5);
+      const shoulderFold =
+        (shoulderL < width * 0.02 ? 5 : 0) +
+        (shoulderR < width * 0.02 ? 5 : 0);
+
+      // Radial falloff — more wrinkles towards edges
+      const dx = (x - cx) / width;
+      const dy = (y - cy) / height;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const edgeIntensity = 1 + dist * 0.4;
+
+      const val = 128 + (fold1 + fold2 + weave + grain + seamLine + shoulderFold) * edgeIntensity;
       const clamped = Math.max(0, Math.min(255, val));
       data[i] = clamped;
       data[i + 1] = clamped;
@@ -99,7 +192,7 @@ export function generateProceduralWrinkleMap(
 
   ctx.putImageData(imageData, 0, 0);
 
-  // Gaussian-like blur by redrawing at lower res and scaling back up
+  // Smooth pass — blur for natural look (scale down, then back up)
   const tmp = document.createElement("canvas");
   const tmpW = Math.max(1, width >> 2);
   const tmpH = Math.max(1, height >> 2);
@@ -107,7 +200,78 @@ export function generateProceduralWrinkleMap(
   tmp.height = tmpH;
   const tmpCtx = tmp.getContext("2d")!;
   tmpCtx.drawImage(canvas, 0, 0, tmpW, tmpH);
+  ctx.globalAlpha = 0.7;
   ctx.drawImage(tmp, 0, 0, width, height);
+  ctx.globalAlpha = 1;
+
+  return canvas;
+}
+
+/**
+ * Generate an HD wrinkle map (4× base) for high-quality export.
+ * Uses more octaves of noise for finer detail at print resolution.
+ */
+export function generateHDWrinkleMap(
+  width: number,
+  height: number,
+): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, width, height);
+
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+
+  const cx = width / 2;
+  const cy = height * 0.42;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const nx = x / width;
+      const ny = y / height;
+
+      // More octaves for HD
+      const fold1 = fbmNoise(nx * 3.0, ny * 2.5, 5) * 22 - 11;
+      const fold2 = fbmNoise(nx * 10.0 + 5.3, ny * 8.0 + 2.1, 5) * 14 - 7;
+      const fold3 = fbmNoise(nx * 20.0 + 9.1, ny * 18.0 + 7.3, 4) * 6 - 3;
+      const weave = (Math.sin(x * 0.6) * Math.cos(y * 0.6)) * 2;
+      const grain = (Math.random() - 0.5) * 2;
+
+      const distFromCenter = Math.abs(x - cx) / width;
+      const seamLine = distFromCenter < 0.003 ? 6 : 0;
+
+      const dx = (x - cx) / width;
+      const dy = (y - cy) / height;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const edgeIntensity = 1 + dist * 0.35;
+
+      const val = 128 + (fold1 + fold2 + fold3 + weave + grain + seamLine) * edgeIntensity;
+      const clamped = Math.max(0, Math.min(255, val));
+      data[i] = clamped;
+      data[i + 1] = clamped;
+      data[i + 2] = clamped;
+      data[i + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  // Multi-pass blur for smooth result
+  const tmp = document.createElement("canvas");
+  const tmpW = Math.max(1, width >> 3);
+  const tmpH = Math.max(1, height >> 3);
+  tmp.width = tmpW;
+  tmp.height = tmpH;
+  const tmpCtx = tmp.getContext("2d")!;
+  tmpCtx.drawImage(canvas, 0, 0, tmpW, tmpH);
+  ctx.globalAlpha = 0.6;
+  ctx.drawImage(tmp, 0, 0, width, height);
+  ctx.globalAlpha = 1;
 
   return canvas;
 }
