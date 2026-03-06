@@ -41,22 +41,28 @@ export function ImageUpload({ onAddImage }: ImageUploadProps) {
   );
 
   return (
-    <div style={{ display: "grid", gap: 6 }}>
+    <div style={{ display: "grid", gap: 8 }}>
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
         style={{
-          background: "#4f46e5",
+          background: "linear-gradient(135deg, #4f46e5, #6366f1)",
           color: "#fff",
           border: "none",
-          borderRadius: 8,
-          padding: "8px 16px",
+          borderRadius: 10,
+          padding: "10px 16px",
           cursor: "pointer",
           fontWeight: 600,
           fontSize: "0.85rem",
+          boxShadow: "0 2px 8px rgba(79,70,229,0.25)",
+          transition: "all 0.2s ease",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
         }}
       >
-        + Upload Image
+        <span style={{ fontSize: "1rem" }}>🖼️</span> Upload Image
       </button>
 
       <div
@@ -68,15 +74,18 @@ export function ImageUpload({ onAddImage }: ImageUploadProps) {
         onDrop={onDrop}
         style={{
           border: `2px dashed ${dragging ? "#4f46e5" : "#cbd5e1"}`,
-          borderRadius: 10,
-          padding: "16px 12px",
+          borderRadius: 12,
+          padding: "20px 12px",
           textAlign: "center",
           fontSize: "0.78rem",
-          color: "#94a3b8",
-          background: dragging ? "#eef2ff" : "#f8fafc",
-          transition: "background 0.15s, border-color 0.15s",
+          color: dragging ? "#4f46e5" : "#94a3b8",
+          background: dragging ? "#eef2ff" : "#fafbfc",
+          transition: "all 0.2s ease",
+          cursor: "pointer",
         }}
+        onClick={() => fileRef.current?.click()}
       >
+        <div style={{ marginBottom: 4, fontSize: "1.2rem" }}>📁</div>
         or drag & drop an image here
       </div>
 

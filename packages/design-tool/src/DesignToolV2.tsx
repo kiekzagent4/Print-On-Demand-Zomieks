@@ -15,6 +15,8 @@ import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
 
+const BRAND_COLOR = "#7b2cbf";
+
 /* ------------------------------------------------------------------ *
  *  Public API                                                         *
  * ------------------------------------------------------------------ */
@@ -495,17 +497,18 @@ export function DesignTool({
       {showRestore && (
         <div style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "8px 14px", background: "#fef3c7", borderRadius: 10,
+          padding: "10px 16px", background: "linear-gradient(135deg, #fef3c7, #fef9c3)", borderRadius: 12,
           border: "1px solid #f59e0b", fontSize: "0.82rem",
+          boxShadow: "0 2px 8px rgba(245,158,11,0.15)",
         }}>
           <span>📝 Unsaved design found. Restore it?</span>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" onClick={restoreAutosave}
-              style={{ background: "#f59e0b", color: "#fff", border: "none", borderRadius: 6, padding: "4px 12px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem" }}>
+              style={{ background: "#f59e0b", color: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", boxShadow: "0 2px 6px rgba(245,158,11,0.3)" }}>
               Restore
             </button>
             <button type="button" onClick={dismissAutosave}
-              style={{ background: "transparent", color: "#92400e", border: "1px solid #f59e0b", borderRadius: 6, padding: "4px 12px", cursor: "pointer", fontSize: "0.8rem" }}>
+              style={{ background: "transparent", color: "#92400e", border: "1px solid #f59e0b", borderRadius: 8, padding: "6px 14px", cursor: "pointer", fontSize: "0.8rem" }}>
               Dismiss
             </button>
           </div>
@@ -516,7 +519,7 @@ export function DesignTool({
       style={{
         display: "grid",
         gap: 16,
-        gridTemplateColumns: "280px 1fr",
+        gridTemplateColumns: "290px 1fr",
         alignItems: "start",
       }}
     >
@@ -524,18 +527,19 @@ export function DesignTool({
       <div
         style={{
           display: "grid",
-          gap: 14,
-          padding: 14,
-          background: "#fff",
-          borderRadius: 14,
+          gap: 16,
+          padding: 16,
+          background: "#ffffff",
+          borderRadius: 16,
           border: "1px solid #e2e8f0",
-          maxHeight: 700,
+          maxHeight: 720,
           overflowY: "auto",
+          boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
         }}
       >
         <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
 
-        <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
 
         <TextControls
           selectedObject={selectedObject}
@@ -544,16 +548,25 @@ export function DesignTool({
           onUpdateText={onUpdateText}
         />
 
-        <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
 
         <ImageUpload onAddImage={onAddImage} />
 
-        <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
 
         {/* Markup / pricing */}
-        <div style={{ display: "grid", gap: 4 }}>
-          <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4b5563" }}>
-            Markup (R)
+        <div style={{ display: "grid", gap: 6 }}>
+          <label style={{
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            color: "#475569",
+            textTransform: "uppercase",
+            letterSpacing: "0.04em",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}>
+            <span style={{ fontSize: "1rem" }}>💰</span> Markup (R)
           </label>
           <input
             type="number"
@@ -562,31 +575,64 @@ export function DesignTool({
             onChange={(e) => handleMarkupChange(Number(e.target.value))}
             style={{
               border: "1px solid #d0d7f4",
-              borderRadius: 8,
-              padding: "6px 8px",
+              borderRadius: 10,
+              padding: "8px 10px",
               fontSize: "0.85rem",
               width: "100%",
               boxSizing: "border-box",
+              transition: "border-color 0.2s ease",
             }}
           />
-          <div style={{ fontSize: "0.8rem", color: "#64748b", display: "grid", gap: 2 }}>
+          <div style={{
+            fontSize: "0.8rem",
+            color: "#64748b",
+            display: "grid",
+            gap: 4,
+            padding: "8px 10px",
+            background: "#fafbfc",
+            borderRadius: 8,
+            border: "1px solid #f1f5f9",
+          }}>
             <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
             <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
-            <span style={{ color: "#16a34a", fontWeight: 600 }}>
+            <span style={{
+              color: "#16a34a",
+              fontWeight: 700,
+              fontSize: "0.85rem",
+              background: "rgba(22,163,74,0.08)",
+              padding: "4px 8px",
+              borderRadius: 6,
+              marginTop: 2,
+            }}>
               Your profit: R{pricing.profit.toFixed(2)}
             </span>
           </div>
         </div>
 
-        <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
 
         {/* Sellable colors */}
         <div style={{ display: "grid", gap: 6 }}>
-          <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4b5563" }}>
+          <label style={{
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            color: "#475569",
+            textTransform: "uppercase",
+            letterSpacing: "0.04em",
+          }}>
             Colors to Sell
           </label>
           {BUYER_COLORS.map((c) => (
-            <label key={c.hex} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer" }}>
+            <label key={c.hex} style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: "0.82rem",
+              cursor: "pointer",
+              padding: "4px 6px",
+              borderRadius: 6,
+              transition: "background 0.15s ease",
+            }}>
               <input
                 type="checkbox"
                 checked={sellableColors.includes(c.hex)}
@@ -603,11 +649,13 @@ export function DesignTool({
                     }
                   }
                 }}
+                style={{ accentColor: BRAND_COLOR }}
               />
               <span style={{
-                width: 18, height: 18, borderRadius: 4,
-                background: c.hex, border: "1px solid #cbd5e1",
+                width: 20, height: 20, borderRadius: 5,
+                background: c.hex, border: "1.5px solid #cbd5e1",
                 display: "inline-block",
+                boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
               }} />
               {c.name}
             </label>
@@ -616,21 +664,38 @@ export function DesignTool({
 
         {/* Preview color */}
         <div style={{ display: "grid", gap: 6 }}>
-          <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4b5563" }}>
+          <label style={{
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            color: "#475569",
+            textTransform: "uppercase",
+            letterSpacing: "0.04em",
+          }}>
             Website Preview Color
           </label>
           {BUYER_COLORS.filter((c) => sellableColors.includes(c.hex)).map((c) => (
-            <label key={c.hex} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer" }}>
+            <label key={c.hex} style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: "0.82rem",
+              cursor: "pointer",
+              padding: "4px 6px",
+              borderRadius: 6,
+              transition: "background 0.15s ease",
+            }}>
               <input
                 type="radio"
                 name="previewColor"
                 checked={previewColor === c.hex}
                 onChange={() => setPreviewColor(c.hex)}
+                style={{ accentColor: BRAND_COLOR }}
               />
               <span style={{
-                width: 18, height: 18, borderRadius: 4,
-                background: c.hex, border: "1px solid #cbd5e1",
+                width: 20, height: 20, borderRadius: 5,
+                background: c.hex, border: "1.5px solid #cbd5e1",
                 display: "inline-block",
+                boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
               }} />
               {c.name}
             </label>
@@ -642,14 +707,17 @@ export function DesignTool({
           onClick={handleExport}
           disabled={exporting}
           style={{
-            background: exporting ? "#94a3b8" : "#16a34a",
+            background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff",
             border: "none",
-            borderRadius: 10,
-            padding: "10px 16px",
+            borderRadius: 12,
+            padding: "12px 16px",
             cursor: exporting ? "wait" : "pointer",
             fontWeight: 700,
-            fontSize: "0.9rem",
+            fontSize: "0.92rem",
+            boxShadow: exporting ? "none" : "0 4px 12px rgba(22,163,74,0.3)",
+            transition: "all 0.2s ease",
+            letterSpacing: "0.01em",
           }}
         >
           {exporting ? "Exporting…" : "✓ Finish Design"}
@@ -677,6 +745,11 @@ export function DesignTool({
             cursor: "pointer",
             fontWeight: 600,
             fontSize: "0.82rem",
+            transition: "all 0.15s ease",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
           }}
         >
           ⬇ Export SVG
@@ -684,21 +757,32 @@ export function DesignTool({
       </div>
 
       {/* RIGHT PANEL — canvas + toolbar */}
-      <div style={{ display: "grid", gap: 8 }}>
+      <div style={{ display: "grid", gap: 10 }}>
         
         {/* View Switcher */}
-        <div style={{ display: "flex", gap: 8, background: "#fff", padding: "8px", borderRadius: 8, border: "1px solid #e2e8f0" }}>
+        <div style={{
+          display: "flex",
+          gap: 0,
+          background: "#f1f5f9",
+          padding: "4px",
+          borderRadius: 12,
+          border: "1px solid #e2e8f0",
+        }}>
           <button
             type="button"
             onClick={() => switchView("front")}
             style={{
               flex: 1,
-              padding: "6px 12px",
-              borderRadius: 6,
-              border: "1px solid #d1d5db",
-              background: currentView === "front" ? "#f3f4f6" : "#fff",
+              padding: "8px 14px",
+              borderRadius: 8,
+              border: "none",
+              background: currentView === "front" ? "#ffffff" : "transparent",
               fontWeight: currentView === "front" ? 700 : 500,
-              cursor: "pointer"
+              color: currentView === "front" ? "#1e293b" : "#64748b",
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+              boxShadow: currentView === "front" ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+              fontSize: "0.85rem",
             }}
           >
             👕 Front View
@@ -708,12 +792,16 @@ export function DesignTool({
             onClick={() => switchView("back")}
             style={{
               flex: 1,
-              padding: "6px 12px",
-              borderRadius: 6,
-              border: "1px solid #d1d5db",
-              background: currentView === "back" ? "#f3f4f6" : "#fff",
+              padding: "8px 14px",
+              borderRadius: 8,
+              border: "none",
+              background: currentView === "back" ? "#ffffff" : "transparent",
               fontWeight: currentView === "back" ? 700 : 500,
-              cursor: "pointer"
+              color: currentView === "back" ? "#1e293b" : "#64748b",
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+              boxShadow: currentView === "back" ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+              fontSize: "0.85rem",
             }}
           >
             👕 Back View
@@ -750,11 +838,12 @@ export function DesignTool({
             color: "#94a3b8",
             textAlign: "center",
             margin: 0,
+            padding: "4px 0",
+            fontStyle: "italic",
           }}
         >
           Click to select · Drag to move · Corner handles to resize · Rotate via handle ·
-          Double-click text to edit · Ctrl+D to duplicate · Ctrl+Scroll to zoom ·
-          Design is confined to the chest print area
+          Double-click text to edit · Ctrl+D to duplicate · Ctrl+Scroll to zoom
         </p>
 
         {/* Layers Panel */}
@@ -770,18 +859,27 @@ export function DesignTool({
         {/* Arc / Curved Text Control */}
         {selectedObject?.type === "text" && (
           <div style={{
-            background: "#fff",
+            background: "#ffffff",
             border: "1px solid #e2e8f0",
-            borderRadius: 10,
-            padding: "10px 12px",
+            borderRadius: 12,
+            padding: "12px 14px",
             display: "grid",
-            gap: 6,
+            gap: 8,
+            boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
           }}>
-            <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Text Curve
+            <label style={{
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              color: "#475569",
+              textTransform: "uppercase",
+              letterSpacing: "0.06em",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}>
+              <span style={{ fontSize: "0.9rem" }}>⌒</span> Text Curve
             </label>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>⌒</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <input
                 type="range"
                 min={-500}
@@ -793,10 +891,17 @@ export function DesignTool({
                   onUpdateText(selectedObject.id, { arcRadius: val });
                   handleCanvasModified();
                 }}
-                style={{ flex: 1, cursor: "pointer" }}
+                style={{ flex: 1, cursor: "pointer", accentColor: BRAND_COLOR }}
                 title="Curve text along an arc"
               />
-              <span style={{ fontSize: "0.72rem", color: "#64748b", minWidth: 36, textAlign: "right" }}>
+              <span style={{
+                fontSize: "0.72rem",
+                color: "#475569",
+                minWidth: 36,
+                textAlign: "right",
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+              }}>
                 {(selectedObject as TextObject).arcRadius ?? 0}
               </span>
               {(selectedObject as TextObject).arcRadius !== 0 && (
@@ -807,10 +912,10 @@ export function DesignTool({
                     handleCanvasModified();
                   }}
                   style={{
-                    background: "none",
+                    background: "#f1f5f9",
                     border: "1px solid #e2e8f0",
-                    borderRadius: 4,
-                    padding: "2px 6px",
+                    borderRadius: 6,
+                    padding: "3px 8px",
                     cursor: "pointer",
                     fontSize: "0.7rem",
                     color: "#64748b",
