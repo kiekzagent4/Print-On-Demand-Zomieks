@@ -1,5 +1,3 @@
-import type { BillingCycle } from "../hooks/subscription.constants";
-
 type Analytics = {
   totalOrders: number;
   grossSales: number;
@@ -10,7 +8,6 @@ type Analytics = {
 
 type SubscriptionAnalyticsSectionProps = {
   analytics: Analytics;
-  onUpgradePlan: (billingCycle: BillingCycle) => void;
 };
 
 export function SubscriptionAnalyticsSection({ analytics }: SubscriptionAnalyticsSectionProps) {

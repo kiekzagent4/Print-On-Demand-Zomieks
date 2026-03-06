@@ -594,7 +594,7 @@ export function LandingPage() {
             <motion.p variants={fadeUp} style={{ color: "#64748b", fontSize: "1.15rem" }}>No subscriptions, no hidden costs. You only pay a 15% platform fee when you make a sale.</motion.p>
           </motion.div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(380px, 520px)", gap: "2rem", justifyContent: "center" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(min(100%, 380px), 520px)", gap: "2rem", justifyContent: "center" }}>
             {PRICING.map((plan, i) => (
               <motion.div
                 key={plan.name}
