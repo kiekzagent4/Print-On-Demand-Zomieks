@@ -106,35 +106,20 @@ const TESTIMONIALS = [
 
 const PRICING = [
   {
-    name: "Free",
+    name: "Free Forever",
     price: "R0",
     period: "/month",
-    desc: "Everything you need to start selling",
-    features: [
-      "1 free product listing",
-      "Website builder with all 10 templates",
-      "Canvas design tool",
-      "Basic analytics dashboard",
-      "Community support",
-    ],
-    cta: "Start Free",
-    highlight: false,
-  },
-  {
-    name: "Pro",
-    price: "R199",
-    period: "/month",
-    desc: "For creators ready to scale",
+    desc: "Everything you need to design, sell, and earn — completely free",
     features: [
       "Unlimited product listings",
-      "Priority fulfilment & shipping",
-      "Advanced analytics & funnels",
+      "Website builder with all 10 templates",
+      "Canvas design studio (Canva-quality)",
+      "Full analytics dashboard",
       "OZOW instant payments",
-      "Priority email support",
       "SEO & meta tag controls",
-      "Audit logs & security",
+      "15% platform fee per sale only",
     ],
-    cta: "Go Pro",
+    cta: "Start Selling Free",
     highlight: true,
   },
 ];
@@ -288,12 +273,12 @@ export function LandingPage() {
           {/* Badge */}
           <motion.div variants={fadeUp} style={{
             display: "inline-flex", alignItems: "center", gap: "0.5rem",
-            background: "linear-gradient(135deg,rgba(124,58,237,0.08),rgba(168,85,247,0.08))",
-            border: "1px solid rgba(124,58,237,0.15)", borderRadius: 50, padding: "0.4rem 1.25rem",
-            marginBottom: "2rem", fontSize: "0.85rem", fontWeight: 600, color: "#7c3aed",
+            background: "linear-gradient(135deg,rgba(22,163,74,0.1),rgba(34,197,94,0.1))",
+            border: "1px solid rgba(22,163,74,0.2)", borderRadius: 50, padding: "0.4rem 1.25rem",
+            marginBottom: "2rem", fontSize: "0.85rem", fontWeight: 600, color: "#16a34a",
           }}>
-            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#7c3aed", animation: "pulse 2s infinite" }} />
-            Now live for South African creators
+            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#16a34a", animation: "pulse 2s infinite" }} />
+            🎉 100% free to start — no credit card needed
           </motion.div>
 
           {/* Headline */}
@@ -317,7 +302,7 @@ export function LandingPage() {
             maxWidth: 620, margin: "0 auto 2.5rem", lineHeight: 1.6, fontWeight: 400,
           }}>
             Design custom t-shirts, launch a beautiful online store, and start earning —
-            all from one platform built for South African entrepreneurs.
+            100% free to start. No subscriptions. We only take a 15% fee when you make a sale.
           </motion.p>
 
           {/* CTA Buttons */}
@@ -604,12 +589,12 @@ export function LandingPage() {
           <motion.div initial="hidden" whileInView="visible" viewport={{ once: true }} variants={stagger} style={{ textAlign: "center", marginBottom: "4rem" }}>
             <motion.p variants={fadeUp} style={{ fontSize: "0.85rem", fontWeight: 700, color: "#7c3aed", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "0.75rem" }}>Pricing</motion.p>
             <motion.h2 variants={fadeUp} style={{ fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em", marginBottom: "1rem" }}>
-              Simple, transparent pricing
+              100% free to start. Zero monthly fees.
             </motion.h2>
-            <motion.p variants={fadeUp} style={{ color: "#64748b", fontSize: "1.15rem" }}>Start for free. Upgrade when you're ready to scale.</motion.p>
+            <motion.p variants={fadeUp} style={{ color: "#64748b", fontSize: "1.15rem" }}>No subscriptions, no hidden costs. You only pay a 15% platform fee when you make a sale.</motion.p>
           </motion.div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: "2rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(380px, 520px)", gap: "2rem", justifyContent: "center" }}>
             {PRICING.map((plan, i) => (
               <motion.div
                 key={plan.name}
@@ -694,7 +679,7 @@ export function LandingPage() {
             Ready to start your brand?
           </motion.h2>
           <motion.p variants={fadeUp} style={{ color: "rgba(255,255,255,0.85)", fontSize: "1.15rem", maxWidth: 500, margin: "0 auto 2.5rem", lineHeight: 1.6, position: "relative" }}>
-            Join hundreds of South African creators already earning with Zomieks. It takes less than 5 minutes to launch.
+            Join hundreds of South African creators already earning with Zomieks. It's 100% free to start — no credit card needed.
           </motion.p>
           <motion.div variants={fadeUp} style={{ position: "relative" }}>
             <Link to="/register" style={{

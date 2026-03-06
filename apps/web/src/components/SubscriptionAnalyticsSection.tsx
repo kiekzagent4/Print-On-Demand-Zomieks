@@ -13,19 +13,16 @@ type SubscriptionAnalyticsSectionProps = {
   onUpgradePlan: (billingCycle: BillingCycle) => void;
 };
 
-export function SubscriptionAnalyticsSection({ analytics, onUpgradePlan }: SubscriptionAnalyticsSectionProps) {
+export function SubscriptionAnalyticsSection({ analytics }: SubscriptionAnalyticsSectionProps) {
   return (
     <section className="card">
-      <h2>Subscription + Analytics</h2>
-      <p>Free: 1 listing | Pro: up to 100 listings</p>
-      <div className="actions">
-        <button type="button" onClick={() => onUpgradePlan("monthly")}>
-          Upgrade Pro Monthly (R200)
-        </button>
-        <button type="button" onClick={() => onUpgradePlan("yearly")}>
-          Upgrade Pro Yearly (R2000)
-        </button>
-      </div>
+      <h2>Plan &amp; Analytics</h2>
+      <p style={{ color: "var(--color-success)", fontWeight: 600, marginBottom: "0.5rem" }}>
+        ✅ Free Plan — Unlimited Products
+      </p>
+      <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "1rem" }}>
+        15% platform fee on each sale. No monthly charges.
+      </p>
       <p>Total orders: {analytics.totalOrders}</p>
       <p>Gross sales: R{analytics.grossSales.toFixed(2)}</p>
       <p>Seller earnings: R{analytics.sellerEarnings.toFixed(2)}</p>

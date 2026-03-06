@@ -86,9 +86,8 @@ export function CheckoutPage() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              TransactionReference: data.providerReference,
-              Status: "Complete",
-              Amount: data.checkout.amount,
+              providerReference: data.providerReference,
+              status: "paid",
             }),
           });
         } catch {

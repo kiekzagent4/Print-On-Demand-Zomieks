@@ -182,23 +182,13 @@ export function OverviewPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
           {/* Subscription & Plan */}
           <div className="card">
-            <h3>Subscription</h3>
+            <h3>Your Plan</h3>
             <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)", fontSize: "0.9rem" }}>
-              Current plan: <strong style={{ color: "var(--color-primary)" }}>{vm.planCode.toUpperCase()}</strong><br/>
-              Listing usage: <strong>{vm.products.length}/{vm.listingLimit}</strong>
+              Plan: <strong style={{ color: "var(--color-success)" }}>FREE — Unlimited Products</strong><br/>
+              Products: <strong>{vm.products.length}</strong>
             </p>
-            {vm.products.length >= vm.listingLimit && (
-              <div style={{ padding: "0.5rem", background: "var(--color-danger-light)", color: "var(--color-danger)", borderRadius: "var(--radius-md)", fontSize: "0.8rem", marginBottom: "1rem" }}>
-                You have reached your listing limit. Upgrade your plan to add more products.
-              </div>
-            )}
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-              <button type="button" className="btn-primary btn-sm" onClick={() => vm.upgradePlan("monthly")} style={{ width: "100%" }}>
-                Upgrade Monthly
-              </button>
-              <button type="button" className="btn-outline btn-sm" onClick={() => vm.upgradePlan("yearly")} style={{ width: "100%" }}>
-                Upgrade Annual
-              </button>
+            <div style={{ padding: "0.75rem", background: "rgba(22,163,74,0.08)", color: "var(--color-success)", borderRadius: "var(--radius-md)", fontSize: "0.85rem" }}>
+              🎉 You have unlimited product listings. We only charge a 15% platform fee per sale.
             </div>
           </div>
 
