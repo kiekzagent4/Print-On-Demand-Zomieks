@@ -229,13 +229,15 @@ export class CanvasEngine {
     ctx.fillStyle = fabricGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle centre seam stitch
+    // Subtle centre seam stitch (from collar to hem)
+    const seamTop = COLLAR.cy + COLLAR.ry + 2;  // just below collar
+    const seamBottom = CANVAS_H - 65;            // just above hem
     ctx.setLineDash([2.5, 3.5]);
     ctx.strokeStyle = "rgba(0,0,0,0.04)";
     ctx.lineWidth = 0.6;
     ctx.beginPath();
-    ctx.moveTo(w / 2, 80);
-    ctx.lineTo(w / 2, 535);
+    ctx.moveTo(w / 2, seamTop);
+    ctx.lineTo(w / 2, seamBottom);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -1528,9 +1530,11 @@ export class CanvasEngine {
     ctx.setLineDash([3, 4]);
     ctx.strokeStyle = "rgba(0,0,0,0.05)";
     ctx.lineWidth = 0.8;
+    const exportSeamTop = COLLAR.cy + COLLAR.ry + 2;
+    const exportSeamBottom = CANVAS_H - 65;
     ctx.beginPath();
-    ctx.moveTo(CANVAS_W / 2, 80);
-    ctx.lineTo(CANVAS_W / 2, 540);
+    ctx.moveTo(CANVAS_W / 2, exportSeamTop);
+    ctx.lineTo(CANVAS_W / 2, exportSeamBottom);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
