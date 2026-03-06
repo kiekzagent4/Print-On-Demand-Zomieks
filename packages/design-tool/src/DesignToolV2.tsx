@@ -754,6 +754,58 @@ export function DesignTool({
         >
           ⬇ Export SVG
         </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            if (!canvasHandle.current) return;
+            try {
+              const blob = await canvasHandle.current.exportRealisticMockup();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "mockup-hd.png";
+              a.click();
+              URL.revokeObjectURL(url);
+            } catch (err) {
+              console.error("Mockup export failed:", err);
+            }
+          }}
+          style={{
+            background: "linear-gradient(135deg, #7c3aed, #a855f7)",
+            color: "#fff",
+            border: "none",
+            borderRadius: 10,
+            padding: "8px 16px",
+            cursor: "pointer",
+            fontWeight: 600,
+            fontSize: "0.82rem",
+            transition: "all 0.15s ease",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            boxShadow: "0 2px 8px rgba(124,58,237,0.25)",
+          }}
+        >
+          🎨 Download HD Mockup
+        </button>
+
+        {/* Quality indicator */}
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "8px 10px",
+          background: "linear-gradient(135deg, #f0fdf4, #ecfdf5)",
+          borderRadius: 8,
+          border: "1px solid #bbf7d0",
+          fontSize: "0.72rem",
+          color: "#166534",
+        }}>
+          <span style={{ fontSize: "0.9rem" }}>✨</span>
+          <span><strong>HD Quality:</strong> 2000×2400px · 300 DPI · Print-ready PNG</span>
+        </div>
       </div>
 
       {/* RIGHT PANEL — canvas + toolbar */}
