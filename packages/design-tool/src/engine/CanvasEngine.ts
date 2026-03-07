@@ -102,6 +102,7 @@ export class CanvasEngine {
   /* ---- Performance: Snap guide throttle (DT-1) ------------------- */
   private _lastSnapTime = 0;
   private _snapThrottleMs = 8; // ~120fps cap on snap calc
+  private _lastSnapResult: { dx: number; dy: number } = { dx: 0, dy: 0 };
 
   /* ---- Callbacks -------------------------------------------------- */
   public onSelectionChange: ((id: string | null, obj: DesignObject | null) => void) | null = null;
@@ -1133,8 +1134,8 @@ export class CanvasEngine {
     // DT-1: Throttle snap guide calculations for performance during rapid pointer moves
     const now = performance.now();
     if (now - this._lastSnapTime < this._snapThrottleMs && this.snapGuides.length > 0) {
-      // Return last computed guides without recomputing
-      return { dx: 0, dy: 0 };
+      // Return last computed snap deltas instead of recomputing
+      return this._lastSnapResult;
     }
     this._lastSnapTime = now;
 
@@ -1177,6 +1178,7 @@ export class CanvasEngine {
     }
 
     this.snapGuides = guides;
+    this._lastSnapResult = { dx, dy };
     return { dx, dy };
   }
 

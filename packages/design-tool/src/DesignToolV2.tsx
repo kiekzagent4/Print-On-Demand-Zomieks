@@ -355,6 +355,9 @@ export function DesignTool({
     }, 50);
   }, []);
 
+  // DT-4: Clean up layer sync timer on unmount
+  useEffect(() => () => { if (layerSyncTimerRef.current) clearTimeout(layerSyncTimerRef.current); }, []);
+
   // Refresh layers after any modification
   const handleCanvasModifiedWithLayers = useCallback(() => {
     pushHistory();
