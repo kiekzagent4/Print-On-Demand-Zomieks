@@ -421,3 +421,175 @@ adminRouter.post("/admin/settings/ozow", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ------------------------------------------------------------------ */
+/*  Product Templates (admin-managed mockups + safezones)             */
+/* ------------------------------------------------------------------ */
+
+/** GET /admin/templates — list all templates with their views */
+adminRouter.get("/admin/templates", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templates = (await database
+    .prepare(`SELECT id, name, description, created_at FROM product_templates ORDER BY created_at DESC`)
+    .all()).results || [];
+
+  const views = (await database
+    .prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json, created_at FROM product_views ORDER BY created_at ASC`)
+    .all()).results || [];
+
+  const viewsByTemplate: Record<string, unknown[]> = {};
+  for (const v of views) {
+    const tid = (v as Record<string, unknown>).template_id as string;
+    if (!viewsByTemplate[tid]) viewsByTemplate[tid] = [];
+    viewsByTemplate[tid].push(v);
+  }
+
+  const result = templates.map((t) => {
+    const tid = (t as Record<string, unknown>).id as string;
+    return { ...(t as object), views: viewsByTemplate[tid] || [] };
+  });
+
+  return context.json({ templates: result });
+});
+
+/** POST /admin/templates — create a new product template */
+adminRouter.post("/admin/templates", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-templates:${usr.id}`, 30)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{ name?: string; description?: string }>();
+
+  const name = sanitizeText(body.name || "").trim();
+  if (!name || name.length < 2) {
+    return context.json({ error: "Template name must be at least 2 characters." }, 400);
+  }
+  if (name.length > 120) {
+    return context.json({ error: "Template name must be under 120 characters." }, 400);
+  }
+
+  const description = sanitizeText(body.description || "").trim().slice(0, 500);
+  const id = crypto.randomUUID();
+
+  await database
+    .prepare(`INSERT INTO product_templates (id, name, description) VALUES (?1, ?2, ?3)`)
+    .bind(id, name, description || null)
+    .run();
+
+  return context.json({ ok: true, id, name, description }, 201);
+});
+
+/** DELETE /admin/templates/:id — remove a template (cascade deletes views) */
+adminRouter.delete("/admin/templates/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const id = sanitizeText(context.req.param("id"));
+  const existing = await database
+    .prepare(`SELECT id FROM product_templates WHERE id = ?1`)
+    .bind(id)
+    .first();
+
+  if (!existing) return context.json({ error: "Template not found." }, 404);
+
+  await database.prepare(`DELETE FROM product_templates WHERE id = ?1`).bind(id).run();
+
+  return context.json({ ok: true });
+});
+
+/** POST /admin/templates/:id/views — add a view with mockup_url + safezone */
+adminRouter.post("/admin/templates/:id/views", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-template-views:${usr.id}`, 30)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const template = await database
+    .prepare(`SELECT id FROM product_templates WHERE id = ?1`)
+    .bind(templateId)
+    .first();
+  if (!template) return context.json({ error: "Template not found." }, 404);
+
+  const body = await context.req.json<{
+    view_name?: string;
+    mockup_url?: string;
+    safezone?: { x: number; y: number; width: number; height: number };
+  }>();
+
+  const viewName = sanitizeText(body.view_name || "front").trim().slice(0, 60) || "front";
+  const mockupUrl = sanitizeText(body.mockup_url || "").trim();
+  if (!mockupUrl) {
+    return context.json({ error: "mockup_url is required." }, 400);
+  }
+
+  const sz = body.safezone;
+  if (sz) {
+    if (
+      !Number.isFinite(sz.x) || !Number.isFinite(sz.y) ||
+      !Number.isFinite(sz.width) || !Number.isFinite(sz.height) ||
+      sz.width <= 0 || sz.height <= 0
+    ) {
+      return context.json({ error: "safezone must have valid x, y, width, height values." }, 400);
+    }
+  }
+
+  const safezoneJson = sz ? JSON.stringify(sz) : null;
+  const viewId = crypto.randomUUID();
+
+  await database
+    .prepare(
+      `INSERT INTO product_views (id, template_id, view_name, mockup_url, safezone_json)
+       VALUES (?1, ?2, ?3, ?4, ?5)`
+    )
+    .bind(viewId, templateId, viewName, mockupUrl, safezoneJson)
+    .run();
+
+  return context.json({
+    ok: true, id: viewId, template_id: templateId,
+    view_name: viewName, mockup_url: mockupUrl, safezone: sz || null,
+  }, 201);
+});
+
+/** DELETE /admin/templates/:id/views/:viewId — remove a view */
+adminRouter.delete("/admin/templates/:id/views/:viewId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const viewId = sanitizeText(context.req.param("viewId"));
+
+  const existing = await database
+    .prepare(`SELECT id FROM product_views WHERE id = ?1 AND template_id = ?2`)
+    .bind(viewId, templateId)
+    .first();
+  if (!existing) return context.json({ error: "View not found." }, 404);
+
+  await database.prepare(`DELETE FROM product_views WHERE id = ?1`).bind(viewId).run();
+
+  return context.json({ ok: true });
+});
