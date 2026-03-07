@@ -21,6 +21,7 @@ const ADMIN_NAV = [
   { to: "/admin/settings", icon: "⚙️", label: "Settings" },
   { to: "/admin/settings/email", icon: "✉️", label: "Email Settings" },
   { to: "/admin/settings/ozow", icon: "💳", label: "Ozow Settings" },
+  { to: "/admin/templates", icon: "👕", label: "Product Templates" },
 ];
 
 function pageTitleFromPath(path: string): string {
@@ -41,6 +42,7 @@ function pageTitleFromPath(path: string): string {
     "/admin/settings": "Platform Settings",
     "/admin/settings/email": "Email Settings",
     "/admin/settings/ozow": "Ozow Settings",
+    "/admin/templates": "Product Templates",
   };
   return map[path] ?? "Dashboard";
 }
