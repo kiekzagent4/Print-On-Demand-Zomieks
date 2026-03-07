@@ -1,0 +1,31 @@
+/**
+ * Unit tests for the design-tool package index (public API)
+ */
+import { describe, it, expect } from "vitest";
+import {
+  TSHIRT_COLORS,
+  CHEST_SAFEZONE,
+  CANVAS_W,
+  CANVAS_H,
+} from "../index";
+
+describe("design-tool public API", () => {
+  it("should export TSHIRT_COLORS", () => {
+    expect(TSHIRT_COLORS).toBeDefined();
+    expect(Array.isArray(TSHIRT_COLORS)).toBe(true);
+    expect(TSHIRT_COLORS.length).toBe(12);
+  });
+
+  it("should export CHEST_SAFEZONE", () => {
+    expect(CHEST_SAFEZONE).toBeDefined();
+    expect(CHEST_SAFEZONE.x).toBe(170);
+    expect(CHEST_SAFEZONE.y).toBe(110);
+    expect(CHEST_SAFEZONE.width).toBe(160);
+    expect(CHEST_SAFEZONE.height).toBe(226);
+  });
+
+  it("should export canvas dimensions", () => {
+    expect(CANVAS_W).toBe(500);
+    expect(CANVAS_H).toBe(600);
+  });
+});

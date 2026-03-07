@@ -18,6 +18,15 @@
     "e2e:auth": "cd e2e && npx playwright test tests/seller-login.spec.ts tests/admin-login.spec.ts",
     "e2e:api": "cd e2e && npx playwright test tests/api-health.spec.ts",
     "e2e:report": "cd e2e && npx playwright show-report",
-    "e2e:install": "cd e2e && npm install && npx playwright install --with-deps chromium"
+    "e2e:install": "cd e2e && npm install && npx playwright install --with-deps chromium",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "jsdom": "^28.1.0",
+    "vitest": "^4.0.18"
   }
 }
