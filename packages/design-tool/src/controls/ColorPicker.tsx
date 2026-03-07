@@ -39,31 +39,31 @@ export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) 
                 flexDirection: "column",
                 alignItems: "center",
                 gap: 4,
-                padding: "5px 6px",
-                borderRadius: 10,
+                padding: "6px 7px",
+                borderRadius: 14,
                 border: active ? "2px solid #7b2cbf" : "2px solid transparent",
-                background: active ? "#f5edff" : "transparent",
+                background: active ? "rgba(123,44,191,0.06)" : "transparent",
                 cursor: "pointer",
                 outline: "none",
-                transition: "all 0.2s ease",
+                transition: "all 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
                 minWidth: 44,
-                transform: active ? "scale(1.05)" : "scale(1)",
+                transform: active ? "scale(1.08)" : "scale(1)",
               }}
               aria-label={c.name}
               aria-pressed={active}
             >
               <span
                 style={{
-                  width: 28,
-                  height: 28,
+                  width: 30,
+                  height: 30,
                   borderRadius: "50%",
                   background: c.hex,
                   display: "block",
-                  border: isLight ? "1.5px solid #d1d5db" : "1.5px solid rgba(0,0,0,0.08)",
+                  border: isLight ? "1.5px solid #d1d5db" : "1.5px solid rgba(0,0,0,0.06)",
                   boxShadow: active
-                    ? "0 0 0 3px rgba(123,44,191,0.2), 0 2px 4px rgba(0,0,0,0.1)"
-                    : "0 1px 3px rgba(0,0,0,0.08)",
-                  transition: "all 0.2s ease",
+                    ? "0 0 0 3px rgba(123,44,191,0.15), 0 2px 6px rgba(0,0,0,0.08)"
+                    : "0 1px 4px rgba(0,0,0,0.06)",
+                  transition: "all 0.25s ease",
                 }}
               />
               <span style={{
@@ -71,7 +71,7 @@ export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) 
                 fontWeight: active ? 700 : 500,
                 color: active ? "#7b2cbf" : "#64748b",
                 whiteSpace: "nowrap",
-                transition: "color 0.15s ease",
+                transition: "color 0.2s ease",
               }}>
                 {c.name}
               </span>
