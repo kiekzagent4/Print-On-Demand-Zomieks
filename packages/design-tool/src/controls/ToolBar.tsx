@@ -56,7 +56,6 @@ const btnSmall: React.CSSProperties = {
   padding: "5px 8px",
   fontSize: "0.72rem",
   minWidth: 30,
-  borderRadius: 8,
 };
 
 const separatorStyle: React.CSSProperties = {

@@ -63,7 +63,7 @@ export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) 
                   boxShadow: active
                     ? "0 0 0 3px rgba(123,44,191,0.15), 0 2px 6px rgba(0,0,0,0.08)"
                     : "0 1px 4px rgba(0,0,0,0.06)",
-                  transition: "all 0.25s ease",
+                  transition: "all 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
                 }}
               />
               <span style={{
@@ -71,7 +71,7 @@ export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) 
                 fontWeight: active ? 700 : 500,
                 color: active ? "#7b2cbf" : "#64748b",
                 whiteSpace: "nowrap",
-                transition: "color 0.2s ease",
+                transition: "color 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
               }}>
                 {c.name}
               </span>
