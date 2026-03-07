@@ -64,73 +64,112 @@ export function AdminOzowSettingsPage() {
   };
 
   if (loading) {
-    return <div className="p-6">Loading...</div>;
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-12)" }}>
+        <div className="spinner" />
+      </div>
+    );
   }
 
+  const fields = [
+    { icon: "🏷️", key: "ozow_site_code" as const, label: "Site Code", placeholder: "e.g. TST-SIT-0000", type: "text" },
+    { icon: "🔑", key: "ozow_private_key" as const, label: "Private Key", placeholder: "Your Ozow Private Key", type: "password" },
+    { icon: "🔐", key: "ozow_api_key" as const, label: "API Key", placeholder: "Your Ozow API Key", type: "password" },
+  ];
+
   return (
-    <div className="p-6 max-w-2xl">
-      <h1 className="text-2xl font-bold mb-6 text-gray-900">Ozow Payment Settings</h1>
-      
+    <>
+      <div className="page-header">
+        <h1 className="page-header__title">Ozow Payment Settings</h1>
+        <p className="page-header__subtitle">
+          Configure Ozow payment gateway credentials for processing payments.
+        </p>
+      </div>
+
       {message && (
-        <div className={`p-4 mb-4 rounded-md ${message.includes("success") ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>
-          {message}
+        <div style={{
+          padding: "var(--space-3) var(--space-4)", marginBottom: "var(--space-4)",
+          borderRadius: "var(--radius-md)", fontSize: "0.88rem", fontWeight: 500,
+          background: message.includes("success") ? "var(--color-success-light)" : "var(--color-danger-light)",
+          color: message.includes("success") ? "var(--color-success)" : "var(--color-danger)",
+          display: "flex", alignItems: "center", gap: "var(--space-2)",
+        }}>
+          {message.includes("success") ? "✓" : "⚠"} {message}
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-4 bg-white p-6 shadow rounded-md">
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Ozow Site Code</label>
-          <input
-            type="text"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.ozow_site_code}
-            onChange={(e) => setSettings({ ...settings, ozow_site_code: e.target.value })}
-            placeholder="e.g. TST-SIT-0000"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Ozow Private Key</label>
-          <input
-            type="password"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.ozow_private_key}
-            onChange={(e) => setSettings({ ...settings, ozow_private_key: e.target.value })}
-            placeholder="Your Ozow Private Key"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Ozow API Key</label>
-          <input
-            type="password"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.ozow_api_key}
-            onChange={(e) => setSettings({ ...settings, ozow_api_key: e.target.value })}
-            placeholder="Your Ozow API Key"
-          />
-        </div>
-        <div className="flex items-center">
-          <input
-            type="checkbox"
-            id="ozow_is_test"
-            className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
-            checked={settings.ozow_is_test}
-            onChange={(e) => setSettings({ ...settings, ozow_is_test: e.target.checked })}
-          />
-          <label htmlFor="ozow_is_test" className="ml-2 block text-sm text-gray-900">
-            Use Test Mode
-          </label>
-        </div>
-        
-        <div className="pt-4">
-          <button
-            type="submit"
-            disabled={saving}
-            className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {saving ? "Saving..." : "Save Settings"}
-          </button>
+      <form onSubmit={handleSave}>
+        <div className="card" style={{ maxWidth: 640 }}>
+          {fields.map((field) => (
+            <div key={field.key} className="form-group" style={{
+              display: "flex", gap: "var(--space-4)", alignItems: "flex-start",
+              padding: "var(--space-4) 0", borderBottom: "1px solid var(--color-border-light)",
+            }}>
+              <div style={{
+                width: 40, height: 40, borderRadius: "var(--radius-md)", flexShrink: 0,
+                background: "var(--color-primary-light)", display: "flex", alignItems: "center",
+                justifyContent: "center", fontSize: "1.2rem",
+              }}>{field.icon}</div>
+              <div style={{ flex: 1 }}>
+                <label className="form-label" style={{ margin: 0 }}>{field.label}</label>
+                <input
+                  type={field.type}
+                  className="form-input"
+                  value={settings[field.key]}
+                  onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
+                  placeholder={field.placeholder}
+                  style={{ marginTop: "var(--space-2)" }}
+                  autoComplete={field.type === "password" ? "new-password" : "off"}
+                />
+              </div>
+            </div>
+          ))}
+
+          {/* Test Mode Toggle */}
+          <div style={{
+            display: "flex", gap: "var(--space-4)", alignItems: "center",
+            padding: "var(--space-4) 0",
+          }}>
+            <div style={{
+              width: 40, height: 40, borderRadius: "var(--radius-md)", flexShrink: 0,
+              background: settings.ozow_is_test ? "var(--color-warning-light)" : "var(--color-success-light)",
+              display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.2rem",
+              transition: "background 0.2s",
+            }}>{settings.ozow_is_test ? "🧪" : "🚀"}</div>
+            <div style={{ flex: 1 }}>
+              <label className="form-label" style={{ margin: 0, cursor: "pointer" }} htmlFor="ozow_is_test">
+                Test Mode
+              </label>
+              <p style={{ color: "var(--color-text-muted)", fontSize: "0.8rem", margin: "var(--space-1) 0 0" }}>
+                {settings.ozow_is_test
+                  ? "Test mode is ON — no real payments will be processed."
+                  : "Live mode is ON — real payments will be processed."}
+              </p>
+            </div>
+            <label style={{
+              position: "relative", display: "inline-flex", width: 44, height: 24, cursor: "pointer", flexShrink: 0,
+            }}>
+              <input
+                type="checkbox"
+                id="ozow_is_test"
+                checked={settings.ozow_is_test}
+                onChange={(e) => setSettings({ ...settings, ozow_is_test: e.target.checked })}
+                style={{
+                  appearance: "none", width: 44, height: 24, borderRadius: 12, cursor: "pointer",
+                  background: settings.ozow_is_test ? "var(--color-warning)" : "var(--color-success)",
+                  transition: "background 0.2s",
+                }}
+              />
+            </label>
+          </div>
+
+          <div style={{ marginTop: "var(--space-5)" }}>
+            <button type="submit" className="btn" disabled={saving}>
+              {saving ? "Saving…" : "Save Settings"}
+            </button>
+          </div>
         </div>
       </form>
-    </div>
+    </>
   );
 }

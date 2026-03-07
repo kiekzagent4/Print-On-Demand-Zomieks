@@ -43,7 +43,8 @@ export function AdminSettingsPage() {
       if (res.ok) {
         setMsg("Settings saved successfully.");
       } else {
-        setMsg("Failed to save settings.");
+        const data = await res.json().catch(() => ({}));
+        setMsg(data.error || "Failed to save settings.");
       }
     } catch {
       setMsg("Error saving settings.");
@@ -60,6 +61,36 @@ export function AdminSettingsPage() {
     );
   }
 
+  const settingFields = [
+    {
+      icon: "⏱️",
+      label: "Hold Period (days)",
+      description: "Number of days seller funds are held before becoming available for withdrawal.",
+      type: "number" as const,
+      min: 0, max: 90,
+      value: settings.hold_period_days,
+      onChange: (v: number) => setSettings({ ...settings, hold_period_days: v }),
+    },
+    {
+      icon: "💸",
+      label: "Platform Fee (%)",
+      description: "Percentage taken from each sale as platform fee.",
+      type: "number" as const,
+      min: 0, max: 50, step: 0.5,
+      value: settings.platform_fee_percent,
+      onChange: (v: number) => setSettings({ ...settings, platform_fee_percent: v }),
+    },
+    {
+      icon: "🏦",
+      label: "Minimum Withdrawal (ZAR)",
+      description: "Minimum balance required before a seller can request a payout.",
+      type: "number" as const,
+      min: 0, max: 10000,
+      value: settings.withdrawal_min_zar,
+      onChange: (v: number) => setSettings({ ...settings, withdrawal_min_zar: v }),
+    },
+  ];
+
   return (
     <>
       <div className="page-header">
@@ -69,59 +100,47 @@ export function AdminSettingsPage() {
         </p>
       </div>
 
-      <div className="card" style={{ maxWidth: 600 }}>
-        <div className="form-group">
-          <label className="form-label">Hold Period (days)</label>
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.8rem", marginBottom: "var(--space-2)" }}>
-            Number of days seller funds are held before becoming available for withdrawal.
-          </p>
-          <input
-            type="number"
-            className="form-input"
-            min={0}
-            max={90}
-            value={settings.hold_period_days}
-            onChange={(e) => setSettings({ ...settings, hold_period_days: parseInt(e.target.value) || 0 })}
-          />
-        </div>
+      <div className="card" style={{ maxWidth: 640 }}>
+        {settingFields.map((field) => (
+          <div key={field.label} className="form-group" style={{
+            display: "flex", gap: "var(--space-4)", alignItems: "flex-start",
+            padding: "var(--space-4) 0", borderBottom: "1px solid var(--color-border-light)",
+          }}>
+            <div style={{
+              width: 44, height: 44, borderRadius: "var(--radius-md)", flexShrink: 0,
+              background: "var(--color-primary-light)", display: "flex", alignItems: "center",
+              justifyContent: "center", fontSize: "1.3rem",
+            }}>{field.icon}</div>
+            <div style={{ flex: 1 }}>
+              <label className="form-label" style={{ margin: 0 }}>{field.label}</label>
+              <p style={{ color: "var(--color-text-muted)", fontSize: "0.8rem", margin: "var(--space-1) 0 var(--space-2)" }}>
+                {field.description}
+              </p>
+              <input
+                type={field.type}
+                className="form-input"
+                min={field.min}
+                max={field.max}
+                step={field.step}
+                value={field.value}
+                onChange={(e) => field.onChange(parseFloat(e.target.value) || 0)}
+                style={{ maxWidth: 200 }}
+              />
+            </div>
+          </div>
+        ))}
 
-        <div className="form-group">
-          <label className="form-label">Platform Fee (%)</label>
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.8rem", marginBottom: "var(--space-2)" }}>
-            Percentage taken from each sale as platform fee.
-          </p>
-          <input
-            type="number"
-            className="form-input"
-            min={0}
-            max={50}
-            step={0.5}
-            value={settings.platform_fee_percent}
-            onChange={(e) => setSettings({ ...settings, platform_fee_percent: parseFloat(e.target.value) || 0 })}
-          />
-        </div>
-
-        <div className="form-group">
-          <label className="form-label">Minimum Withdrawal (ZAR)</label>
-          <p style={{ color: "var(--color-text-muted)", fontSize: "0.8rem", marginBottom: "var(--space-2)" }}>
-            Minimum balance required before a seller can request a payout.
-          </p>
-          <input
-            type="number"
-            className="form-input"
-            min={0}
-            value={settings.withdrawal_min_zar}
-            onChange={(e) => setSettings({ ...settings, withdrawal_min_zar: parseFloat(e.target.value) || 0 })}
-          />
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", marginTop: "var(--space-4)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", marginTop: "var(--space-5)" }}>
           <button type="button" className="btn" onClick={save} disabled={saving}>
             {saving ? "Saving…" : "Save Settings"}
           </button>
           {msg && (
-            <span style={{ fontSize: "0.85rem", color: msg.includes("success") ? "var(--color-success)" : "var(--color-danger)" }}>
-              {msg}
+            <span style={{
+              fontSize: "0.85rem",
+              color: msg.includes("success") ? "var(--color-success)" : "var(--color-danger)",
+              display: "flex", alignItems: "center", gap: "var(--space-1)",
+            }}>
+              {msg.includes("success") ? "✓" : "⚠"} {msg}
             </span>
           )}
         </div>
@@ -129,7 +148,10 @@ export function AdminSettingsPage() {
 
       {/* Info card */}
       <div className="card" style={{ marginTop: "var(--space-6)" }}>
-        <h3 style={{ marginBottom: "var(--space-2)" }}>Policy Notes</h3>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+          <span style={{ fontSize: "1.2rem" }}>📋</span>
+          <h3 style={{ margin: 0 }}>Policy Notes</h3>
+        </div>
         <ul style={{ color: "var(--color-text-secondary)", fontSize: "0.88rem", lineHeight: 1.8, paddingLeft: "1.2rem" }}>
           <li><strong>No refunds</strong> — All sales are final. Customers are informed at checkout.</li>
           <li><strong>No marketplace</strong> — Each seller has their own storefront URL.</li>

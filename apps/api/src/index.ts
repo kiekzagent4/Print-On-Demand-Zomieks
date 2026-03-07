@@ -86,10 +86,10 @@ app.use("*", securityHeaders());
 
 app.use("*", attachUserContext);
 
-// Global error handler — surface actual error details in dev mode
+// Global error handler — log details server-side, return safe message to clients
 app.onError((err, c) => {
   console.error("[API Error]", err.message, err.stack);
-  return c.json({ error: err.message, stack: err.stack }, 500);
+  return c.json({ error: "An internal error occurred. Please try again later." }, 500);
 });
 
 app.get("/health", (context) => {

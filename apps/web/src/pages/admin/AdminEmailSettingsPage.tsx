@@ -64,71 +64,75 @@ export function AdminEmailSettingsPage() {
   };
 
   if (loading) {
-    return <div className="p-6">Loading...</div>;
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-12)" }}>
+        <div className="spinner" />
+      </div>
+    );
   }
 
+  const fields = [
+    { icon: "🌐", key: "smtp_host" as const, label: "SMTP Host", placeholder: "e.g. smtpout.secureserver.net", type: "text" },
+    { icon: "🔌", key: "smtp_port" as const, label: "SMTP Port", placeholder: "e.g. 465", type: "text" },
+    { icon: "👤", key: "smtp_user" as const, label: "SMTP User", placeholder: "e.g. info@zomieks.com", type: "text" },
+    { icon: "🔒", key: "smtp_pass" as const, label: "SMTP Password", placeholder: "Your email password", type: "password" },
+  ];
+
   return (
-    <div className="p-6 max-w-2xl">
-      <h1 className="text-2xl font-bold mb-6 text-gray-900">Email SMTP Settings</h1>
-      
+    <>
+      <div className="page-header">
+        <h1 className="page-header__title">Email SMTP Settings</h1>
+        <p className="page-header__subtitle">
+          Configure SMTP credentials for transactional email delivery.
+        </p>
+      </div>
+
       {message && (
-        <div className={`p-4 mb-4 rounded-md ${message.includes("success") ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>
-          {message}
+        <div style={{
+          padding: "var(--space-3) var(--space-4)", marginBottom: "var(--space-4)",
+          borderRadius: "var(--radius-md)", fontSize: "0.88rem", fontWeight: 500,
+          background: message.includes("success") ? "var(--color-success-light)" : "var(--color-danger-light)",
+          color: message.includes("success") ? "var(--color-success)" : "var(--color-danger)",
+          display: "flex", alignItems: "center", gap: "var(--space-2)",
+        }}>
+          {message.includes("success") ? "✓" : "⚠"} {message}
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-4 bg-white p-6 shadow rounded-md">
-        <div>
-          <label className="block text-sm font-medium text-gray-700">SMTP Host</label>
-          <input
-            type="text"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.smtp_host}
-            onChange={(e) => setSettings({ ...settings, smtp_host: e.target.value })}
-            placeholder="e.g. smtpout.secureserver.net"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">SMTP Port</label>
-          <input
-            type="text"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.smtp_port}
-            onChange={(e) => setSettings({ ...settings, smtp_port: e.target.value })}
-            placeholder="e.g. 465"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">SMTP User</label>
-          <input
-            type="text"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.smtp_user}
-            onChange={(e) => setSettings({ ...settings, smtp_user: e.target.value })}
-            placeholder="e.g. info@zomieks.com"
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700">SMTP Password</label>
-          <input
-            type="password"
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 border"
-            value={settings.smtp_pass}
-            onChange={(e) => setSettings({ ...settings, smtp_pass: e.target.value })}
-            placeholder="Your email password"
-          />
-        </div>
-        
-        <div className="pt-4">
-          <button
-            type="submit"
-            disabled={saving}
-            className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {saving ? "Saving..." : "Save Settings"}
-          </button>
+      <form onSubmit={handleSave}>
+        <div className="card" style={{ maxWidth: 640 }}>
+          {fields.map((field) => (
+            <div key={field.key} className="form-group" style={{
+              display: "flex", gap: "var(--space-4)", alignItems: "flex-start",
+              padding: "var(--space-4) 0", borderBottom: "1px solid var(--color-border-light)",
+            }}>
+              <div style={{
+                width: 40, height: 40, borderRadius: "var(--radius-md)", flexShrink: 0,
+                background: "var(--color-primary-light)", display: "flex", alignItems: "center",
+                justifyContent: "center", fontSize: "1.2rem",
+              }}>{field.icon}</div>
+              <div style={{ flex: 1 }}>
+                <label className="form-label" style={{ margin: 0 }}>{field.label}</label>
+                <input
+                  type={field.type}
+                  className="form-input"
+                  value={settings[field.key]}
+                  onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
+                  placeholder={field.placeholder}
+                  style={{ marginTop: "var(--space-2)" }}
+                  autoComplete={field.type === "password" ? "new-password" : "off"}
+                />
+              </div>
+            </div>
+          ))}
+
+          <div style={{ marginTop: "var(--space-5)" }}>
+            <button type="submit" className="btn" disabled={saving}>
+              {saving ? "Saving…" : "Save Settings"}
+            </button>
+          </div>
         </div>
       </form>
-    </div>
+    </>
   );
 }

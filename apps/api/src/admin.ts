@@ -1,6 +1,7 @@
 import { Hono } from "hono";
-import { requireRole } from "./auth";
+import { requireRole, getUserContext } from "./auth";
 import { requireDatabase } from "./db";
+import { checkRateLimit, sanitizeText } from "./security";
 
 type Variables = {
   user: {
@@ -62,16 +63,30 @@ adminRouter.patch("/admin/products/:id/pricing", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
 
+  // Rate limit: 30 pricing changes per minute per admin
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-pricing:${usr.id}`, 30)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
   const database = requireDatabase(context);
   if (!database) {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  const id = context.req.param("id");
+  const id = sanitizeText(context.req.param("id"));
   const payload = (await context.req.json()) as {
     basePrice?: number;
     markup?: number;
   };
+
+  // Validate pricing inputs
+  if (payload.basePrice !== undefined && (!Number.isFinite(payload.basePrice) || payload.basePrice < 0)) {
+    return context.json({ error: "basePrice must be a non-negative number." }, 400);
+  }
+  if (payload.markup !== undefined && (!Number.isFinite(payload.markup) || payload.markup < 0)) {
+    return context.json({ error: "markup must be a non-negative number." }, 400);
+  }
 
   const existing = await database
     .prepare(
@@ -132,6 +147,13 @@ adminRouter.get("/admin/settings", async (context) => {
 adminRouter.put("/admin/settings", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
+
+  // Rate limit: 20 admin setting changes per minute per user
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-settings:${usr.id}`, 20)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
@@ -140,6 +162,23 @@ adminRouter.put("/admin/settings", async (context) => {
     platform_fee_percent?: number;
     withdrawal_min_zar?: number;
   }>();
+
+  // Input validation — enforce safe numeric bounds
+  if (body.hold_period_days !== undefined) {
+    if (!Number.isFinite(body.hold_period_days) || body.hold_period_days < 0 || body.hold_period_days > 90) {
+      return context.json({ error: "hold_period_days must be between 0 and 90." }, 400);
+    }
+  }
+  if (body.platform_fee_percent !== undefined) {
+    if (!Number.isFinite(body.platform_fee_percent) || body.platform_fee_percent < 0 || body.platform_fee_percent > 50) {
+      return context.json({ error: "platform_fee_percent must be between 0 and 50." }, 400);
+    }
+  }
+  if (body.withdrawal_min_zar !== undefined) {
+    if (!Number.isFinite(body.withdrawal_min_zar) || body.withdrawal_min_zar < 0 || body.withdrawal_min_zar > 10000) {
+      return context.json({ error: "withdrawal_min_zar must be between 0 and 10000." }, 400);
+    }
+  }
 
   await database
     .prepare(
@@ -182,10 +221,17 @@ adminRouter.get("/admin/kyc", async (context) => {
 adminRouter.put("/admin/kyc/:sellerId", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
+
+  // Rate limit: 30 KYC actions per minute per admin
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-kyc:${usr.id}`, 30)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  const sellerId = context.req.param("sellerId");
+  const sellerId = sanitizeText(context.req.param("sellerId"));
   const body = await context.req.json<{ status: string }>();
 
   if (!["verified", "rejected", "pending"].includes(body.status)) {
@@ -275,6 +321,13 @@ adminRouter.get("/admin/settings/email", async (context) => {
 adminRouter.post("/admin/settings/email", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
+
+  // Rate limit: 10 email config changes per minute
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-email-settings:${usr.id}`, 10)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
@@ -329,6 +382,13 @@ adminRouter.get("/admin/settings/ozow", async (context) => {
 adminRouter.post("/admin/settings/ozow", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
+
+  // Rate limit: 10 ozow config changes per minute
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-ozow-settings:${usr.id}`, 10)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 

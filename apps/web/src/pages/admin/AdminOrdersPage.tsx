@@ -153,36 +153,44 @@ export function AdminOrdersPage() {
       </div>
 
       {/* Stats */}
-      <div className="stats-grid">
-        <div className="stat-card">
+      <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
+        <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(99,102,241,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>📦</div>
           <div className="stat-card__label">Total Orders</div>
           <div className="stat-card__value">{orders.length}</div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(139,92,246,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>💰</div>
           <div className="stat-card__label">Revenue</div>
-          <div className="stat-card__value">R{totalRevenue.toFixed(2)}</div>
+          <div className="stat-card__value" style={{ color: "#8b5cf6" }}>R{totalRevenue.toFixed(2)}</div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(6,182,212,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>🏦</div>
           <div className="stat-card__label">Platform Fees</div>
-          <div className="stat-card__value">R{totalFees.toFixed(2)}</div>
+          <div className="stat-card__value" style={{ color: "#06b6d4" }}>R{totalFees.toFixed(2)}</div>
         </div>
-        <div className="stat-card">
+        <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(245,158,11,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>🔔</div>
           <div className="stat-card__label">Needs Fulfilment</div>
-          <div className="stat-card__value">
+          <div className="stat-card__value" style={{ color: "#f59e0b" }}>
             {orders.filter((o) => o.status === "paid").length}
           </div>
         </div>
       </div>
 
       {/* Filters */}
-      <div style={{ display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-4)", flexWrap: "wrap" }}>
+      <div style={{
+        display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-4)", flexWrap: "wrap",
+        padding: "var(--space-2)", background: "rgba(255,255,255,0.3)", borderRadius: "var(--radius-lg)",
+        backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+      }}>
         {["all", ...STATUSES].map((f) => (
           <button
             key={f}
             type="button"
             className={filter === f ? "btn btn-sm" : "btn-outline btn-sm"}
             onClick={() => setFilter(f)}
-            style={{ textTransform: "capitalize" }}
+            style={{ textTransform: "capitalize", borderRadius: "var(--radius-md)" }}
           >
             {f}
           </button>

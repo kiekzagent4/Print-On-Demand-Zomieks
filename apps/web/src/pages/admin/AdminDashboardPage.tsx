@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -29,7 +29,6 @@ export function AdminDashboardPage() {
     ])
       .then(([summaryData, dailyData]) => {
         setSummary(summaryData.summary || {});
-        // merge views, orders, signups into one array
         const map = new Map<string, DailyStat>();
         for (const v of dailyData.views || []) {
           const d: DailyStat = map.get(v.day) || { day: v.day };
@@ -54,12 +53,35 @@ export function AdminDashboardPage() {
       .finally(() => setLoading(false));
   }, [user]);
 
-  const kpi = (label: string, value: string) => (
-    <div className="stat-card">
-      <div className="stat-card__label">{label}</div>
-      <div className="stat-card__value">{value}</div>
-    </div>
-  );
+  const tooltipStyle = useMemo(() => ({
+    contentStyle: {
+      background: "rgba(255,255,255,0.85)",
+      backdropFilter: "blur(12px)",
+      WebkitBackdropFilter: "blur(12px)",
+      border: "1px solid rgba(0,0,0,0.06)",
+      borderRadius: 12,
+      boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
+    },
+    labelStyle: { color: "#1e293b", fontWeight: 600 as const },
+  }), []);
+
+  const kpiCards = [
+    { icon: "👥", label: "Total Sellers", value: String(summary.total_sellers ?? 0), color: "#7b2cbf" },
+    { icon: "🆕", label: "New Sellers (30d)", value: String(summary.new_sellers_30d ?? 0), color: "#6366f1" },
+    { icon: "📦", label: "Total Orders", value: String(summary.total_orders ?? 0), color: "#f59e0b" },
+    { icon: "🛒", label: "Orders (30d)", value: String(summary.orders_30d ?? 0), color: "#10b981" },
+    { icon: "💰", label: "Total Revenue", value: `R${Number(summary.total_revenue ?? 0).toFixed(2)}`, color: "#8b5cf6" },
+    { icon: "📈", label: "Revenue (30d)", value: `R${Number(summary.revenue_30d ?? 0).toFixed(2)}`, color: "#22c55e" },
+    { icon: "🏦", label: "Platform Fees", value: `R${Number(summary.total_platform_fees ?? 0).toFixed(2)}`, color: "#06b6d4" },
+    { icon: "👁", label: "Page Views (30d)", value: String(summary.views_30d ?? 0), color: "#ec4899" },
+  ];
+
+  const quickLinks = [
+    { icon: "🏷️", title: "Product Pricing", description: "Set base prices for products on the platform.", href: "/admin/products" },
+    { icon: "📋", title: "KYC Review", description: "Review and approve seller verification requests.", href: "/admin/kyc" },
+    { icon: "📦", title: "Orders & Print Files", description: "Manage orders and download print-ready files.", href: "/admin/orders" },
+    { icon: "⚙️", title: "Settings", description: "Platform fees, hold period, and configuration.", href: "/admin/settings" },
+  ];
 
   return (
     <>
@@ -71,123 +93,126 @@ export function AdminDashboardPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="stats-grid">
-        {kpi("Total Sellers", String(summary.total_sellers ?? 0))}
-        {kpi("New Sellers (30d)", String(summary.new_sellers_30d ?? 0))}
-        {kpi("Total Orders", String(summary.total_orders ?? 0))}
-        {kpi("Orders (30d)", String(summary.orders_30d ?? 0))}
-        {kpi("Total Revenue", `R${Number(summary.total_revenue ?? 0).toFixed(2)}`)}
-        {kpi("Revenue (30d)", `R${Number(summary.revenue_30d ?? 0).toFixed(2)}`)}
-        {kpi("Platform Fees", `R${Number(summary.total_platform_fees ?? 0).toFixed(2)}`)}
-        {kpi("Page Views (30d)", String(summary.views_30d ?? 0))}
+      <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+        {kpiCards.map((kpi) => (
+          <div className="stat-card" key={kpi.label} style={{ position: "relative", overflow: "hidden" }}>
+            <div style={{
+              position: "absolute", top: -8, right: -8, width: 48, height: 48, borderRadius: "50%",
+              background: `${kpi.color}10`, display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "1.4rem", opacity: 0.7,
+            }}>{kpi.icon}</div>
+            <div className="stat-card__label">{kpi.label}</div>
+            <div className="stat-card__value" style={{ color: kpi.color }}>{kpi.value}</div>
+          </div>
+        ))}
       </div>
 
-      {/* Page Views Chart */}
-      <div className="card" style={{ marginBottom: "var(--space-6)" }}>
-        <h3 style={{ marginBottom: "var(--space-4)" }}>Platform Page Views — 30 Days</h3>
-        {loading ? (
-          <p className="text-muted">Loading analytics…</p>
-        ) : daily.length === 0 ? (
-          <p className="text-muted">No data yet.</p>
-        ) : (
-          <ResponsiveContainer width="100%" height={260}>
-            <AreaChart data={daily}>
-              <defs>
-                <linearGradient id="adminViewsGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4} />
-                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="day" tick={{ fill: "#94a3b8", fontSize: 11 }} tickFormatter={(v: string) => v.slice(5)} />
-              <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} />
-              <Tooltip
-                contentStyle={{ background: "#1e1e2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8 }}
-                labelStyle={{ color: "#e2e8f0" }}
-              />
-              <Area type="monotone" dataKey="views" stroke="#6366f1" fill="url(#adminViewsGrad)" strokeWidth={2} />
-            </AreaChart>
-          </ResponsiveContainer>
-        )}
-      </div>
+      {/* Charts Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-4)", marginBottom: "var(--space-6)" }}>
+        {/* Page Views Chart */}
+        <div className="card" style={{ gridColumn: "1 / -1" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+            <span style={{ fontSize: "1.2rem" }}>👁</span>
+            <h3 style={{ margin: 0 }}>Platform Page Views — 30 Days</h3>
+          </div>
+          {loading ? (
+            <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-8)" }}>
+              <div className="spinner" />
+            </div>
+          ) : daily.length === 0 ? (
+            <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "var(--space-8)" }}>No data yet.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={240}>
+              <AreaChart data={daily}>
+                <defs>
+                  <linearGradient id="adminViewsGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#7b2cbf" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#7b2cbf" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.04)" />
+                <XAxis dataKey="day" tick={{ fill: "#6b7581", fontSize: 11 }} tickFormatter={(v: string) => v.slice(5)} />
+                <YAxis tick={{ fill: "#6b7581", fontSize: 11 }} />
+                <Tooltip {...tooltipStyle} />
+                <Area type="monotone" dataKey="views" stroke="#7b2cbf" fill="url(#adminViewsGrad)" strokeWidth={2} />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
 
-      {/* Revenue & Orders Chart */}
-      <div className="card" style={{ marginBottom: "var(--space-6)" }}>
-        <h3 style={{ marginBottom: "var(--space-4)" }}>Revenue & Platform Fees — 30 Days</h3>
-        {loading ? (
-          <p className="text-muted">Loading…</p>
-        ) : (
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={daily}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="day" tick={{ fill: "#94a3b8", fontSize: 11 }} tickFormatter={(v: string) => v.slice(5)} />
-              <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} />
-              <Tooltip
-                contentStyle={{ background: "#1e1e2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8 }}
-                labelStyle={{ color: "#e2e8f0" }}
-              />
-              <Bar dataKey="revenue" fill="#8b5cf6" name="Revenue (R)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="platform_fees" fill="#22d3ee" name="Platform Fees (R)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
-      </div>
+        {/* Revenue & Fees Chart */}
+        <div className="card">
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+            <span style={{ fontSize: "1.2rem" }}>💰</span>
+            <h3 style={{ margin: 0 }}>Revenue & Fees — 30d</h3>
+          </div>
+          {loading ? (
+            <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-8)" }}>
+              <div className="spinner" />
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={daily}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.04)" />
+                <XAxis dataKey="day" tick={{ fill: "#6b7581", fontSize: 10 }} tickFormatter={(v: string) => v.slice(5)} />
+                <YAxis tick={{ fill: "#6b7581", fontSize: 10 }} />
+                <Tooltip {...tooltipStyle} />
+                <Bar dataKey="revenue" fill="#8b5cf6" name="Revenue (R)" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="platform_fees" fill="#06b6d4" name="Platform Fees (R)" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
 
-      {/* Signups Chart */}
-      <div className="card" style={{ marginBottom: "var(--space-6)" }}>
-        <h3 style={{ marginBottom: "var(--space-4)" }}>New Seller Signups — 30 Days</h3>
-        {loading ? (
-          <p className="text-muted">Loading…</p>
-        ) : (
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={daily}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="day" tick={{ fill: "#94a3b8", fontSize: 11 }} tickFormatter={(v: string) => v.slice(5)} />
-              <YAxis tick={{ fill: "#94a3b8", fontSize: 11 }} allowDecimals={false} />
-              <Tooltip
-                contentStyle={{ background: "#1e1e2e", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8 }}
-                labelStyle={{ color: "#e2e8f0" }}
-              />
-              <Line type="monotone" dataKey="signups" stroke="#f472b6" strokeWidth={2} dot={{ fill: "#f472b6", r: 3 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        )}
+        {/* Signups Chart */}
+        <div className="card">
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+            <span style={{ fontSize: "1.2rem" }}>🆕</span>
+            <h3 style={{ margin: 0 }}>New Signups — 30d</h3>
+          </div>
+          {loading ? (
+            <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-8)" }}>
+              <div className="spinner" />
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <LineChart data={daily}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.04)" />
+                <XAxis dataKey="day" tick={{ fill: "#6b7581", fontSize: 10 }} tickFormatter={(v: string) => v.slice(5)} />
+                <YAxis tick={{ fill: "#6b7581", fontSize: 10 }} allowDecimals={false} />
+                <Tooltip {...tooltipStyle} />
+                <Line type="monotone" dataKey="signups" stroke="#ec4899" strokeWidth={2.5} dot={{ fill: "#ec4899", r: 3.5, strokeWidth: 0 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </div>
       </div>
 
       {/* Quick Links */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--space-4)" }}>
-        <div className="card" style={{ textAlign: "center" }}>
-          <div style={{ fontSize: "2rem", marginBottom: "var(--space-2)" }}>🏷️</div>
-          <h3>Product Pricing</h3>
-          <p style={{ color: "var(--color-text-secondary)", fontSize: "0.9rem" }}>
-            Set base prices for products on the platform.
-          </p>
-          <a href="/admin/products" style={{ fontWeight: 600 }}>Manage →</a>
-        </div>
-        <div className="card" style={{ textAlign: "center" }}>
-          <div style={{ fontSize: "2rem", marginBottom: "var(--space-2)" }}>📋</div>
-          <h3>KYC Review</h3>
-          <p style={{ color: "var(--color-text-secondary)", fontSize: "0.9rem" }}>
-            Review and approve seller verification requests.
-          </p>
-          <a href="/admin/kyc" style={{ fontWeight: 600 }}>Review →</a>
-        </div>
-        <div className="card" style={{ textAlign: "center" }}>
-          <div style={{ fontSize: "2rem", marginBottom: "var(--space-2)" }}>📦</div>
-          <h3>Orders & Print Files</h3>
-          <p style={{ color: "var(--color-text-secondary)", fontSize: "0.9rem" }}>
-            Manage orders and download print-ready files.
-          </p>
-          <a href="/admin/orders" style={{ fontWeight: 600 }}>View →</a>
-        </div>
-        <div className="card" style={{ textAlign: "center" }}>
-          <div style={{ fontSize: "2rem", marginBottom: "var(--space-2)" }}>⚙️</div>
-          <h3>Settings</h3>
-          <p style={{ color: "var(--color-text-secondary)", fontSize: "0.9rem" }}>
-            Platform fees, hold period, and configuration.
-          </p>
-          <a href="/admin/settings" style={{ fontWeight: 600 }}>Configure →</a>
-        </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--space-4)" }}>
+        {quickLinks.map((link) => (
+          <a
+            key={link.href}
+            href={link.href}
+            className="card"
+            style={{
+              textAlign: "center", textDecoration: "none", color: "inherit",
+              transition: "transform 0.25s, box-shadow 0.25s",
+            }}
+          >
+            <div style={{ fontSize: "2.2rem", marginBottom: "var(--space-2)" }}>{link.icon}</div>
+            <h3 style={{ margin: "0 0 var(--space-1)" }}>{link.title}</h3>
+            <p style={{ color: "var(--color-text-secondary)", fontSize: "0.85rem", margin: 0 }}>
+              {link.description}
+            </p>
+            <span style={{
+              display: "inline-block", marginTop: "var(--space-3)",
+              fontWeight: 600, fontSize: "0.85rem", color: "var(--color-primary)",
+            }}>
+              Manage →
+            </span>
+          </a>
+        ))}
       </div>
     </>
   );
