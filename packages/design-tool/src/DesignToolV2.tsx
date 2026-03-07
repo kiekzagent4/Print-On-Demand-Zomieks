@@ -344,11 +344,15 @@ export function DesignTool({
 
   const [layerObjects, setLayerObjects] = useState<DesignObject[]>([]);
 
-  // Sync layer list from engine on every modification
+  // DT-4: Debounced layer sync to avoid cloning objects array on every rapid modification
+  const layerSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncLayers = useCallback(() => {
-    const engine = canvasHandle.current?.getEngine();
-    if (!engine) return;
-    setLayerObjects([...engine.getObjects()]);
+    if (layerSyncTimerRef.current) clearTimeout(layerSyncTimerRef.current);
+    layerSyncTimerRef.current = setTimeout(() => {
+      const engine = canvasHandle.current?.getEngine();
+      if (!engine) return;
+      setLayerObjects([...engine.getObjects()]);
+    }, 50);
   }, []);
 
   // Refresh layers after any modification

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE } from "../../lib/api";
@@ -158,6 +158,68 @@ function getCardShadowCSS(shadow: string): string {
     default: return "0 4px 12px rgba(0,0,0,0.1)";
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Performance: Debounced callback hook (WB-1)                        */
+/* ------------------------------------------------------------------ */
+function useDebouncedCallback<T extends (...args: any[]) => void>(fn: T, delay: number): T {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  return useCallback((...args: any[]) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => fnRef.current(...args), delay);
+  }, [delay]) as unknown as T;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Performance: Memoised product card (WB-4)                          */
+/* ------------------------------------------------------------------ */
+const PreviewProductCard = memo(function PreviewProductCard({
+  n, i, cardStyle, cardShadow, primaryColor,
+}: {
+  n: number; i: number; cardStyle: string; cardShadow: string; primaryColor: string;
+}) {
+  const radius = getCardRadius(cardStyle);
+  const shadow = getCardShadowCSS(cardShadow);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ delay: i * 0.1 }}
+      style={{
+        background: cardStyle === "minimal" ? "transparent" : "#fff",
+        borderRadius: radius,
+        overflow: "hidden",
+        boxShadow: cardStyle === "minimal" ? "none" : shadow,
+        border: cardStyle === "minimal" ? "1px solid var(--color-border)" : "1px solid rgba(0,0,0,0.05)",
+        transition: "transform 0.2s, box-shadow 0.2s",
+        cursor: "pointer",
+      }}
+      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.transform = "none"; }}
+    >
+      <div style={{
+        width: "100%", aspectRatio: "1",
+        background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        fontSize: "4rem", position: "relative",
+      }}>
+        {n % 2 === 0 ? "👕" : "👚"}
+        <div style={{ position: "absolute", top: "12px", right: "12px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: primaryColor }}>New</div>
+      </div>
+      <div style={{ padding: "1.25rem" }}>
+        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.25rem" }}>Premium Product {n}</div>
+        <div style={{ fontSize: "0.9rem", color: "var(--color-text-muted)", marginBottom: "1rem" }}>Classic Fit</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ fontSize: "1.25rem", color: primaryColor, fontWeight: 800 }}>R299.00</div>
+          <div style={{ background: primaryColor, color: "#fff", width: "32px", height: "32px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}>+</div>
+        </div>
+      </div>
+    </motion.div>
+  );
+});
 
 export function WebsiteBuilderPage() {
   const { user } = useAuth();
@@ -333,14 +395,20 @@ export function WebsiteBuilderPage() {
     }
   }, [theme, sections, headers]);
 
-  // Auto-save: debounce 30s after changes
+  // WB-5: Auto-save: debounce 30s after changes — with smarter dirty detection
+  const prevStateHashRef = useRef<string>("");
   useEffect(() => {
     if (loading) return;
     const currentState = JSON.stringify({ theme, sections });
-    if (currentState === lastSavedRef.current) return;
+    // Skip scheduling auto-save if state hasn't actually changed
+    if (currentState === lastSavedRef.current || currentState === prevStateHashRef.current) return;
+    prevStateHashRef.current = currentState;
 
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     autoSaveTimerRef.current = setTimeout(async () => {
+      // Re-check before saving to avoid redundant saves
+      const latestState = JSON.stringify({ theme, sections });
+      if (latestState === lastSavedRef.current) return;
       setAutoSaveStatus("saving");
       const ok = await save();
       setAutoSaveStatus(ok ? "saved" : "error");
@@ -422,8 +490,20 @@ export function WebsiteBuilderPage() {
   const updateTheme = <K extends keyof ThemeData>(key: K, value: ThemeData[K]) =>
     setTheme((prev) => ({ ...prev, [key]: value }));
 
+  /* WB-1: Debounced theme update for high-frequency inputs (color pickers, sliders) */
+  const debouncedUpdateTheme = useDebouncedCallback(
+    <K extends keyof ThemeData>(key: K, value: ThemeData[K]) => updateTheme(key, value),
+    50,
+  );
+
   const updateSection = <K extends keyof SectionSettings>(section: K, data: Partial<SectionSettings[K]>) =>
     setSections((prev) => ({ ...prev, [section]: { ...prev[section], ...data } }));
+
+  /* WB-1: Debounced section update for high-frequency inputs */
+  const debouncedUpdateSection = useDebouncedCallback(
+    <K extends keyof SectionSettings>(section: K, data: Partial<SectionSettings[K]>) => updateSection(section, data),
+    50,
+  );
 
   const applyTemplate = (templateId: string) => {
     const tmpl = TEMPLATES.find((t) => t.id === templateId);
@@ -453,15 +533,27 @@ export function WebsiteBuilderPage() {
     setTheme((prev) => ({ ...prev, primaryColor: primary, secondaryColor: secondary }));
   };
 
-  /* Computed values */
-  const heroBg = sections.banner.imageUrl
-    ? `url(${sections.banner.imageUrl}) center/cover`
-    : theme.gradientEnabled
-      ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
-      : theme.primaryColor;
+  /* Computed values (WB-2: memoized to avoid recomputing on every render) */
+  const heroBg = useMemo(() =>
+    sections.banner.imageUrl
+      ? `url(${sections.banner.imageUrl}) center/cover`
+      : theme.gradientEnabled
+        ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
+        : theme.primaryColor,
+    [sections.banner.imageUrl, theme.gradientEnabled, theme.primaryColor, theme.secondaryColor],
+  );
 
-  const patternCss = BG_PATTERNS.find((p) => p.id === theme.backgroundPattern)?.css || "none";
-  const viewportWidth = viewport === "desktop" ? "100%" : viewport === "tablet" ? "768px" : "375px";
+  const patternCss = useMemo(
+    () => BG_PATTERNS.find((p) => p.id === theme.backgroundPattern)?.css || "none",
+    [theme.backgroundPattern],
+  );
+  const viewportWidth = useMemo(
+    () => viewport === "desktop" ? "100%" : viewport === "tablet" ? "768px" : "375px",
+    [viewport],
+  );
+
+  const cardRadius = useMemo(() => getCardRadius(theme.cardStyle), [theme.cardStyle]);
+  const cardShadowCss = useMemo(() => getCardShadowCSS(theme.cardShadow), [theme.cardShadow]);
 
   if (loading) {
     return (
@@ -589,14 +681,14 @@ export function WebsiteBuilderPage() {
                 <div className="wb-panel__group">
                   <label>Primary Color</label>
                   <div className="wb-color-row">
-                    <input type="color" value={theme.primaryColor} onChange={(e) => updateTheme("primaryColor", e.target.value)} className="wb-color-input" />
+                    <input type="color" value={theme.primaryColor} onChange={(e) => debouncedUpdateTheme("primaryColor", e.target.value)} className="wb-color-input" />
                     <input type="text" value={theme.primaryColor} onChange={(e) => updateTheme("primaryColor", e.target.value)} style={{ flex: 1 }} />
                   </div>
                 </div>
                 <div className="wb-panel__group">
                   <label>Secondary Color</label>
                   <div className="wb-color-row">
-                    <input type="color" value={theme.secondaryColor} onChange={(e) => updateTheme("secondaryColor", e.target.value)} className="wb-color-input" />
+                    <input type="color" value={theme.secondaryColor} onChange={(e) => debouncedUpdateTheme("secondaryColor", e.target.value)} className="wb-color-input" />
                     <input type="text" value={theme.secondaryColor} onChange={(e) => updateTheme("secondaryColor", e.target.value)} style={{ flex: 1 }} />
                   </div>
                 </div>
@@ -613,14 +705,14 @@ export function WebsiteBuilderPage() {
                 <div className="wb-panel__group">
                   <label>Header & Footer Background</label>
                   <div className="wb-color-row">
-                    <input type="color" value={sections.footer.layoutBgColor?.startsWith('#') ? sections.footer.layoutBgColor : '#111827'} onChange={(e) => updateSection("footer", { layoutBgColor: e.target.value })} className="wb-color-input" />
+                    <input type="color" value={sections.footer.layoutBgColor?.startsWith('#') ? sections.footer.layoutBgColor : '#111827'} onChange={(e) => debouncedUpdateSection("footer", { layoutBgColor: e.target.value })} className="wb-color-input" />
                     <input type="text" value={sections.footer.layoutBgColor || '#111827'} onChange={(e) => updateSection("footer", { layoutBgColor: e.target.value })} style={{ flex: 1 }} />
                   </div>
                 </div>
                 <div className="wb-panel__group">
                   <label>Header & Footer Text Color</label>
                   <div className="wb-color-row">
-                    <input type="color" value={sections.footer.layoutTextColor?.startsWith('#') ? sections.footer.layoutTextColor : '#ffffff'} onChange={(e) => updateSection("footer", { layoutTextColor: e.target.value })} className="wb-color-input" />
+                    <input type="color" value={sections.footer.layoutTextColor?.startsWith('#') ? sections.footer.layoutTextColor : '#ffffff'} onChange={(e) => debouncedUpdateSection("footer", { layoutTextColor: e.target.value })} className="wb-color-input" />
                     <input type="text" value={sections.footer.layoutTextColor || '#ffffff'} onChange={(e) => updateSection("footer", { layoutTextColor: e.target.value })} style={{ flex: 1 }} />
                   </div>
                 </div>
@@ -659,7 +751,7 @@ export function WebsiteBuilderPage() {
                 <div className="wb-panel__group">
                   <label>Banner Overlay</label>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <input type="range" min="0" max="0.7" step="0.05" value={theme.bannerOverlay} onChange={(e) => updateTheme("bannerOverlay", parseFloat(e.target.value))} style={{ flex: 1 }} />
+                    <input type="range" min="0" max="0.7" step="0.05" value={theme.bannerOverlay} onChange={(e) => debouncedUpdateTheme("bannerOverlay", parseFloat(e.target.value))} style={{ flex: 1 }} />
                     <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", minWidth: 32 }}>{Math.round(theme.bannerOverlay * 100)}%</span>
                   </div>
                 </div>
@@ -726,8 +818,8 @@ export function WebsiteBuilderPage() {
                 </div>
                 <div className="wb-panel__group">
                   <label>Preview</label>
-                  <div style={{ background: "#f8f9fa", borderRadius: getCardRadius(theme.cardStyle), boxShadow: getCardShadowCSS(theme.cardShadow), padding: "1rem", border: "1px solid var(--color-border)", transition: "all 0.2s" }}>
-                    <div style={{ background: "linear-gradient(135deg, #e2e8f0, #f1f5f9)", borderRadius: `calc(${getCardRadius(theme.cardStyle)} - 4px)`, height: 60, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.5rem", marginBottom: "0.5rem" }}>👕</div>
+                  <div style={{ background: "#f8f9fa", borderRadius: cardRadius, boxShadow: cardShadowCss, padding: "1rem", border: "1px solid var(--color-border)", transition: "all 0.2s" }}>
+                    <div style={{ background: "linear-gradient(135deg, #e2e8f0, #f1f5f9)", borderRadius: `calc(${cardRadius} - 4px)`, height: 60, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.5rem", marginBottom: "0.5rem" }}>👕</div>
                     <div style={{ fontSize: "0.8rem", fontWeight: 700 }}>Sample Product</div>
                     <div style={{ fontSize: "0.75rem", color: theme.primaryColor, fontWeight: 700 }}>R299.00</div>
                   </div>
@@ -925,46 +1017,7 @@ export function WebsiteBuilderPage() {
               margin: '0 auto'
             }}>
               {[1, 2, 3, 4].map((n, i) => (
-                <motion.div 
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.1 }}
-                  key={n} 
-                  style={{ 
-                    background: theme.cardStyle === 'minimal' ? 'transparent' : '#fff', 
-                    borderRadius: getCardRadius(theme.cardStyle), 
-                    overflow: 'hidden',
-                    boxShadow: theme.cardStyle === 'minimal' ? 'none' : getCardShadowCSS(theme.cardShadow),
-                    border: theme.cardStyle === 'minimal' ? '1px solid var(--color-border)' : '1px solid rgba(0,0,0,0.05)',
-                    transition: 'transform 0.2s, box-shadow 0.2s',
-                    cursor: 'pointer'
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; }}
-                >
-                  <div style={{ 
-                     width: "100%", 
-                     aspectRatio: '1', 
-                     background: 'linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)', 
-                     display: "flex", 
-                     alignItems: "center", 
-                     justifyContent: "center", 
-                     fontSize: "4rem",
-                     position: 'relative'
-                  }}>
-                    {n % 2 === 0 ? "👕" : "👚"}
-                    <div style={{ position: 'absolute', top: '12px', right: '12px', background: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(4px)', padding: '4px 8px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 600, color: theme.primaryColor }}>New</div>
-                  </div>
-                  <div style={{ padding: '1.25rem' }}>
-                    <div style={{ fontSize: "1.1rem", fontWeight: 700, color: '#1a1a1a', marginBottom: '0.25rem' }}>Premium Product {n}</div>
-                    <div style={{ fontSize: "0.9rem", color: 'var(--color-text-muted)', marginBottom: '1rem' }}>Classic Fit</div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ fontSize: "1.25rem", color: theme.primaryColor, fontWeight: 800 }}>R299.00</div>
-                      <div style={{ background: theme.primaryColor, color: '#fff', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>+</div>
-                    </div>
-                  </div>
-                </motion.div>
+                <PreviewProductCard key={n} n={n} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />
               ))}
             </div>
           </div>
