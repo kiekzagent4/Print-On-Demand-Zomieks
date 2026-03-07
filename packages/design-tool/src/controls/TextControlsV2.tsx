@@ -39,13 +39,13 @@ export function TextControls({
           background: "linear-gradient(135deg, #4f46e5, #6366f1)",
           color: "#fff",
           border: "none",
-          borderRadius: 10,
-          padding: "10px 16px",
+          borderRadius: 14,
+          padding: "11px 16px",
           cursor: "pointer",
           fontWeight: 600,
           fontSize: "0.85rem",
-          boxShadow: "0 2px 8px rgba(79,70,229,0.25)",
-          transition: "all 0.2s ease",
+          boxShadow: "0 4px 14px rgba(79,70,229,0.18)",
+          transition: "all 0.25s ease",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -60,10 +60,13 @@ export function TextControls({
           style={{
             display: "grid",
             gap: 8,
-            padding: 12,
-            background: "#f8fafc",
-            borderRadius: 12,
-            border: "1px solid #e2e8f0",
+            padding: 14,
+            background: "rgba(255,255,255,0.5)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
+            borderRadius: 16,
+            border: "1px solid rgba(255,255,255,0.4)",
+            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5)",
           }}
         >
           <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
@@ -74,15 +77,18 @@ export function TextControls({
             value={textObj.text ?? ""}
             onChange={(e) => update({ text: e.target.value })}
             style={{
-              border: "1px solid #d0d7f4",
-              borderRadius: 8,
-              padding: "8px 10px",
+              border: "1px solid rgba(0,0,0,0.06)",
+              borderRadius: 12,
+              padding: "10px 12px",
               fontSize: "0.85rem",
               resize: "vertical",
               fontFamily: "inherit",
               width: "100%",
               boxSizing: "border-box",
-              transition: "border-color 0.2s ease",
+              background: "rgba(255,255,255,0.6)",
+              backdropFilter: "blur(8px)",
+              WebkitBackdropFilter: "blur(8px)",
+              transition: "all 0.2s ease",
             }}
           />
 
@@ -94,11 +100,11 @@ export function TextControls({
                 onChange={(e) => update({ fontFamily: e.target.value })}
                 style={{
                   width: "100%",
-                  border: "1px solid #d0d7f4",
-                  borderRadius: 8,
-                  padding: "6px 8px",
+                  border: "1px solid rgba(0,0,0,0.06)",
+                  borderRadius: 10,
+                  padding: "7px 9px",
                   fontSize: "0.8rem",
-                  background: "#fff",
+                  background: "rgba(255,255,255,0.6)",
                   boxSizing: "border-box",
                   cursor: "pointer",
                 }}
@@ -147,15 +153,15 @@ export function TextControls({
               onClick={() => update({ fontWeight: textObj.fontWeight === "bold" ? "normal" : "bold" })}
               style={{
                 fontWeight: 800,
-                background: textObj.fontWeight === "bold" ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "#f1f5f9",
+                background: textObj.fontWeight === "bold" ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "rgba(255,255,255,0.5)",
                 color: textObj.fontWeight === "bold" ? "#fff" : "#334155",
-                border: "none",
-                borderRadius: 8,
+                border: textObj.fontWeight === "bold" ? "none" : "1px solid rgba(0,0,0,0.06)",
+                borderRadius: 10,
                 padding: "5px 12px",
                 cursor: "pointer",
                 fontSize: "0.85rem",
-                transition: "all 0.15s ease",
-                boxShadow: textObj.fontWeight === "bold" ? "0 2px 6px rgba(79,70,229,0.3)" : "none",
+                transition: "all 0.2s ease",
+                boxShadow: textObj.fontWeight === "bold" ? "0 2px 8px rgba(79,70,229,0.2)" : "none",
               }}
             >
               B
@@ -166,15 +172,15 @@ export function TextControls({
               style={{
                 fontStyle: "italic",
                 fontWeight: 600,
-                background: textObj.fontStyle === "italic" ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "#f1f5f9",
+                background: textObj.fontStyle === "italic" ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "rgba(255,255,255,0.5)",
                 color: textObj.fontStyle === "italic" ? "#fff" : "#334155",
-                border: "none",
-                borderRadius: 8,
+                border: textObj.fontStyle === "italic" ? "none" : "1px solid rgba(0,0,0,0.06)",
+                borderRadius: 10,
                 padding: "5px 12px",
                 cursor: "pointer",
                 fontSize: "0.85rem",
-                transition: "all 0.15s ease",
-                boxShadow: textObj.fontStyle === "italic" ? "0 2px 6px rgba(79,70,229,0.3)" : "none",
+                transition: "all 0.2s ease",
+                boxShadow: textObj.fontStyle === "italic" ? "0 2px 8px rgba(79,70,229,0.2)" : "none",
               }}
             >
               I
@@ -196,7 +202,7 @@ export function TextControls({
             }}>
               <span style={{ fontSize: "0.85rem" }}>✨</span> Text Effects
             </summary>
-            <div style={{ display: "grid", gap: 8, marginTop: 8, padding: 10, background: "#fff", borderRadius: 10, border: "1px solid #e2e8f0" }}>
+            <div style={{ display: "grid", gap: 8, marginTop: 8, padding: 12, background: "rgba(255,255,255,0.5)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.4)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}>
               {/* Shadow toggle */}
               <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer" }}>
                 <input

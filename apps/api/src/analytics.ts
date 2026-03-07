@@ -258,7 +258,10 @@ analyticsRouter.get("/admin/analytics/summary", async (c) => {
     )
     .all();
 
-  return c.json({ summary: (kpis.results || [])[0] || {} });
+  const summaryRes = c.json({ summary: (kpis.results || [])[0] || {} });
+  // Short-lived cache for admin analytics (30s fresh, 5min stale-while-revalidate)
+  summaryRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
+  return summaryRes;
 });
 
 /* ------------------------------------------------------------------ */
@@ -305,9 +308,11 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
     .bind(timeMod)
     .all();
 
-  return c.json({
+  const dailyRes = c.json({
     views: views.results || [],
     orders: orders.results || [],
     signups: signups.results || [],
   });
+  dailyRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
+  return dailyRes;
 });

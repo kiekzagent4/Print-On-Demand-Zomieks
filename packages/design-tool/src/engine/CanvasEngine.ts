@@ -89,6 +89,21 @@ export class CanvasEngine {
   private selectedId: string | null = null;
   private snapGuides: SnapGuide[] = [];
 
+  /* ---- Performance: Text measurement cache (DT-2) ---------------- */
+  private _textMeasureCache = new Map<string, number>();
+  private _textMeasureCacheLimit = 500;
+
+  /* ---- Performance: Per-object dirty tracking (DT-3) ------------- */
+  private _objectHashes = new Map<string, string>();
+
+  /* ---- Performance: Scaled bitmap cache (DT-5) ------------------- */
+  private _scaledBitmapCache = new Map<string, { canvas: OffscreenCanvas; w: number; h: number }>();
+
+  /* ---- Performance: Snap guide throttle (DT-1) ------------------- */
+  private _lastSnapTime = 0;
+  private _snapThrottleMs = 8; // ~120fps cap on snap calc
+  private _lastSnapResult: { dx: number; dy: number } = { dx: 0, dy: 0 };
+
   /* ---- Callbacks -------------------------------------------------- */
   public onSelectionChange: ((id: string | null, obj: DesignObject | null) => void) | null = null;
   public onModified: (() => void) | null = null;
@@ -394,6 +409,12 @@ export class CanvasEngine {
       ctx.rotate(obj.rotation);
       ctx.scale(obj.scaleX, obj.scaleY);
 
+      // DT-3: Compute hash to detect unchanged objects (skip expensive filters/effects)
+      const objHash = this.computeObjectHash(obj);
+      const prevHash = this._objectHashes.get(obj.id);
+      const unchanged = objHash === prevHash;
+      this._objectHashes.set(obj.id, objHash);
+
       if (obj.type === "text") {
         const textObj = obj as TextObject;
         if (textObj.arcRadius && textObj.arcRadius !== 0) {
@@ -402,7 +423,7 @@ export class CanvasEngine {
           this.renderText(ctx, textObj);
         }
       } else if (obj.type === "image") {
-        this.renderImage(ctx, obj);
+        this.renderImage(ctx, obj, unchanged);
       }
 
       ctx.restore();
@@ -558,20 +579,55 @@ export class CanvasEngine {
 
   /* ---- Image rendering ------------------------------------------- */
 
-  private renderImage(ctx: CanvasRenderingContext2D, obj: ImageObject): void {
+  private renderImage(ctx: CanvasRenderingContext2D, obj: ImageObject, unchanged?: boolean): void {
     const drawable = obj.bitmap || obj.imageElement;
     if (!drawable) return;
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
-    ctx.drawImage(
-      drawable,
-      -obj.width / 2,
-      -obj.height / 2,
-      obj.width,
-      obj.height,
-    );
+    const w = obj.width;
+    const h = obj.height;
+
+    // DT-5: Use pre-scaled bitmap cache for display-resolution rendering
+    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}`;
+    const cached = this._scaledBitmapCache.get(cacheKey);
+    if (cached && unchanged) {
+      ctx.drawImage(cached.canvas, -w / 2, -h / 2, w, h);
+      return;
+    }
+
+    // Draw normally
+    ctx.drawImage(drawable, -w / 2, -h / 2, w, h);
+
+    // DT-5: Cache the rendered result at display size for future frames
+    try {
+      if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
+        const cw = Math.round(w * this.dpr);
+        const ch = Math.round(h * this.dpr);
+        if (cw > 0 && ch > 0 && cw <= 4096 && ch <= 4096) {
+          const oc = new OffscreenCanvas(cw, ch);
+          const octx = oc.getContext("2d")!;
+          octx.drawImage(drawable, 0, 0, cw, ch);
+          this._scaledBitmapCache.set(cacheKey, { canvas: oc, w: cw, h: ch });
+          // Evict oldest entries if cache too large (max 20 images)
+          if (this._scaledBitmapCache.size > 20) {
+            const first = this._scaledBitmapCache.keys().next().value;
+            if (first !== undefined) this._scaledBitmapCache.delete(first);
+          }
+        }
+      }
+    } catch { /* OffscreenCanvas not available */ }
+  }
+
+  /* ---- DT-3: Object hash for dirty tracking ---------------------- */
+
+  private computeObjectHash(obj: DesignObject): string {
+    // Fast hash based on transform + visual properties that affect rendering
+    return `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${
+      obj.type === "text" ? `${(obj as TextObject).text}|${(obj as TextObject).fill}|${(obj as TextObject).fontSize}|${(obj as TextObject).fontFamily}|${(obj as TextObject).arcRadius}` :
+      obj.type === "image" ? `${(obj as ImageObject).src}` : ""
+    }`;
   }
 
   /* ---- Selection chrome ------------------------------------------ */
@@ -781,12 +837,27 @@ export class CanvasEngine {
     const lines = obj.text.split("\n");
     let maxWidth = 0;
     for (const line of lines) {
-      const m = ctx.measureText(line);
-      if (m.width > maxWidth) maxWidth = m.width;
+      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, style));
     }
     const lineHeight = obj.fontSize * 1.25;
     obj.width = maxWidth + 4; // small padding
     obj.height = lines.length * lineHeight;
+  }
+
+  /** DT-2: Cached text width measurement to avoid redundant measureText calls */
+  private measureTextCached(ctx: CanvasRenderingContext2D, text: string, fontStyle: string): number {
+    const key = `${fontStyle}|${text}`;
+    const cached = this._textMeasureCache.get(key);
+    if (cached !== undefined) return cached;
+    // Evict oldest entries if cache is too large
+    if (this._textMeasureCache.size >= this._textMeasureCacheLimit) {
+      const firstKey = this._textMeasureCache.keys().next().value;
+      if (firstKey !== undefined) this._textMeasureCache.delete(firstKey);
+    }
+    ctx.font = fontStyle;
+    const width = ctx.measureText(text).width;
+    this._textMeasureCache.set(key, width);
+    return width;
   }
 
   /* ---- Add image ------------------------------------------------- */
@@ -864,6 +935,7 @@ export class CanvasEngine {
 
   deleteSelected(): void {
     if (!this.selectedId) return;
+    this.invalidateObjectCaches(this.selectedId);
     this.objects = this.objects.filter((o) => o.id !== this.selectedId);
     this.selectedId = null;
     this.onSelectionChange?.(null, null);
@@ -871,6 +943,7 @@ export class CanvasEngine {
   }
 
   deleteObject(id: string): void {
+    this.invalidateObjectCaches(id);
     this.objects = this.objects.filter((o) => o.id !== id);
     if (this.selectedId === id) {
       this.selectedId = null;
@@ -936,12 +1009,24 @@ export class CanvasEngine {
   }
 
   deleteById(id: string): void {
+    this.invalidateObjectCaches(id);
     this.objects = this.objects.filter((o) => o.id !== id);
     if (this.selectedId === id) {
       this.selectedId = null;
       this.onSelectionChange?.(null, null);
     }
     this.userDirty = true;
+  }
+
+  /** DT-3/DT-5: Invalidate per-object caches when an object is removed or changed */
+  private invalidateObjectCaches(id: string): void {
+    this._objectHashes.delete(id);
+    // Clear any scaled bitmap cache entries for this object
+    for (const key of this._scaledBitmapCache.keys()) {
+      if (key.startsWith(`${id}|`)) {
+        this._scaledBitmapCache.delete(key);
+      }
+    }
   }
 
   /* ---- Object updates --------------------------------------------- */
@@ -996,6 +1081,8 @@ export class CanvasEngine {
     if (!obj) return;
     obj.scaleX = Math.max(0.05, scaleX);
     obj.scaleY = Math.max(0.05, scaleY);
+    // DT-5: Invalidate scaled bitmap cache on resize
+    this.invalidateObjectCaches(id);
     this.userDirty = true;
   }
 
@@ -1044,6 +1131,14 @@ export class CanvasEngine {
   /* ---- Snap guides ----------------------------------------------- */
 
   computeSnapGuides(obj: DesignObject): { dx: number; dy: number } {
+    // DT-1: Throttle snap guide calculations for performance during rapid pointer moves
+    const now = performance.now();
+    if (now - this._lastSnapTime < this._snapThrottleMs && this.snapGuides.length > 0) {
+      // Return last computed snap deltas instead of recomputing
+      return this._lastSnapResult;
+    }
+    this._lastSnapTime = now;
+
     const sz = CHEST_SAFEZONE;
     const centerX = sz.x + sz.width / 2;
     const centerY = sz.y + sz.height / 2;
@@ -1083,6 +1178,7 @@ export class CanvasEngine {
     }
 
     this.snapGuides = guides;
+    this._lastSnapResult = { dx, dy };
     return { dx, dy };
   }
 
@@ -1728,6 +1824,10 @@ export class CanvasEngine {
     if (this._snapAngleTimer) clearTimeout(this._snapAngleTimer);
     if (this._exportWorker) { this._exportWorker.terminate(); this._exportWorker = null; }
     this._scaffoldCache = null;
+    // Release performance caches
+    this._textMeasureCache.clear();
+    this._objectHashes.clear();
+    this._scaledBitmapCache.clear();
     // Release ImageBitmaps
     for (const obj of this.objects) {
       if (obj.type === "image" && (obj as ImageObject).bitmap) {

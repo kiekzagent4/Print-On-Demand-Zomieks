@@ -27,24 +27,26 @@ type ToolBarProps = {
 };
 
 const btnBase: React.CSSProperties = {
-  background: "#ffffff",
+  background: "rgba(255,255,255,0.6)",
   color: "#475569",
-  border: "1px solid #e2e8f0",
-  borderRadius: 8,
+  border: "1px solid rgba(0,0,0,0.06)",
+  borderRadius: 10,
   padding: "7px 14px",
   cursor: "pointer",
   fontWeight: 600,
   fontSize: "0.78rem",
-  transition: "all 0.15s ease",
+  transition: "all 0.2s ease",
   display: "inline-flex",
   alignItems: "center",
   gap: 4,
-  boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
+  boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+  backdropFilter: "blur(8px)",
+  WebkitBackdropFilter: "blur(8px)",
 };
 
 const btnDisabled: React.CSSProperties = {
   ...btnBase,
-  opacity: 0.4,
+  opacity: 0.35,
   cursor: "default",
   boxShadow: "none",
 };
@@ -58,9 +60,9 @@ const btnSmall: React.CSSProperties = {
 
 const separatorStyle: React.CSSProperties = {
   width: 1,
-  height: 24,
-  background: "linear-gradient(180deg, transparent, #e2e8f0, transparent)",
-  margin: "0 2px",
+  height: 22,
+  background: "linear-gradient(180deg, transparent, rgba(0,0,0,0.06), transparent)",
+  margin: "0 3px",
 };
 
 export function ToolBar({
@@ -86,11 +88,13 @@ export function ToolBar({
         gap: 6,
         flexWrap: "wrap",
         alignItems: "center",
-        padding: "8px 12px",
-        background: "#ffffff",
-        borderRadius: 12,
-        border: "1px solid #e2e8f0",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+        padding: "9px 14px",
+        background: "rgba(255,255,255,0.5)",
+        backdropFilter: "blur(24px) saturate(1.4)",
+        WebkitBackdropFilter: "blur(24px) saturate(1.4)",
+        borderRadius: 16,
+        border: "1px solid rgba(255,255,255,0.45)",
+        boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
       }}
     >
       <button
@@ -121,7 +125,7 @@ export function ToolBar({
         title="Delete selected (Del)"
         style={
           hasSelection
-            ? { ...btnBase, background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" }
+            ? { ...btnBase, background: "rgba(254,242,242,0.6)", color: "#dc2626", borderColor: "rgba(254,202,202,0.5)" }
             : btnDisabled
         }
       >
@@ -134,7 +138,7 @@ export function ToolBar({
         onClick={onDuplicate}
         disabled={!hasSelection}
         title="Duplicate (Ctrl+D)"
-        style={hasSelection ? { ...btnBase, background: "#f0fdf4", color: "#16a34a", borderColor: "#bbf7d0" } : btnDisabled}
+        style={hasSelection ? { ...btnBase, background: "rgba(240,253,244,0.6)", color: "#16a34a", borderColor: "rgba(187,247,208,0.5)" } : btnDisabled}
       >
         ⧉ Duplicate
       </button>
@@ -195,9 +199,9 @@ export function ToolBar({
           title={showGrid ? "Hide Grid" : "Show Grid"}
           style={{
             ...btnBase,
-            background: showGrid ? "#eef2ff" : "#ffffff",
+            background: showGrid ? "rgba(238,242,255,0.6)" : "rgba(255,255,255,0.6)",
             color: showGrid ? "#4f46e5" : "#475569",
-            borderColor: showGrid ? "#c7d2fe" : "#e2e8f0",
+            borderColor: showGrid ? "rgba(199,210,254,0.5)" : "rgba(0,0,0,0.06)",
           }}
         >
           ⊞ Grid
@@ -215,7 +219,7 @@ export function ToolBar({
             fontSize: "0.72rem",
             fontWeight: 700,
             color: zoom !== 1 ? "#4f46e5" : "#94a3b8",
-            background: zoom !== 1 ? "#eef2ff" : "#ffffff",
+            background: zoom !== 1 ? "rgba(238,242,255,0.6)" : "rgba(255,255,255,0.6)",
             minWidth: 54,
             textAlign: "center",
           }}

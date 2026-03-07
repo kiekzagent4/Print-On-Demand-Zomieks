@@ -49,13 +49,15 @@ export function LayersPanel({
     <div style={{
       display: "grid",
       gap: 3,
-      background: "#ffffff",
-      border: "1px solid #e2e8f0",
-      borderRadius: 12,
-      padding: 10,
+      background: "rgba(255,255,255,0.5)",
+      backdropFilter: "blur(24px) saturate(1.4)",
+      WebkitBackdropFilter: "blur(24px) saturate(1.4)",
+      border: "1px solid rgba(255,255,255,0.45)",
+      borderRadius: 16,
+      padding: 12,
       maxHeight: 280,
       overflowY: "auto",
-      boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+      boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
     }}>
       <div style={{
         fontSize: "0.72rem",
@@ -70,12 +72,13 @@ export function LayersPanel({
       }}>
         <span>Layers</span>
         <span style={{
-          background: "#f1f5f9",
-          padding: "2px 8px",
-          borderRadius: 10,
+          background: "rgba(255,255,255,0.5)",
+          padding: "2px 9px",
+          borderRadius: 12,
           fontSize: "0.7rem",
           fontWeight: 600,
           color: "#94a3b8",
+          border: "1px solid rgba(0,0,0,0.04)",
         }}>
           {objects.length}
         </span>
@@ -87,9 +90,9 @@ export function LayersPanel({
           color: "#94a3b8",
           padding: "14px 6px",
           textAlign: "center",
-          background: "#fafbfc",
-          borderRadius: 8,
-          border: "1px dashed #e2e8f0",
+          background: "rgba(255,255,255,0.3)",
+          borderRadius: 12,
+          border: "1px dashed rgba(0,0,0,0.08)",
         }}>
           No layers yet — add text or images
         </div>
@@ -105,13 +108,13 @@ export function LayersPanel({
               display: "flex",
               alignItems: "center",
               gap: 6,
-              padding: "6px 8px",
-              borderRadius: 8,
-              background: isSelected ? "#f0f0ff" : "transparent",
-              border: isSelected ? "1px solid #c7d2fe" : "1px solid transparent",
+              padding: "7px 9px",
+              borderRadius: 12,
+              background: isSelected ? "rgba(238,238,255,0.5)" : "transparent",
+              border: isSelected ? "1px solid rgba(199,210,254,0.4)" : "1px solid transparent",
               cursor: "pointer",
               fontSize: "0.78rem",
-              transition: "all 0.15s ease",
+              transition: "all 0.2s ease",
             }}
           >
             {/* Visibility toggle */}

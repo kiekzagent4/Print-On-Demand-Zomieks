@@ -344,12 +344,19 @@ export function DesignTool({
 
   const [layerObjects, setLayerObjects] = useState<DesignObject[]>([]);
 
-  // Sync layer list from engine on every modification
+  // DT-4: Debounced layer sync to avoid cloning objects array on every rapid modification
+  const layerSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncLayers = useCallback(() => {
-    const engine = canvasHandle.current?.getEngine();
-    if (!engine) return;
-    setLayerObjects([...engine.getObjects()]);
+    if (layerSyncTimerRef.current) clearTimeout(layerSyncTimerRef.current);
+    layerSyncTimerRef.current = setTimeout(() => {
+      const engine = canvasHandle.current?.getEngine();
+      if (!engine) return;
+      setLayerObjects([...engine.getObjects()]);
+    }, 50);
   }, []);
+
+  // DT-4: Clean up layer sync timer on unmount
+  useEffect(() => () => { if (layerSyncTimerRef.current) clearTimeout(layerSyncTimerRef.current); }, []);
 
   // Refresh layers after any modification
   const handleCanvasModifiedWithLayers = useCallback(() => {
@@ -497,18 +504,19 @@ export function DesignTool({
       {showRestore && (
         <div style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "10px 16px", background: "linear-gradient(135deg, #fef3c7, #fef9c3)", borderRadius: 12,
-          border: "1px solid #f59e0b", fontSize: "0.82rem",
-          boxShadow: "0 2px 8px rgba(245,158,11,0.15)",
+          padding: "12px 18px", background: "rgba(254,243,199,0.7)", borderRadius: 16,
+          border: "1px solid rgba(245,158,11,0.3)", fontSize: "0.82rem",
+          backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+          boxShadow: "0 2px 12px rgba(245,158,11,0.1)",
         }}>
           <span>📝 Unsaved design found. Restore it?</span>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" onClick={restoreAutosave}
-              style={{ background: "#f59e0b", color: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", boxShadow: "0 2px 6px rgba(245,158,11,0.3)" }}>
+              style={{ background: "linear-gradient(135deg, #f59e0b, #fbbf24)", color: "#fff", border: "none", borderRadius: 12, padding: "7px 16px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", boxShadow: "0 2px 8px rgba(245,158,11,0.2)" }}>
               Restore
             </button>
             <button type="button" onClick={dismissAutosave}
-              style={{ background: "transparent", color: "#92400e", border: "1px solid #f59e0b", borderRadius: 8, padding: "6px 14px", cursor: "pointer", fontSize: "0.8rem" }}>
+              style={{ background: "rgba(255,255,255,0.6)", color: "#92400e", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 12, padding: "7px 16px", cursor: "pointer", fontSize: "0.8rem", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}>
               Dismiss
             </button>
           </div>
@@ -527,19 +535,21 @@ export function DesignTool({
       <div
         style={{
           display: "grid",
-          gap: 16,
-          padding: 16,
-          background: "#ffffff",
-          borderRadius: 16,
-          border: "1px solid #e2e8f0",
-          maxHeight: 720,
+          gap: 14,
+          padding: 18,
+          background: "rgba(255, 255, 255, 0.55)",
+          backdropFilter: "blur(28px) saturate(1.5)",
+          WebkitBackdropFilter: "blur(28px) saturate(1.5)",
+          borderRadius: 22,
+          border: "1px solid rgba(255, 255, 255, 0.45)",
+          maxHeight: 740,
           overflowY: "auto",
-          boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+          boxShadow: "0 4px 24px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.6)",
         }}
       >
         <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
 
-        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
         <TextControls
           selectedObject={selectedObject}
@@ -548,20 +558,20 @@ export function DesignTool({
           onUpdateText={onUpdateText}
         />
 
-        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
         <ImageUpload onAddImage={onAddImage} />
 
-        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
         {/* Markup / pricing */}
-        <div style={{ display: "grid", gap: 6 }}>
+        <div style={{ display: "grid", gap: 8 }}>
           <label style={{
             fontSize: "0.75rem",
             fontWeight: 700,
             color: "#475569",
             textTransform: "uppercase",
-            letterSpacing: "0.04em",
+            letterSpacing: "0.05em",
             display: "flex",
             alignItems: "center",
             gap: 6,
@@ -574,24 +584,29 @@ export function DesignTool({
             value={markup}
             onChange={(e) => handleMarkupChange(Number(e.target.value))}
             style={{
-              border: "1px solid #d0d7f4",
-              borderRadius: 10,
-              padding: "8px 10px",
+              border: "1px solid rgba(0,0,0,0.06)",
+              borderRadius: 14,
+              padding: "10px 12px",
               fontSize: "0.85rem",
               width: "100%",
               boxSizing: "border-box",
-              transition: "border-color 0.2s ease",
+              background: "rgba(255,255,255,0.7)",
+              backdropFilter: "blur(8px)",
+              WebkitBackdropFilter: "blur(8px)",
+              transition: "all 0.2s ease",
             }}
           />
           <div style={{
             fontSize: "0.8rem",
             color: "#64748b",
             display: "grid",
-            gap: 4,
-            padding: "8px 10px",
-            background: "#fafbfc",
-            borderRadius: 8,
-            border: "1px solid #f1f5f9",
+            gap: 5,
+            padding: "10px 12px",
+            background: "rgba(255,255,255,0.5)",
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+            borderRadius: 14,
+            border: "1px solid rgba(255,255,255,0.4)",
           }}>
             <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
             <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
@@ -599,9 +614,9 @@ export function DesignTool({
               color: "#16a34a",
               fontWeight: 700,
               fontSize: "0.85rem",
-              background: "rgba(22,163,74,0.08)",
-              padding: "4px 8px",
-              borderRadius: 6,
+              background: "rgba(22,163,74,0.06)",
+              padding: "5px 10px",
+              borderRadius: 10,
               marginTop: 2,
             }}>
               Your profit: R{pricing.profit.toFixed(2)}
@@ -609,7 +624,7 @@ export function DesignTool({
           </div>
         </div>
 
-        <hr style={{ border: "none", borderTop: "1px solid #f1f5f9", margin: 0 }} />
+        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
         {/* Sellable colors */}
         <div style={{ display: "grid", gap: 6 }}>
@@ -710,13 +725,13 @@ export function DesignTool({
             background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff",
             border: "none",
-            borderRadius: 12,
-            padding: "12px 16px",
+            borderRadius: 16,
+            padding: "13px 18px",
             cursor: exporting ? "wait" : "pointer",
             fontWeight: 700,
             fontSize: "0.92rem",
-            boxShadow: exporting ? "none" : "0 4px 12px rgba(22,163,74,0.3)",
-            transition: "all 0.2s ease",
+            boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
+            transition: "all 0.25s ease",
             letterSpacing: "0.01em",
           }}
         >
@@ -737,15 +752,17 @@ export function DesignTool({
             URL.revokeObjectURL(url);
           }}
           style={{
-            background: "#fff",
+            background: "rgba(255,255,255,0.6)",
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
             color: "#4f46e5",
-            border: "1px solid #c7d2fe",
-            borderRadius: 10,
-            padding: "8px 16px",
+            border: "1px solid rgba(79,70,229,0.15)",
+            borderRadius: 14,
+            padding: "9px 16px",
             cursor: "pointer",
             fontWeight: 600,
             fontSize: "0.82rem",
-            transition: "all 0.15s ease",
+            transition: "all 0.2s ease",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -775,17 +792,17 @@ export function DesignTool({
             background: "linear-gradient(135deg, #7c3aed, #a855f7)",
             color: "#fff",
             border: "none",
-            borderRadius: 10,
-            padding: "8px 16px",
+            borderRadius: 14,
+            padding: "9px 16px",
             cursor: "pointer",
             fontWeight: 600,
             fontSize: "0.82rem",
-            transition: "all 0.15s ease",
+            transition: "all 0.25s ease",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             gap: 6,
-            boxShadow: "0 2px 8px rgba(124,58,237,0.25)",
+            boxShadow: "0 4px 16px rgba(124,58,237,0.18)",
           }}
         >
           🎨 Download HD Mockup
@@ -796,10 +813,12 @@ export function DesignTool({
           display: "flex",
           alignItems: "center",
           gap: 6,
-          padding: "8px 10px",
-          background: "linear-gradient(135deg, #f0fdf4, #ecfdf5)",
-          borderRadius: 8,
-          border: "1px solid #bbf7d0",
+          padding: "9px 12px",
+          background: "rgba(240,253,244,0.7)",
+          backdropFilter: "blur(8px)",
+          WebkitBackdropFilter: "blur(8px)",
+          borderRadius: 12,
+          border: "1px solid rgba(187,247,208,0.5)",
           fontSize: "0.72rem",
           color: "#166534",
         }}>
@@ -815,25 +834,28 @@ export function DesignTool({
         <div style={{
           display: "flex",
           gap: 0,
-          background: "#f1f5f9",
-          padding: "4px",
-          borderRadius: 12,
-          border: "1px solid #e2e8f0",
+          background: "rgba(255,255,255,0.4)",
+          backdropFilter: "blur(16px)",
+          WebkitBackdropFilter: "blur(16px)",
+          padding: "5px",
+          borderRadius: 16,
+          border: "1px solid rgba(255,255,255,0.45)",
+          boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
         }}>
           <button
             type="button"
             onClick={() => switchView("front")}
             style={{
               flex: 1,
-              padding: "8px 14px",
-              borderRadius: 8,
+              padding: "9px 14px",
+              borderRadius: 12,
               border: "none",
-              background: currentView === "front" ? "#ffffff" : "transparent",
+              background: currentView === "front" ? "rgba(255,255,255,0.85)" : "transparent",
               fontWeight: currentView === "front" ? 700 : 500,
               color: currentView === "front" ? "#1e293b" : "#64748b",
               cursor: "pointer",
-              transition: "all 0.2s ease",
-              boxShadow: currentView === "front" ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+              transition: "all 0.25s ease",
+              boxShadow: currentView === "front" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
               fontSize: "0.85rem",
             }}
           >
@@ -844,15 +866,15 @@ export function DesignTool({
             onClick={() => switchView("back")}
             style={{
               flex: 1,
-              padding: "8px 14px",
-              borderRadius: 8,
+              padding: "9px 14px",
+              borderRadius: 12,
               border: "none",
-              background: currentView === "back" ? "#ffffff" : "transparent",
+              background: currentView === "back" ? "rgba(255,255,255,0.85)" : "transparent",
               fontWeight: currentView === "back" ? 700 : 500,
               color: currentView === "back" ? "#1e293b" : "#64748b",
               cursor: "pointer",
-              transition: "all 0.2s ease",
-              boxShadow: currentView === "back" ? "0 1px 3px rgba(0,0,0,0.08)" : "none",
+              transition: "all 0.25s ease",
+              boxShadow: currentView === "back" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
               fontSize: "0.85rem",
             }}
           >
@@ -911,13 +933,15 @@ export function DesignTool({
         {/* Arc / Curved Text Control */}
         {selectedObject?.type === "text" && (
           <div style={{
-            background: "#ffffff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 12,
-            padding: "12px 14px",
+            background: "rgba(255,255,255,0.55)",
+            backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
+            border: "1px solid rgba(255,255,255,0.45)",
+            borderRadius: 16,
+            padding: "14px 16px",
             display: "grid",
             gap: 8,
-            boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
           }}>
             <label style={{
               fontSize: "0.72rem",
@@ -964,13 +988,15 @@ export function DesignTool({
                     handleCanvasModified();
                   }}
                   style={{
-                    background: "#f1f5f9",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 6,
-                    padding: "3px 8px",
+                    background: "rgba(255,255,255,0.6)",
+                    border: "1px solid rgba(0,0,0,0.06)",
+                    borderRadius: 8,
+                    padding: "3px 10px",
                     cursor: "pointer",
                     fontSize: "0.7rem",
                     color: "#64748b",
+                    backdropFilter: "blur(8px)",
+                    WebkitBackdropFilter: "blur(8px)",
                   }}
                 >
                   Reset
