@@ -25,7 +25,6 @@ export function CheckoutPage() {
   const [city, setCity] = useState("");
   const [province, setProvince] = useState("");
   const [postalCode, setPostalCode] = useState("");
-  const [coupon, setCoupon] = useState("");
   const [orderRef, setOrderRef] = useState("");
   const [error, setError] = useState("");
 
@@ -64,7 +63,6 @@ export function CheckoutPage() {
           buyerName: name,
           buyerPhone: phone,
           shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
-          couponCode: coupon || undefined,
           tshirtColor: item.tshirtColor,
         }),
       });
@@ -186,19 +184,6 @@ export function CheckoutPage() {
             <div style={{ fontWeight: 700 }}>R{item.price.toFixed(2)}</div>
           </div>
           <div className="checkout-divider" />
-
-          {/* Coupon */}
-          <div style={{ display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Coupon code"
-              value={coupon}
-              onChange={(e) => setCoupon(e.target.value.toUpperCase())}
-              style={{ flex: 1 }}
-            />
-            <button type="button" className="btn-outline btn-sm">Apply</button>
-          </div>
 
           <div className="checkout-totals">
             <div className="checkout-totals__row">

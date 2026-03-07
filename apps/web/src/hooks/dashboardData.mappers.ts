@@ -1,5 +1,5 @@
 import type { ProductInsight } from "../types";
-import type { CouponSummary, ReferralSummary } from "./dashboardViewModel.types";
+import type { ReferralSummary } from "./dashboardViewModel.types";
 import { ensureArray } from "./collections";
 
 export function mapProductInsightsById(products: ProductInsight[]): Record<string, ProductInsight> {
@@ -11,11 +11,9 @@ export function mapProductInsightsById(products: ProductInsight[]): Record<strin
 }
 
 export function normalizeGrowthSummaries(payload: {
-  coupons?: CouponSummary[];
   referrals?: ReferralSummary[];
 }) {
   return {
-    coupons: ensureArray(payload.coupons),
     referrals: ensureArray(payload.referrals)
   };
 }

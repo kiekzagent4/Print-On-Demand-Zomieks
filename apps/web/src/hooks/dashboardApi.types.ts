@@ -1,5 +1,5 @@
 import type { Product, ProductInsight, StorefrontTemplate } from "../types";
-import type { CouponSummary, ReferralSummary, SessionUser } from "./dashboardViewModel.types";
+import type { ReferralSummary, SessionUser } from "./dashboardViewModel.types";
 
 export type SessionResponse = {
   user: SessionUser;
@@ -20,7 +20,6 @@ export type SubscriptionResponse = {
 };
 
 export type GrowthResponse = {
-  coupons: CouponSummary[];
   referrals: ReferralSummary[];
 };
 

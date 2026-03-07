@@ -677,7 +677,7 @@ export function WebsiteBuilderPage() {
                 </div>
 
                 <div className="wb-panel__group">
-                  <label>Navigation Links <span style={{ fontSize: "0.65rem", color: "var(--color-text-muted)", fontWeight: 400 }}>(fixed)</span></label>
+                  <label>Navigation Links</label>
                   {FIXED_NAV_LINKS.map((link, i) => (
                     <div key={i} style={{ display: "flex", gap: "0.25rem", marginBottom: "0.25rem" }}>
                       <input type="text" value={link} disabled style={{ flex: 1, opacity: 0.6, cursor: "not-allowed" }} />
@@ -755,24 +755,6 @@ export function WebsiteBuilderPage() {
                 <div className="wb-panel__group">
                   <label>Footer Tagline</label>
                   <input type="text" value={theme.footerTagline} onChange={(e) => updateTheme("footerTagline", e.target.value)} placeholder="Quality custom apparel designed with passion." />
-                </div>
-
-                <div className="wb-panel__group">
-                  <label>Social Links</label>
-                  {sections.footer.socialLinks.map((link, i) => (
-                    <div key={i} style={{ display: "flex", gap: "0.25rem", marginBottom: "0.25rem" }}>
-                      <input type="text" value={link} onChange={(e) => { const u = [...sections.footer.socialLinks]; u[i] = e.target.value; updateSection("footer", { socialLinks: u }); }} style={{ flex: 1 }} placeholder="https://instagram.com/..." />
-                      <button type="button" className="btn-ghost btn-sm" onClick={() => { const u = sections.footer.socialLinks.filter((_, idx) => idx !== i); updateSection("footer", { socialLinks: u }); }}>✕</button>
-                    </div>
-                  ))}
-                  <button type="button" className="btn-outline btn-sm" onClick={() => updateSection("footer", { socialLinks: [...sections.footer.socialLinks, ""] })}>+ Add Social Link</button>
-                </div>
-
-                <div className="wb-panel__group">
-                  <label className="wb-checkbox-label" style={{ opacity: 0.7, cursor: "not-allowed" }}>
-                    <input type="checkbox" checked={true} disabled />
-                    Show &quot;Track Order&quot; link (Always On)
-                  </label>
                 </div>
               </div>
             )}

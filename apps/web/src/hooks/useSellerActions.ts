@@ -3,9 +3,7 @@ import { withAdminJsonContentType, withJsonContentType } from "./requestHeaders"
 import { PRO_LISTING_LIMIT, PRO_PLAN_CODE, type BillingCycle } from "./subscription.constants";
 import { KYC_STATUS_PENDING, KYC_STATUS_VERIFIED } from "./kyc.constants";
 import { readErrorMessage } from "../lib/apiClient";
-import type { CouponDiscountType } from "./coupon.types";
 import {
-  SELLER_COUPON_CREATION_FAILED_ERROR,
   SELLER_KYC_SUBMIT_FAILED_ERROR,
   SELLER_KYC_VERIFY_FAILED_ERROR,
   SELLER_REFERRAL_CREATION_FAILED_ERROR,
@@ -13,7 +11,6 @@ import {
   SELLER_WITHDRAWAL_FAILED_ERROR
 } from "./actionErrors.constants";
 import {
-  buildCreateCouponPayload,
   buildReviewKycPayload,
   buildSubmitKycPayload,
   buildUpgradePlanPayload,
@@ -68,20 +65,6 @@ export function useSellerActions({
     });
   };
 
-  const createCoupon = async (newCouponCode: string, newCouponType: CouponDiscountType, newCouponValue: number) => {
-    await runMutation({
-      request: () =>
-        fetch(sellerEndpointUrl(SELLER_ENDPOINTS.coupons), {
-          method: "POST",
-          headers: withJsonContentType(sessionHeaders),
-          body: JSON.stringify(buildCreateCouponPayload(newCouponCode, newCouponType, newCouponValue))
-        }),
-      errorMessage: SELLER_COUPON_CREATION_FAILED_ERROR,
-      onError,
-      onSuccess: refreshGrowth
-    });
-  };
-
   const createReferralCode = async () => {
     await runMutation({
       request: () =>
@@ -129,7 +112,6 @@ export function useSellerActions({
 
   return {
     upgradePlan,
-    createCoupon,
     createReferralCode,
     submitKyc,
     requestWithdrawal

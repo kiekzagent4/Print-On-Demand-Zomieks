@@ -6,7 +6,6 @@ export const COMMERCE_NO_ORDER_REFERENCE_ERROR = "No order reference to update."
 export const COMMERCE_FULFILLMENT_SIMULATION_FAILED_ERROR = "Fulfillment simulation failed.";
 
 export const SELLER_UPGRADE_FAILED_ERROR = "Upgrade failed.";
-export const SELLER_COUPON_CREATION_FAILED_ERROR = "Coupon creation failed.";
 export const SELLER_REFERRAL_CREATION_FAILED_ERROR = "Referral code creation failed.";
 export const SELLER_KYC_SUBMIT_FAILED_ERROR = "KYC submit failed.";
 export const SELLER_KYC_VERIFY_FAILED_ERROR = "KYC verify failed.";

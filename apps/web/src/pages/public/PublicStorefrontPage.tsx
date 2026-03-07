@@ -132,15 +132,6 @@ const BG_PATTERNS: Record<string, string> = {
   waves: "repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(0,0,0,0.02) 10px, rgba(0,0,0,0.02) 20px)",
 };
 
-function socialIcon(url: string) {
-  if (url.includes("instagram")) return "📷";
-  if (url.includes("twitter") || url.includes("x.com")) return "𝕏";
-  if (url.includes("facebook")) return "📘";
-  if (url.includes("tiktok")) return "🎵";
-  if (url.includes("youtube")) return "▶️";
-  return "🔗";
-}
-
 function getCardRadius(style: string): string {
   switch (style) {
     case "sharp": return "0px";
@@ -539,13 +530,6 @@ export function PublicStorefrontPage() {
                 }}>{l}</span>
               ))}
             </div>
-            {settings.footer.socialLinks.length > 0 && (
-              <div style={{ display: "flex", gap: "1rem" }}>
-                {settings.footer.socialLinks.map((s, i) => (
-                  <a key={i} href={s.startsWith("http") ? s : `https://${s}`} target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "none", fontSize: "1.25rem", opacity: 0.7 }}>{socialIcon(s)}</a>
-                ))}
-              </div>
-            )}
             <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>Powered by <a href="/" style={{ color: "inherit", textDecoration: "none", fontWeight: 700 }}>Zomieks</a></div>
           </div>
         ) : footerStyle === "centered" ? (
@@ -563,13 +547,6 @@ export function PublicStorefrontPage() {
                 }}>{l}</span>
               ))}
             </div>
-            {settings.footer.socialLinks.length > 0 && (
-              <div style={{ display: "flex", gap: "1rem", justifyContent: "center", marginBottom: "1.5rem" }}>
-                {settings.footer.socialLinks.map((s, i) => (
-                  <a key={i} href={s.startsWith("http") ? s : `https://${s}`} target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "none", fontSize: "1.25rem", opacity: 0.8 }}>{socialIcon(s)}</a>
-                ))}
-              </div>
-            )}
             <div style={{ borderTop: "1px solid currentColor", opacity: 0.3, marginBottom: "1rem" }} />
             <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>
               &copy; {new Date().getFullYear()} {store.storeName}. Powered by{" "}
@@ -583,15 +560,6 @@ export function PublicStorefrontPage() {
               <div style={{ flex: 1, minWidth: "250px" }}>
                 <div style={{ fontSize: "1.75rem", fontWeight: 800, color: settings.footer.layoutTextColor, marginBottom: "1rem" }}>{store.storeName}</div>
                 <p style={{ fontSize: "1rem", lineHeight: 1.6, maxWidth: "350px", opacity: 0.8 }}>{footerTagline || "Quality custom apparel designed with passion."}</p>
-                {settings.footer.socialLinks.length > 0 && (
-                  <div style={{ display: "flex", gap: "1rem", alignItems: "center", marginTop: "1.5rem" }}>
-                    {settings.footer.socialLinks.map((s, i) => (
-                      <a key={i} href={s.startsWith("http") ? s : `https://${s}`} target="_blank" rel="noopener noreferrer" style={{ color: settings.footer.layoutTextColor, textDecoration: "none", fontSize: "1.25rem", opacity: 0.8, transition: "opacity 0.2s" }} title={s} onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")} onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.8")}>
-                        {socialIcon(s)}
-                      </a>
-                    ))}
-                  </div>
-                )}
               </div>
 
               <div style={{ display: "flex", gap: "4rem", flexWrap: "wrap" }}>

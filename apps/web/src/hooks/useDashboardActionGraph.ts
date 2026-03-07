@@ -75,15 +75,10 @@ export function useDashboardActionGraph(apiBaseUrl: string, dashboard: Dashboard
 
   const adapterArgs: AdapterArgs = {
     buyerEmail: uiState.buyerEmail,
-    couponCodeInput: uiState.couponCodeInput,
     referralCodeInput: uiState.referralCodeInput,
-    newCouponCode: uiState.newCouponCode,
-    newCouponType: uiState.newCouponType,
-    newCouponValue: uiState.newCouponValue,
     withdrawAmount: uiState.withdrawAmount,
     withdrawAccount: uiState.withdrawAccount,
     checkoutProduct: commerceActions.checkoutProduct,
-    createCoupon: sellerActions.createCoupon,
     requestWithdrawal: sellerActions.requestWithdrawal
   };
   const adapters = useActionAdapters(adapterArgs);

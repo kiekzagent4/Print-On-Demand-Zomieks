@@ -38,7 +38,9 @@ ordersRouter.post("/checkout", async (context) => {
     productId: string;
     quantity?: number;
     buyerEmail: string;
-    couponCode?: string;
+    buyerName?: string;
+    buyerPhone?: string;
+    shippingAddress?: string;
     referralCode?: string;
     tshirtColor?: string;
   };
@@ -68,52 +70,8 @@ ordersRouter.post("/checkout", async (context) => {
   const sellerId = String(productResult.seller_id);
   const unitPrice = Number(productResult.base_price) + Number(productResult.markup);
   const grossSubtotal = unitPrice * quantity;
-  let discountAmount = 0;
 
-  if (payload.couponCode) {
-    const coupon = await database
-      .prepare(
-        `
-        SELECT id, discount_type, discount_value, active, max_uses, uses_count
-        FROM seller_coupons
-        WHERE seller_id = ?1 AND code = ?2
-        `
-      )
-      .bind(sellerId, payload.couponCode.toUpperCase())
-      .first<Record<string, unknown>>();
-
-    if (coupon && Number(coupon.active) === 1) {
-      const maxUses = coupon.max_uses ? Number(coupon.max_uses) : null;
-      const used = Number(coupon.uses_count || 0);
-      if (!maxUses || used < maxUses) {
-        if (String(coupon.discount_type) === "percent") {
-          discountAmount = grossSubtotal * (Number(coupon.discount_value) / 100);
-        } else {
-          discountAmount = Number(coupon.discount_value);
-        }
-
-        // Atomic increment with max_uses guard to prevent race condition
-        const updated = await database
-          .prepare(
-            `
-            UPDATE seller_coupons
-            SET uses_count = uses_count + 1,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?1 AND (max_uses IS NULL OR uses_count < max_uses)
-            `
-          )
-          .bind(String(coupon.id))
-          .run();
-
-        // If no rows updated, coupon was used up between read and write
-        if (!updated.meta?.changes) {
-          discountAmount = 0;
-        }
-      }
-    }
-  }
-
-  const subtotal = Math.max(grossSubtotal - discountAmount, 0);
+  const subtotal = grossSubtotal;
   const feePercent = Number(context.env.PLATFORM_FEE_PERCENT || "15");
   const platformFee = subtotal * (feePercent / 100);
   const sellerAmount = subtotal - platformFee;
@@ -134,12 +92,15 @@ ordersRouter.post("/checkout", async (context) => {
     database
       .prepare(
         `INSERT INTO orders (
-          id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal,
+          id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
           platform_fee, seller_amount, currency, tshirt_color, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending_payment', 'awaiting_payment')`
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
+        payload.buyerName?.trim() || null,
+        payload.buyerPhone?.trim() || null,
+        payload.shippingAddress?.trim() || null,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
         context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF"
       ),
@@ -175,7 +136,7 @@ ordersRouter.post("/checkout", async (context) => {
       provider: "ozow",
       redirectUrl: `/checkout/simulated?orderRef=${encodeURIComponent(orderRef)}`,
       amount: subtotal,
-      discountAmount,
+      discountAmount: 0,
       currency: context.env.DEFAULT_CURRENCY || "ZAR",
       productName
     }
@@ -263,7 +224,7 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
   const order = await database
     .prepare(
       `
-      SELECT seller_id, seller_amount
+      SELECT seller_id, seller_amount, platform_fee
       FROM orders
       WHERE id = ?1
       `
@@ -303,25 +264,53 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
   const referralEvents = await database
     .prepare(
       `
-      SELECT referral_code_id
-      FROM referral_events
-      WHERE order_id = ?1 AND event_type = 'checkout_started'
+      SELECT re.referral_code_id, rc.seller_id AS referrer_seller_id, rc.created_at AS referral_created_at
+      FROM referral_events re
+      INNER JOIN referral_codes rc ON rc.id = re.referral_code_id
+      WHERE re.order_id = ?1 AND re.event_type = 'checkout_started'
       `
     )
     .bind(orderId)
     .all();
 
-  // P6: Batch referral updates instead of N+1 loop
+  const referralCommissionRate = 0.05;
+  const rewardWindowMonths = 3;
+
   const referralStatements: D1PreparedStatement[] = [];
   for (const event of referralEvents.results || []) {
-    const referralCodeId = String((event as Record<string, unknown>).referral_code_id);
+    const row = event as Record<string, unknown>;
+    const referralCodeId = String(row.referral_code_id);
+    const referrerSellerId = String(row.referrer_seller_id || "");
+    const referralCreatedAt = new Date(String(row.referral_created_at || ""));
+    const rewardWindowEndsAt = new Date(referralCreatedAt);
+    rewardWindowEndsAt.setMonth(rewardWindowEndsAt.getMonth() + rewardWindowMonths);
+
+    if (!referrerSellerId || referrerSellerId === String(order.seller_id)) {
+      continue;
+    }
+
+    if (Number.isNaN(rewardWindowEndsAt.getTime()) || Date.now() > rewardWindowEndsAt.getTime()) {
+      continue;
+    }
+
+    const referralCommission = Number(order.platform_fee) * referralCommissionRate;
     referralStatements.push(
       database
         .prepare(
           `INSERT INTO referral_events (id, referral_code_id, order_id, event_type, metadata_json)
            VALUES (?1, ?2, ?3, 'conversion_paid', ?4)`
         )
-        .bind(crypto.randomUUID(), referralCodeId, orderId, JSON.stringify(payload)),
+        .bind(
+          crypto.randomUUID(),
+          referralCodeId,
+          orderId,
+          JSON.stringify({
+            providerReference: payload.providerReference,
+            referralCommission,
+            commissionRate: referralCommissionRate,
+            rewardWindowMonths,
+          })
+        ),
       database
         .prepare(
           `UPDATE referral_codes
@@ -329,6 +318,17 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
            WHERE id = ?1`
         )
         .bind(referralCodeId),
+      database
+        .prepare(`INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`)
+        .bind(referrerSellerId),
+      database
+        .prepare(
+          `UPDATE seller_balances
+           SET available_amount = available_amount + ?1,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE seller_id = ?2`
+        )
+        .bind(referralCommission, referrerSellerId),
     );
   }
   if (referralStatements.length > 0) {
@@ -414,7 +414,7 @@ ordersRouter.get("/seller/orders", async (context) => {
   const result = await database
     .prepare(
       `
-      SELECT order_ref, product_id, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
+      SELECT order_ref, product_id, buyer_name, buyer_phone, shipping_address, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
       FROM orders
       WHERE seller_id = ?1
       ORDER BY created_at DESC
@@ -440,7 +440,7 @@ ordersRouter.get("/admin/orders", async (context) => {
   const limit = Math.min(Number(context.req.query("limit") || 50), 100);
   const cursor = context.req.query("cursor");
 
-  let query = `SELECT o.id, o.order_ref, o.buyer_email,
+  let query = `SELECT o.id, o.order_ref, o.buyer_email, o.buyer_name, o.buyer_phone, o.shipping_address,
               o.product_id, p.name AS product_name, p.design_image_url,
               o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
               o.status, o.fulfillment_status, o.tshirt_color, o.created_at,

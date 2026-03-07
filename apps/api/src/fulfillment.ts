@@ -50,7 +50,7 @@ fulfillmentRouter.post("/trigger", async (context) => {
   // Fetch order details
   const order = await database
     .prepare(
-      `SELECT o.id, o.product_id, o.quantity, o.buyer_email, o.tshirt_color,
+      `SELECT o.id, o.product_id, o.quantity, o.buyer_email, o.buyer_name, o.buyer_phone, o.shipping_address, o.tshirt_color,
               p.name as product_name, p.design_json, p.preview_image_url
        FROM orders o
        JOIN products p ON p.id = o.product_id
@@ -67,6 +67,9 @@ fulfillmentRouter.post("/trigger", async (context) => {
     product_name: String(order.product_name),
     quantity: Number(order.quantity),
     buyer_email: String(order.buyer_email),
+    buyer_name: order.buyer_name ? String(order.buyer_name) : null,
+    buyer_phone: order.buyer_phone ? String(order.buyer_phone) : null,
+    shipping_address: order.shipping_address ? String(order.shipping_address) : null,
     tshirt_color: String(order.tshirt_color || "#FFFFFF"),
     design_json: order.design_json ? JSON.parse(String(order.design_json)) : null,
     preview_url: String(order.preview_image_url || ""),

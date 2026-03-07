@@ -1,6 +1,5 @@
 import type { Product, ProductInsight, PublicStorefront, StorefrontTemplate } from "../types";
 import type { FulfillmentEventType, PaymentStatus } from "./commerce.constants";
-import type { CouponDiscountType } from "./coupon.types";
 import type { BillingCycle } from "./subscription.constants";
 
 export type SessionUser = {
@@ -15,13 +14,6 @@ export type AnalyticsSummary = {
   sellerEarnings: number;
   totalProducts: number;
   avgOrdersPerProduct: number;
-};
-
-export type CouponSummary = {
-  id: string;
-  code: string;
-  uses_count: number;
-  active: number;
 };
 
 export type ReferralSummary = {
@@ -44,7 +36,6 @@ export type DashboardViewModel = {
   planCode: string;
   listingLimit: number;
   analytics: AnalyticsSummary;
-  coupons: CouponSummary[];
   referrals: ReferralSummary[];
   productInsights: Record<string, ProductInsight>;
   defaultTemplates: StorefrontTemplate[];
@@ -58,13 +49,9 @@ export type DashboardViewModel = {
   bannerTitle: string;
   bannerImage: string | null;
   buyerEmail: string;
-  couponCodeInput: string;
   referralCodeInput: string;
   withdrawAmount: number;
   withdrawAccount: string;
-  newCouponCode: string;
-  newCouponType: CouponDiscountType;
-  newCouponValue: number;
   adminProductId: string;
   adminBasePrice: number;
   templateName: string;
@@ -74,11 +61,7 @@ export type DashboardViewModel = {
   setMenuLabel: SetValue<string>;
   setBannerTitle: SetValue<string>;
   setBuyerEmail: SetValue<string>;
-  setCouponCodeInput: SetValue<string>;
   setReferralCodeInput: SetValue<string>;
-  setNewCouponCode: SetValue<string>;
-  setNewCouponType: SetValue<CouponDiscountType>;
-  setNewCouponValue: SetValue<number>;
   setAdminProductId: SetValue<string>;
   setAdminBasePrice: SetValue<number>;
   setWithdrawAmount: SetValue<number>;
@@ -101,7 +84,6 @@ export type DashboardViewModel = {
   checkoutProductForCurrentBuyer: (productId: string) => Promise<void>;
   trackOrder: () => Promise<void>;
   upgradePlan: (billingCycle: BillingCycle) => Promise<void>;
-  createCouponFromInputs: () => Promise<void>;
   createReferralCode: () => Promise<void>;
   submitKyc: () => Promise<void>;
   requestWithdrawalFromInputs: () => Promise<void>;

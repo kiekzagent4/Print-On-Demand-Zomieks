@@ -67,11 +67,11 @@ export function useCommerceActions({
     setTrackOrderResult(formatTrackOrderResult(payload));
   };
 
-  const checkoutProduct = async (productId: string, buyerEmail: string, couponCodeInput: string, referralCodeInput: string) => {
+  const checkoutProduct = async (productId: string, buyerEmail: string, referralCodeInput: string) => {
     const response = await fetch(buildCheckoutUrl(apiBaseUrl), {
       method: "POST",
       headers: withJsonContentType(sessionHeaders),
-      body: JSON.stringify(buildCheckoutPayload(productId, buyerEmail, couponCodeInput, referralCodeInput))
+      body: JSON.stringify(buildCheckoutPayload(productId, buyerEmail, referralCodeInput))
     });
 
     if (!ensureResponseOk(response, onError, COMMERCE_CHECKOUT_FAILED_ERROR)) {

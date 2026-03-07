@@ -10,7 +10,6 @@ const SELLER_NAV = [
   { to: "/dashboard/storefront", icon: "🏪", label: "Website Builder" },
   { to: "/dashboard/analytics", icon: "📈", label: "Analytics" },
   { to: "/dashboard/finances", icon: "💰", label: "Finances" },
-  { to: "/dashboard/growth", icon: "🚀", label: "Growth" },
 ];
 
 const ADMIN_NAV = [
@@ -33,7 +32,7 @@ function pageTitleFromPath(path: string): string {
     "/dashboard/storefront": "Website Builder",
     "/dashboard/analytics": "Analytics",
     "/dashboard/finances": "Finances",
-    "/dashboard/growth": "Growth & Marketing",
+    "/dashboard/growth": "Referral Program",
     "/admin": "Admin Dashboard",
     "/admin/products": "Product Pricing",
     "/admin/kyc": "KYC Review",

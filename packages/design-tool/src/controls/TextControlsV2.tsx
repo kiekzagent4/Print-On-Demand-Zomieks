@@ -4,30 +4,9 @@
  * ------------------------------------------------------------------ */
 
 import type { DesignObject, TextObject } from "../engine/types";
+import { DESIGN_FONT_OPTIONS } from "../fonts/googleFonts";
 
 const BRAND_COLOR = "#7b2cbf";
-
-const FONT_FAMILIES = [
-  "Inter, system-ui, sans-serif",
-  "Georgia, serif",
-  "Courier New, monospace",
-  "Arial Black, sans-serif",
-  "Comic Sans MS, cursive",
-  "Impact, sans-serif",
-  "Verdana, sans-serif",
-  "Trebuchet MS, sans-serif",
-];
-
-const FONT_LABELS: Record<string, string> = {
-  "Inter, system-ui, sans-serif": "Inter",
-  "Georgia, serif": "Georgia",
-  "Courier New, monospace": "Courier",
-  "Arial Black, sans-serif": "Arial Black",
-  "Comic Sans MS, cursive": "Comic Sans",
-  "Impact, sans-serif": "Impact",
-  "Verdana, sans-serif": "Verdana",
-  "Trebuchet MS, sans-serif": "Trebuchet",
-};
 
 type TextControlsProps = {
   selectedObject: DesignObject | null;
@@ -111,7 +90,7 @@ export function TextControls({
             <div>
               <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b" }}>Font</label>
               <select
-                value={textObj.fontFamily ?? FONT_FAMILIES[0]}
+                value={textObj.fontFamily ?? DESIGN_FONT_OPTIONS[0].cssValue}
                 onChange={(e) => update({ fontFamily: e.target.value })}
                 style={{
                   width: "100%",
@@ -124,9 +103,9 @@ export function TextControls({
                   cursor: "pointer",
                 }}
               >
-                {FONT_FAMILIES.map((f) => (
-                  <option key={f} value={f}>
-                    {FONT_LABELS[f] ?? f}
+                {DESIGN_FONT_OPTIONS.map((font) => (
+                  <option key={font.cssValue} value={font.cssValue} style={{ fontFamily: font.cssValue }}>
+                    {font.label}
                   </option>
                 ))}
               </select>

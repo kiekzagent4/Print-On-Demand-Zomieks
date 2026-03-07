@@ -31,6 +31,7 @@ type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
   OZOW_CALLBACK_SECRET?: string;
   JWT_SECRET?: string;
+  ENABLE_DEV_HTTP_ROUTES?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
 };
@@ -43,6 +44,13 @@ type Variables = {
 };
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+function ensureDevHttpRoutesEnabled(context: { env: Env }) {
+  if (context.env.ENABLE_DEV_HTTP_ROUTES === "true") {
+    return null;
+  }
+  return new Response("Not Found", { status: 404 });
+}
 
 // CORS — restrict to known origins (auto-allows dev containers)
 app.use("*", cors({
@@ -95,6 +103,9 @@ app.get("/health", (context) => {
 
 // DEV-ONLY: Apply missing ALTER TABLE migrations via HTTP
 app.post("/dev/migrate", async (context) => {
+  const disabled = ensureDevHttpRoutesEnabled(context);
+  if (disabled) return disabled;
+
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "No DB" }, 503);
 
@@ -103,6 +114,9 @@ app.post("/dev/migrate", async (context) => {
     "ALTER TABLE products ADD COLUMN sellable_colors TEXT DEFAULT '[\"#FFFFFF\",\"#1A1A1A\"]'",
     "ALTER TABLE products ADD COLUMN preview_color TEXT DEFAULT '#1A1A1A'",
     "ALTER TABLE orders ADD COLUMN tshirt_color TEXT DEFAULT '#FFFFFF'",
+    "ALTER TABLE orders ADD COLUMN buyer_name TEXT DEFAULT NULL",
+    "ALTER TABLE orders ADD COLUMN buyer_phone TEXT DEFAULT NULL",
+    "ALTER TABLE orders ADD COLUMN shipping_address TEXT DEFAULT NULL",
     "ALTER TABLE products ADD COLUMN design_json TEXT DEFAULT NULL",
     "ALTER TABLE sellers ADD COLUMN reset_token TEXT DEFAULT NULL",
     "ALTER TABLE sellers ADD COLUMN reset_token_expires DATETIME DEFAULT NULL",
@@ -156,6 +170,9 @@ app.post("/dev/migrate", async (context) => {
 
 // DEV-ONLY: Apply seed data via HTTP (remove in production)
 app.post("/dev/seed", async (context) => {
+  const disabled = ensureDevHttpRoutesEnabled(context);
+  if (disabled) return disabled;
+
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "No DB" }, 503);
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Product, ProductInsight, StorefrontSettings, StorefrontTemplate } from "../types";
 import { readJson, readJsonIfOk } from "../lib/apiClient";
-import type { AnalyticsSummary, CouponSummary, ReferralSummary, SessionUser } from "./dashboardViewModel.types";
+import type { AnalyticsSummary, ReferralSummary, SessionUser } from "./dashboardViewModel.types";
 import type { SessionHeaders } from "./sessionHeaders.types";
 import { FREE_LISTING_LIMIT, FREE_PLAN_CODE } from "./subscription.constants";
 import { KYC_STATUS_NOT_STARTED } from "./kyc.constants";
@@ -55,7 +55,6 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     totalProducts: 0,
     avgOrdersPerProduct: 0
   });
-  const [coupons, setCoupons] = useState<CouponSummary[]>([]);
   const [referrals, setReferrals] = useState<ReferralSummary[]>([]);
   const [productInsights, setProductInsights] = useState<Record<string, ProductInsight>>({});
   const [defaultTemplates, setDefaultTemplates] = useState<StorefrontTemplate[]>([]);
@@ -118,7 +117,7 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
 
   const refreshGrowth = async () => {
     await refreshDashboardPayload<GrowthResponse>(DASHBOARD_ENDPOINTS.sellerGrowth, (payload) =>
-      applyGrowthPayload(payload, setCoupons, setReferrals)
+      applyGrowthPayload(payload, setReferrals)
     );
   };
 
@@ -165,7 +164,7 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
         applySubscriptionPayload(payload, setPlanCode, setListingLimit)
       );
       await applyBootstrapPayload<AnalyticsSummary>(analyticsResponse, (payload) => applyAnalyticsPayload(payload, setAnalytics));
-      await applyBootstrapPayload<GrowthResponse>(growthResponse, (payload) => applyGrowthPayload(payload, setCoupons, setReferrals));
+      await applyBootstrapPayload<GrowthResponse>(growthResponse, (payload) => applyGrowthPayload(payload, setReferrals));
       await applyBootstrapPayload<SellerStorefrontResponse>(storefrontResponse, onStorefrontLoaded);
       await applyBootstrapPayload<InsightsResponse>(insightsResponse, (payload) => applyInsightsPayload(payload, setProductInsights));
 
@@ -194,7 +193,6 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     listingLimit,
     setListingLimit,
     analytics,
-    coupons,
     referrals,
     productInsights,
     defaultTemplates,

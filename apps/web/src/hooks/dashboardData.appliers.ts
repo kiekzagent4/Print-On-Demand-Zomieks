@@ -11,7 +11,7 @@ import type {
 } from "./dashboardApi.types";
 import type { Product, StorefrontTemplate } from "../types";
 import type { AnalyticsSummary } from "./dashboardViewModel.types";
-import type { CouponSummary, ReferralSummary } from "./dashboardViewModel.types";
+import type { ReferralSummary } from "./dashboardViewModel.types";
 import { mapProductInsightsById, normalizeGrowthSummaries } from "./dashboardData.mappers";
 import { ensureArray } from "./collections";
 
@@ -26,11 +26,9 @@ export function applyBalancePayload(
 
 export function applyGrowthPayload(
   payload: GrowthResponse,
-  setCoupons: Dispatch<SetStateAction<CouponSummary[]>>,
   setReferrals: Dispatch<SetStateAction<ReferralSummary[]>>
 ) {
   const growth = normalizeGrowthSummaries(payload);
-  setCoupons(growth.coupons);
   setReferrals(growth.referrals);
 }
 

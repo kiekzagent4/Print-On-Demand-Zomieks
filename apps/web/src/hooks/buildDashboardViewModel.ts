@@ -28,7 +28,6 @@ export function buildDashboardViewModel({
     planCode: dashboard.planCode,
     listingLimit: dashboard.listingLimit,
     analytics: dashboard.analytics,
-    coupons: dashboard.coupons,
     referrals: dashboard.referrals,
     productInsights: dashboard.productInsights,
     defaultTemplates: dashboard.defaultTemplates,
@@ -48,13 +47,9 @@ export function buildDashboardViewModel({
     bannerTitle: uiState.bannerTitle,
     bannerImage: uiState.bannerImage,
     buyerEmail: uiState.buyerEmail,
-    couponCodeInput: uiState.couponCodeInput,
     referralCodeInput: uiState.referralCodeInput,
     withdrawAmount: uiState.withdrawAmount,
     withdrawAccount: uiState.withdrawAccount,
-    newCouponCode: uiState.newCouponCode,
-    newCouponType: uiState.newCouponType,
-    newCouponValue: uiState.newCouponValue,
     adminProductId: uiState.adminProductId,
     adminBasePrice: uiState.adminBasePrice,
     templateName: uiState.templateName,
@@ -66,11 +61,7 @@ export function buildDashboardViewModel({
     setMenuLabel: uiState.setMenuLabel,
     setBannerTitle: uiState.setBannerTitle,
     setBuyerEmail: uiState.setBuyerEmail,
-    setCouponCodeInput: uiState.setCouponCodeInput,
     setReferralCodeInput: uiState.setReferralCodeInput,
-    setNewCouponCode: uiState.setNewCouponCode,
-    setNewCouponType: uiState.setNewCouponType,
-    setNewCouponValue: uiState.setNewCouponValue,
     setAdminProductId: uiState.setAdminProductId,
     setAdminBasePrice: uiState.setAdminBasePrice,
     setWithdrawAmount: uiState.setWithdrawAmount,
@@ -110,7 +101,6 @@ export function buildDashboardViewModel({
 
   const adapterActionFields = {
     checkoutProductForCurrentBuyer: adapters.checkoutProductForCurrentBuyer,
-    createCouponFromInputs: adapters.createCouponFromInputs,
     requestWithdrawalFromInputs: adapters.requestWithdrawalFromInputs
   };
 

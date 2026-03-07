@@ -19,12 +19,7 @@ import { CanvasEngine } from "../engine/CanvasEngine";
 import { usePointerInteraction } from "../engine/usePointerInteraction";
 import type { DesignObject, TextObject } from "../engine/types";
 import { exportToSVG } from "../engine/exportSVG";
-
-/* ---- A3: Font list shared with TextControlsV2 -------------------- */
-const DESIGN_FONTS = [
-  "Inter", "Playfair Display", "Space Grotesk", "Pacifico",
-  "Oswald", "Bebas Neue", "Raleway", "Montserrat",
-];
+import { DESIGN_FONT_OPTIONS, ensureGoogleFontsLoaded } from "../fonts/googleFonts";
 
 /* ------------------------------------------------------------------ *
  *  Public handle                                                      *
@@ -162,6 +157,8 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       engineRef.current = eng;
       setEngine(eng);
 
+      ensureGoogleFontsLoaded();
+
       eng.onSelectionChange = (_id, obj) => {
         onSelectionChange?.(!!_id, obj);
       };
@@ -170,8 +167,8 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
 
       // A3: Preload fonts before first meaningful render
       if (typeof document !== "undefined" && document.fonts) {
-        const loads = DESIGN_FONTS.map((f) =>
-          document.fonts.load(`16px "${f}"`).catch(() => {}),
+        const loads = DESIGN_FONT_OPTIONS.map((font) =>
+          document.fonts.load(`16px ${font.cssValue}`).catch(() => {}),
         );
         Promise.all(loads).then(() => {
           eng.markAllDirty();
