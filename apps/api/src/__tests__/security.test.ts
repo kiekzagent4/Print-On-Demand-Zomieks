@@ -109,8 +109,8 @@ describe("createJWT / verifyJWT", () => {
     expect(await verifyJWT("a.b.c.d", secret)).toBeNull();
   });
 
-  it("should reject expired tokens", async () => {
-    // Create token with mocked time in the past
+  it("should reject expired tokens (JWT expires after 1 hour)", async () => {
+    // Create token with mocked time 2 hours in the past — safely past 1-hour expiry
     const now = Math.floor(Date.now() / 1000);
     vi.spyOn(Date, "now").mockReturnValue((now - 7200) * 1000); // 2 hours ago
     const token = await createJWT({ sub: "user-1", role: "seller" }, secret);

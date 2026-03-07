@@ -143,7 +143,7 @@ describe("getAuthHeaders", () => {
     });
   });
 
-  it("should handle user parameter (unused but accepted)", () => {
+  it("should accept user parameter for API compatibility (param is unused, reads from localStorage)", () => {
     localStorage.setItem("zomieks_token", "jwt-123");
     const headers = getAuthHeaders(null);
     expect(headers).toEqual({

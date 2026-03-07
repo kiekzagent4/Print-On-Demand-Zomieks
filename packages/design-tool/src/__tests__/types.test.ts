@@ -11,10 +11,13 @@ describe("uid", () => {
     expect(id.length).toBeGreaterThan(0);
   });
 
-  it("should generate strings up to 8 characters", () => {
-    // Math.random().toString(36).slice(2, 10) produces max 8 chars
+  it("should generate strings of variable length (up to 8 characters)", () => {
+    // Math.random().toString(36).slice(2, 10) produces variable length
+    // due to trailing zeros in base-36 conversion
     for (let i = 0; i < 100; i++) {
-      expect(uid().length).toBeLessThanOrEqual(8);
+      const id = uid();
+      expect(id.length).toBeLessThanOrEqual(8);
+      expect(id.length).toBeGreaterThanOrEqual(1);
     }
   });
 

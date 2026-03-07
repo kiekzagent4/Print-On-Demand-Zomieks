@@ -118,9 +118,10 @@ describe("hitTestBody", () => {
     expect(hitTestBody(60, 0, obj)).toBe(false);
   });
 
-  it("should return false for zero-size objects", () => {
+  it("should return true for zero-size objects at their center", () => {
     const obj = makeTextObj({ width: 0, height: 0 });
-    expect(hitTestBody(250, 300, obj)).toBe(true); // Center point should still be "inside"
+    // A zero-size object at center (250,300) — point at center is still "inside"
+    expect(hitTestBody(250, 300, obj)).toBe(true);
   });
 });
 

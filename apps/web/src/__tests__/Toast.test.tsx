@@ -81,7 +81,7 @@ describe("ToastProvider & useToast", () => {
     expect(screen.getByText("✕")).toBeInTheDocument();
   });
 
-  it("should auto-dismiss toast after 4000ms", () => {
+  it("should auto-dismiss toast after ~4000ms", () => {
     render(
       <ToastProvider>
         <ToastTester />

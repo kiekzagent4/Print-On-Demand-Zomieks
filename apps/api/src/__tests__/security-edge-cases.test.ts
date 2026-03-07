@@ -103,10 +103,11 @@ describe("Sanitization completeness", () => {
     expect(result).toBe('onload=&quot;alert(1)&quot;');
   });
 
-  it("should handle nested HTML tags", () => {
-    // sanitizeText uses simple regex — strips <b></b> tags in order
-    // The input "<<b>nested</b>>" → "<<b>" strips to "<" + "nested" + ">" → "nested>"
-    // (The outer < and > are part of the stripped tags)
+  it("should handle nested HTML tags (greedy regex strips outermost tags)", () => {
+    // sanitizeText uses /<[^>]*>/g which strips tags greedily
+    // Input: "<<b>nested</b>>" → strips "<b>" and "</b>" leaving "<nested>"
+    // But actually: first match is "<b>", second match is "</b>", outer < and > remain
+    // The < before <b> gets consumed with <b> match, leaving "nested>" 
     const result = sanitizeText("<<b>nested</b>>");
     expect(result).toBe("nested>");
   });
