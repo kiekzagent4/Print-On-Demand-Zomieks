@@ -12,6 +12,11 @@ type Variables = {
 
 export const adminRouter = new Hono<{ Variables: Variables }>();
 
+/* Validation bounds for platform settings */
+const MAX_HOLD_PERIOD_DAYS = 90;
+const MAX_PLATFORM_FEE_PERCENT = 50;
+const MAX_WITHDRAWAL_ZAR = 10_000;
+
 adminRouter.get("/admin/products", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
@@ -165,18 +170,18 @@ adminRouter.put("/admin/settings", async (context) => {
 
   // Input validation — enforce safe numeric bounds
   if (body.hold_period_days !== undefined) {
-    if (!Number.isFinite(body.hold_period_days) || body.hold_period_days < 0 || body.hold_period_days > 90) {
-      return context.json({ error: "hold_period_days must be between 0 and 90." }, 400);
+    if (!Number.isFinite(body.hold_period_days) || body.hold_period_days < 0 || body.hold_period_days > MAX_HOLD_PERIOD_DAYS) {
+      return context.json({ error: `hold_period_days must be between 0 and ${MAX_HOLD_PERIOD_DAYS}.` }, 400);
     }
   }
   if (body.platform_fee_percent !== undefined) {
-    if (!Number.isFinite(body.platform_fee_percent) || body.platform_fee_percent < 0 || body.platform_fee_percent > 50) {
-      return context.json({ error: "platform_fee_percent must be between 0 and 50." }, 400);
+    if (!Number.isFinite(body.platform_fee_percent) || body.platform_fee_percent < 0 || body.platform_fee_percent > MAX_PLATFORM_FEE_PERCENT) {
+      return context.json({ error: `platform_fee_percent must be between 0 and ${MAX_PLATFORM_FEE_PERCENT}.` }, 400);
     }
   }
   if (body.withdrawal_min_zar !== undefined) {
-    if (!Number.isFinite(body.withdrawal_min_zar) || body.withdrawal_min_zar < 0 || body.withdrawal_min_zar > 10000) {
-      return context.json({ error: "withdrawal_min_zar must be between 0 and 10000." }, 400);
+    if (!Number.isFinite(body.withdrawal_min_zar) || body.withdrawal_min_zar < 0 || body.withdrawal_min_zar > MAX_WITHDRAWAL_ZAR) {
+      return context.json({ error: `withdrawal_min_zar must be between 0 and ${MAX_WITHDRAWAL_ZAR}.` }, 400);
     }
   }
 

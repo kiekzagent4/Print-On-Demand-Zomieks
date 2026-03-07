@@ -67,7 +67,7 @@ export function AdminSettingsPage() {
       label: "Hold Period (days)",
       description: "Number of days seller funds are held before becoming available for withdrawal.",
       type: "number" as const,
-      min: 0, max: 90,
+      min: 0, max: 90, integer: true,
       value: settings.hold_period_days,
       onChange: (v: number) => setSettings({ ...settings, hold_period_days: v }),
     },
@@ -123,7 +123,9 @@ export function AdminSettingsPage() {
                 max={field.max}
                 step={field.step}
                 value={field.value}
-                onChange={(e) => field.onChange(parseFloat(e.target.value) || 0)}
+                onChange={(e) => field.onChange(
+                  ("integer" in field && field.integer) ? (parseInt(e.target.value, 10) || 0) : (parseFloat(e.target.value) || 0)
+                )}
                 style={{ maxWidth: 200 }}
               />
             </div>

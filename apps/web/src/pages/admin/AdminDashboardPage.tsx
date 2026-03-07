@@ -108,7 +108,7 @@ export function AdminDashboardPage() {
       </div>
 
       {/* Charts Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-4)", marginBottom: "var(--space-6)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 400px), 1fr))", gap: "var(--space-4)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
         <div className="card" style={{ gridColumn: "1 / -1" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
