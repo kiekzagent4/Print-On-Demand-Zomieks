@@ -33,6 +33,8 @@ export interface BaseObject {
   visible: boolean;
   /** Lock object from user interaction. */
   locked: boolean;
+  /** Object opacity (0-1). Default 1. */
+  opacity: number;
 }
 
 /* ---- Text object ------------------------------------------------- */
@@ -106,6 +108,7 @@ export interface SerializedTextObject {
   width: number; height: number;
   scaleX: number; scaleY: number;
   rotation: number; zIndex: number;
+  opacity?: number;
   text: string;
   fontFamily: string; fontSize: number;
   fill: string;
@@ -125,6 +128,7 @@ export interface SerializedImageObject {
   width: number; height: number;
   scaleX: number; scaleY: number;
   rotation: number; zIndex: number;
+  opacity?: number;
   src: string;
   naturalWidth: number; naturalHeight: number;
 }

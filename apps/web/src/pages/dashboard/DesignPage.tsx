@@ -125,34 +125,30 @@ export function DesignPage() {
   );
 
   return (
-    <div style={{ position: "relative", display: "grid", gap: 16, width: "100%", minHeight: "calc(100vh - 140px)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 4 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 800 }}>
-            {editProduct ? "Edit Design" : "Design Your Product"}
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-            Switch between the full mockup and a close safe-zone editing view for finer detail work.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn-ghost btn-sm"
-          onClick={() => navigate("/dashboard/products")}
-        >
-          ← Back to Products
-        </button>
-      </div>
-
+    <div style={{
+      position: "relative",
+      width: "100%",
+      /* Fill the entire content area — no inner padding */
+      margin: "-var(--space-4, 16px) -var(--space-4, 16px) 0",
+      padding: 0,
+      minHeight: "calc(100vh - 64px)",
+      overflow: "hidden",
+    }}>
       {vm.errorMessage && (
-        <div style={{ background: "var(--color-danger-light)", color: "var(--color-danger)", padding: "0.75rem 1rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)" }}>
+        <div style={{
+          position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
+          background: "rgba(239,68,68,0.95)", color: "#fff",
+          padding: "8px 20px", borderRadius: 12, fontSize: "0.85rem",
+          fontWeight: 600, zIndex: 100, backdropFilter: "blur(8px)",
+          boxShadow: "0 4px 16px rgba(239,68,68,0.3)",
+        }}>
           {vm.errorMessage}
         </div>
       )}
 
       <Suspense
         fallback={
-          <div style={{ display: "flex", justifyContent: "center", padding: "3rem" }}>
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "calc(100vh - 64px)" }}>
             <div className="spinner" />
           </div>
         }
@@ -164,25 +160,27 @@ export function DesignPage() {
           onFullExport={handleFullExport}
           onMarkupChange={setDesignMarkup}
           initialState={initialState}
+          onBack={() => navigate("/dashboard/products")}
+          editMode={!!editProduct}
         />
       </Suspense>
 
       {saving && (
         <div
           style={{
-            position: "absolute",
+            position: "fixed",
             inset: 0,
             background: "rgba(255,255,255,0.7)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            borderRadius: "var(--radius-md)",
-            zIndex: 10,
+            zIndex: 200,
+            backdropFilter: "blur(4px)",
           }}
         >
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem" }}>
             <div className="spinner" />
-            <span style={{ fontWeight: 600 }}>Saving product…</span>
+            <span style={{ fontWeight: 700, fontSize: "1rem" }}>Saving product...</span>
           </div>
         </div>
       )}

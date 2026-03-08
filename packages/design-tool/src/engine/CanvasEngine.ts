@@ -104,6 +104,11 @@ export class CanvasEngine {
   private _snapThrottleMs = 8; // ~120fps cap on snap calc
   private _lastSnapResult: { dx: number; dy: number } = { dx: 0, dy: 0 };
 
+  /* ---- D4: Smart resolution scaling -------------------------------- */
+  private _interacting = false;
+  private _fullDpr: number = 0;
+  private _resUpgradeTimer: ReturnType<typeof setTimeout> | null = null;
+
   /* ---- Callbacks -------------------------------------------------- */
   public onSelectionChange: ((id: string | null, obj: DesignObject | null) => void) | null = null;
   public onModified: (() => void) | null = null;
@@ -120,9 +125,38 @@ export class CanvasEngine {
     this.scaffoldCtx = scaffoldCanvas.getContext("2d", { alpha: false })!;
     this.userCtx = userCanvas.getContext("2d", { alpha: true })!;
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this._fullDpr = this.dpr;
 
     this.resizeCanvases();
     this.startRenderLoop();
+  }
+
+  /* ---- D4: Smart resolution scaling -------------------------------- */
+
+  /** Call when user starts a drag/resize/zoom interaction. Drops to half DPR for smoother feel. */
+  beginInteraction(): void {
+    if (this._interacting) return;
+    this._interacting = true;
+    if (this._resUpgradeTimer) { clearTimeout(this._resUpgradeTimer); this._resUpgradeTimer = null; }
+    const lowDpr = Math.max(1, this._fullDpr * 0.5);
+    if (this.dpr !== lowDpr) {
+      this.dpr = lowDpr;
+      this.resizeCanvases();
+    }
+  }
+
+  /** Call when user ends interaction. Upgrades back to full DPR after 150ms debounce. */
+  endInteraction(): void {
+    if (!this._interacting) return;
+    this._interacting = false;
+    if (this._resUpgradeTimer) clearTimeout(this._resUpgradeTimer);
+    this._resUpgradeTimer = setTimeout(() => {
+      this._resUpgradeTimer = null;
+      if (this.dpr !== this._fullDpr) {
+        this.dpr = this._fullDpr;
+        this.resizeCanvases();
+      }
+    }, 150);
   }
 
   /* ---- Canvas sizing (HiDPI) ------------------------------------- */
@@ -412,6 +446,10 @@ export class CanvasEngine {
       ctx.translate(obj.x, obj.y);
       ctx.rotate(obj.rotation);
       ctx.scale(obj.scaleX, obj.scaleY);
+      // E3: Apply per-object opacity
+      if (obj.opacity !== undefined && obj.opacity < 1) {
+        ctx.globalAlpha = Math.max(0, Math.min(1, obj.opacity));
+      }
 
       // DT-3: Compute hash to detect unchanged objects (skip expensive filters/effects)
       const objHash = this.computeObjectHash(obj);
@@ -699,6 +737,7 @@ export class CanvasEngine {
   private drawSnapGuides(ctx: CanvasRenderingContext2D): void {
     if (this.snapGuides.length === 0) return;
     const sz = this.getActiveSafezone();
+    const sel = this.selectedId ? this.objects.find((o) => o.id === this.selectedId) : null;
     ctx.save();
     ctx.strokeStyle = GUIDE_COLOR;
     ctx.lineWidth = 1;
@@ -717,6 +756,55 @@ export class CanvasEngine {
     }
 
     ctx.setLineDash([]);
+
+    // E5: Distance labels — show pixel distance from object edges to safezone
+    if (sel) {
+      const aabb = getAABB(sel);
+      ctx.font = "bold 9px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const distLeft = Math.round(aabb.x - sz.x);
+      const distRight = Math.round((sz.x + sz.width) - (aabb.x + aabb.width));
+      const distTop = Math.round(aabb.y - sz.y);
+      const distBottom = Math.round((sz.y + sz.height) - (aabb.y + aabb.height));
+
+      const drawDistLabel = (x: number, y: number, text: string) => {
+        const tw = ctx.measureText(text).width + 6;
+        ctx.fillStyle = "rgba(79, 70, 229, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(x - tw / 2, y - 7, tw, 14, 3);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.fillText(text, x, y);
+      };
+
+      // Show distances for snap guides that are active
+      for (const guide of this.snapGuides) {
+        if (guide.axis === "x") {
+          // Vertical guide — show horizontal distances
+          if (distLeft >= 0 && distLeft < 200) {
+            const labelY = aabb.y + aabb.height / 2;
+            drawDistLabel(sz.x + distLeft / 2, labelY, `${distLeft}px`);
+          }
+          if (distRight >= 0 && distRight < 200) {
+            const labelY = aabb.y + aabb.height / 2;
+            drawDistLabel(aabb.x + aabb.width + distRight / 2, labelY, `${distRight}px`);
+          }
+        } else {
+          // Horizontal guide — show vertical distances
+          if (distTop >= 0 && distTop < 200) {
+            const labelX = aabb.x + aabb.width / 2;
+            drawDistLabel(labelX, sz.y + distTop / 2, `${distTop}px`);
+          }
+          if (distBottom >= 0 && distBottom < 200) {
+            const labelX = aabb.x + aabb.width / 2;
+            drawDistLabel(labelX, aabb.y + aabb.height + distBottom / 2, `${distBottom}px`);
+          }
+        }
+      }
+    }
+
     ctx.restore();
   }
 
@@ -812,6 +900,7 @@ export class CanvasEngine {
       zIndex: this.nextZIndex++,
       visible: true,
       locked: false,
+      opacity: 1,
       text,
       fontFamily: "Inter, system-ui, sans-serif",
       fontSize,
@@ -900,6 +989,7 @@ export class CanvasEngine {
       zIndex: this.nextZIndex++,
       visible: true,
       locked: false,
+      opacity: 1,
       src,
       bitmap,
       imageElement: img,
@@ -1354,6 +1444,7 @@ export class CanvasEngine {
           width: t.width, height: t.height,
           scaleX: t.scaleX, scaleY: t.scaleY,
           rotation: t.rotation, zIndex: t.zIndex,
+          opacity: t.opacity ?? 1,
           text: t.text,
           fontFamily: t.fontFamily, fontSize: t.fontSize,
           fill: t.fill,
@@ -1373,6 +1464,7 @@ export class CanvasEngine {
           width: img.width, height: img.height,
           scaleX: img.scaleX, scaleY: img.scaleY,
           rotation: img.rotation, zIndex: img.zIndex,
+          opacity: img.opacity ?? 1,
           src: img.src,
           naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight,
         } satisfies SerializedImageObject;
@@ -1400,7 +1492,7 @@ export class CanvasEngine {
 
         if (s.type === "text") {
           const t = s as SerializedTextObject;
-          const obj: TextObject = { ...t, visible: true, locked: false, arcRadius: t.arcRadius ?? 0 };
+          const obj: TextObject = { ...t, visible: true, locked: false, opacity: t.opacity ?? 1, arcRadius: t.arcRadius ?? 0 };
           this.measureText(obj);
           textObjects.push(obj);
         } else if (s.type === "image") {
@@ -1428,7 +1520,7 @@ export class CanvasEngine {
       for (const result of imageLoadResults) {
         if (result.status === "fulfilled") {
           const { s, bitmap, imageElement } = result.value;
-          imageObjects.push({ ...s, visible: true, locked: false, bitmap, imageElement });
+          imageObjects.push({ ...s, visible: true, locked: false, opacity: s.opacity ?? 1, bitmap, imageElement });
         } else {
           console.warn("Failed to reload image during parallel load");
         }

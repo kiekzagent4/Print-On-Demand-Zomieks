@@ -36,6 +36,10 @@ export type DesignToolProps = {
   onMarkupChange?: (markup: number) => void;
   /** Load a previously-saved design state. */
   initialState?: DesignState;
+  /** Called when user clicks back. */
+  onBack?: () => void;
+  /** Whether editing an existing product. */
+  editMode?: boolean;
 };
 
 /* ------------------------------------------------------------------ *
@@ -49,6 +53,9 @@ const HISTORY_DEBOUNCE_MS = 300;
  *  Component                                                          *
  * ------------------------------------------------------------------ */
 
+/* Sidebar tab types */
+type SidebarTab = "colors" | "text" | "images" | "layers" | "pricing" | "settings" | null;
+
 export function DesignTool({
   basePrice,
   shippingFlat = 100,
@@ -57,6 +64,8 @@ export function DesignTool({
   onFullExport,
   onMarkupChange,
   initialState,
+  onBack,
+  editMode,
 }: DesignToolProps) {
   /* ---- Refs ------------------------------------------------------- */
 
@@ -81,6 +90,12 @@ export function DesignTool({
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
+
+  /* ---- Sidebar tab state ------------------------------------------ */
+  const [activeTab, setActiveTab] = useState<SidebarTab>(null);
+  const toggleTab = useCallback((tab: SidebarTab) => {
+    setActiveTab((prev) => prev === tab ? null : tab);
+  }, []);
 
   /* ---- Sellable / preview color state ----------------------------- */
   const BUYER_COLORS = [
@@ -567,636 +582,660 @@ export function DesignTool({
           onDelete();
         }
       }
+      // E1: Arrow key nudging — 1px default, 10px with Shift
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && hasSelection && selectedObject) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (!engine) return;
+        const step = e.shiftKey ? 10 : 1;
+        let dx = 0, dy = 0;
+        if (e.key === "ArrowLeft") dx = -step;
+        if (e.key === "ArrowRight") dx = step;
+        if (e.key === "ArrowUp") dy = -step;
+        if (e.key === "ArrowDown") dy = step;
+        engine.updateObject(selectedObject.id, {
+          x: selectedObject.x + dx,
+          y: selectedObject.y + dy,
+        });
+        handleCanvasModified();
+      }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onUndo, onRedo, onDelete, onDuplicate, hasSelection]);
+  }, [onUndo, onRedo, onDelete, onDuplicate, hasSelection, selectedObject, handleCanvasModified]);
+
+  /* ---- Sidebar tab definitions ------------------------------------ */
+
+  const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
+    { id: "colors", icon: "🎨", label: "Colors" },
+    { id: "text", icon: "T", label: "Text" },
+    { id: "images", icon: "🖼", label: "Images" },
+    { id: "layers", icon: "☰", label: "Layers" },
+    { id: "pricing", icon: "💰", label: "Pricing" },
+    { id: "settings", icon: "⚙", label: "Settings" },
+  ];
 
   /* ---- Render ----------------------------------------------------- */
 
+  const panelBg = "rgba(255,255,255,0.88)";
+  const panelBorder = "1px solid rgba(0,0,0,0.06)";
+  const panelShadow = "0 8px 32px rgba(0,0,0,0.08)";
+  const panelBlur = "blur(20px) saturate(1.6)";
+  const panelRadius = 16;
+
   return (
-    <div style={{ display: "grid", gap: 16, width: "100%" }}>
+    <div style={{
+      position: "relative",
+      width: "100%",
+      height: "calc(100vh - 64px)",
+      display: "flex",
+      overflow: "hidden",
+      background: "linear-gradient(165deg, #f1f0fb 0%, #e8eaf6 30%, #f0f4f8 70%, #e3e8f0 100%)",
+    }}>
       {/* Auto-save restore banner */}
       {showRestore && (
         <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "12px 18px", background: "rgba(254,243,199,0.7)", borderRadius: 16,
+          position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 60,
+          display: "flex", alignItems: "center", gap: 12,
+          padding: "10px 18px", background: "rgba(254,243,199,0.95)", borderRadius: 14,
           border: "1px solid rgba(245,158,11,0.3)", fontSize: "0.82rem",
-          backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
-          boxShadow: "0 2px 12px rgba(245,158,11,0.1)",
+          backdropFilter: "blur(12px)", boxShadow: "0 4px 16px rgba(245,158,11,0.15)",
         }}>
-          <span>📝 Unsaved design found. Restore it?</span>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={restoreAutosave}
-              style={{ background: "linear-gradient(135deg, #f59e0b, #fbbf24)", color: "#fff", border: "none", borderRadius: 12, padding: "7px 16px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", boxShadow: "0 2px 8px rgba(245,158,11,0.2)" }}>
-              Restore
+          <span>Unsaved design found. Restore it?</span>
+          <button type="button" onClick={restoreAutosave}
+            style={{ background: "linear-gradient(135deg, #f59e0b, #fbbf24)", color: "#fff", border: "none", borderRadius: 10, padding: "6px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.78rem" }}>
+            Restore
+          </button>
+          <button type="button" onClick={dismissAutosave}
+            style={{ background: "rgba(255,255,255,0.6)", color: "#92400e", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 10, padding: "6px 14px", cursor: "pointer", fontSize: "0.78rem" }}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* ========== LEFT ICON STRIP (56px) ========== */}
+      <div style={{
+        width: 56, flexShrink: 0,
+        display: "flex", flexDirection: "column", alignItems: "center",
+        padding: "12px 0", gap: 4,
+        background: "rgba(255,255,255,0.72)",
+        backdropFilter: panelBlur,
+        borderRight: "1px solid rgba(0,0,0,0.04)",
+        zIndex: 30,
+      }}>
+        {/* Back button */}
+        {onBack && (
+          <button type="button" onClick={onBack} title="Back to Products"
+            style={{
+              width: 40, height: 40, borderRadius: 12, border: "none",
+              background: "transparent", cursor: "pointer", fontSize: "1rem",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              color: "#64748b", marginBottom: 8, transition: "all 0.15s",
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(0,0,0,0.05)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+          >
+            ←
+          </button>
+        )}
+
+        {/* Tool tabs */}
+        {SIDEBAR_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => toggleTab(tab.id)}
+            title={tab.label}
+            style={{
+              width: 42, height: 42, borderRadius: 12, border: "none",
+              background: activeTab === tab.id ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+              color: activeTab === tab.id ? "#fff" : "#64748b",
+              cursor: "pointer",
+              fontSize: tab.id === "text" ? "1.1rem" : "1rem",
+              fontWeight: tab.id === "text" ? 800 : 400,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              transition: "all 0.2s ease",
+              boxShadow: activeTab === tab.id ? "0 4px 12px rgba(124,58,237,0.3)" : "none",
+            }}
+            onMouseEnter={(e) => { if (activeTab !== tab.id) e.currentTarget.style.background = "rgba(0,0,0,0.05)"; }}
+            onMouseLeave={(e) => { if (activeTab !== tab.id) e.currentTarget.style.background = "transparent"; }}
+          >
+            {tab.icon}
+          </button>
+        ))}
+
+        {/* Spacer */}
+        <div style={{ flex: 1 }} />
+
+        {/* Export buttons at bottom */}
+        <button type="button" onClick={handleExport} disabled={exporting} title="Finish Design"
+          style={{
+            width: 42, height: 42, borderRadius: 12, border: "none",
+            background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
+            color: "#fff", cursor: exporting ? "wait" : "pointer",
+            fontSize: "0.85rem", fontWeight: 700,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            boxShadow: "0 4px 12px rgba(22,163,74,0.25)",
+          }}
+        >
+          ✓
+        </button>
+      </div>
+
+      {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
+      {activeTab && (
+        <div style={{
+          position: "absolute", left: 56, top: 0, bottom: 0, width: 280,
+          background: panelBg, backdropFilter: panelBlur,
+          borderRight: panelBorder, boxShadow: panelShadow,
+          zIndex: 25, overflowY: "auto", padding: "16px 14px",
+          display: "flex", flexDirection: "column", gap: 12,
+        }}>
+          {/* Panel header */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+            <span style={{ fontWeight: 700, fontSize: "0.9rem", color: "#1e293b" }}>
+              {SIDEBAR_TABS.find((t) => t.id === activeTab)?.label}
+            </span>
+            <button type="button" onClick={() => setActiveTab(null)}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1.1rem", padding: 4 }}>
+              ×
             </button>
-            <button type="button" onClick={dismissAutosave}
-              style={{ background: "rgba(255,255,255,0.6)", color: "#92400e", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 12, padding: "7px 16px", cursor: "pointer", fontSize: "0.8rem", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}>
-              Dismiss
+          </div>
+
+          {/* COLORS PANEL */}
+          {activeTab === "colors" && (
+            <>
+              <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
+              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "4px 0" }} />
+              <div style={{ display: "grid", gap: 6 }}>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Colors to Sell
+                </label>
+                {BUYER_COLORS.map((c) => (
+                  <label key={c.hex} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer", padding: "4px 6px", borderRadius: 6 }}>
+                    <input type="checkbox" checked={sellableColors.includes(c.hex)}
+                      onChange={(e) => {
+                        if (e.target.checked) setSellableColors((prev) => [...prev, c.hex]);
+                        else if (sellableColors.length > 1) {
+                          const next = sellableColors.filter((h) => h !== c.hex);
+                          setSellableColors(next);
+                          if (previewColor === c.hex) setPreviewColor(next[0]);
+                        }
+                      }}
+                      style={{ accentColor: BRAND_COLOR }}
+                    />
+                    <span style={{ width: 20, height: 20, borderRadius: 5, background: c.hex, border: "1.5px solid #cbd5e1", display: "inline-block" }} />
+                    {c.name}
+                  </label>
+                ))}
+              </div>
+              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "4px 0" }} />
+              <div style={{ display: "grid", gap: 6 }}>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Website Preview Color
+                </label>
+                {BUYER_COLORS.filter((c) => sellableColors.includes(c.hex)).map((c) => (
+                  <label key={c.hex} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer", padding: "4px 6px", borderRadius: 6 }}>
+                    <input type="radio" name="previewColor" checked={previewColor === c.hex}
+                      onChange={() => setPreviewColor(c.hex)} style={{ accentColor: BRAND_COLOR }} />
+                    <span style={{ width: 20, height: 20, borderRadius: 5, background: c.hex, border: "1.5px solid #cbd5e1", display: "inline-block" }} />
+                    {c.name}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* TEXT PANEL */}
+          {activeTab === "text" && (
+            <>
+              <TextControls
+                selectedObject={selectedObject}
+                onAddText={onAddText}
+                onModified={handleCanvasModified}
+                onUpdateText={onUpdateText}
+              />
+              {selectedObject?.type === "text" && (
+                <>
+                  <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "4px 0" }} />
+                  <div style={{ display: "grid", gap: 8 }}>
+                    <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.06em", display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontSize: "0.9rem" }}>⌒</span> Text Curve
+                    </label>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <input type="range" min={-500} max={500} step={10}
+                        value={(selectedObject as TextObject).arcRadius ?? 0}
+                        onChange={(e) => { onUpdateText(selectedObject.id, { arcRadius: Number(e.target.value) }); handleCanvasModified(); }}
+                        style={{ flex: 1, cursor: "pointer", accentColor: BRAND_COLOR }}
+                      />
+                      <span style={{ fontSize: "0.72rem", color: "#475569", minWidth: 36, textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                        {(selectedObject as TextObject).arcRadius ?? 0}
+                      </span>
+                      {(selectedObject as TextObject).arcRadius !== 0 && (
+                        <button type="button" onClick={() => { onUpdateText(selectedObject.id, { arcRadius: 0 }); handleCanvasModified(); }}
+                          style={{ background: "rgba(0,0,0,0.04)", border: "none", borderRadius: 8, padding: "3px 10px", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {/* IMAGES PANEL */}
+          {activeTab === "images" && (
+            <ImageUpload onAddImage={onAddImage} />
+          )}
+
+          {/* LAYERS PANEL */}
+          {activeTab === "layers" && (
+            <LayersPanel
+              objects={layerObjects}
+              selectedId={selectedObject?.id ?? null}
+              onSelect={onLayerSelect}
+              onReorder={onLayerReorder}
+              onToggleVisibility={onLayerToggleVisibility}
+              onDelete={onLayerDelete}
+            />
+          )}
+
+          {/* PRICING PANEL */}
+          {activeTab === "pricing" && (
+            <div style={{ display: "grid", gap: 10 }}>
+              <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.05em", display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: "1rem" }}>💰</span> Markup (R)
+              </label>
+              <input type="number" min={0} value={markup}
+                onChange={(e) => handleMarkupChange(Number(e.target.value))}
+                style={{ border: "1px solid rgba(0,0,0,0.08)", borderRadius: 12, padding: "10px 12px", fontSize: "0.85rem", width: "100%", boxSizing: "border-box", background: "#fff" }}
+              />
+              <div style={{ fontSize: "0.8rem", color: "#64748b", display: "grid", gap: 5, padding: "10px 12px", background: "rgba(0,0,0,0.02)", borderRadius: 12 }}>
+                <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
+                <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
+                <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>+ R{pricing.shipping.toFixed(2)} shipping (buyer pays)</span>
+                <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>Platform fee: R{pricing.fee.toFixed(2)} ({platformFeePercent}% of markup)</span>
+                <span style={{ color: "#16a34a", fontWeight: 700, fontSize: "0.85rem", background: "rgba(22,163,74,0.06)", padding: "5px 10px", borderRadius: 10, marginTop: 2 }}>
+                  Your profit: R{pricing.profit.toFixed(2)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* SETTINGS PANEL */}
+          {activeTab === "settings" && (
+            <div style={{ display: "grid", gap: 12 }}>
+              <section style={{ display: "grid", gap: 8, padding: 14, borderRadius: 14, background: editorMode === "focus"
+                ? "linear-gradient(145deg, rgba(123,44,191,0.12), rgba(255,255,255,0.5))"
+                : "rgba(0,0,0,0.02)", border: "1px solid rgba(0,0,0,0.04)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    {editorMode === "focus" ? "🎯 Focus Mode" : "🔍 Full Mockup"}
+                  </span>
+                  <span style={{ padding: "3px 10px", borderRadius: 999, background: "rgba(0,0,0,0.04)", fontSize: "0.7rem", fontWeight: 700, color: "#64748b" }}>
+                    {currentViewLabel} · {viewportCopy.badge}
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: "0.78rem", color: "#64748b", lineHeight: 1.5 }}>{viewportCopy.helper}</p>
+                <button type="button" onClick={toggleEditorMode}
+                  style={{
+                    padding: "10px 14px", borderRadius: 12, border: "none",
+                    background: editorMode === "focus" ? "linear-gradient(135deg, #6d28d9, #9333ea)" : "linear-gradient(135deg, #f8fafc, #eef2ff)",
+                    color: editorMode === "focus" ? "#fff" : "#4c1d95",
+                    fontWeight: 700, fontSize: "0.82rem", cursor: "pointer",
+                    boxShadow: editorMode === "focus" ? "0 4px 12px rgba(123,44,191,0.2)" : "0 2px 8px rgba(0,0,0,0.04)",
+                  }}>
+                  {editorMode === "focus" ? "Show Full Mockup" : "Focus Safe Zone"}
+                </button>
+              </section>
+
+              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
+
+              {/* Export options */}
+              <button type="button" onClick={() => {
+                if (!canvasHandle.current) return;
+                const svg = canvasHandle.current.exportSVG();
+                const blob = new Blob([svg], { type: "image/svg+xml" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a"); a.href = url; a.download = "design.svg"; a.click();
+                URL.revokeObjectURL(url);
+              }}
+                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#4f46e5", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                ⬇ Export SVG
+              </button>
+
+              <button type="button" onClick={async () => {
+                if (!canvasHandle.current) return;
+                try {
+                  const blob = await canvasHandle.current.exportRealisticMockup();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a"); a.href = url; a.download = "mockup-hd.png"; a.click();
+                  URL.revokeObjectURL(url);
+                } catch (err) { console.error("Mockup export failed:", err); }
+              }}
+                style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff", border: "none", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxShadow: "0 4px 12px rgba(124,58,237,0.18)" }}>
+                🎨 Download HD Mockup
+              </button>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", background: "rgba(22,163,74,0.05)", borderRadius: 10, fontSize: "0.7rem", color: "#166534" }}>
+                <span>✨</span> <strong>HD Quality:</strong> 2000×2400px · 300 DPI
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {/* ========== CENTER — Canvas area (fills remaining space) ========== */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", position: "relative", minWidth: 0 }}>
+
+        {/* TOP FLOATING TOOLBAR */}
+        <div style={{
+          position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
+          zIndex: 20, display: "flex", alignItems: "center", gap: 8,
+          padding: "6px 10px",
+          background: panelBg, backdropFilter: panelBlur,
+          borderRadius: panelRadius, border: panelBorder, boxShadow: panelShadow,
+        }}>
+          {/* Front/Back toggle */}
+          <div style={{ display: "flex", gap: 0, background: "rgba(0,0,0,0.03)", padding: 3, borderRadius: 10 }}>
+            {(["front", "back"] as const).map((side) => (
+              <button key={side} type="button" onClick={() => switchView(side)}
+                style={{
+                  padding: "6px 14px", borderRadius: 8, border: "none",
+                  background: currentView === side ? "#fff" : "transparent",
+                  fontWeight: currentView === side ? 700 : 500,
+                  color: currentView === side ? "#1e293b" : "#94a3b8",
+                  cursor: "pointer", fontSize: "0.78rem", transition: "all 0.2s",
+                  boxShadow: currentView === side ? "0 1px 4px rgba(0,0,0,0.06)" : "none",
+                  textTransform: "capitalize",
+                }}>
+                {side}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ width: 1, height: 20, background: "rgba(0,0,0,0.06)" }} />
+
+          {/* Toolbar buttons */}
+          <ToolBar
+            hasSelection={hasSelection}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onDelete={onDelete}
+            onUndo={onUndo}
+            onRedo={onRedo}
+            onBringForward={onBringForward}
+            onSendBackward={onSendBackward}
+            onAlign={onAlign}
+            onDuplicate={onDuplicate}
+            showGrid={showGrid}
+            onToggleGrid={onToggleGrid}
+            zoom={zoom}
+            onResetZoom={onResetZoom}
+          />
+        </div>
+
+        {/* CANVAS — fills available space */}
+        <div style={{
+          flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+          padding: "48px 24px 24px",
+          overflow: "hidden",
+        }}
+          onClick={(e) => {
+            // Click on canvas background → close sidebar panel
+            if (e.target === e.currentTarget) setActiveTab(null);
+          }}
+        >
+          <DesignCanvas
+            ref={canvasHandle}
+            tshirtColor={tshirtColor}
+            sideView={currentView}
+            presentationMode={editorMode}
+            maxDisplayWidth={(() => {
+              // B3: Dynamic scaling — fill ~75% of viewport height
+              const vh = window.innerHeight - 64; // subtract header
+              const targetHeight = vh * 0.75;
+              // Canvas aspect ratio is 5:6, so width = height * 5/6
+              const widthFromHeight = targetHeight * (5 / 6);
+              // Also constrain to available horizontal space (minus sidebars)
+              const sidebarWidth = 56 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0);
+              const availableWidth = window.innerWidth - sidebarWidth - 48;
+              return Math.min(widthFromHeight, availableWidth, 1200);
+            })()}
+            onSelectionChange={handleSelectionChange}
+            onModified={handleCanvasModified}
+            onZoomChange={setZoomState}
+          />
+        </div>
+
+        {/* BOTTOM BAR — pricing summary + finish */}
+        <div style={{
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "10px 20px",
+          background: panelBg, backdropFilter: panelBlur,
+          borderTop: panelBorder,
+          gap: 16, flexWrap: "wrap",
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: "0.8rem", color: "#64748b" }}>
+            <span>Sale: <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(2)}</strong></span>
+            <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
+            <span style={{ color: "#94a3b8" }}>+ R{pricing.shipping.toFixed(2)} shipping</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: "0.72rem", color: "#94a3b8", fontStyle: "italic" }}>
+              {currentViewLabel} · {viewportCopy.badge}
+            </span>
+            <button type="button" onClick={handleExport} disabled={exporting}
+              style={{
+                background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
+                color: "#fff", border: "none", borderRadius: 12,
+                padding: "9px 24px", cursor: exporting ? "wait" : "pointer",
+                fontWeight: 700, fontSize: "0.85rem",
+                boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
+              }}>
+              {exporting ? "Exporting..." : editMode ? "Save Design" : "Finish Design"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
+      {hasSelection && selectedObject && (
+        <div style={{
+          width: 260, flexShrink: 0,
+          background: panelBg, backdropFilter: panelBlur,
+          borderLeft: panelBorder, boxShadow: panelShadow,
+          overflowY: "auto", padding: "16px 14px",
+          display: "flex", flexDirection: "column", gap: 12,
+        }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1e293b" }}>
+              {selectedObject.type === "text" ? "Text Properties" : "Image Properties"}
+            </span>
+            <button type="button" onClick={() => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+            }}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem" }}>
+              ×
+            </button>
+          </div>
+
+          {/* E1: Precision numeric inputs for position/size */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            {[
+              { label: "X", value: Math.round(selectedObject.x), onChange: (v: number) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.updateObject(selectedObject.id, { x: v }); handleCanvasModified(); }
+              }},
+              { label: "Y", value: Math.round(selectedObject.y), onChange: (v: number) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.updateObject(selectedObject.id, { y: v }); handleCanvasModified(); }
+              }},
+              { label: "W", value: Math.round(selectedObject.width * selectedObject.scaleX), onChange: (v: number) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine && selectedObject.width > 0) {
+                  engine.updateObject(selectedObject.id, { scaleX: v / selectedObject.width });
+                  handleCanvasModified();
+                }
+              }},
+              { label: "H", value: Math.round(selectedObject.height * selectedObject.scaleY), onChange: (v: number) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine && selectedObject.height > 0) {
+                  engine.updateObject(selectedObject.id, { scaleY: v / selectedObject.height });
+                  handleCanvasModified();
+                }
+              }},
+            ].map((field) => (
+              <div key={field.label}>
+                <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>{field.label}</label>
+                <input type="number" value={field.value}
+                  onChange={(e) => { const v = Number(e.target.value); if (isFinite(v)) field.onChange(v); }}
+                  style={{
+                    width: "100%", padding: "5px 8px", fontSize: "0.78rem", fontWeight: 600,
+                    fontVariantNumeric: "tabular-nums", border: "1px solid rgba(0,0,0,0.08)",
+                    borderRadius: 6, background: "#fff", color: "#1e293b", outline: "none",
+                    boxSizing: "border-box",
+                  }}
+                  onFocus={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; }}
+                  onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Rotation</label>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <input type="number" value={Math.round((selectedObject.rotation * 180) / Math.PI)}
+                onChange={(e) => {
+                  const deg = Number(e.target.value);
+                  if (isFinite(deg)) {
+                    const engine = canvasHandle.current?.getEngine();
+                    if (engine) { engine.updateObject(selectedObject.id, { rotation: (deg * Math.PI) / 180 }); handleCanvasModified(); }
+                  }
+                }}
+                style={{
+                  width: "100%", padding: "5px 8px", fontSize: "0.78rem", fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums", border: "1px solid rgba(0,0,0,0.08)",
+                  borderRadius: 6, background: "#fff", color: "#1e293b", outline: "none",
+                  boxSizing: "border-box",
+                }}
+                onFocus={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
+              />
+              <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>°</span>
+            </div>
+          </div>
+
+          {/* E3: Opacity slider */}
+          <div>
+            <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              Opacity — {Math.round((selectedObject.opacity ?? 1) * 100)}%
+            </label>
+            <input type="range" min={0} max={100} step={1}
+              value={Math.round((selectedObject.opacity ?? 1) * 100)}
+              onChange={(e) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.updateObject(selectedObject.id, { opacity: Number(e.target.value) / 100 }); handleCanvasModified(); }
+              }}
+              style={{ width: "100%", accentColor: BRAND_COLOR }}
+            />
+          </div>
+
+          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+          {/* Text-specific properties */}
+          {selectedObject.type === "text" && (
+            <TextControls
+              selectedObject={selectedObject}
+              onAddText={onAddText}
+              onModified={handleCanvasModified}
+              onUpdateText={onUpdateText}
+            />
+          )}
+
+          {/* Text curve (if text selected) */}
+          {selectedObject.type === "text" && (
+            <div style={{ display: "grid", gap: 6 }}>
+              <label style={{ fontSize: "0.68rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
+                ⌒ Text Curve
+              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input type="range" min={-500} max={500} step={10}
+                  value={(selectedObject as TextObject).arcRadius ?? 0}
+                  onChange={(e) => { onUpdateText(selectedObject.id, { arcRadius: Number(e.target.value) }); handleCanvasModified(); }}
+                  style={{ flex: 1, accentColor: BRAND_COLOR }}
+                />
+                <span style={{ fontSize: "0.7rem", color: "#64748b", minWidth: 30, textAlign: "right", fontWeight: 600 }}>
+                  {(selectedObject as TextObject).arcRadius ?? 0}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+          {/* E1: Alignment buttons */}
+          <div>
+            <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4, display: "block" }}>Align</label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 3 }}>
+              {([
+                { align: "left" as const, icon: "⇤", tip: "Align Left" },
+                { align: "centerH" as const, icon: "⇔", tip: "Center H" },
+                { align: "right" as const, icon: "⇥", tip: "Align Right" },
+                { align: "top" as const, icon: "⇡", tip: "Align Top" },
+                { align: "centerV" as const, icon: "⇕", tip: "Center V" },
+                { align: "bottom" as const, icon: "⇣", tip: "Align Bottom" },
+              ]).map((a) => (
+                <button key={a.align} type="button" title={a.tip}
+                  onClick={() => onAlign(a.align)}
+                  style={{
+                    padding: "5px 0", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)",
+                    background: "#fff", cursor: "pointer", fontSize: "0.8rem", color: "#64748b",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123,44,191,0.06)"; e.currentTarget.style.color = BRAND_COLOR; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#64748b"; }}
+                >
+                  {a.icon}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+          {/* Quick actions */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <button type="button" onClick={onDuplicate} title="Duplicate"
+              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600, color: "#475569" }}>
+              Duplicate
+            </button>
+            <button type="button" onClick={onDelete} title="Delete"
+              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.15)", background: "rgba(239,68,68,0.04)", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600, color: "#ef4444" }}>
+              Delete
+            </button>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <button type="button" onClick={onBringForward} title="Bring Forward"
+              style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
+              ↑ Forward
+            </button>
+            <button type="button" onClick={onSendBackward} title="Send Backward"
+              style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
+              ↓ Backward
             </button>
           </div>
         </div>
       )}
 
-    <div
-      style={{
-        display: "grid",
-        gap: 16,
-        width: "100%",
-        gridTemplateColumns: "clamp(300px, 24vw, 340px) minmax(0, 1fr)",
-        alignItems: "start",
-      }}
-    >
-      {/* LEFT PANEL — controls */}
-      <div
-        style={{
-          display: "grid",
-          gap: 14,
-          padding: 18,
-          background: "rgba(255, 255, 255, 0.65)",
-          backdropFilter: "blur(28px) saturate(1.5)",
-          WebkitBackdropFilter: "blur(28px) saturate(1.5)",
-          borderRadius: 22,
-          border: "1px solid rgba(255, 255, 255, 0.5)",
-          maxHeight: "calc(100vh - 180px)",
-          overflowY: "auto",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.06), inset 0 1px 0 rgba(255,255,255,0.7)",
-          position: "sticky",
-          top: 12,
-          transition: "box-shadow 0.3s ease",
-        }}
-      >
-        <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
-
-        <section
-          aria-label="Viewport controls"
-          style={{
-            display: "grid",
-            gap: 10,
-            padding: 16,
-            borderRadius: 20,
-            background: editorMode === "focus"
-              ? "linear-gradient(145deg, rgba(123,44,191,0.18), rgba(168,85,247,0.1), rgba(255,255,255,0.58))"
-              : "linear-gradient(145deg, rgba(255,255,255,0.88), rgba(236,242,255,0.74))",
-            border: editorMode === "focus"
-              ? "1px solid rgba(123,44,191,0.28)"
-              : "1px solid rgba(148,163,184,0.18)",
-            boxShadow: editorMode === "focus"
-              ? "0 18px 38px rgba(123,44,191,0.14)"
-              : "0 14px 28px rgba(15,23,42,0.06)",
-          }}
-        >
-          <div style={{ display: "grid", gap: 6 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <span style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                fontSize: "0.78rem",
-                fontWeight: 800,
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
-                color: editorMode === "focus" ? "#6b21a8" : "#475569",
-              }}>
-                <span style={{ fontSize: "1rem" }}>{editorMode === "focus" ? "🎯" : "🔍"}</span>
-                Precision View
-              </span>
-              <span style={{
-                padding: "5px 10px",
-                borderRadius: 999,
-                background: editorMode === "focus" ? "rgba(255,255,255,0.72)" : "rgba(123,44,191,0.08)",
-                color: editorMode === "focus" ? "#7b2cbf" : "#5b21b6",
-                fontSize: "0.72rem",
-                fontWeight: 800,
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5)",
-              }}>
-                {currentViewLabel} · {viewportCopy.badge}
-              </span>
-            </div>
-            <p style={{
-              margin: 0,
-              fontSize: "0.8rem",
-              lineHeight: 1.55,
-              color: "#475569",
-            }}>
-              {viewportCopy.helper}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={toggleEditorMode}
-            style={{
-              width: "100%",
-              padding: "13px 16px",
-              borderRadius: 16,
-              border: editorMode === "focus" ? "1px solid rgba(255,255,255,0.22)" : "1px solid rgba(123,44,191,0.14)",
-              background: editorMode === "focus"
-                ? "linear-gradient(135deg, #6d28d9, #9333ea)"
-                : "linear-gradient(135deg, #ffffff, #eef2ff)",
-              color: editorMode === "focus" ? "#fff" : "#4c1d95",
-              boxShadow: editorMode === "focus"
-                ? "0 16px 30px rgba(123,44,191,0.22)"
-                : "0 12px 24px rgba(79,70,229,0.12)",
-              fontWeight: 800,
-              fontSize: "0.88rem",
-              letterSpacing: "0.01em",
-            }}
-          >
-            {editorMode === "focus" ? "🪄 Show Full Mockup" : "🔎 Focus Safe Zone"}
-          </button>
-        </section>
-
-        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
-
-        <TextControls
-          selectedObject={selectedObject}
-          onAddText={onAddText}
-          onModified={handleCanvasModified}
-          onUpdateText={onUpdateText}
-        />
-
-        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
-
-        <ImageUpload onAddImage={onAddImage} />
-
-        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
-
-        {/* Markup / pricing */}
-        <div style={{ display: "grid", gap: 8 }}>
-          <label style={{
-            fontSize: "0.75rem",
-            fontWeight: 700,
-            color: "#475569",
-            textTransform: "uppercase",
-            letterSpacing: "0.05em",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}>
-            <span style={{ fontSize: "1rem" }}>💰</span> Markup (R)
-          </label>
-          <input
-            type="number"
-            min={0}
-            value={markup}
-            onChange={(e) => handleMarkupChange(Number(e.target.value))}
-            style={{
-              border: "1px solid rgba(0,0,0,0.06)",
-              borderRadius: 14,
-              padding: "10px 12px",
-              fontSize: "0.85rem",
-              width: "100%",
-              boxSizing: "border-box",
-              background: "rgba(255,255,255,0.7)",
-              backdropFilter: "blur(8px)",
-              WebkitBackdropFilter: "blur(8px)",
-              transition: "all 0.2s ease",
-            }}
-          />
-          <div style={{
-            fontSize: "0.8rem",
-            color: "#64748b",
-            display: "grid",
-            gap: 5,
-            padding: "10px 12px",
-            background: "rgba(255,255,255,0.5)",
-            backdropFilter: "blur(8px)",
-            WebkitBackdropFilter: "blur(8px)",
-            borderRadius: 14,
-            border: "1px solid rgba(255,255,255,0.4)",
-          }}>
-            <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
-            <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
-            <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
-              + R{pricing.shipping.toFixed(2)} shipping (buyer pays)
-            </span>
-            <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
-              Platform fee: R{pricing.fee.toFixed(2)} ({platformFeePercent}% of markup)
-            </span>
-            <span style={{
-              color: "#16a34a",
-              fontWeight: 700,
-              fontSize: "0.85rem",
-              background: "rgba(22,163,74,0.06)",
-              padding: "5px 10px",
-              borderRadius: 10,
-              marginTop: 2,
-            }}>
-              Your profit: R{pricing.profit.toFixed(2)}
-            </span>
-          </div>
-        </div>
-
-        <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
-
-        {/* Sellable colors */}
-        <div style={{ display: "grid", gap: 6 }}>
-          <label style={{
-            fontSize: "0.75rem",
-            fontWeight: 700,
-            color: "#475569",
-            textTransform: "uppercase",
-            letterSpacing: "0.04em",
-          }}>
-            Colors to Sell
-          </label>
-          {BUYER_COLORS.map((c) => (
-            <label key={c.hex} style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              fontSize: "0.82rem",
-              cursor: "pointer",
-              padding: "4px 6px",
-              borderRadius: 6,
-              transition: "background 0.15s ease",
-            }}>
-              <input
-                type="checkbox"
-                checked={sellableColors.includes(c.hex)}
-                onChange={(e) => {
-                  if (e.target.checked) {
-                    setSellableColors((prev) => [...prev, c.hex]);
-                  } else {
-                    // Must keep at least one
-                    if (sellableColors.length > 1) {
-                      const next = sellableColors.filter((h) => h !== c.hex);
-                      setSellableColors(next);
-                      // If preview color was removed, switch to the remaining one
-                      if (previewColor === c.hex) setPreviewColor(next[0]);
-                    }
-                  }
-                }}
-                style={{ accentColor: BRAND_COLOR }}
-              />
-              <span style={{
-                width: 20, height: 20, borderRadius: 5,
-                background: c.hex, border: "1.5px solid #cbd5e1",
-                display: "inline-block",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
-              }} />
-              {c.name}
-            </label>
-          ))}
-        </div>
-
-        {/* Preview color */}
-        <div style={{ display: "grid", gap: 6 }}>
-          <label style={{
-            fontSize: "0.75rem",
-            fontWeight: 700,
-            color: "#475569",
-            textTransform: "uppercase",
-            letterSpacing: "0.04em",
-          }}>
-            Website Preview Color
-          </label>
-          {BUYER_COLORS.filter((c) => sellableColors.includes(c.hex)).map((c) => (
-            <label key={c.hex} style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              fontSize: "0.82rem",
-              cursor: "pointer",
-              padding: "4px 6px",
-              borderRadius: 6,
-              transition: "background 0.15s ease",
-            }}>
-              <input
-                type="radio"
-                name="previewColor"
-                checked={previewColor === c.hex}
-                onChange={() => setPreviewColor(c.hex)}
-                style={{ accentColor: BRAND_COLOR }}
-              />
-              <span style={{
-                width: 20, height: 20, borderRadius: 5,
-                background: c.hex, border: "1.5px solid #cbd5e1",
-                display: "inline-block",
-                boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
-              }} />
-              {c.name}
-            </label>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleExport}
-          disabled={exporting}
-          style={{
-            background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
-            color: "#fff",
-            border: "none",
-            borderRadius: 16,
-            padding: "14px 18px",
-            cursor: exporting ? "wait" : "pointer",
-            fontWeight: 700,
-            fontSize: "0.92rem",
-            boxShadow: exporting ? "none" : "0 8px 24px rgba(22,163,74,0.22)",
-            transition: "all 0.3s cubic-bezier(0.22, 1, 0.36, 1)",
-            letterSpacing: "0.01em",
-            position: "relative",
-            overflow: "hidden",
-            transform: exporting ? "none" : "translateY(0)",
-          }}
-          onMouseEnter={(e) => { if (!exporting) { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 12px 32px rgba(22,163,74,0.28)"; } }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = exporting ? "none" : "0 8px 24px rgba(22,163,74,0.22)"; }}
-        >
-          {exporting ? "Exporting..." : "Finish Design"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (!canvasHandle.current) return;
-            const svg = canvasHandle.current.exportSVG();
-            const blob = new Blob([svg], { type: "image/svg+xml" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = "design.svg";
-            a.click();
-            URL.revokeObjectURL(url);
-          }}
-          style={{
-            background: "rgba(255,255,255,0.6)",
-            backdropFilter: "blur(8px)",
-            WebkitBackdropFilter: "blur(8px)",
-            color: "#4f46e5",
-            border: "1px solid rgba(79,70,229,0.15)",
-            borderRadius: 14,
-            padding: "9px 16px",
-            cursor: "pointer",
-            fontWeight: 600,
-            fontSize: "0.82rem",
-            transition: "all 0.2s ease",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 6,
-          }}
-        >
-          ⬇ Export SVG
-        </button>
-
-        <button
-          type="button"
-          onClick={async () => {
-            if (!canvasHandle.current) return;
-            try {
-              const blob = await canvasHandle.current.exportRealisticMockup();
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "mockup-hd.png";
-              a.click();
-              URL.revokeObjectURL(url);
-            } catch (err) {
-              console.error("Mockup export failed:", err);
-            }
-          }}
-          style={{
-            background: "linear-gradient(135deg, #7c3aed, #a855f7)",
-            color: "#fff",
-            border: "none",
-            borderRadius: 14,
-            padding: "9px 16px",
-            cursor: "pointer",
-            fontWeight: 600,
-            fontSize: "0.82rem",
-            transition: "all 0.25s ease",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 6,
-            boxShadow: "0 4px 16px rgba(124,58,237,0.18)",
-          }}
-        >
-          🎨 Download HD Mockup
-        </button>
-
-        {/* Quality indicator */}
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "9px 12px",
-          background: "rgba(240,253,244,0.7)",
-          backdropFilter: "blur(8px)",
-          WebkitBackdropFilter: "blur(8px)",
-          borderRadius: 12,
-          border: "1px solid rgba(187,247,208,0.5)",
-          fontSize: "0.72rem",
-          color: "#166534",
-        }}>
-          <span style={{ fontSize: "0.9rem" }}>✨</span>
-          <span><strong>HD Quality:</strong> 2000×2400px · 300 DPI · Print-ready PNG</span>
-        </div>
-      </div>
-
-      {/* RIGHT PANEL — canvas + toolbar */}
-      <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
-        
-        <div style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "flex-start",
-          gap: 12,
-          padding: "12px 14px",
-          background: "rgba(255,255,255,0.48)",
-          backdropFilter: "blur(18px)",
-          WebkitBackdropFilter: "blur(18px)",
-          borderRadius: 18,
-          border: "1px solid rgba(255,255,255,0.45)",
-          boxShadow: "0 4px 18px rgba(15,23,42,0.05)",
-        }}>
-          <div style={{
-            display: "flex",
-            gap: 0,
-            background: "rgba(255,255,255,0.55)",
-            backdropFilter: "blur(16px)",
-            WebkitBackdropFilter: "blur(16px)",
-            padding: "5px",
-            borderRadius: 16,
-            border: "1px solid rgba(255,255,255,0.45)",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
-            minWidth: 260,
-          }}>
-            <button
-              type="button"
-              onClick={() => switchView("front")}
-              style={{
-                flex: 1,
-                padding: "9px 14px",
-                borderRadius: 12,
-                border: "none",
-                background: currentView === "front" ? "rgba(255,255,255,0.88)" : "transparent",
-                fontWeight: currentView === "front" ? 700 : 500,
-                color: currentView === "front" ? "#1e293b" : "#64748b",
-                cursor: "pointer",
-                transition: "all 0.25s ease",
-                boxShadow: currentView === "front" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
-                fontSize: "0.85rem",
-              }}
-            >
-              👕 Front View
-            </button>
-            <button
-              type="button"
-              onClick={() => switchView("back")}
-              style={{
-                flex: 1,
-                padding: "9px 14px",
-                borderRadius: 12,
-                border: "none",
-                background: currentView === "back" ? "rgba(255,255,255,0.88)" : "transparent",
-                fontWeight: currentView === "back" ? 700 : 500,
-                color: currentView === "back" ? "#1e293b" : "#64748b",
-                cursor: "pointer",
-                transition: "all 0.25s ease",
-                boxShadow: currentView === "back" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
-                fontSize: "0.85rem",
-              }}
-            >
-              👕 Back View
-            </button>
-          </div>
-
-        </div>
-
-        <ToolBar
-          hasSelection={hasSelection}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          onDelete={onDelete}
-          onUndo={onUndo}
-          onRedo={onRedo}
-          onBringForward={onBringForward}
-          onSendBackward={onSendBackward}
-          onAlign={onAlign}
-          onDuplicate={onDuplicate}
-          showGrid={showGrid}
-          onToggleGrid={onToggleGrid}
-          zoom={zoom}
-          onResetZoom={onResetZoom}
-        />
-
-        <DesignCanvas
-          ref={canvasHandle}
-          tshirtColor={tshirtColor}
-          sideView={currentView}
-          presentationMode={editorMode}
-          maxDisplayWidth={viewportCopy.canvasMaxWidth}
-          onSelectionChange={handleSelectionChange}
-          onModified={handleCanvasModified}
-          onZoomChange={setZoomState}
-        />
-
-        <p
-          style={{
-            fontSize: "0.72rem",
-            color: "#94a3b8",
-            textAlign: "center",
-            margin: 0,
-            padding: "4px 0",
-            fontStyle: "italic",
-          }}
-        >
-          Click to select · Drag to move · Corner handles to resize · Rotate via handle ·
-          Double-click text to edit · Ctrl+D to duplicate · Ctrl+Scroll to zoom
-        </p>
-
-        {/* Layers Panel */}
-        <LayersPanel
-          objects={layerObjects}
-          selectedId={selectedObject?.id ?? null}
-          onSelect={onLayerSelect}
-          onReorder={onLayerReorder}
-          onToggleVisibility={onLayerToggleVisibility}
-          onDelete={onLayerDelete}
-        />
-
-        {/* Arc / Curved Text Control */}
-        {selectedObject?.type === "text" && (
-          <div style={{
-            background: "rgba(255,255,255,0.55)",
-            backdropFilter: "blur(20px)",
-            WebkitBackdropFilter: "blur(20px)",
-            border: "1px solid rgba(255,255,255,0.45)",
-            borderRadius: 16,
-            padding: "14px 16px",
-            display: "grid",
-            gap: 8,
-            boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
-          }}>
-            <label style={{
-              fontSize: "0.72rem",
-              fontWeight: 700,
-              color: "#475569",
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}>
-              <span style={{ fontSize: "0.9rem" }}>⌒</span> Text Curve
-            </label>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <input
-                type="range"
-                min={-500}
-                max={500}
-                step={10}
-                value={(selectedObject as TextObject).arcRadius ?? 0}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  onUpdateText(selectedObject.id, { arcRadius: val });
-                  handleCanvasModified();
-                }}
-                style={{ flex: 1, cursor: "pointer", accentColor: BRAND_COLOR }}
-                title="Curve text along an arc"
-              />
-              <span style={{
-                fontSize: "0.72rem",
-                color: "#475569",
-                minWidth: 36,
-                textAlign: "right",
-                fontWeight: 600,
-                fontVariantNumeric: "tabular-nums",
-              }}>
-                {(selectedObject as TextObject).arcRadius ?? 0}
-              </span>
-              {(selectedObject as TextObject).arcRadius !== 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateText(selectedObject.id, { arcRadius: 0 });
-                    handleCanvasModified();
-                  }}
-                  style={{
-                    background: "rgba(255,255,255,0.6)",
-                    border: "1px solid rgba(0,0,0,0.06)",
-                    borderRadius: 8,
-                    padding: "3px 10px",
-                    cursor: "pointer",
-                    fontSize: "0.7rem",
-                    color: "#64748b",
-                    backdropFilter: "blur(8px)",
-                    WebkitBackdropFilter: "blur(8px)",
-                  }}
-                >
-                  Reset
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      {/* Close sidebar panel when clicking canvas */}
+      <style>{`
+        @media (max-width: 768px) {
+          /* On mobile, panels take full width */
+        }
+      `}</style>
     </div>
   );
 }
