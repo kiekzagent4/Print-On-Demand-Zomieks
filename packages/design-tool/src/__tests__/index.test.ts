@@ -5,8 +5,11 @@ import { describe, it, expect } from "vitest";
 import {
   TSHIRT_COLORS,
   CHEST_SAFEZONE,
+  BACK_SAFEZONE,
   CANVAS_W,
   CANVAS_H,
+  MOCKUP_EXPORT_W,
+  MOCKUP_EXPORT_H,
 } from "../index";
 
 describe("design-tool public API", () => {
@@ -27,5 +30,11 @@ describe("design-tool public API", () => {
   it("should export canvas dimensions", () => {
     expect(CANVAS_W).toBe(500);
     expect(CANVAS_H).toBe(600);
+  });
+
+  it("should export the back safezone and hd mockup dimensions", () => {
+    expect(BACK_SAFEZONE.y).toBe(130);
+    expect(MOCKUP_EXPORT_W).toBe(2000);
+    expect(MOCKUP_EXPORT_H).toBe(2400);
   });
 });

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="600" viewBox="0 0 500 600" fill="none">
+  <defs>
+    <filter id="shadow" x="0" y="0" width="500" height="600" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#334155" flood-opacity="0.18"/>
+    </filter>
+    <radialGradient id="fabric-black" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(250 230) rotate(90) scale(260 220)">
+      <stop offset="0" stop-color="rgba(255,255,255,0.12)"/>
+      <stop offset="0.55" stop-color="rgba(255,255,255,0.02)"/>
+      <stop offset="1" stop-color="rgba(15,23,42,0.08)"/>
+    </radialGradient>
+    <radialGradient id="collar-black" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(250 60) rotate(90) scale(24 54)">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset="1" stop-color="#e2e8f0"/>
+    </radialGradient>
+    <clipPath id="shirt-clip-black-front">
+      <path d="M 200 58 L 250 78 L 300 58 L 360 48 L 440 110 L 470 195 L 420 210 L 365 150 L 365 520 L 355 540 L 260 545 L 250 548 L 240 545 L 145 540 L 135 520 L 135 150 L 80 210 L 30 195 L 60 110 L 140 48 Z"/>
+    </clipPath>
+  </defs>
+  <g filter="url(#shadow)">
+    <path d="M 200 58 L 250 78 L 300 58 L 360 48 L 440 110 L 470 195 L 420 210 L 365 150 L 365 520 L 355 540 L 260 545 L 250 548 L 240 545 L 145 540 L 135 520 L 135 150 L 80 210 L 30 195 L 60 110 L 140 48 Z" fill="#1A1A1A" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>
+  </g>
+  <g clip-path="url(#shirt-clip-black-front)">
+    <rect x="0" y="0" width="500" height="600" fill="url(#fabric-black)"/>
+    <path d="M 250 86 L 250 536" stroke="rgba(15,23,42,0.06)" stroke-width="1" stroke-dasharray="3 4" stroke-linecap="round"/>
+  </g>
+  <ellipse cx="250" cy="62" rx="52" ry="22" fill="url(#collar-black)" stroke="rgba(15,23,42,0.18)" stroke-width="1.4" />
+  <ellipse cx="250" cy="64" rx="47" ry="18" fill="none" stroke="rgba(15,23,42,0.08)" stroke-width="1" />
+</svg>

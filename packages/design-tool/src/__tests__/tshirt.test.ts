@@ -9,6 +9,10 @@ import {
   COLLAR,
   TSHIRT_COLORS,
   CHEST_SAFEZONE,
+  BACK_SAFEZONE,
+  MOCKUP_EXPORT_W,
+  MOCKUP_EXPORT_H,
+  getSafezoneForSide,
 } from "../templates/tshirt";
 
 describe("Canvas dimensions", () => {
@@ -127,5 +131,22 @@ describe("CHEST_SAFEZONE", () => {
   it("should be centered horizontally on the canvas", () => {
     const centerX = CHEST_SAFEZONE.x + CHEST_SAFEZONE.width / 2;
     expect(centerX).toBe(CANVAS_W / 2);
+  });
+});
+
+describe("side-specific safezones", () => {
+  it("keeps the back print area aligned with the documented lower Y position", () => {
+    expect(BACK_SAFEZONE).toEqual({
+      x: 170,
+      y: 130,
+      width: 160,
+      height: 226,
+    });
+    expect(getSafezoneForSide("back")).toEqual(BACK_SAFEZONE);
+  });
+
+  it("exports the documented high-resolution mockup size", () => {
+    expect(MOCKUP_EXPORT_W).toBe(2000);
+    expect(MOCKUP_EXPORT_H).toBe(2400);
   });
 });

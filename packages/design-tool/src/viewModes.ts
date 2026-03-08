@@ -1,4 +1,4 @@
-import { CANVAS_H, CANVAS_W, CHEST_SAFEZONE } from "./templates/tshirt";
+import { CANVAS_H, CANVAS_W, getSafezoneForSide, type TshirtSide } from "./templates/tshirt";
 
 export type EditorViewportMode = "mockup" | "focus";
 
@@ -10,20 +10,24 @@ type ViewportTransform = {
 
 const SAFEZONE_FIT_PADDING = 0.94;
 
-export function getViewportTransform(mode: EditorViewportMode): ViewportTransform {
+export function getViewportTransform(
+  mode: EditorViewportMode,
+  side: TshirtSide = "front",
+): ViewportTransform {
   if (mode === "mockup") {
     return { zoom: 1, panX: 0, panY: 0 };
   }
 
-  const safezoneCenterX = CHEST_SAFEZONE.x + CHEST_SAFEZONE.width / 2;
-  const safezoneCenterY = CHEST_SAFEZONE.y + CHEST_SAFEZONE.height / 2;
+  const safezone = getSafezoneForSide(side);
+  const safezoneCenterX = safezone.x + safezone.width / 2;
+  const safezoneCenterY = safezone.y + safezone.height / 2;
   const zoom = Math.max(
     0.5,
     Math.min(
       3,
       Math.min(
-        (CANVAS_W / CHEST_SAFEZONE.width) * SAFEZONE_FIT_PADDING,
-        (CANVAS_H / CHEST_SAFEZONE.height) * SAFEZONE_FIT_PADDING,
+        (CANVAS_W / safezone.width) * SAFEZONE_FIT_PADDING,
+        (CANVAS_H / safezone.height) * SAFEZONE_FIT_PADDING,
       ),
     ),
   );

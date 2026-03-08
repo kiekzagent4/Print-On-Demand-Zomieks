@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS_H, CANVAS_W, CHEST_SAFEZONE } from "../templates/tshirt";
+import { CANVAS_H, CANVAS_W, CHEST_SAFEZONE, getSafezoneForSide } from "../templates/tshirt";
 import { getViewportCopy, getViewportTransform } from "../viewModes";
 
 describe("viewModes", () => {
@@ -20,6 +20,15 @@ describe("viewModes", () => {
     expect(focus.zoom).toBeLessThanOrEqual(3);
     expect(focus.panX).toBeCloseTo(CANVAS_W / 2 - safezoneCenterX * focus.zoom, 4);
     expect(focus.panY).toBeCloseTo(CANVAS_H / 2 - safezoneCenterY * focus.zoom, 4);
+  });
+
+  it("uses the back safezone when focusing the back view", () => {
+    const backSafezone = getSafezoneForSide("back");
+    const focus = getViewportTransform("focus", "back");
+    const safezoneCenterY = backSafezone.y + backSafezone.height / 2;
+
+    expect(focus.panY).toBeCloseTo(CANVAS_H / 2 - safezoneCenterY * focus.zoom, 4);
+    expect(focus.panY).toBeLessThan(getViewportTransform("focus", "front").panY);
   });
 
   it("describes the safe-zone view as the larger detailed editing mode", () => {

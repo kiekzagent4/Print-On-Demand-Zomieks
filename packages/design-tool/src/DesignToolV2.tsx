@@ -963,6 +963,7 @@ export function DesignTool({
         <DesignCanvas
           ref={canvasHandle}
           tshirtColor={tshirtColor}
+          sideView={currentView}
           presentationMode={editorMode}
           maxDisplayWidth={viewportCopy.canvasMaxWidth}
           onSelectionChange={handleSelectionChange}

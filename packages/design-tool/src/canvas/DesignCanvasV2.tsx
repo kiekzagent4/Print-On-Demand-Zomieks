@@ -166,14 +166,14 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       const currentEngine = engineRef.current;
       if (!currentEngine) return;
 
-      const { zoom, panX, panY } = getViewportTransform(mode);
+      const { zoom, panX, panY } = getViewportTransform(mode, sideView);
       currentEngine.resetView();
       if (mode === "focus") {
         currentEngine.setZoom(zoom);
         currentEngine.setPan(panX, panY);
       }
       onZoomChange?.(currentEngine.getZoom());
-    }, [onZoomChange]);
+    }, [onZoomChange, sideView]);
 
     /* ---- Initialise engine ---------------------------------------- */
 
@@ -225,7 +225,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
     useEffect(() => {
       presentationModeRef.current = presentationMode;
       applyViewportMode(presentationMode);
-    }, [applyViewportMode, presentationMode]);
+    }, [applyViewportMode, presentationMode, sideView]);
 
     /* ---- Pointer interactions ------------------------------------- */
 
