@@ -1,0 +1,319 @@
+# Design Tool Engine & UX Overhaul — Implementation Plan
+
+## Current State Analysis
+
+The design tool uses a **custom native Canvas 2D engine** (CanvasEngine.ts, 1877 lines) with:
+- Dual-layer canvas (scaffold + user objects)
+- RAF-throttled rendering, dirty-rect tracking
+- Scaffold caching to OffscreenCanvas
+- Text measurement cache, bitmap cache
+- Front/back design support
+- Export: A4 300DPI print, 4× HD mockup, SVG
+
+**Current layout problems:**
+- Fixed 2-column grid: `clamp(300px, 24vw, 340px) | 1fr`
+- Left sidebar has ALL controls crammed in (color, viewport, text, images, layers, pricing, sellable colors, preview color, export buttons) — very long scroll
+- Canvas is squeezed next to sidebar, not full-screen feeling
+- Mockup/canvas sits in a 500×600 reference space that looks small
+- No expandable/collapsible panels — everything always visible
+- No right sidebar for context-sensitive properties
+- Background/canvas doesn't fill the page — "halfway over the design tool page"
+
+---
+
+## OPTION A: Layout Architecture
+
+### A1. Full-Screen Immersive Canvas (Recommended)
+**What it does:** The canvas takes over the entire viewport. Sidebars float on top as collapsible panels. Like Figma/Canva — the canvas IS the page, not an element within a page.
+
+**How it works:**
+- DesignPage becomes `position: fixed; inset: 0` (escapes dashboard layout)
+- Canvas fills 100% of viewport
+- Left toolbar = 56px icon strip (expand to 280px panel on click)
+- Right properties panel = 280px (appears when object selected)
+- Top toolbar = floating bar with undo/redo/zoom
+- Bottom bar = pricing summary + finish button
+
+**Pros:** Maximum canvas space, professional feel, mockup looks huge and impressive
+**Cons:** Breaks out of dashboard layout, needs own header/back button
+
+### A2. Split Panel with Expandable Sidebars
+**What it does:** Keep the dashboard layout but make sidebars collapsible. Canvas gets more space when panels are collapsed.
+
+**How it works:**
+- Left panel: Icon-only (56px) → expands to 300px on hover/click
+- Right panel: Appears only when object selected (280px)
+- Canvas fills remaining space
+- Panels slide in/out with 300ms animation
+
+**Pros:** Stays within dashboard, familiar pattern
+**Cons:** Still constrained by dashboard chrome, less immersive
+
+### A3. Hybrid (Recommended approach — combines A1 + A2)
+**What it does:** Full-width canvas that fills the content area (not fixed positioning), with collapsible sidebar panels that overlay the canvas rather than pushing it.
+
+**How it works:**
+- Remove the dashboard sidebar padding when on design page
+- Canvas container = `width: 100%; height: calc(100vh - 64px)` (full content area)
+- Left tools panel = floating overlay, 56px collapsed / 280px expanded
+- Right properties = floating overlay, slides in contextually
+- Top floating toolbar
+- Canvas background extends edge-to-edge
+
+**Pros:** Best of both worlds — immersive but keeps nav context
+**Cons:** Slightly more complex CSS
+
+**My recommendation: A3 (Hybrid)**
+
+---
+
+## OPTION B: Canvas & Mockup Presentation
+
+### B1. Photo-Realistic Background Canvas (Recommended)
+**What it does:** Replace the current gradient background with a high-res studio scene. The t-shirt mockup sits on a photographic surface that fills the entire canvas area, making it look like you're designing on an actual product photo.
+
+**How it works:**
+- Load HD background image (from `docs/DESIGN_ASSET_PROMPTS.md` specs)
+- T-shirt rendered at larger scale to fill more viewport
+- Subtle parallax effect on background when panning
+- Design area highlighted with soft glow
+- Background blurs slightly when in "focus" mode
+
+**Pros:** Looks premium, mockup feels real and part of the page
+**Cons:** Needs actual background images generated (you said you'll make these)
+
+### B2. Seamless Edge-to-Edge Canvas
+**What it does:** Canvas background extends to the edges of the viewport with no visible container border. The studio gradient is rendered by the canvas itself edge-to-edge.
+
+**How it works:**
+- Remove the rounded-corner container around the canvas
+- Canvas element = 100% of available space
+- Gradient/background rendered by CanvasEngine as infinite backdrop
+- T-shirt floats in space, centered with breathing room
+
+**Pros:** No "box within a box" feeling, clean
+**Cons:** Less realistic than actual photo backgrounds
+
+### B3. Dynamic Mockup Scaling
+**What it does:** The mockup automatically scales to fill ~70-80% of viewport height. Instead of fixed 500×600, it adapts to screen size.
+
+**How it works:**
+- Calculate available viewport dimensions
+- Scale canvas transform so t-shirt fills most of visible area
+- Maintain aspect ratio
+- Zoom/pan still works on top of the base scale
+- Re-calculate on window resize
+
+**Pros:** Always looks "full screen" regardless of monitor size
+**Cons:** Needs careful coordinate math for interaction hit-testing
+
+**My recommendation: B1 + B3 combined** — Photo-realistic backgrounds with dynamic scaling so the mockup always looks big and fills the page.
+
+---
+
+## OPTION C: Sidebar Organization
+
+### C1. Tabbed Icon Sidebar (Recommended)
+**What it does:** Replace the scrolling left panel with a compact icon strip. Each icon opens a floating panel for that tool category.
+
+**Tabs:**
+| Icon | Tab | Contains |
+|------|-----|----------|
+| 🎨 | Colors | T-shirt color picker, sellable colors, preview color |
+| T | Text | Add text, font, size, color, effects, curved text |
+| 🖼️ | Images | Upload, drag-drop, image library |
+| 📐 | Layers | Layer list with drag reorder, visibility, lock |
+| 💰 | Pricing | Markup input, pricing breakdown, profit display |
+| ⚙️ | Settings | View mode toggle (mockup/focus), grid, snap settings |
+
+**How it works:**
+- Icon strip: 56px wide, always visible on left edge
+- Clicking icon opens 260px floating panel alongside
+- Only one panel open at a time
+- Panel slides in with spring animation
+- Clicking same icon or clicking canvas closes panel
+- Selected tool highlighted with accent color
+
+**Pros:** Clean, organized, much less visual clutter, professional
+**Cons:** More clicks to access tools (but less scroll)
+
+### C2. Accordion Panels (Simpler)
+**What it does:** Keep current left sidebar but make each section collapsible with accordion expand/collapse.
+
+**How it works:**
+- Each section (Colors, Text, Images, Layers, Pricing) gets a header bar
+- Click header to expand/collapse section content
+- Smooth height animation (200ms)
+- Only 1-2 sections expanded at a time
+- Small arrow indicator on each header
+
+**Pros:** Simplest to implement, familiar pattern
+**Cons:** Still a long sidebar, just shorter when collapsed
+
+### C3. Right-side Context Panel
+**What it does:** Add a right sidebar that shows properties for the currently selected object. Move object-specific controls out of the left panel.
+
+**How it works:**
+- When nothing selected: right panel hidden or shows tips
+- When text selected: shows font, size, color, effects, alignment
+- When image selected: shows size, opacity, crop controls
+- When multiple selected: shows alignment tools
+- Left panel only has: add tools (text, image), colors, layers
+
+**Pros:** Clean separation of "add tools" vs "edit properties"
+**Cons:** Two panels can feel cramped on small screens
+
+**My recommendation: C1 + C3 combined** — Tabbed icon sidebar on left for adding content, context panel on right for editing selected objects.
+
+---
+
+## OPTION D: Engine Performance Enhancements
+
+### D1. WebGL Rendering Layer (Advanced)
+**What it does:** Replace Canvas 2D with WebGL for the rendering pipeline. Massive performance gains for complex designs.
+
+**Impact:**
+- GPU-accelerated compositing
+- Shader-based displacement/wrinkle effects (real-time instead of export-only)
+- Smooth zoom/pan at any scale
+- Handle 50+ objects without frame drops
+
+**Pros:** 3-10× faster rendering, real-time fabric effects
+**Cons:** Complex to implement (2-3 weeks), loses Canvas 2D simplicity
+
+### D2. OffscreenCanvas Worker Rendering (Recommended)
+**What it does:** Move the rendering pipeline to a Web Worker using OffscreenCanvas. Main thread stays free for interactions.
+
+**Impact:**
+- Zero UI jank during complex renders
+- Export happens in background (no UI freeze)
+- Smooth interactions even with heavy effects
+
+**Pros:** Big UX improvement, moderate complexity
+**Cons:** Worker communication overhead, not all browsers support OffscreenCanvas in workers
+
+### D3. Incremental Rendering (Recommended)
+**What it does:** Only redraw the specific objects that changed, not the entire canvas.
+
+**Current state:** Already has scaffold caching and dirty tracking, but still redraws ALL user objects each frame.
+
+**Enhancement:**
+- Per-object render caching to individual OffscreenCanvas tiles
+- Only composite changed tiles
+- Invalidation tracking per-object (position, visual properties)
+- Frame budget: if frame exceeds 8ms, defer lower-priority objects
+
+**Pros:** Noticeable performance gain, especially with many objects
+**Cons:** Memory increase from per-object canvases
+
+### D4. Smart Resolution Scaling
+**What it does:** Render at lower resolution during interactions (drag, resize, zoom), snap to full resolution when interaction ends.
+
+**How it works:**
+- During pointer drag: render at 0.5× device pixel ratio
+- During zoom/pan: render at 0.5× DPR
+- On pointer up / zoom end: render at full DPR
+- 150ms debounce before upgrading to full resolution
+
+**Pros:** Smoother feel during drag operations
+**Cons:** Brief blurriness during interaction (industry standard trade-off)
+
+**My recommendation: D2 + D3 + D4** — All three are complementary and give the best combined improvement.
+
+---
+
+## OPTION E: Finer Detail Editing Features
+
+### E1. Precision Controls (Recommended)
+- Numeric input fields for X, Y, Width, Height, Rotation in properties panel
+- Arrow key nudging: 1px default, 10px with Shift, 0.1px with Alt
+- Snap-to-pixel rounding on object placement
+- Object alignment to canvas center / safe zone edges
+- Equal spacing distribution tool
+
+### E2. Advanced Text Editing (Recommended)
+- Per-character color (gradient text)
+- Text on path (not just arc — any bezier curve)
+- Auto-kerning display
+- Text warping presets (arch, flag, wave, bulge)
+- Real-time font preview in font dropdown
+- Font search/filter
+- Recently used fonts section
+- 30+ Google Fonts (currently 11)
+
+### E3. Image Editing Enhancements
+- Basic crop tool (rectangular)
+- Brightness/contrast/saturation sliders
+- Opacity slider per-object
+- Drop shadow per-object (not just text)
+- Image filters: grayscale, sepia, invert, blur
+- Background removal (using remove.bg API or local ML)
+- SVG import support
+
+### E4. Ruler & Guides
+- Pixel rulers along top and left edges
+- Drag from ruler to create custom guides
+- Objects snap to custom guides
+- Guide visibility toggle
+- Bleed line / margin indicators
+
+### E5. Smart Object Snapping (Enhance Current)
+- Center-to-center snapping
+- Edge-to-edge snapping
+- Equal spacing snapping (distribute evenly)
+- Angular snapping at 15° increments (currently exists)
+- Snap distance indicators (dimension labels between objects)
+
+**My recommendation: E1 + E2 + E3 (partial) + E5** — These give the most value. Background removal (E3) is high-impact but needs external API.
+
+---
+
+## OPTION F: Export & Quality
+
+### F1. Real-Time Mockup Preview Panel
+**What it does:** Small live preview showing the final mockup while editing. Updates in real-time as you make changes.
+
+- Floating mini-preview in bottom-right corner (200×240px)
+- Shows the full mockup with fabric effects
+- Click to expand to full-screen preview
+- Toggle between front/back
+
+### F2. Multi-Product Preview
+**What it does:** Show design on multiple product mockups simultaneously (front, back, angle view, on model).
+
+### F3. Export Quality Selector
+- Quick: 2× scale (fast, for social media)
+- Standard: 4× scale (current, for product listings)
+- HD: 4× with displacement (current realistic)
+- Print: 300 DPI A4 (current print-ready)
+- Vector: SVG (current)
+
+**My recommendation: F1** — The live mini-preview is high-value and not too complex.
+
+---
+
+## RECOMMENDED IMPLEMENTATION PLAN
+
+Based on the options above, here's what I recommend implementing:
+
+### Phase 1: Layout Overhaul (Critical — fixes the "looks bad" problem)
+1. **A3: Hybrid full-width layout** — Canvas fills the page
+2. **B3: Dynamic mockup scaling** — T-shirt fills 70-80% of viewport
+3. **C1: Tabbed icon sidebar** — Clean left panel with floating tool panels
+4. **C3: Right context panel** — Properties for selected objects
+
+### Phase 2: Canvas Presentation (Makes it look premium)
+5. **B1: Photo-realistic backgrounds** — Load HD studio scenes (you create the images)
+6. **B2: Edge-to-edge canvas** — No container borders, seamless
+7. **F1: Live mini-preview** — Floating mockup preview while editing
+
+### Phase 3: Engine Performance
+8. **D3: Incremental rendering** — Per-object render caching
+9. **D4: Smart resolution scaling** — Lower res during drag
+10. **D2: OffscreenCanvas worker** — Background thread rendering
+
+### Phase 4: Editing Precision
+11. **E1: Precision controls** — Numeric inputs, arrow nudging, snap-to-pixel
+12. **E5: Enhanced snapping** — Better guides, distance labels
+13. **E2: Advanced text** — More fonts, warping presets, gradient text
+14. **E3: Image enhancements** — Crop, brightness/contrast, opacity, filters
