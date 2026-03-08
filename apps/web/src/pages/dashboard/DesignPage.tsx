@@ -1,7 +1,8 @@
-import { useCallback, useState, useMemo, lazy, Suspense } from "react";
+import { useCallback, useState, useMemo, useEffect, lazy, Suspense } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
+import { API_BASE as API } from "../../lib/api";
 
 const LazyDesignTool = lazy(() =>
   import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
@@ -11,6 +12,14 @@ export function DesignPage() {
   const vm = useDashboard();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const [pricingSettings, setPricingSettings] = useState({ basePrice: 231, shippingFlat: 100, platformFeePercent: 15 });
+
+  useEffect(() => {
+    fetch(`${API}/pricing-settings`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data) setPricingSettings(data); })
+      .catch(() => { /* use defaults */ });
+  }, []);
 
   const editProductId = searchParams.get("edit");
   const editProduct = useMemo(
@@ -92,7 +101,7 @@ export function DesignPage() {
         await vm.saveProduct({
           id: productId,
           name: editProduct?.name ?? "Custom T-Shirt",
-          basePrice: 180,
+          basePrice: pricingSettings.basePrice,
           markup: designMarkup,
           designText,
           designImageUrl,
@@ -112,7 +121,7 @@ export function DesignPage() {
         setSaving(false);
       }
     },
-    [vm, designMarkup, navigate, editProductId, editProduct],
+    [vm, designMarkup, navigate, editProductId, editProduct, pricingSettings.basePrice],
   );
 
   return (
@@ -149,7 +158,9 @@ export function DesignPage() {
         }
       >
         <LazyDesignTool
-          basePrice={180}
+          basePrice={pricingSettings.basePrice}
+          shippingFlat={pricingSettings.shippingFlat}
+          platformFeePercent={pricingSettings.platformFeePercent}
           onFullExport={handleFullExport}
           onMarkupChange={setDesignMarkup}
           initialState={initialState}

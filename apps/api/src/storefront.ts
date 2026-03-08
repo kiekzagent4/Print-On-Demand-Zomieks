@@ -608,3 +608,33 @@ storefrontRouter.put("/seller/theme", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ------------------------------------------------------------------ */
+/*  Public: pricing settings (base price, shipping, platform fee %)    */
+/* ------------------------------------------------------------------ */
+storefrontRouter.get("/pricing-settings", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "Database not configured" }, 503);
+
+  const rows = await database
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('base_price_zar', 'shipping_flat_zar', 'platform_fee_percent', 'vat_rate_percent')`)
+    .all();
+
+  const defaults: Record<string, string> = {
+    base_price_zar: "231",
+    shipping_flat_zar: "100",
+    platform_fee_percent: "15",
+    vat_rate_percent: "15",
+  };
+
+  for (const r of (rows.results || []) as { key: string; value: string }[]) {
+    defaults[r.key] = r.value;
+  }
+
+  return context.json({
+    basePrice: Number(defaults.base_price_zar),
+    shippingFlat: Number(defaults.shipping_flat_zar),
+    platformFeePercent: Number(defaults.platform_fee_percent),
+    vatRatePercent: Number(defaults.vat_rate_percent),
+  });
+});

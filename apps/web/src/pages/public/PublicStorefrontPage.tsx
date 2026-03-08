@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
@@ -172,6 +172,8 @@ function hasFeature(templateId: string, feature: string): boolean {
 export function PublicStorefrontPage() {
   const { storeSlug } = useParams<{ storeSlug: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const referralCode = searchParams.get("ref") || "";
   const [store, setStore] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -440,7 +442,7 @@ export function PublicStorefrontPage() {
                         (e.currentTarget as HTMLElement).style.filter = "";
                       }
                     }}
-                    onClick={() => navigate(`/store/${storeSlug}/product/${p.id}`)}
+                    onClick={() => navigate(`/store/${storeSlug}/product/${p.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ""}`)}
                   >
                     <div style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
                       {p.mockupImageUrlFront ? (

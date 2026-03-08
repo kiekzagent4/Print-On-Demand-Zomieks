@@ -13,6 +13,7 @@ import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
 import { themesRouter } from "./themes";
+import { notificationsRouter } from "./notifications";
 import {
   hashPassword,
   verifyPassword,
@@ -284,6 +285,7 @@ app.route("/", adminRouter);
 app.route("/", assetsRouter);
 app.route("/", analyticsRouter);
 app.route("/", themesRouter);
+app.route("/", notificationsRouter);
 app.route("/fulfillment", fulfillmentRouter);
 
 app.get("/auth/session", async (context) => {
@@ -330,6 +332,7 @@ app.post("/auth/register", async (context) => {
     email: string;
     password: string;
     storeSlug: string;
+    referralCode?: string;
   };
 
   if (!body.name?.trim() || !body.email?.trim() || !body.storeSlug?.trim()) {
@@ -373,12 +376,24 @@ app.post("/auth/register", async (context) => {
   const passwordHash = await hashPassword(body.password);
 
   const id = crypto.randomUUID();
+
+  // Validate referral code if provided
+  let validReferralCode: string | null = null;
+  if (body.referralCode?.trim()) {
+    const refCode = body.referralCode.trim().toUpperCase();
+    const refRow = await database
+      .prepare("SELECT id, code FROM referral_codes WHERE code = ?1 AND active = 1")
+      .bind(refCode)
+      .first<Record<string, unknown>>();
+    if (refRow) validReferralCode = String(refRow.code);
+  }
+
   await database
     .prepare(
-      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash)
-       VALUES (?1, ?2, 'seller', ?3, ?4, ?5)`
+      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash, referred_by_code)
+       VALUES (?1, ?2, 'seller', ?3, ?4, ?5, ?6)`
     )
-    .bind(id, email, name, slug, passwordHash)
+    .bind(id, email, name, slug, passwordHash, validReferralCode)
     .run();
 
   // Auto-create free subscription

@@ -14,6 +14,8 @@ interface CartItem {
   tshirtColor: string;
 }
 
+const SHIPPING_FLAT = 100;
+
 export function CheckoutPage() {
   const [params] = useSearchParams();
   const [state, setState] = useState<CheckoutState>("form");
@@ -27,6 +29,16 @@ export function CheckoutPage() {
   const [postalCode, setPostalCode] = useState("");
   const [orderRef, setOrderRef] = useState("");
   const [error, setError] = useState("");
+  const [shippingAmount, setShippingAmount] = useState(SHIPPING_FLAT);
+  const referralCode = params.get("ref") || params.get("referralCode") || "";
+
+  // Fetch shipping amount from platform settings
+  useEffect(() => {
+    fetch(`${API}/pricing-settings`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data?.shippingFlat) setShippingAmount(data.shippingFlat); })
+      .catch(() => { /* use default */ });
+  }, []);
 
   // Load product from query params
   useEffect(() => {
@@ -51,7 +63,9 @@ export function CheckoutPage() {
     }
   }, [params]);
 
-  const total = item ? item.price * item.quantity : 0;
+  const subtotal = item ? item.price * item.quantity : 0;
+  const checkoutTotal = subtotal + shippingAmount;
+  const vatAmount = checkoutTotal * (15 / 115); // VAT-inclusive extraction
 
   const handleCheckout = async () => {
     if (!item) return;
@@ -73,6 +87,7 @@ export function CheckoutPage() {
           buyerPhone: phone,
           shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
           tshirtColor: item.tshirtColor,
+          referralCode: referralCode || undefined,
         }),
       });
 
@@ -85,9 +100,7 @@ export function CheckoutPage() {
       setOrderRef(data.orderRef);
 
       // Simulate OZOW redirect — in production this would redirect to OZOW payment page
-      // For now we simulate a successful payment after a short delay
       setTimeout(async () => {
-        // Simulate OZOW webhook callback
         try {
           await fetch(`${API}/payments/ozow/webhook`, {
             method: "POST",
@@ -100,7 +113,6 @@ export function CheckoutPage() {
         } catch {
           // Webhook might fail in dev, that's ok
         }
-        // Track checkout completed
         try {
           navigator.sendBeacon(
             `${API}/analytics/checkout-event`,
@@ -111,7 +123,6 @@ export function CheckoutPage() {
       }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed");
-      // Track checkout abandoned/failed
       try {
         navigator.sendBeacon(
           `${API}/analytics/checkout-event`,
@@ -178,7 +189,7 @@ export function CheckoutPage() {
           </p>
           <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(99, 102, 241, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(99, 102, 241, 0.2)" }}>
             <p style={{ fontSize: "0.85rem", color: "#a5b4fc", margin: 0 }}>
-              💳 OZOW Instant EFT — Secure bank-to-bank payment
+              Secure bank-to-bank payment via OZOW
             </p>
           </div>
         </div>
@@ -210,23 +221,33 @@ export function CheckoutPage() {
 
           <div className="checkout-totals">
             <div className="checkout-totals__row">
-              <span>Subtotal</span>
-              <span>R{total.toFixed(2)}</span>
+              <span>Product</span>
+              <span>R{subtotal.toFixed(2)}</span>
             </div>
             <div className="checkout-totals__row">
-              <span>Shipping</span>
-              <span style={{ color: "var(--color-success)" }}>Included</span>
+              <span>Shipping (nationwide)</span>
+              <span>R{shippingAmount.toFixed(2)}</span>
             </div>
             <div className="checkout-divider" />
             <div className="checkout-totals__row checkout-totals__total">
               <span>Total</span>
-              <span>R{total.toFixed(2)}</span>
+              <span>R{checkoutTotal.toFixed(2)}</span>
+            </div>
+            <div className="checkout-totals__row" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+              <span>Includes VAT (15%)</span>
+              <span>R{vatAmount.toFixed(2)}</span>
             </div>
           </div>
 
+          {referralCode && (
+            <div style={{ marginTop: "var(--space-3)", padding: "var(--space-2) var(--space-3)", background: "rgba(34, 197, 94, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(34, 197, 94, 0.2)", fontSize: "0.82rem", color: "#4ade80" }}>
+              Referral code applied: <strong>{referralCode}</strong>
+            </div>
+          )}
+
           <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(248, 113, 113, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
             <p style={{ fontSize: "0.8rem", color: "#fca5a5", margin: 0 }}>
-              ⚠️ All sales are final. No refunds or exchanges.
+              All sales are final. No refunds or exchanges.
             </p>
           </div>
         </div>
@@ -290,7 +311,7 @@ export function CheckoutPage() {
             onClick={handleCheckout}
             disabled={state !== "form"}
           >
-            💳 Pay R{total.toFixed(2)} with OZOW
+            Pay R{checkoutTotal.toFixed(2)} with OZOW
           </button>
 
           <div style={{ textAlign: "center", marginTop: "var(--space-3)" }}>

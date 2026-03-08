@@ -24,6 +24,10 @@ const BRAND_COLOR = "#7b2cbf";
 
 export type DesignToolProps = {
   basePrice: number;
+  /** Flat shipping fee shown in pricing breakdown. */
+  shippingFlat?: number;
+  /** Platform fee percentage applied to seller markup. */
+  platformFeePercent?: number;
   /** Called when the user clicks "Finish Design". Receives full export payload. */
   onDesignExport?: (blob: Blob, state: DesignState) => void;
   /** Enhanced export callback with front/back print areas + HD mockups. */
@@ -47,6 +51,8 @@ const HISTORY_DEBOUNCE_MS = 300;
 
 export function DesignTool({
   basePrice,
+  shippingFlat = 100,
+  platformFeePercent = 15,
   onDesignExport,
   onFullExport,
   onMarkupChange,
@@ -436,8 +442,10 @@ export function DesignTool({
 
   const pricing = useMemo(() => {
     const salePrice = basePrice + markup;
-    return { salePrice, profit: markup };
-  }, [basePrice, markup]);
+    const fee = markup * (platformFeePercent / 100);
+    const profit = markup - fee;
+    return { salePrice, profit, fee, shipping: shippingFlat };
+  }, [basePrice, markup, platformFeePercent, shippingFlat]);
 
   const viewportCopy = useMemo(() => getViewportCopy(editorMode), [editorMode]);
   const currentViewLabel = currentView === "front" ? "Front" : "Back";
@@ -761,6 +769,12 @@ export function DesignTool({
           }}>
             <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
             <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
+            <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
+              + R{pricing.shipping.toFixed(2)} shipping (buyer pays)
+            </span>
+            <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
+              Platform fee: R{pricing.fee.toFixed(2)} ({platformFeePercent}% of markup)
+            </span>
             <span style={{
               color: "#16a34a",
               fontWeight: 700,

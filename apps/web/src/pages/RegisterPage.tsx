@@ -1,5 +1,5 @@
 import { type FormEvent, useState, useCallback, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
@@ -52,11 +52,13 @@ const SOCIAL_PROOF = [
 export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [storeSlug, setStoreSlug] = useState("");
+  const [referralCode, setReferralCode] = useState(searchParams.get("ref") || "");
   const [slugStatus, setSlugStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -104,7 +106,7 @@ export function RegisterPage() {
     }
     setLoading(true);
     try {
-      await register(name.trim(), email.trim(), password, storeSlug);
+      await register(name.trim(), email.trim(), password, storeSlug, referralCode.trim() || undefined);
       navigate("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed.");
@@ -392,6 +394,25 @@ export function RegisterPage() {
                   animate={{ opacity: 1, x: 0 }}
                   style={{ color: "#dc2626", fontSize: "0.8rem", fontWeight: 600, marginTop: "0.3rem", display: "block" }}
                 >✗ Already taken</motion.small>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="referral-code" style={labelStyle}>Referral Code <span style={{ fontWeight: 400, color: "#94a3b8" }}>(optional)</span></label>
+              <input
+                id="referral-code"
+                type="text"
+                placeholder="REF-XXXX-XXXX"
+                value={referralCode}
+                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                style={inputStyle}
+                onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+              />
+              {referralCode && (
+                <small style={{ color: "#059669", fontSize: "0.8rem", marginTop: "0.3rem", display: "block" }}>
+                  You'll be linked to the referrer's account
+                </small>
               )}
             </div>
 

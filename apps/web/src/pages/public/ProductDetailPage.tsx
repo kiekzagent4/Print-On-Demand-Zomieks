@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------ */
 
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
@@ -111,6 +111,8 @@ const fadeUp = {
 export function ProductDetailPage() {
   const { storeSlug, productId } = useParams<{ storeSlug: string; productId: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const referralCode = searchParams.get("ref") || "";
 
   const [store, setStore] = useState<StoreData | null>(null);
   const [product, setProduct] = useState<StoreProduct | null>(null);
@@ -330,13 +332,14 @@ export function ProductDetailPage() {
             whileHover={{ scale: 1.02, y: -2 }} whileTap={{ scale: 0.98 }}
             type="button"
             onClick={() => {
-              const params = new URLSearchParams({
+              const ckParams = new URLSearchParams({
                 productId: product.id, productName: product.name,
                 price: product.salePrice.toString(), sellerId: store.sellerId,
                 color: selectedColor,
                 ...(product.designImageUrl ? { imageUrl: product.designImageUrl } : {}),
+                ...(referralCode ? { ref: referralCode } : {}),
               });
-              navigate(`/checkout?${params.toString()}`);
+              navigate(`/checkout?${ckParams.toString()}`);
             }}
             className="btn-shimmer"
             style={{

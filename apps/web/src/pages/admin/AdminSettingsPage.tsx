@@ -6,6 +6,9 @@ interface PlatformSettings {
   hold_period_days: number;
   platform_fee_percent: number;
   withdrawal_min_zar: number;
+  base_price_zar: number;
+  shipping_flat_zar: number;
+  vat_rate_percent: number;
 }
 
 export function AdminSettingsPage() {
@@ -14,6 +17,9 @@ export function AdminSettingsPage() {
     hold_period_days: 7,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
+    base_price_zar: 231,
+    shipping_flat_zar: 100,
+    vat_rate_percent: 15,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -63,6 +69,42 @@ export function AdminSettingsPage() {
 
   const settingFields = [
     {
+      icon: "👕",
+      label: "Base Price (ZAR)",
+      description: "Manufacturing cost + platform margin. This is the minimum price sellers can charge.",
+      type: "number" as const,
+      min: 100, max: 1000, step: 1,
+      value: settings.base_price_zar,
+      onChange: (v: number) => setSettings({ ...settings, base_price_zar: v }),
+    },
+    {
+      icon: "🚚",
+      label: "Shipping Flat Rate (ZAR)",
+      description: "Flat shipping fee added at checkout. Buyer pays this separately.",
+      type: "number" as const,
+      min: 0, max: 500, step: 5,
+      value: settings.shipping_flat_zar,
+      onChange: (v: number) => setSettings({ ...settings, shipping_flat_zar: v }),
+    },
+    {
+      icon: "💸",
+      label: "Platform Fee (%)",
+      description: "Percentage taken from seller's markup only (not total sale).",
+      type: "number" as const,
+      min: 0, max: 50, step: 0.5,
+      value: settings.platform_fee_percent,
+      onChange: (v: number) => setSettings({ ...settings, platform_fee_percent: v }),
+    },
+    {
+      icon: "🧾",
+      label: "VAT Rate (%)",
+      description: "VAT percentage (inclusive). Displayed on checkout for transparency.",
+      type: "number" as const,
+      min: 0, max: 25, step: 0.5,
+      value: settings.vat_rate_percent,
+      onChange: (v: number) => setSettings({ ...settings, vat_rate_percent: v }),
+    },
+    {
       icon: "⏱️",
       label: "Hold Period (days)",
       description: "Number of days seller funds are held before becoming available for withdrawal.",
@@ -70,15 +112,6 @@ export function AdminSettingsPage() {
       min: 0, max: 90, integer: true,
       value: settings.hold_period_days,
       onChange: (v: number) => setSettings({ ...settings, hold_period_days: v }),
-    },
-    {
-      icon: "💸",
-      label: "Platform Fee (%)",
-      description: "Percentage taken from each sale as platform fee.",
-      type: "number" as const,
-      min: 0, max: 50, step: 0.5,
-      value: settings.platform_fee_percent,
-      onChange: (v: number) => setSettings({ ...settings, platform_fee_percent: v }),
     },
     {
       icon: "🏦",
