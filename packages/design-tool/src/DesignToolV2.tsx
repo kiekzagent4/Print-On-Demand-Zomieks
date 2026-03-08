@@ -311,6 +311,10 @@ export function DesignTool({
     canvasHandle.current.setShowGrid(next);
   }, [showGrid]);
 
+  const toggleEditorMode = useCallback(() => {
+    setEditorMode((mode) => mode === "mockup" ? "focus" : "mockup");
+  }, []);
+
   /* ---- View / Shirt side switcher --------------------------------- */
 
   const switchView = useCallback((newView: "front" | "back") => {
@@ -433,6 +437,7 @@ export function DesignTool({
   }, [basePrice, markup]);
 
   const viewportCopy = useMemo(() => getViewportCopy(editorMode), [editorMode]);
+  const currentViewLabel = currentView === "front" ? "Front" : "Back";
 
   const handleMarkupChange = useCallback(
     (value: number) => {
@@ -555,6 +560,85 @@ export function DesignTool({
         }}
       >
         <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
+
+        <section
+          aria-label="Viewport controls"
+          style={{
+            display: "grid",
+            gap: 10,
+            padding: 16,
+            borderRadius: 20,
+            background: editorMode === "focus"
+              ? "linear-gradient(145deg, rgba(123,44,191,0.18), rgba(168,85,247,0.1), rgba(255,255,255,0.58))"
+              : "linear-gradient(145deg, rgba(255,255,255,0.88), rgba(236,242,255,0.74))",
+            border: editorMode === "focus"
+              ? "1px solid rgba(123,44,191,0.28)"
+              : "1px solid rgba(148,163,184,0.18)",
+            boxShadow: editorMode === "focus"
+              ? "0 18px 38px rgba(123,44,191,0.14)"
+              : "0 14px 28px rgba(15,23,42,0.06)",
+          }}
+        >
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <span style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: "0.78rem",
+                fontWeight: 800,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: editorMode === "focus" ? "#6b21a8" : "#475569",
+              }}>
+                <span style={{ fontSize: "1rem" }}>{editorMode === "focus" ? "🎯" : "🔍"}</span>
+                Precision View
+              </span>
+              <span style={{
+                padding: "5px 10px",
+                borderRadius: 999,
+                background: editorMode === "focus" ? "rgba(255,255,255,0.72)" : "rgba(123,44,191,0.08)",
+                color: editorMode === "focus" ? "#7b2cbf" : "#5b21b6",
+                fontSize: "0.72rem",
+                fontWeight: 800,
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5)",
+              }}>
+                {currentViewLabel} · {viewportCopy.badge}
+              </span>
+            </div>
+            <p style={{
+              margin: 0,
+              fontSize: "0.8rem",
+              lineHeight: 1.55,
+              color: "#475569",
+            }}>
+              {viewportCopy.helper}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleEditorMode}
+            style={{
+              width: "100%",
+              padding: "13px 16px",
+              borderRadius: 16,
+              border: editorMode === "focus" ? "1px solid rgba(255,255,255,0.22)" : "1px solid rgba(123,44,191,0.14)",
+              background: editorMode === "focus"
+                ? "linear-gradient(135deg, #6d28d9, #9333ea)"
+                : "linear-gradient(135deg, #ffffff, #eef2ff)",
+              color: editorMode === "focus" ? "#fff" : "#4c1d95",
+              boxShadow: editorMode === "focus"
+                ? "0 16px 30px rgba(123,44,191,0.22)"
+                : "0 12px 24px rgba(79,70,229,0.12)",
+              fontWeight: 800,
+              fontSize: "0.88rem",
+              letterSpacing: "0.01em",
+            }}
+          >
+            {editorMode === "focus" ? "🪄 Show Full Mockup" : "🔎 Focus Safe Zone"}
+          </button>
+        </section>
 
         <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
@@ -841,7 +925,7 @@ export function DesignTool({
           display: "flex",
           flexWrap: "wrap",
           alignItems: "center",
-          justifyContent: "space-between",
+          justifyContent: "flex-start",
           gap: 12,
           padding: "12px 14px",
           background: "rgba(255,255,255,0.48)",
@@ -903,44 +987,6 @@ export function DesignTool({
             </button>
           </div>
 
-          <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
-            <button
-              type="button"
-              onClick={() => setEditorMode((mode) => mode === "mockup" ? "focus" : "mockup")}
-              style={{
-                background: editorMode === "focus" ? "linear-gradient(135deg, #7b2cbf, #a855f7)" : "rgba(255,255,255,0.75)",
-                color: editorMode === "focus" ? "#fff" : "#312e81",
-                border: editorMode === "focus" ? "none" : "1px solid rgba(123,44,191,0.16)",
-                borderRadius: 14,
-                padding: "10px 16px",
-                cursor: "pointer",
-                fontWeight: 700,
-                fontSize: "0.82rem",
-                boxShadow: editorMode === "focus" ? "0 10px 26px rgba(123,44,191,0.18)" : "0 2px 8px rgba(79,70,229,0.06)",
-                transition: "all 0.25s ease",
-              }}
-            >
-              {viewportCopy.toggleLabel}
-            </button>
-            <div style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              fontSize: "0.76rem",
-              color: "#64748b",
-            }}>
-              <span style={{
-                padding: "4px 9px",
-                borderRadius: 999,
-                background: editorMode === "focus" ? "rgba(123,44,191,0.1)" : "rgba(148,163,184,0.12)",
-                color: editorMode === "focus" ? "#7b2cbf" : "#475569",
-                fontWeight: 700,
-              }}>
-                {viewportCopy.badge}
-              </span>
-              <span>{viewportCopy.helper}</span>
-            </div>
-          </div>
         </div>
 
         <ToolBar
