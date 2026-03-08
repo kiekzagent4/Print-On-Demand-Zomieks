@@ -10,3 +10,8 @@ dist
 .playwright-mcp
 CREDENTIALS.md
 /tmp
+
+# TypeScript compilation output (tsc emitted .js alongside .tsx/.ts sources)
+apps/web/src/**/*.js
+apps/web/vite.config.js
+packages/*/src/**/*.js
