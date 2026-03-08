@@ -8,6 +8,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
+import { useCart } from "../../context/CartContext";
+import { SEOHead } from "../../components/SEOHead";
+import { ShareButtons } from "../../components/ShareButtons";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
 
 /* ---- Types ------------------------------------------------------- */
@@ -113,13 +116,17 @@ export function ProductDetailPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const referralCode = searchParams.get("ref") || "";
+  const { addItem } = useCart();
 
   const [store, setStore] = useState<StoreData | null>(null);
   const [product, setProduct] = useState<StoreProduct | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedColor, setSelectedColor] = useState<string>("#1A1A1A");
+  const [selectedSize, setSelectedSize] = useState<string>("M");
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
+
+  const SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -231,9 +238,9 @@ export function ProductDetailPage() {
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
               {viewSide === "front" && product.mockupImageUrlFront ? (
-                <img src={product.mockupImageUrlFront} alt={`${product.name} - Front`} style={{ maxWidth: 380, width: "100%", height: "auto", objectFit: "contain" }} />
+                <img src={product.mockupImageUrlFront} alt={`${product.name} - Front`} loading="lazy" decoding="async" style={{ maxWidth: 380, width: "100%", height: "auto", objectFit: "contain" }} />
               ) : viewSide === "back" && product.mockupImageUrlBack ? (
-                <img src={product.mockupImageUrlBack} alt={`${product.name} - Back`} style={{ maxWidth: 380, width: "100%", height: "auto", objectFit: "contain" }} />
+                <img src={product.mockupImageUrlBack} alt={`${product.name} - Back`} loading="lazy" decoding="async" style={{ maxWidth: 380, width: "100%", height: "auto", objectFit: "contain" }} />
               ) : (
                 <MockupPreview
                   designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
@@ -312,6 +319,29 @@ export function ProductDetailPage() {
             )}
           </motion.div>
 
+          {/* Size selector */}
+          <motion.div custom={3.5} initial="hidden" animate="visible" variants={fadeUp}>
+            <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#4b5563", marginBottom: "0.6rem" }}>
+              Size: <strong>{selectedSize}</strong>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {SIZES.map((size) => (
+                <button key={size} type="button" onClick={() => setSelectedSize(size)}
+                  style={{
+                    padding: "8px 16px", borderRadius: 8,
+                    border: selectedSize === size ? `2px solid ${primary}` : "2px solid #e5e7eb",
+                    background: selectedSize === size ? `${primary}10` : "white",
+                    color: selectedSize === size ? primary : "#4b5563",
+                    fontWeight: 600, fontSize: "0.85rem", cursor: "pointer",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+
           {/* Trust badges */}
           <motion.div custom={4} initial="hidden" animate="visible" variants={fadeUp}
             style={{
@@ -335,7 +365,7 @@ export function ProductDetailPage() {
               const ckParams = new URLSearchParams({
                 productId: product.id, productName: product.name,
                 price: product.salePrice.toString(), sellerId: store.sellerId,
-                color: selectedColor,
+                color: selectedColor, size: selectedSize,
                 ...(product.designImageUrl ? { imageUrl: product.designImageUrl } : {}),
                 ...(referralCode ? { ref: referralCode } : {}),
               });
@@ -353,6 +383,34 @@ export function ProductDetailPage() {
             Buy Now — R{product.salePrice.toFixed(2)}
           </motion.button>
 
+          {/* Add to Cart button */}
+          <motion.button custom={5.5} initial="hidden" animate="visible" variants={fadeUp}
+            whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+            type="button"
+            onClick={() => addItem({
+              productId: product.id,
+              productName: product.name,
+              price: product.salePrice,
+              sellerId: store.sellerId,
+              storeSlug: storeSlug || "",
+              imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
+              tshirtColor: selectedColor,
+            })}
+            style={{
+              background: "transparent",
+              color: primary,
+              border: `2px solid ${primary}`,
+              borderRadius: 16,
+              padding: "14px 36px",
+              fontSize: "1rem",
+              fontWeight: 700,
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+            }}
+          >
+            Add to Cart
+          </motion.button>
+
           {/* Back to store */}
           <motion.div custom={6} initial="hidden" animate="visible" variants={fadeUp}>
             <Link to={`/store/${storeSlug}`}
@@ -365,6 +423,16 @@ export function ProductDetailPage() {
             >
               ← Back to store
             </Link>
+          </motion.div>
+
+          <motion.div custom={7} initial="hidden" animate="visible" variants={fadeUp}
+            style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <span style={{ fontSize: "0.85rem", color: "#9ca3af", fontWeight: 500 }}>Share:</span>
+            <ShareButtons
+              url={typeof window !== "undefined" ? window.location.href : ""}
+              title={`${product.name} — R${product.salePrice.toFixed(2)}`}
+              description={`Check out ${product.name} at ${store.storeName}`}
+            />
           </motion.div>
         </div>
       </div>
@@ -388,6 +456,15 @@ export function ProductDetailPage() {
       settings={shellSettings}
       themeIsFree={themeIsFree}
     >
+      <SEOHead
+        title={product.name}
+        description={`${product.name} — R${product.salePrice.toFixed(2)} at ${store.storeName}. Premium print-on-demand t-shirt.`}
+        image={product.mockupImageUrlFront || product.designImageUrl}
+        url={typeof window !== "undefined" ? window.location.href : undefined}
+        type="product"
+        price={product.salePrice}
+        storeName={store.storeName}
+      />
       {pdpContent}
     </StorefrontShell>
   );

@@ -1,0 +1,152 @@
+/**
+ * Email service for Zomieks platform.
+ * Uses Resend API for transactional email delivery.
+ * Falls back to logging when RESEND_API_KEY is not configured.
+ */
+
+const RESEND_API_URL = "https://api.resend.com/emails";
+const FROM_EMAIL = "Zomieks <noreply@zomieks.co.za>";
+
+interface EmailPayload {
+  to: string;
+  subject: string;
+  html: string;
+}
+
+export async function sendEmail(
+  payload: EmailPayload,
+  resendApiKey?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!resendApiKey) {
+    console.log(`[EMAIL] (no API key) Would send to ${payload.to}: ${payload.subject}`);
+    return { ok: true };
+  }
+
+  try {
+    const res = await fetch(RESEND_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${resendApiKey}`,
+      },
+      body: JSON.stringify({
+        from: FROM_EMAIL,
+        to: payload.to,
+        subject: payload.subject,
+        html: payload.html,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      console.error("[EMAIL] Resend error:", err);
+      return { ok: false, error: err };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("[EMAIL] Send failed:", err);
+    return { ok: false, error: String(err) };
+  }
+}
+
+/* ---- Template Helpers ---- */
+
+function baseTemplate(content: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;font-family:Inter,system-ui,sans-serif;background:#f8f9fa;">
+  <div style="max-width:560px;margin:0 auto;padding:40px 20px;">
+    <div style="text-align:center;margin-bottom:32px;">
+      <span style="font-size:1.5rem;font-weight:800;background:linear-gradient(135deg,#7b2cbf,#6366f1);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">Zomieks</span>
+    </div>
+    <div style="background:white;border-radius:12px;padding:32px;box-shadow:0 2px 8px rgba(0,0,0,0.06);">
+      ${content}
+    </div>
+    <div style="text-align:center;margin-top:24px;font-size:0.75rem;color:#9ca3af;">
+      <p>Zomieks — South Africa's Print-on-Demand Platform</p>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+export function orderConfirmationEmail(orderRef: string, productName: string, total: number, buyerName: string): EmailPayload {
+  return {
+    to: "",  // caller sets this
+    subject: `Order Confirmed — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Order Confirmed!</h2>
+      <p style="color:#4b5563;">Hi ${buyerName || "there"},</p>
+      <p style="color:#4b5563;">Your order <strong>${orderRef}</strong> has been placed successfully.</p>
+      <div style="background:#f8f9fa;border-radius:8px;padding:16px;margin:20px 0;">
+        <p style="margin:0;font-weight:600;color:#1a1a2e;">${productName}</p>
+        <p style="margin:4px 0 0;font-size:1.25rem;font-weight:800;color:#7b2cbf;">R${total.toFixed(2)}</p>
+      </div>
+      <p style="color:#4b5563;">We'll start working on your order right away. You can track your order using the reference above.</p>
+      <a href="https://zomieks.co.za/track-order?ref=${orderRef}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">Track Order</a>
+    `),
+  };
+}
+
+export function welcomeEmail(name: string): EmailPayload {
+  return {
+    to: "",
+    subject: "Welcome to Zomieks!",
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Welcome to Zomieks!</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Your seller account has been created. You're ready to start designing and selling custom t-shirts!</p>
+      <div style="margin:24px 0;">
+        <p style="font-weight:600;color:#1a1a2e;">Next steps:</p>
+        <ol style="color:#4b5563;padding-left:20px;">
+          <li>Design your first product</li>
+          <li>Set your markup price</li>
+          <li>Share your store link</li>
+        </ol>
+      </div>
+      <a href="https://zomieks.co.za/dashboard" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;">Go to Dashboard</a>
+    `),
+  };
+}
+
+export function passwordResetEmail(name: string, resetUrl: string): EmailPayload {
+  return {
+    to: "",
+    subject: "Reset Your Password — Zomieks",
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Password Reset</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">We received a request to reset your password. Click the button below to set a new one.</p>
+      <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin:20px 0;">Reset Password</a>
+      <p style="color:#9ca3af;font-size:0.85rem;">This link expires in 1 hour. If you didn't request this, you can safely ignore this email.</p>
+    `),
+  };
+}
+
+export function withdrawalProcessedEmail(name: string, amount: number): EmailPayload {
+  return {
+    to: "",
+    subject: "Withdrawal Processed — Zomieks",
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Withdrawal Processed</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Your withdrawal of <strong>R${amount.toFixed(2)}</strong> has been processed and should arrive in your bank account within 1-3 business days.</p>
+      <a href="https://zomieks.co.za/dashboard/finances" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View Finances</a>
+    `),
+  };
+}
+
+export function referralEarningEmail(name: string, commission: number, orderId: string): EmailPayload {
+  return {
+    to: "",
+    subject: "Referral Commission Earned!",
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Referral Earnings!</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Great news! You earned <strong style="color:#22c55e;">R${commission.toFixed(2)}</strong> in referral commission from a referred sale.</p>
+      <p style="color:#9ca3af;font-size:0.85rem;">The earnings will be added to your pending balance and become available after the hold period.</p>
+      <a href="https://zomieks.co.za/dashboard/finances" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View Earnings</a>
+    `),
+  };
+}

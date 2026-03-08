@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, type ReactNode, type SVGProps } from "rea
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
+import { NotificationBell } from "../components/NotificationBell";
 
 type NavIconProps = SVGProps<SVGSVGElement>;
 type NavItem = {
@@ -175,6 +176,15 @@ const PlusIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const UsersIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </SidebarGlyph>
+);
+
 const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
@@ -182,12 +192,14 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+  { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
 ];
 
 const ADMIN_NAV: NavItem[] = [
   { to: "/admin", icon: ShieldIcon, label: "Admin Home", end: true },
   { to: "/admin/products", icon: TagIcon, label: "Product Pricing" },
   { to: "/admin/kyc", icon: ClipboardIcon, label: "KYC Review" },
+  { to: "/admin/users", icon: UsersIcon, label: "Sellers" },
   { to: "/admin/orders", icon: OrdersIcon, label: "Orders & Print" },
   { to: "/admin/policies", icon: FileIcon, label: "Policies" },
   { to: "/admin/settings", icon: SettingsIcon, label: "Settings" },
@@ -206,6 +218,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
   "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
   "/dashboard/growth": { title: "Referral Program", breadcrumb: ["Dashboard", "Growth"] },
+  "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
   "/admin": { title: "Admin Dashboard" },
   "/admin/products": { title: "Product Pricing", breadcrumb: ["Admin", "Product Pricing"] },
   "/admin/kyc": { title: "KYC Review", breadcrumb: ["Admin", "KYC Review"] },
@@ -214,6 +227,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/settings": { title: "Platform Settings", breadcrumb: ["Admin", "Settings"] },
   "/admin/settings/email": { title: "Email Settings", breadcrumb: ["Admin", "Settings", "Email"] },
   "/admin/settings/ozow": { title: "Ozow Settings", breadcrumb: ["Admin", "Settings", "Ozow"] },
+  "/admin/users": { title: "Seller Management", breadcrumb: ["Admin", "Sellers"] },
   "/admin/templates": { title: "Product Templates", breadcrumb: ["Admin", "Templates"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
 };
@@ -249,6 +263,31 @@ export function DashboardLayout() {
 
   return (
     <div className="dashboard-layout">
+      {/* Skip to main content link */}
+      <a href="#main-content" className="sr-only" style={{
+        position: "absolute", left: "-9999px", top: "auto", width: "1px", height: "1px", overflow: "hidden",
+        zIndex: 10000,
+      }} onFocus={(e) => {
+        e.currentTarget.style.position = "fixed";
+        e.currentTarget.style.top = "8px";
+        e.currentTarget.style.left = "8px";
+        e.currentTarget.style.width = "auto";
+        e.currentTarget.style.height = "auto";
+        e.currentTarget.style.padding = "12px 24px";
+        e.currentTarget.style.background = "var(--gradient-primary, linear-gradient(135deg, #7b2cbf, #6366f1))";
+        e.currentTarget.style.color = "white";
+        e.currentTarget.style.borderRadius = "8px";
+        e.currentTarget.style.fontWeight = "700";
+        e.currentTarget.style.textDecoration = "none";
+      }} onBlur={(e) => {
+        e.currentTarget.style.position = "absolute";
+        e.currentTarget.style.left = "-9999px";
+        e.currentTarget.style.width = "1px";
+        e.currentTarget.style.height = "1px";
+      }}>
+        Skip to main content
+      </a>
+
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
@@ -258,7 +297,7 @@ export function DashboardLayout() {
       )}
 
       {/* Sidebar */}
-      <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`}>
+      <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`} role="navigation" aria-label="Dashboard navigation">
         <div className="sidebar__header">
           <div className="sidebar__brand">
             <div className="sidebar__logo">
@@ -405,7 +444,7 @@ export function DashboardLayout() {
       </aside>
 
       {/* Main */}
-      <div className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`}>
+      <div className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`} role="main" id="main-content">
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
             <button
@@ -506,6 +545,7 @@ export function DashboardLayout() {
                 )}
               </div>
             )}
+            <NotificationBell />
             <span style={{
               fontSize: "0.82rem",
               color: "var(--color-text-muted)",

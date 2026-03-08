@@ -309,15 +309,29 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       )
       .bind(resolvedSellerId)
       .first<Record<string, unknown>>(),
-    database
-      .prepare(
-        `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color
-         FROM products
-         WHERE seller_id = ?1 AND status = 'published'
-         ORDER BY updated_at DESC`
-      )
-      .bind(resolvedSellerId)
-      .all(),
+    (async () => {
+      const searchQuery = context.req.query("q")?.trim();
+      if (searchQuery) {
+        return database
+          .prepare(
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color
+             FROM products
+             WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2
+             ORDER BY updated_at DESC`
+          )
+          .bind(resolvedSellerId, `%${searchQuery}%`)
+          .all();
+      }
+      return database
+        .prepare(
+          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color
+           FROM products
+           WHERE seller_id = ?1 AND status = 'published'
+           ORDER BY updated_at DESC`
+        )
+        .bind(resolvedSellerId)
+        .all();
+    })(),
   ]);
 
   const products = (productsResult.results || []).map((row) => {

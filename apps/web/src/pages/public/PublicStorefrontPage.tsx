@@ -3,6 +3,9 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
+import { SearchBar } from "../../components/SearchBar";
+import { SEOHead } from "../../components/SEOHead";
+import { ShareButtons } from "../../components/ShareButtons";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
 import {
   CountdownTimer,
@@ -177,6 +180,7 @@ export function PublicStorefrontPage() {
   const [store, setStore] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -213,12 +217,9 @@ export function PublicStorefrontPage() {
     } catch { /* silent */ }
   }, [store, storeSlug]);
 
-  /* Update page title & meta */
+  /* Update favicon */
   useEffect(() => {
     if (!store) return;
-    document.title = `${store.storeName} | Zomieks`;
-    const meta = document.querySelector('meta[name="description"]');
-    if (meta && store.theme?.seoDescription) meta.setAttribute("content", store.theme.seoDescription);
     if (store.theme?.faviconUrl) {
       let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.appendChild(link); }
@@ -350,6 +351,14 @@ export function PublicStorefrontPage() {
       settings={settings}
       themeIsFree={themeIsFree}
     >
+      <SEOHead
+        title={store.storeName}
+        description={theme.seoDescription || `Shop unique designs at ${store.storeName}`}
+        image={theme.ogImageUrl || (store.products[0]?.mockupImageUrlFront ?? null)}
+        url={typeof window !== "undefined" ? window.location.href : undefined}
+        storeName={store.storeName}
+      />
+
       {/* Conversion Bar (convert-pro) */}
       {hasFeature(templateId, "conversion-bar") && config.conversionBarEnabled && (
         <ConversionBar text={config.conversionBarText || "Limited time offer!"} countdownEndDate={config.countdownEndDate} primaryColor={theme.primaryColor} />
@@ -393,11 +402,25 @@ export function PublicStorefrontPage() {
             {theme.productsTitle || "Featured Collection"}
           </h2>
 
+          {store.products.length > 3 && (
+            <div style={{ maxWidth: 400, margin: "0 auto 2rem" }}>
+              <SearchBar
+                onSearch={setSearchQuery}
+                placeholder={`Search ${store.storeName}...`}
+              />
+            </div>
+          )}
+
           {store.products.length === 0 ? (
             <div style={{ textAlign: "center", padding: "4rem 2rem" }}>
               <div style={{ fontSize: "4rem", marginBottom: "1rem" }}>🛒</div>
               <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a" }}>No products yet</h3>
               <p style={{ color: "#6b7280" }}>Check back soon for new designs!</p>
+            </div>
+          ) : store.products.filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
+            <div style={{ textAlign: "center", padding: "4rem 2rem" }}>
+              <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a" }}>No results found</h3>
+              <p style={{ color: "#6b7280" }}>Try a different search term.</p>
             </div>
           ) : (
             <div
@@ -410,7 +433,7 @@ export function PublicStorefrontPage() {
                 gap: "2rem",
               }}
             >
-              {store.products.map((p, idx) => {
+              {store.products.filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())).map((p, idx) => {
                 const useScrollAnim = hasFeature(templateId, "scroll-animations");
                 const card = (
                   <article
@@ -528,6 +551,17 @@ export function PublicStorefrontPage() {
             Track Order →
           </a>
         </div>
+      </div>
+
+      {/* Share Store */}
+      <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 2rem 4rem", textAlign: "center" }}>
+        <p style={{ color: "#6b7280", fontSize: "0.9rem", marginBottom: "0.75rem" }}>Share this store</p>
+        <ShareButtons
+          url={typeof window !== "undefined" ? window.location.href : ""}
+          title={`${store.storeName} — Custom T-shirts`}
+          description={`Shop unique designs at ${store.storeName}`}
+          style={{ justifyContent: "center" }}
+        />
       </div>
 
       {/* Animated BG styles for glassmorphic */}

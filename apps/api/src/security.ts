@@ -251,6 +251,39 @@ export function checkRateLimit(
   return true; // allowed
 }
 
+/**
+ * Rate limit tiers for different endpoint categories.
+ * Returns the appropriate limit for a given route path and method.
+ */
+export function getRateLimitTier(path: string, method: string): { key: string; max: number } | null {
+  // Auth endpoints already have their own rate limits
+  if (path.startsWith("/auth/")) return null;
+  // Checkout already rate limited
+  if (path === "/checkout") return null;
+
+  // Asset uploads: 10/min
+  if (path.startsWith("/seller/assets") && (method === "POST" || method === "PUT")) {
+    return { key: "upload", max: 10 };
+  }
+
+  // Admin endpoints: 300/min
+  if (path.startsWith("/admin")) {
+    return { key: "admin", max: 300 };
+  }
+
+  // Authenticated write operations: 60/min
+  if (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") {
+    return { key: "write", max: 60 };
+  }
+
+  // Public read endpoints: 200/min
+  if (method === "GET") {
+    return { key: "read", max: 200 };
+  }
+
+  return null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Input Sanitization                                                  */
 /* ------------------------------------------------------------------ */

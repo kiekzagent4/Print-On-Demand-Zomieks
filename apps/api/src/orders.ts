@@ -2,11 +2,13 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, isValidEmail } from "./security";
+import { sendEmail, orderConfirmationEmail } from "./email";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
   DEFAULT_CURRENCY: string;
   OZOW_CALLBACK_SECRET?: string;
+  RESEND_API_KEY?: string;
 };
 
 type Variables = {
@@ -43,6 +45,7 @@ ordersRouter.post("/checkout", async (context) => {
     shippingAddress?: string;
     referralCode?: string;
     tshirtColor?: string;
+    tshirtSize?: string;
   };
 
   // Validate buyer email
@@ -98,6 +101,9 @@ ordersRouter.post("/checkout", async (context) => {
   const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const providerReference = `OZOW-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
+  const VALID_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
+  const tshirtSize = payload.tshirtSize && VALID_SIZES.includes(payload.tshirtSize) ? payload.tshirtSize : "M";
+
   // P7: Batch all checkout DB writes into a single round-trip
   const batchStatements = [
     database
@@ -110,8 +116,8 @@ ordersRouter.post("/checkout", async (context) => {
       .prepare(
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
-          platform_fee, seller_amount, currency, tshirt_color, shipping_amount, vat_amount, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 'pending_payment', 'awaiting_payment')`
+          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
@@ -119,7 +125,7 @@ ordersRouter.post("/checkout", async (context) => {
         payload.buyerPhone?.trim() || null,
         payload.shippingAddress?.trim() || null,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
-        context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF",
+        context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF", tshirtSize,
         shippingAmount, vatAmount
       ),
     database
@@ -146,6 +152,11 @@ ordersRouter.post("/checkout", async (context) => {
 
   await database.batch(batchStatements);
 
+  // Send order confirmation email (fire and forget)
+  const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "");
+  confirmEmail.to = payload.buyerEmail.trim();
+  sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch(() => {});
+
   return context.json({
     orderId,
     orderRef,
@@ -159,7 +170,8 @@ ordersRouter.post("/checkout", async (context) => {
       amount: checkoutTotal,
       discountAmount: 0,
       currency: context.env.DEFAULT_CURRENCY || "ZAR",
-      productName
+      productName,
+      tshirtSize
     }
   });
 });
@@ -191,6 +203,17 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
     if (!payload.signature || payload.signature !== expectedHex) {
       return context.json({ error: "Invalid webhook signature." }, 403);
     }
+  }
+
+  // Idempotency: prevent duplicate webhook processing
+  const idempotencyKey = `ozow:${payload.providerReference}:${payload.status}`;
+  const alreadyProcessed = await database
+    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
+    .bind(idempotencyKey)
+    .first();
+
+  if (alreadyProcessed) {
+    return context.json({ ok: true, status: "already_processed" });
   }
 
   const payment = await database
@@ -238,6 +261,14 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
       )
       .bind(orderId)
       .run();
+
+    // Record failed webhook as processed too
+    try {
+      await database
+        .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+        .bind(idempotencyKey, "/payments/ozow/webhook", 200, JSON.stringify(payload))
+        .run();
+    } catch { /* best-effort */ }
 
     return context.json({ ok: true, status: "payment_failed" });
   }
@@ -388,6 +419,14 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
     )
     .bind(crypto.randomUUID(), orderId, payload.providerReference, JSON.stringify(payload))
     .run();
+
+  // Record webhook as processed for idempotency
+  try {
+    await database
+      .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(idempotencyKey, "/payments/ozow/webhook", 200, JSON.stringify(payload))
+      .run();
+  } catch { /* best-effort logging */ }
 
   return context.json({ ok: true, status: "paid" });
 });

@@ -87,6 +87,7 @@ export function CheckoutPage() {
           buyerPhone: phone,
           shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
           tshirtColor: item.tshirtColor,
+          tshirtSize: params.get("size") || "M",
           referralCode: referralCode || undefined,
         }),
       });
@@ -205,7 +206,7 @@ export function CheckoutPage() {
           <h3 style={{ marginBottom: "var(--space-4)" }}>Order Summary</h3>
           <div className="checkout-item">
             {item.imageUrl && (
-              <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" />
+              <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" decoding="async" />
             )}
             <div className="checkout-item__info">
               <div style={{ fontWeight: 600 }}>{item.productName}</div>
@@ -214,6 +215,7 @@ export function CheckoutPage() {
                 <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
                 {item.tshirtColor === "#FFFFFF" ? "White" : item.tshirtColor === "#1A1A1A" ? "Black" : ""}
               </div>
+              <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {params.get("size") || "M"}</span>
             </div>
             <div style={{ fontWeight: 700 }}>R{item.price.toFixed(2)}</div>
           </div>
@@ -263,29 +265,29 @@ export function CheckoutPage() {
           )}
 
           <div className="form-group">
-            <label className="form-label">Full Name *</label>
-            <input type="text" className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
+            <label className="form-label" htmlFor="checkout-name">Full Name *</label>
+            <input type="text" className="form-input" id="checkout-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
           </div>
           <div className="form-group">
-            <label className="form-label">Email *</label>
-            <input type="email" className="form-input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+            <label className="form-label" htmlFor="checkout-email">Email *</label>
+            <input type="email" className="form-input" id="checkout-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
           </div>
           <div className="form-group">
-            <label className="form-label">Phone</label>
-            <input type="tel" className="form-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="082 123 4567" />
+            <label className="form-label" htmlFor="checkout-phone">Phone</label>
+            <input type="tel" className="form-input" id="checkout-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="082 123 4567" />
           </div>
           <div className="form-group">
-            <label className="form-label">Street Address</label>
-            <input type="text" className="form-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="123 Main Street" />
+            <label className="form-label" htmlFor="checkout-address">Street Address</label>
+            <input type="text" className="form-input" id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="123 Main Street" />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
             <div className="form-group">
-              <label className="form-label">City</label>
-              <input type="text" className="form-input" value={city} onChange={(e) => setCity(e.target.value)} />
+              <label className="form-label" htmlFor="checkout-city">City</label>
+              <input type="text" className="form-input" id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} />
             </div>
             <div className="form-group">
-              <label className="form-label">Province</label>
-              <select className="form-input" value={province} onChange={(e) => setProvince(e.target.value)}>
+              <label className="form-label" htmlFor="checkout-province">Province</label>
+              <select className="form-input" id="checkout-province" value={province} onChange={(e) => setProvince(e.target.value)}>
                 <option value="">Select…</option>
                 <option>Eastern Cape</option>
                 <option>Free State</option>
@@ -300,8 +302,8 @@ export function CheckoutPage() {
             </div>
           </div>
           <div className="form-group">
-            <label className="form-label">Postal Code</label>
-            <input type="text" className="form-input" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="2000" />
+            <label className="form-label" htmlFor="checkout-postal">Postal Code</label>
+            <input type="text" className="form-input" id="checkout-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="2000" />
           </div>
 
           <button

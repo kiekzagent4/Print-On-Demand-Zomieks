@@ -29,30 +29,33 @@ adminRouter.get("/admin/products", async (context) => {
   // P12: Cursor-based pagination for admin products
   const sellerId = context.req.query("sellerId");
   const cursor = context.req.query("cursor");
+  const searchQuery = context.req.query("q")?.trim();
   const limit = Math.min(Math.max(Number(context.req.query("limit")) || 50, 1), 200);
 
+  const searchClause = searchQuery ? " AND name LIKE ?" : "";
   let query: string;
   let binds: unknown[];
 
   if (sellerId && cursor) {
     query = `SELECT id, seller_id, name, base_price, markup, status, created_at, updated_at
-             FROM products WHERE seller_id = ?1 AND updated_at < ?2
-             ORDER BY updated_at DESC LIMIT ?3`;
-    binds = [sellerId, cursor, limit + 1];
+             FROM products WHERE seller_id = ?1 AND updated_at < ?2${searchClause}
+             ORDER BY updated_at DESC LIMIT ?${searchQuery ? "4" : "3"}`;
+    binds = searchQuery ? [sellerId, cursor, `%${searchQuery}%`, limit + 1] : [sellerId, cursor, limit + 1];
   } else if (sellerId) {
     query = `SELECT id, seller_id, name, base_price, markup, status, created_at, updated_at
-             FROM products WHERE seller_id = ?1
-             ORDER BY updated_at DESC LIMIT ?2`;
-    binds = [sellerId, limit + 1];
+             FROM products WHERE seller_id = ?1${searchClause}
+             ORDER BY updated_at DESC LIMIT ?${searchQuery ? "3" : "2"}`;
+    binds = searchQuery ? [sellerId, `%${searchQuery}%`, limit + 1] : [sellerId, limit + 1];
   } else if (cursor) {
     query = `SELECT id, seller_id, name, base_price, markup, status, created_at, updated_at
-             FROM products WHERE updated_at < ?1
-             ORDER BY updated_at DESC LIMIT ?2`;
-    binds = [cursor, limit + 1];
+             FROM products WHERE updated_at < ?1${searchClause}
+             ORDER BY updated_at DESC LIMIT ?${searchQuery ? "3" : "2"}`;
+    binds = searchQuery ? [cursor, `%${searchQuery}%`, limit + 1] : [cursor, limit + 1];
   } else {
     query = `SELECT id, seller_id, name, base_price, markup, status, created_at, updated_at
-             FROM products ORDER BY updated_at DESC LIMIT ?1`;
-    binds = [limit + 1];
+             FROM products WHERE 1=1${searchClause}
+             ORDER BY updated_at DESC LIMIT ?${searchQuery ? "2" : "1"}`;
+    binds = searchQuery ? [`%${searchQuery}%`, limit + 1] : [limit + 1];
   }
 
   const result = await database.prepare(query).bind(...binds).all();
@@ -592,6 +595,112 @@ adminRouter.delete("/admin/templates/:id/views/:viewId", async (context) => {
   if (!existing) return context.json({ error: "View not found." }, 404);
 
   await database.prepare(`DELETE FROM product_views WHERE id = ?1`).bind(viewId).run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller Management                                                  */
+/* ------------------------------------------------------------------ */
+
+/** GET /admin/sellers — list all sellers with search, sort, pagination */
+adminRouter.get("/admin/sellers", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const search = context.req.query("q")?.trim();
+  const cursor = context.req.query("cursor");
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+
+  let query = `SELECT s.id, s.name, s.email, s.store_slug, s.kyc_status, s.role, s.created_at,
+                      COALESCE(sb.available_amount, 0) AS available_amount,
+                      COALESCE(sb.pending_amount, 0) AS pending_amount,
+                      (SELECT COUNT(*) FROM products WHERE seller_id = s.id) AS product_count,
+                      (SELECT COUNT(*) FROM orders WHERE seller_id = s.id) AS order_count
+               FROM sellers s
+               LEFT JOIN seller_balances sb ON sb.seller_id = s.id`;
+
+  const conditions: string[] = [];
+  const binds: unknown[] = [];
+  let bindIdx = 1;
+
+  if (search) {
+    conditions.push(`(s.name LIKE ?${bindIdx} OR s.email LIKE ?${bindIdx} OR s.store_slug LIKE ?${bindIdx})`);
+    binds.push(`%${search}%`);
+    bindIdx++;
+  }
+  if (cursor) {
+    conditions.push(`s.created_at < ?${bindIdx}`);
+    binds.push(cursor);
+    bindIdx++;
+  }
+
+  if (conditions.length > 0) query += ` WHERE ${conditions.join(" AND ")}`;
+  query += ` ORDER BY s.created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const sellers = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((sellers[sellers.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ sellers, nextCursor });
+});
+
+/** GET /admin/sellers/:id — seller detail with stats */
+adminRouter.get("/admin/sellers/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("id");
+
+  const [seller, products, orders, balance] = await Promise.all([
+    database.prepare(
+      `SELECT id, name, email, store_slug, kyc_status, role, created_at
+       FROM sellers WHERE id = ?1`
+    ).bind(sellerId).first(),
+    database.prepare(
+      `SELECT id, name, base_price, markup, status, created_at
+       FROM products WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 20`
+    ).bind(sellerId).all(),
+    database.prepare(
+      `SELECT order_ref, subtotal, platform_fee, seller_amount, status, created_at
+       FROM orders WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 20`
+    ).bind(sellerId).all(),
+    database.prepare(
+      `SELECT available_amount, pending_amount FROM seller_balances WHERE seller_id = ?1`
+    ).bind(sellerId).first(),
+  ]);
+
+  if (!seller) return context.json({ error: "Seller not found" }, 404);
+
+  return context.json({
+    seller,
+    products: products.results || [],
+    orders: orders.results || [],
+    balance: balance || { available_amount: 0, pending_amount: 0 },
+  });
+});
+
+/** PUT /admin/sellers/:id/suspend — suspend or unsuspend a seller */
+adminRouter.put("/admin/sellers/:id/suspend", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("id");
+  const body = await context.req.json<{ suspended: boolean }>();
+
+  await database
+    .prepare(`UPDATE sellers SET kyc_status = ?1 WHERE id = ?2`)
+    .bind(body.suspended ? "suspended" : "pending", sellerId)
+    .run();
 
   return context.json({ ok: true });
 });

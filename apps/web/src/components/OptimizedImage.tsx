@@ -1,0 +1,116 @@
+import { useState, type CSSProperties } from "react";
+
+interface OptimizedImageProps {
+  src: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  style?: CSSProperties;
+  className?: string;
+  sizes?: string;
+  priority?: boolean;
+}
+
+/**
+ * Optimized image component with:
+ * - Lazy loading by default
+ * - Blur-up placeholder effect
+ * - Responsive srcset when using Cloudflare Image Resizing
+ * - Explicit dimensions for CLS prevention
+ */
+export function OptimizedImage({
+  src,
+  alt,
+  width,
+  height,
+  style,
+  className,
+  sizes = "(max-width: 640px) 400px, (max-width: 1024px) 800px, 1200px",
+  priority = false,
+}: OptimizedImageProps) {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
+
+  // Generate Cloudflare Image Resizing URLs if the image is from our domain or R2
+  const isResizable = src.startsWith("/") || src.includes("r2.dev") || src.includes("zomieks");
+
+  const getSrcSet = () => {
+    if (!isResizable) return undefined;
+    const widths = [400, 800, 1200];
+    return widths
+      .map((w) => {
+        // Cloudflare Image Resizing: /cdn-cgi/image/width=W,format=auto/original-url
+        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=80/${src}`;
+        return `${resizedUrl} ${w}w`;
+      })
+      .join(", ");
+  };
+
+  if (error) {
+    return (
+      <div
+        style={{
+          width: width || "100%",
+          height: height || "auto",
+          background: "#f3f4f6",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          borderRadius: 8,
+          color: "#9ca3af",
+          fontSize: "0.85rem",
+          ...style,
+        }}
+        className={className}
+      >
+        Image unavailable
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        width: width || "100%",
+        height: height || "auto",
+        overflow: "hidden",
+        ...style,
+      }}
+      className={className}
+    >
+      {/* Blur placeholder */}
+      {!loaded && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%)",
+            backgroundSize: "200% 100%",
+            animation: "shimmer 1.5s ease-in-out infinite",
+          }}
+        />
+      )}
+      <img
+        src={src}
+        srcSet={getSrcSet()}
+        sizes={isResizable ? sizes : undefined}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setError(true)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          opacity: loaded ? 1 : 0,
+          transition: "opacity 0.3s ease",
+        }}
+      />
+      <style>{`@keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }`}</style>
+    </div>
+  );
+}

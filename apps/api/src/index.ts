@@ -12,6 +12,7 @@ import { adminRouter } from "./admin";
 import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
+import { sendEmail, welcomeEmail } from "./email";
 import { themesRouter } from "./themes";
 import { notificationsRouter } from "./notifications";
 import {
@@ -22,6 +23,7 @@ import {
   verifyRefreshToken,
   securityHeaders,
   checkRateLimit,
+  getRateLimitTier,
   isValidEmail,
   sanitizeText,
   auditLog,
@@ -33,6 +35,7 @@ type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
   OZOW_CALLBACK_SECRET?: string;
   JWT_SECRET?: string;
+  RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
@@ -88,10 +91,64 @@ app.use("*", securityHeaders());
 
 app.use("*", attachUserContext);
 
+// Tiered rate limiting middleware
+app.use("*", async (context, next) => {
+  const tier = getRateLimitTier(context.req.path, context.req.method);
+  if (tier) {
+    // Use IP for unauthenticated, user ID for authenticated
+    const user = getUserContext(context);
+    const identifier = user?.id || context.req.header("cf-connecting-ip") || "unknown";
+    if (!checkRateLimit(`${tier.key}:${identifier}`, tier.max)) {
+      const retryAfter = 60; // seconds
+      return context.json(
+        { error: "Too many requests. Please try again later." },
+        429,
+        { "Retry-After": String(retryAfter) },
+      );
+    }
+  }
+  await next();
+});
+
 // Global error handler — log details server-side, return safe message to clients
 app.onError((err, c) => {
   console.error("[API Error]", err.message, err.stack);
   return c.json({ error: "An internal error occurred. Please try again later." }, 500);
+});
+
+// Public: robots.txt
+app.get("/robots.txt", (context) => {
+  const host = context.req.header("host") || "zomieks.co.za";
+  const body = `User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /api/\n\nSitemap: https://${host}/sitemap.xml`;
+  return new Response(body, { headers: { "Content-Type": "text/plain" } });
+});
+
+// Public: sitemap.xml (dynamic from database)
+app.get("/sitemap.xml", async (context) => {
+  const database = requireDatabase(context);
+  const host = context.req.header("host") || "zomieks.co.za";
+  const baseUrl = `https://${host}`;
+
+  let urls = `  <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n`;
+  urls += `  <url><loc>${baseUrl}/track-order</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>\n`;
+
+  if (database) {
+    try {
+      const stores = await database.prepare("SELECT store_slug FROM sellers WHERE store_slug IS NOT NULL").all();
+      for (const row of (stores.results || []) as { store_slug: string }[]) {
+        urls += `  <url><loc>${baseUrl}/store/${row.store_slug}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
+      }
+      const products = await database.prepare(
+        "SELECT p.id, s.store_slug FROM products p JOIN sellers s ON s.id = p.seller_id WHERE p.status = 'published' AND s.store_slug IS NOT NULL"
+      ).all();
+      for (const row of (products.results || []) as { id: string; store_slug: string }[]) {
+        urls += `  <url><loc>${baseUrl}/store/${row.store_slug}/product/${row.id}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>\n`;
+      }
+    } catch { /* skip DB errors, still return static urls */ }
+  }
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}</urlset>`;
+  return new Response(xml, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, s-maxage=3600" } });
 });
 
 app.get("/health", (context) => {
@@ -168,6 +225,9 @@ app.post("/dev/migrate", async (context) => {
     `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('editorial', 'Editorial', 'Magazine-style elegant typography', 0, 299, 'linear-gradient(135deg, #faf5ff 0%, #7c3aed 100%)', '["magazine-layout","drop-caps"]', 18)`,
     `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('streetwear', 'Streetwear', 'Urban drops with marquee ticker', 0, 249, 'linear-gradient(135deg, #18181b 0%, #22d3ee 100%)', '["marquee","hover-invert","drop-badges"]', 19)`,
     `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('seasonal', 'Seasonal', 'Animated particles and decorations', 0, 349, 'linear-gradient(135deg, #065f46 0%, #fbbf24 100%)', '["particles","seasonal-badge"]', 20)`,
+    `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
+    `CREATE INDEX IF NOT EXISTS idx_webhook_processed_endpoint ON webhook_processed(endpoint)`,
+    "ALTER TABLE orders ADD COLUMN tshirt_size TEXT DEFAULT 'M'",
   ];
 
   const results: string[] = [];
@@ -425,6 +485,11 @@ app.post("/auth/register", async (context) => {
   if (!jwtSecret) return context.json({ error: "Server misconfiguration." }, 500);
   const token = await createJWT({ sub: id, role: "seller", email, name, storeSlug: slug }, jwtSecret);
   const refreshToken = await createRefreshToken({ sub: id, role: "seller" }, jwtSecret);
+
+  // Send welcome email (fire and forget)
+  const welcome = welcomeEmail(name);
+  welcome.to = email;
+  sendEmail(welcome, context.env.RESEND_API_KEY).catch(() => {});
 
   return context.json({
     user: { id, email, role: "seller", name, storeSlug: slug },
@@ -914,6 +979,71 @@ app.patch("/products/:id", async (context) => {
   return context.json({ ok: true });
 });
 
+/* ------------------------------------------------------------------ */
+/* Seller profile endpoints                                            */
+/* ------------------------------------------------------------------ */
+app.get("/seller/profile", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const seller = await database
+    .prepare("SELECT name, email, store_slug, kyc_status, created_at FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first();
+
+  if (!seller) return context.json({ error: "Seller not found" }, 404);
+  return context.json({ profile: seller });
+});
+
+app.put("/seller/profile", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const body = await context.req.json<{ name?: string }>();
+  if (body.name) {
+    const sanitized = sanitizeText(body.name).slice(0, 100);
+    await database.prepare("UPDATE sellers SET name = ?1 WHERE id = ?2").bind(sanitized, user.id).run();
+  }
+  return context.json({ ok: true });
+});
+
+app.put("/seller/change-password", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!checkRateLimit(`change-pw:${ip}`, 5)) {
+    return context.json({ error: "Too many attempts. Try again later." }, 429);
+  }
+
+  const body = await context.req.json<{ currentPassword: string; newPassword: string }>();
+  if (!body.currentPassword || !body.newPassword) {
+    return context.json({ error: "Both current and new passwords required." }, 400);
+  }
+  if (body.newPassword.length < 8) {
+    return context.json({ error: "New password must be at least 8 characters." }, 400);
+  }
+
+  const seller = await database.prepare("SELECT password_hash FROM sellers WHERE id = ?1").bind(user.id).first<Record<string, unknown>>();
+  if (!seller?.password_hash) return context.json({ error: "Account not found." }, 404);
+
+  const valid = await verifyPassword(body.currentPassword, String(seller.password_hash));
+  if (!valid) return context.json({ error: "Current password is incorrect." }, 403);
+
+  const newHash = await hashPassword(body.newPassword);
+  await database.prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2").bind(newHash, user.id).run();
+  return context.json({ ok: true });
+});
+
 app.delete("/products/:id", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -941,6 +1071,92 @@ app.delete("/products/:id", async (context) => {
   }
 
   return context.json({ ok: true });
+});
+
+// Seller transaction history
+app.get("/seller/transactions", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+
+  // Combine orders (earnings) and withdrawals into a single timeline
+  let orderQuery = `SELECT 'order' AS type, order_ref AS reference, seller_amount AS amount, platform_fee AS fee, status, created_at
+                    FROM orders WHERE seller_id = ?1`;
+  const binds: unknown[] = [user.id];
+  let bindIdx = 2;
+
+  if (cursor) {
+    orderQuery += ` AND created_at < ?${bindIdx}`;
+    binds.push(cursor);
+    bindIdx++;
+  }
+  orderQuery += ` ORDER BY created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(orderQuery).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const transactions = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((transactions[transactions.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ transactions, nextCursor });
+});
+
+// Seller financial summary
+app.get("/seller/financial-summary", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const result = await database.prepare(
+    `SELECT strftime('%Y-%m', created_at) AS month,
+            COUNT(*) AS order_count,
+            SUM(subtotal) AS total_revenue,
+            SUM(platform_fee) AS total_fees,
+            SUM(seller_amount) AS total_earnings
+     FROM orders
+     WHERE seller_id = ?1 AND status IN ('paid', 'completed', 'shipped', 'delivered')
+     GROUP BY strftime('%Y-%m', created_at)
+     ORDER BY month DESC
+     LIMIT 12`
+  ).bind(user.id).all();
+
+  return context.json({ summary: result.results || [] });
+});
+
+// CSV export
+app.get("/seller/transactions/export", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const result = await database.prepare(
+    `SELECT order_ref, subtotal, platform_fee, seller_amount, status, created_at
+     FROM orders WHERE seller_id = ?1
+     ORDER BY created_at DESC`
+  ).bind(user.id).all();
+
+  const rows = result.results || [];
+  let csv = "Date,Reference,Revenue,Platform Fee,Earnings,Status\n";
+  for (const r of rows as Record<string, unknown>[]) {
+    csv += `${r.created_at},${r.order_ref},${r.subtotal},${r.platform_fee},${r.seller_amount},${r.status}\n`;
+  }
+
+  return new Response(csv, {
+    headers: {
+      "Content-Type": "text/csv",
+      "Content-Disposition": `attachment; filename="zomieks-transactions-${new Date().toISOString().slice(0, 10)}.csv"`,
+    },
+  });
 });
 
 export default app;
