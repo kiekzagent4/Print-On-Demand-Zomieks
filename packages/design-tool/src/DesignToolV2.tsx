@@ -547,16 +547,17 @@ export function DesignTool({
           display: "grid",
           gap: 14,
           padding: 18,
-          background: "rgba(255, 255, 255, 0.55)",
+          background: "rgba(255, 255, 255, 0.65)",
           backdropFilter: "blur(28px) saturate(1.5)",
           WebkitBackdropFilter: "blur(28px) saturate(1.5)",
           borderRadius: 22,
-          border: "1px solid rgba(255, 255, 255, 0.45)",
+          border: "1px solid rgba(255, 255, 255, 0.5)",
           maxHeight: "calc(100vh - 180px)",
           overflowY: "auto",
-          boxShadow: "0 4px 24px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.6)",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.06), inset 0 1px 0 rgba(255,255,255,0.7)",
           position: "sticky",
           top: 12,
+          transition: "box-shadow 0.3s ease",
         }}
       >
         <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
@@ -817,16 +818,21 @@ export function DesignTool({
             color: "#fff",
             border: "none",
             borderRadius: 16,
-            padding: "13px 18px",
+            padding: "14px 18px",
             cursor: exporting ? "wait" : "pointer",
             fontWeight: 700,
             fontSize: "0.92rem",
-            boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
-            transition: "all 0.25s ease",
+            boxShadow: exporting ? "none" : "0 8px 24px rgba(22,163,74,0.22)",
+            transition: "all 0.3s cubic-bezier(0.22, 1, 0.36, 1)",
             letterSpacing: "0.01em",
+            position: "relative",
+            overflow: "hidden",
+            transform: exporting ? "none" : "translateY(0)",
           }}
+          onMouseEnter={(e) => { if (!exporting) { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 12px 32px rgba(22,163,74,0.28)"; } }}
+          onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = exporting ? "none" : "0 8px 24px rgba(22,163,74,0.22)"; }}
         >
-          {exporting ? "Exporting…" : "✓ Finish Design"}
+          {exporting ? "Exporting..." : "Finish Design"}
         </button>
 
         <button
