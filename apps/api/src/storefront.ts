@@ -290,13 +290,14 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     resolvedSellerId = String(bySlug.id);
   }
 
-  // P4: Parallelize the 3 independent queries instead of sequential
+  // P4: Parallelize the independent queries instead of sequential
   const [sellerInfo, settings, productsResult] = await Promise.all([
     database
       .prepare(`SELECT name, store_slug, logo_url, primary_color, secondary_color, font_family, template_id,
                 gradient_enabled, background_pattern, hero_subtitle, hero_cta_text, products_title,
                 favicon_url, seo_description, og_image_url,
-                menu_style, footer_style, footer_tagline, card_style, card_shadow, banner_overlay
+                menu_style, footer_style, footer_tagline, card_style, card_shadow, banner_overlay,
+                paid_theme_config
                 FROM sellers WHERE id = ?1`)
       .bind(resolvedSellerId)
       .first<Record<string, unknown>>(),
@@ -343,6 +344,23 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     return context.json({ error: "Storefront not found." }, 404);
   }
 
+  // Lookup theme catalog to determine if theme is free/paid
+  let themeIsFree = true;
+  let paidThemeConfig = {};
+  if (sellerInfo) {
+    const templateId = String(sellerInfo.template_id || "starter");
+    const themeCatalog = await database
+      .prepare("SELECT is_free FROM theme_catalog WHERE id = ?1")
+      .bind(templateId)
+      .first<Record<string, unknown>>();
+    if (themeCatalog) {
+      themeIsFree = themeCatalog.is_free === 1;
+    }
+    try {
+      paidThemeConfig = JSON.parse(String(sellerInfo.paid_theme_config || "{}"));
+    } catch { /* empty */ }
+  }
+
   // P14: Cache storefront data at the edge for 60s, serve stale for 5min
   const response = context.json({
     sellerId: resolvedSellerId,
@@ -378,7 +396,9 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
           updatedAt: String(settings.updated_at)
         }
       : defaultSettings,
-    products
+    products,
+    themeIsFree,
+    paidThemeConfig,
   });
   response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   return response;

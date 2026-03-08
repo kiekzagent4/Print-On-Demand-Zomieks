@@ -39,6 +39,15 @@ export function CheckoutPage() {
 
     if (productId && price > 0) {
       setItem({ productId, productName, price, quantity: 1, sellerId, imageUrl, tshirtColor });
+      // Track checkout started
+      if (sellerId) {
+        try {
+          navigator.sendBeacon(
+            `${API}/analytics/checkout-event`,
+            new Blob([JSON.stringify({ sellerId, eventType: "started" })], { type: "application/json" })
+          );
+        } catch { /* silent */ }
+      }
     }
   }, [params]);
 
@@ -91,10 +100,24 @@ export function CheckoutPage() {
         } catch {
           // Webhook might fail in dev, that's ok
         }
+        // Track checkout completed
+        try {
+          navigator.sendBeacon(
+            `${API}/analytics/checkout-event`,
+            new Blob([JSON.stringify({ sellerId: item.sellerId, eventType: "completed" })], { type: "application/json" })
+          );
+        } catch { /* silent */ }
         setState("success");
       }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed");
+      // Track checkout abandoned/failed
+      try {
+        navigator.sendBeacon(
+          `${API}/analytics/checkout-event`,
+          new Blob([JSON.stringify({ sellerId: item.sellerId, eventType: "abandoned" })], { type: "application/json" })
+        );
+      } catch { /* silent */ }
       setState("error");
     }
   };

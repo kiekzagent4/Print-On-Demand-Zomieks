@@ -41,16 +41,27 @@ type SectionSettings = {
 /*  Constants                                                          */
 /* ------------------------------------------------------------------ */
 const TEMPLATES = [
-  { id: "starter", name: "Starter", description: "Clean and simple — great for new stores", preview: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", defaults: { primary: "#6366f1", secondary: "#8b5cf6", font: "Inter", layoutBg: "#111827", layoutText: "#ffffff", menuStyle: "default", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" } },
-  { id: "bold", name: "Bold", description: "High contrast, eye-catching layout", preview: "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)", defaults: { primary: "#e11d48", secondary: "#f43f5e", font: "Montserrat", layoutBg: "#000000", layoutText: "#ffffff", menuStyle: "default", footerStyle: "columns", cardStyle: "sharp", cardShadow: "large" } },
-  { id: "minimal", name: "Minimal", description: "Elegant whitespace-focused design", preview: "linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)", defaults: { primary: "#0f766e", secondary: "#14b8a6", font: "DM Sans", layoutBg: "#f8fafc", layoutText: "#0f172a", menuStyle: "minimal", footerStyle: "minimal", cardStyle: "minimal", cardShadow: "none" } },
-  { id: "vibrant", name: "Vibrant", description: "Colorful and energetic streetwear vibe", preview: "linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)", defaults: { primary: "#ea580c", secondary: "#f97316", font: "Space Grotesk", layoutBg: "#ea580c", layoutText: "#ffffff", menuStyle: "default", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" } },
-  { id: "luxury", name: "Luxury", description: "Premium dark theme with gold accents", preview: "linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #c9a84c 100%)", defaults: { primary: "#c9a84c", secondary: "#e8d48b", font: "Playfair Display", layoutBg: "#0a0a0a", layoutText: "#e8d48b", menuStyle: "centered", footerStyle: "columns", cardStyle: "elevated", cardShadow: "large" } },
-  { id: "retro", name: "Retro", description: "Vintage-inspired warm palette", preview: "linear-gradient(135deg, #f4845f 0%, #f25c54 50%, #7b2d8e 100%)", defaults: { primary: "#f4845f", secondary: "#f25c54", font: "Bitter", layoutBg: "#2d1b33", layoutText: "#f4d58d", menuStyle: "default", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" } },
-  { id: "neon", name: "Neon", description: "Dark mode with electric neon glow", preview: "linear-gradient(135deg, #0d0d0d 0%, #1a0033 50%, #ff00ff 100%)", defaults: { primary: "#00ff88", secondary: "#ff00ff", font: "Space Grotesk", layoutBg: "#0a0a0a", layoutText: "#00ff88", menuStyle: "transparent", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "large" } },
-  { id: "earthy", name: "Earthy", description: "Natural tones, organic feel", preview: "linear-gradient(135deg, #606c38 0%, #dda15e 100%)", defaults: { primary: "#606c38", secondary: "#dda15e", font: "Merriweather", layoutBg: "#283618", layoutText: "#fefae0", menuStyle: "default", footerStyle: "columns", cardStyle: "rounded", cardShadow: "small" } },
-  { id: "pastel", name: "Pastel", description: "Soft pastel colors, dreamy aesthetic", preview: "linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)", defaults: { primary: "#c084fc", secondary: "#f9a8d4", font: "Quicksand", layoutBg: "#faf5ff", layoutText: "#6b21a8", menuStyle: "centered", footerStyle: "centered", cardStyle: "pill", cardShadow: "small" } },
-  { id: "tech", name: "Tech", description: "Clean tech startup look with mono font", preview: "linear-gradient(135deg, #0f172a 0%, #1e40af 100%)", defaults: { primary: "#3b82f6", secondary: "#60a5fa", font: "JetBrains Mono", layoutBg: "#0f172a", layoutText: "#e2e8f0", menuStyle: "minimal", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "medium" } },
+  { id: "starter", name: "Starter", description: "Clean and simple — great for new stores", preview: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", defaults: { primary: "#6366f1", secondary: "#8b5cf6", font: "Inter", layoutBg: "#111827", layoutText: "#ffffff", menuStyle: "default", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "bold", name: "Bold", description: "High contrast, eye-catching layout", preview: "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)", defaults: { primary: "#e11d48", secondary: "#f43f5e", font: "Montserrat", layoutBg: "#000000", layoutText: "#ffffff", menuStyle: "default", footerStyle: "columns", cardStyle: "sharp", cardShadow: "large" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "minimal", name: "Minimal", description: "Elegant whitespace-focused design", preview: "linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)", defaults: { primary: "#0f766e", secondary: "#14b8a6", font: "DM Sans", layoutBg: "#f8fafc", layoutText: "#0f172a", menuStyle: "minimal", footerStyle: "minimal", cardStyle: "minimal", cardShadow: "none" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "vibrant", name: "Vibrant", description: "Colorful and energetic streetwear vibe", preview: "linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)", defaults: { primary: "#ea580c", secondary: "#f97316", font: "Space Grotesk", layoutBg: "#ea580c", layoutText: "#ffffff", menuStyle: "default", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "luxury", name: "Luxury", description: "Premium dark theme with gold accents", preview: "linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #c9a84c 100%)", defaults: { primary: "#c9a84c", secondary: "#e8d48b", font: "Playfair Display", layoutBg: "#0a0a0a", layoutText: "#e8d48b", menuStyle: "centered", footerStyle: "columns", cardStyle: "elevated", cardShadow: "large" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "retro", name: "Retro", description: "Vintage-inspired warm palette", preview: "linear-gradient(135deg, #f4845f 0%, #f25c54 50%, #7b2d8e 100%)", defaults: { primary: "#f4845f", secondary: "#f25c54", font: "Bitter", layoutBg: "#2d1b33", layoutText: "#f4d58d", menuStyle: "default", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "neon", name: "Neon", description: "Dark mode with electric neon glow", preview: "linear-gradient(135deg, #0d0d0d 0%, #1a0033 50%, #ff00ff 100%)", defaults: { primary: "#00ff88", secondary: "#ff00ff", font: "Space Grotesk", layoutBg: "#0a0a0a", layoutText: "#00ff88", menuStyle: "transparent", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "large" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "earthy", name: "Earthy", description: "Natural tones, organic feel", preview: "linear-gradient(135deg, #606c38 0%, #dda15e 100%)", defaults: { primary: "#606c38", secondary: "#dda15e", font: "Merriweather", layoutBg: "#283618", layoutText: "#fefae0", menuStyle: "default", footerStyle: "columns", cardStyle: "rounded", cardShadow: "small" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "pastel", name: "Pastel", description: "Soft pastel colors, dreamy aesthetic", preview: "linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)", defaults: { primary: "#c084fc", secondary: "#f9a8d4", font: "Quicksand", layoutBg: "#faf5ff", layoutText: "#6b21a8", menuStyle: "centered", footerStyle: "centered", cardStyle: "pill", cardShadow: "small" }, isFree: true, priceZar: 0, features: [] as string[] },
+  { id: "tech", name: "Tech", description: "Clean tech startup look with mono font", preview: "linear-gradient(135deg, #0f172a 0%, #1e40af 100%)", defaults: { primary: "#3b82f6", secondary: "#60a5fa", font: "JetBrains Mono", layoutBg: "#0f172a", layoutText: "#e2e8f0", menuStyle: "minimal", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "medium" }, isFree: true, priceZar: 0, features: [] as string[] },
+  // ---- Paid Premium Themes ----
+  { id: "flash-drop", name: "Flash Drop", description: "Urgency-driven with real countdown timer", preview: "linear-gradient(135deg, #dc2626 0%, #f59e0b 100%)", defaults: { primary: "#dc2626", secondary: "#f59e0b", font: "Montserrat", layoutBg: "#1a1a1a", layoutText: "#ffffff", menuStyle: "default", footerStyle: "columns", cardStyle: "sharp", cardShadow: "large" }, isFree: false, priceZar: 249, features: ["countdown", "urgency-badges"] },
+  { id: "parallax-pro", name: "Parallax Pro", description: "Depth and motion with parallax scrolling", preview: "linear-gradient(135deg, #e0f2fe 0%, #7dd3fc 50%, #0284c7 100%)", defaults: { primary: "#0284c7", secondary: "#38bdf8", font: "DM Sans", layoutBg: "#0c4a6e", layoutText: "#e0f2fe", menuStyle: "transparent", footerStyle: "classic", cardStyle: "rounded", cardShadow: "medium" }, isFree: false, priceZar: 199, features: ["parallax", "scroll-animations"] },
+  { id: "social-proof", name: "Social Proof", description: "Trust-building with live purchase notifications", preview: "linear-gradient(135deg, #10b981 0%, #34d399 50%, #6ee7b7 100%)", defaults: { primary: "#10b981", secondary: "#34d399", font: "Inter", layoutBg: "#064e3b", layoutText: "#d1fae5", menuStyle: "default", footerStyle: "columns", cardStyle: "rounded", cardShadow: "medium" }, isFree: false, priceZar: 249, features: ["social-toast", "trust-badges"] },
+  { id: "spotlight", name: "Spotlight", description: "Cinematic featured product hero showcase", preview: "linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #f59e0b 100%)", defaults: { primary: "#f59e0b", secondary: "#fbbf24", font: "Playfair Display", layoutBg: "#0a0a0a", layoutText: "#fef3c7", menuStyle: "transparent", footerStyle: "columns", cardStyle: "elevated", cardShadow: "large" }, isFree: false, priceZar: 349, features: ["featured-product", "hover-zoom"] },
+  { id: "glassmorphic", name: "Glassmorphic", description: "Frosted glass cards with animated gradients", preview: "linear-gradient(135deg, #a855f7 0%, #ec4899 50%, #6366f1 100%)", defaults: { primary: "#a855f7", secondary: "#ec4899", font: "Space Grotesk", layoutBg: "rgba(0,0,0,0.8)", layoutText: "#e9d5ff", menuStyle: "transparent", footerStyle: "centered", cardStyle: "rounded", cardShadow: "large" }, isFree: false, priceZar: 299, features: ["glass-cards", "animated-bg"] },
+  { id: "motion-grid", name: "Motion Grid", description: "Scroll-triggered animations on every element", preview: "linear-gradient(135deg, #1e293b 0%, #3b82f6 50%, #60a5fa 100%)", defaults: { primary: "#3b82f6", secondary: "#60a5fa", font: "Inter", layoutBg: "#0f172a", layoutText: "#dbeafe", menuStyle: "minimal", footerStyle: "minimal", cardStyle: "rounded", cardShadow: "medium" }, isFree: false, priceZar: 199, features: ["scroll-animations", "stagger"] },
+  { id: "convert-pro", name: "Convert Pro", description: "Maximum conversion with urgency & social proof", preview: "linear-gradient(135deg, #f97316 0%, #dc2626 50%, #1e293b 100%)", defaults: { primary: "#f97316", secondary: "#dc2626", font: "Montserrat", layoutBg: "#1c1917", layoutText: "#fed7aa", menuStyle: "default", footerStyle: "columns", cardStyle: "sharp", cardShadow: "large" }, isFree: false, priceZar: 499, features: ["conversion-bar", "countdown", "quick-add"] },
+  { id: "editorial", name: "Editorial", description: "Magazine-style layout with elegant typography", preview: "linear-gradient(135deg, #faf5ff 0%, #e9d5ff 50%, #7c3aed 100%)", defaults: { primary: "#7c3aed", secondary: "#a78bfa", font: "Playfair Display", layoutBg: "#1e1b4b", layoutText: "#e9d5ff", menuStyle: "centered", footerStyle: "centered", cardStyle: "elevated", cardShadow: "small" }, isFree: false, priceZar: 299, features: ["magazine-layout", "drop-caps"] },
+  { id: "streetwear", name: "Streetwear", description: "Urban drops with marquee ticker & bold hover", preview: "linear-gradient(135deg, #18181b 0%, #3f3f46 50%, #22d3ee 100%)", defaults: { primary: "#22d3ee", secondary: "#06b6d4", font: "Space Grotesk", layoutBg: "#09090b", layoutText: "#22d3ee", menuStyle: "default", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "large" }, isFree: false, priceZar: 249, features: ["marquee", "hover-invert", "drop-badges"] },
+  { id: "seasonal", name: "Seasonal", description: "Animated particles and seasonal decorations", preview: "linear-gradient(135deg, #065f46 0%, #10b981 50%, #fbbf24 100%)", defaults: { primary: "#10b981", secondary: "#fbbf24", font: "Quicksand", layoutBg: "#064e3b", layoutText: "#ecfdf5", menuStyle: "centered", footerStyle: "columns", cardStyle: "pill", cardShadow: "medium" }, isFree: false, priceZar: 349, features: ["particles", "seasonal-badge"] },
 ];
 
 const FONTS = [
@@ -129,7 +140,23 @@ const DEFAULT_SECTIONS: SectionSettings = {
 
 const FIXED_NAV_LINKS = ["Home", "Products", "Track Order"];
 
-type ActivePanel = "template" | "colors" | "hero" | "products" | "footer" | "seo" | null;
+type PaidThemeConfig = {
+  countdownEnabled?: boolean;
+  countdownEndDate?: string;
+  countdownLabel?: string;
+  animationStyle?: string;
+  socialProofEnabled?: boolean;
+  socialProofInterval?: number;
+  marqueeText?: string;
+  marqueeSpeed?: number;
+  particleType?: string;
+  particleDensity?: number;
+  featuredProductId?: string;
+  conversionBarEnabled?: boolean;
+  conversionBarText?: string;
+};
+
+type ActivePanel = "template" | "colors" | "hero" | "products" | "footer" | "seo" | "effects" | null;
 type ViewportSize = "desktop" | "tablet" | "mobile";
 
 /* ------------------------------------------------------------------ */
@@ -265,6 +292,12 @@ export function WebsiteBuilderPage() {
   const faviconRef = useRef<HTMLInputElement>(null);
   const ogRef = useRef<HTMLInputElement>(null);
 
+  // Theme marketplace state
+  const [purchasedThemes, setPurchasedThemes] = useState<Set<string>>(new Set());
+  const [showPurchaseModal, setShowPurchaseModal] = useState<string | null>(null);
+  const [purchasing, setPurchasing] = useState(false);
+  const [paidThemeConfig, setPaidThemeConfig] = useState<PaidThemeConfig>({});
+
   // Undo/Redo
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
@@ -321,13 +354,15 @@ export function WebsiteBuilderPage() {
     return () => window.removeEventListener("keydown", handler);
   }, [undo, redo]);
 
-  // Load existing theme + sections on mount
+  // Load existing theme + sections + purchased themes on mount
   useEffect(() => {
     async function load() {
       try {
-        const [themeRes, sectionsRes] = await Promise.all([
+        const [themeRes, sectionsRes, themesRes, configRes] = await Promise.all([
           fetch(`${API_BASE}/seller/theme`, { headers }),
           fetch(`${API_BASE}/seller/storefront`, { headers }),
+          fetch(`${API_BASE}/seller/themes`, { headers }),
+          fetch(`${API_BASE}/seller/theme-config`, { headers }),
         ]);
         if (themeRes.ok) {
           const data = await themeRes.json() as ThemeData;
@@ -337,6 +372,18 @@ export function WebsiteBuilderPage() {
           const data = await sectionsRes.json() as SectionSettings;
           // Force fixed nav links
           setSections({ ...data, menu: { ...data.menu, links: FIXED_NAV_LINKS } });
+        }
+        if (themesRes.ok) {
+          const data = await themesRes.json() as { themes: Array<{ id: string; isFree: boolean; purchased: boolean }> };
+          const purchased = new Set<string>();
+          for (const t of data.themes) {
+            if (t.isFree || t.purchased) purchased.add(t.id);
+          }
+          setPurchasedThemes(purchased);
+        }
+        if (configRes.ok) {
+          const data = await configRes.json() as { config: PaidThemeConfig };
+          setPaidThemeConfig(data.config || {});
         }
       } catch {
         // Use defaults
@@ -351,7 +398,8 @@ export function WebsiteBuilderPage() {
     setSaving(true);
     setSaveMessage("");
     try {
-      const [themeRes, sectionsRes] = await Promise.all([
+      const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+      const saveRequests: Promise<Response>[] = [
         fetch(`${API_BASE}/seller/theme`, {
           method: "PUT",
           headers: { ...headers, "Content-Type": "application/json" },
@@ -362,7 +410,18 @@ export function WebsiteBuilderPage() {
           headers: { ...headers, "Content-Type": "application/json" },
           body: JSON.stringify(sections),
         }),
-      ]);
+      ];
+      // Also save paid theme config if on a paid theme
+      if (activeTmpl && !activeTmpl.isFree) {
+        saveRequests.push(
+          fetch(`${API_BASE}/seller/theme-config`, {
+            method: "PUT",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify(paidThemeConfig),
+          })
+        );
+      }
+      const [themeRes, sectionsRes] = await Promise.all(saveRequests);
 
       if (!themeRes.ok || !sectionsRes.ok) {
         const errors: string[] = [];
@@ -395,7 +454,7 @@ export function WebsiteBuilderPage() {
     } finally {
       setSaving(false);
     }
-  }, [theme, sections, headers]);
+  }, [theme, sections, headers, paidThemeConfig]);
 
   // WB-5: Auto-save: debounce 30s after changes — with smarter dirty detection
   const prevStateHashRef = useRef<string>("");
@@ -510,6 +569,11 @@ export function WebsiteBuilderPage() {
   const applyTemplate = (templateId: string) => {
     const tmpl = TEMPLATES.find((t) => t.id === templateId);
     if (!tmpl) return;
+    // If paid and not purchased, show purchase modal instead
+    if (!tmpl.isFree && !purchasedThemes.has(tmpl.id)) {
+      setShowPurchaseModal(tmpl.id);
+      return;
+    }
     setTheme((prev) => ({
       ...prev,
       templateId: tmpl.id,
@@ -530,6 +594,59 @@ export function WebsiteBuilderPage() {
       }
     }));
   };
+
+  const handlePurchaseTheme = async (themeId: string) => {
+    setPurchasing(true);
+    try {
+      const res = await fetch(`${API_BASE}/seller/themes/${themeId}/purchase`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        setPurchasedThemes((prev) => new Set([...prev, themeId]));
+        setShowPurchaseModal(null);
+        // Auto-apply the newly purchased theme
+        const tmpl = TEMPLATES.find((t) => t.id === themeId);
+        if (tmpl) {
+          setTheme((prev) => ({
+            ...prev,
+            templateId: tmpl.id,
+            primaryColor: tmpl.defaults.primary,
+            secondaryColor: tmpl.defaults.secondary,
+            fontFamily: tmpl.defaults.font,
+            menuStyle: tmpl.defaults.menuStyle,
+            footerStyle: tmpl.defaults.footerStyle,
+            cardStyle: tmpl.defaults.cardStyle,
+            cardShadow: tmpl.defaults.cardShadow,
+          }));
+          setSections((prev) => ({
+            ...prev,
+            footer: { ...prev.footer, layoutBgColor: tmpl.defaults.layoutBg, layoutTextColor: tmpl.defaults.layoutText }
+          }));
+        }
+        setSaveMessage("Theme purchased & applied!");
+        setTimeout(() => setSaveMessage(""), 3000);
+      } else {
+        const data = await res.json() as { error?: string };
+        setSaveMessage(`Purchase failed: ${data.error || "Unknown error"}`);
+      }
+    } catch {
+      setSaveMessage("Purchase failed — check your connection");
+    } finally {
+      setPurchasing(false);
+    }
+  };
+
+  const savePaidThemeConfig = useCallback(async (config: PaidThemeConfig) => {
+    setPaidThemeConfig(config);
+    try {
+      await fetch(`${API_BASE}/seller/theme-config`, {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(config),
+      });
+    } catch { /* silent */ }
+  }, [headers]);
 
   const applyPalette = (primary: string, secondary: string) => {
     setTheme((prev) => ({ ...prev, primaryColor: primary, secondaryColor: secondary }));
@@ -577,6 +694,10 @@ export function WebsiteBuilderPage() {
             { id: "products" as const, icon: "👕", label: "Products" },
             { id: "footer" as const, icon: "📋", label: "Footer" },
             { id: "seo" as const, icon: "🔍", label: "SEO" },
+            ...(() => {
+              const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+              return activeTmpl && !activeTmpl.isFree ? [{ id: "effects" as const, icon: "✨", label: "Effects" }] : [];
+            })(),
           ]).map((tab) => (
             <button
               key={tab.id}
@@ -605,18 +726,30 @@ export function WebsiteBuilderPage() {
               <div className="wb-panel">
                 <h3 className="wb-panel__title">Template &amp; Font</h3>
                 <div className="wb-templates">
-                  {TEMPLATES.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`wb-template-card ${theme.templateId === t.id ? "wb-template-card--selected" : ""}`}
-                      onClick={() => applyTemplate(t.id)}
-                    >
-                      <div className="wb-template-card__preview" style={{ background: t.preview }} />
-                      <div className="wb-template-card__name">{t.name}</div>
-                      <div className="wb-template-card__desc">{t.description}</div>
-                    </button>
-                  ))}
+                  {TEMPLATES.map((t) => {
+                    const owned = t.isFree || purchasedThemes.has(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`wb-template-card ${theme.templateId === t.id ? "wb-template-card--selected" : ""}`}
+                        onClick={() => applyTemplate(t.id)}
+                      >
+                        <div className="wb-template-card__preview" style={{ background: t.preview, position: "relative" }}>
+                          <span style={{
+                            position: "absolute", top: 4, right: 4,
+                            background: t.isFree ? "#10b981" : owned ? "#3b82f6" : "#f59e0b",
+                            color: "#fff", fontSize: "0.6rem", fontWeight: 700,
+                            padding: "2px 6px", borderRadius: 8,
+                          }}>
+                            {t.isFree ? "FREE" : owned ? "OWNED" : `R${t.priceZar}`}
+                          </span>
+                        </div>
+                        <div className="wb-template-card__name">{t.name}</div>
+                        <div className="wb-template-card__desc">{t.description}</div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="wb-panel__group">
@@ -888,6 +1021,108 @@ export function WebsiteBuilderPage() {
                 </div>
               </div>
             )}
+
+            {/* EFFECTS PANEL (paid themes only) */}
+            {activePanel === "effects" && (() => {
+              const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+              const features = activeTmpl?.features || [];
+              return (
+                <div className="wb-panel">
+                  <h3 className="wb-panel__title">Theme Effects</h3>
+                  <p style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: "1rem" }}>Configure premium elements for your {activeTmpl?.name} theme.</p>
+
+                  {/* Countdown Timer */}
+                  {(features.includes("countdown")) && (
+                    <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                      <label className="wb-checkbox-label">
+                        <input type="checkbox" checked={paidThemeConfig.countdownEnabled || false} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, countdownEnabled: e.target.checked })} />
+                        Countdown Timer
+                      </label>
+                      {paidThemeConfig.countdownEnabled && (
+                        <>
+                          <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>End Date & Time</label>
+                          <input type="datetime-local" value={paidThemeConfig.countdownEndDate || ""} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, countdownEndDate: e.target.value })} />
+                          <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>Label</label>
+                          <input type="text" value={paidThemeConfig.countdownLabel || ""} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, countdownLabel: e.target.value })} placeholder="Sale ends in:" />
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Conversion Bar */}
+                  {(features.includes("conversion-bar")) && (
+                    <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                      <label className="wb-checkbox-label">
+                        <input type="checkbox" checked={paidThemeConfig.conversionBarEnabled || false} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, conversionBarEnabled: e.target.checked })} />
+                        Conversion Bar
+                      </label>
+                      {paidThemeConfig.conversionBarEnabled && (
+                        <>
+                          <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>Bar Text</label>
+                          <input type="text" value={paidThemeConfig.conversionBarText || ""} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, conversionBarText: e.target.value })} placeholder="Free shipping on orders over R500!" />
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Social Proof */}
+                  {(features.includes("social-toast")) && (
+                    <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                      <label className="wb-checkbox-label">
+                        <input type="checkbox" checked={paidThemeConfig.socialProofEnabled || false} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, socialProofEnabled: e.target.checked })} />
+                        Social Proof Toasts
+                      </label>
+                      {paidThemeConfig.socialProofEnabled && (
+                        <>
+                          <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>Interval (seconds)</label>
+                          <input type="number" min={5} max={60} value={paidThemeConfig.socialProofInterval || 15} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, socialProofInterval: parseInt(e.target.value) || 15 })} />
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Animation Style */}
+                  {(features.includes("scroll-animations")) && (
+                    <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                      <label>Animation Style</label>
+                      <select value={paidThemeConfig.animationStyle || "fadeUp"} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, animationStyle: e.target.value })}>
+                        <option value="fadeUp">Fade Up</option>
+                        <option value="scaleIn">Scale In</option>
+                        <option value="slideIn">Slide In</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {/* Marquee Ticker */}
+                  {(features.includes("marquee")) && (
+                    <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                      <label>Marquee Text</label>
+                      <input type="text" value={paidThemeConfig.marqueeText || ""} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, marqueeText: e.target.value })} placeholder="NEW DROP ALERT — LIMITED EDITION" />
+                      <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>Speed</label>
+                      <input type="range" min={5} max={30} value={paidThemeConfig.marqueeSpeed || 15} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, marqueeSpeed: parseInt(e.target.value) })} />
+                    </div>
+                  )}
+
+                  {/* Particles */}
+                  {(features.includes("particles")) && (
+                    <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                      <label>Particle Type</label>
+                      <select value={paidThemeConfig.particleType || "snow"} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, particleType: e.target.value })}>
+                        <option value="snow">Snow</option>
+                        <option value="confetti">Confetti</option>
+                        <option value="leaves">Leaves</option>
+                      </select>
+                      <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>Density</label>
+                      <input type="range" min={10} max={60} value={paidThemeConfig.particleDensity || 30} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, particleDensity: parseInt(e.target.value) })} />
+                    </div>
+                  )}
+
+                  {features.length === 0 && (
+                    <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>No configurable effects for this theme.</p>
+                  )}
+                </div>
+              );
+            })()}
           </motion.div>
         )}
         </AnimatePresence>
@@ -1082,6 +1317,50 @@ export function WebsiteBuilderPage() {
           </div>
         </motion.div>
       </div>
+
+      {/* Purchase Modal */}
+      <AnimatePresence>
+        {showPurchaseModal && (() => {
+          const tmpl = TEMPLATES.find((t) => t.id === showPurchaseModal);
+          if (!tmpl) return null;
+          return (
+            <motion.div
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}
+              onClick={() => !purchasing && setShowPurchaseModal(null)}
+            >
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                style={{ background: "var(--color-surface)", borderRadius: 16, padding: "2rem", maxWidth: 400, width: "90%", boxShadow: "0 24px 48px rgba(0,0,0,0.2)" }}
+              >
+                <div style={{ background: tmpl.preview, height: 80, borderRadius: 12, marginBottom: "1.5rem" }} />
+                <h3 style={{ margin: "0 0 0.5rem", fontSize: "1.25rem", fontWeight: 700 }}>{tmpl.name}</h3>
+                <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", margin: "0 0 1rem" }}>{tmpl.description}</p>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginBottom: "1.5rem" }}>
+                  {tmpl.features.map((f) => (
+                    <div key={f} style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem" }}>
+                      <span style={{ color: "#10b981" }}>✓</span> {f.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                    </div>
+                  ))}
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem" }}>
+                    <span style={{ color: "#10b981" }}>✓</span> No &quot;Powered by Zomieks&quot; branding
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+                  <span style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--color-primary)" }}>R{tmpl.priceZar}</span>
+                  <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <button type="button" className="btn-outline" onClick={() => setShowPurchaseModal(null)} disabled={purchasing}>Cancel</button>
+                    <button type="button" className="btn" onClick={() => handlePurchaseTheme(tmpl.id)} disabled={purchasing}>
+                      {purchasing ? "Processing…" : "Purchase"}
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
     </div>
   );
 }

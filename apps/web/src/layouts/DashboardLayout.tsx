@@ -194,6 +194,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/settings/email", icon: MailIcon, label: "Email Settings" },
   { to: "/admin/settings/ozow", icon: CardIcon, label: "Ozow Settings" },
   { to: "/admin/templates", icon: ProductIcon, label: "Product Templates" },
+  { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -214,6 +215,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/settings/email": { title: "Email Settings", breadcrumb: ["Admin", "Settings", "Email"] },
   "/admin/settings/ozow": { title: "Ozow Settings", breadcrumb: ["Admin", "Settings", "Ozow"] },
   "/admin/templates": { title: "Product Templates", breadcrumb: ["Admin", "Templates"] },
+  "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
 };
 
 function getGreeting(name: string): string {

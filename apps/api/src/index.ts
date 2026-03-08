@@ -12,6 +12,7 @@ import { adminRouter } from "./admin";
 import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
+import { themesRouter } from "./themes";
 import {
   hashPassword,
   verifyPassword,
@@ -126,6 +127,7 @@ app.post("/dev/migrate", async (context) => {
     "ALTER TABLE sellers ADD COLUMN bank_details TEXT",
     "ALTER TABLE admin_users ADD COLUMN passphrase_hash TEXT",
     "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+    "ALTER TABLE sellers ADD COLUMN paid_theme_config TEXT DEFAULT '{}'",
   ];
 
   const createStatements = [
@@ -141,6 +143,30 @@ app.post("/dev/migrate", async (context) => {
     `CREATE TABLE IF NOT EXISTS product_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS product_views (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, view_name TEXT NOT NULL, mockup_url TEXT NOT NULL, safezone_json TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS fabric_palettes (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, color_name TEXT NOT NULL, hex_code TEXT, texture_url TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS theme_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_free INTEGER NOT NULL DEFAULT 1, price_zar REAL NOT NULL DEFAULT 0, preview_gradient TEXT NOT NULL DEFAULT '', features_json TEXT DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS seller_theme_purchases (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, theme_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_provider TEXT DEFAULT 'ozow', payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, theme_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_stp_seller ON seller_theme_purchases(seller_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_stp_theme ON seller_theme_purchases(theme_id)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('starter', 'Starter', 'Clean and simple', 1, 0, 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', '[]', 1)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('bold', 'Bold', 'High contrast layout', 1, 0, 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)', '[]', 2)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('minimal', 'Minimal', 'Elegant whitespace design', 1, 0, 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)', '[]', 3)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('vibrant', 'Vibrant', 'Energetic streetwear vibe', 1, 0, 'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)', '[]', 4)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('luxury', 'Luxury', 'Premium dark with gold', 1, 0, 'linear-gradient(135deg, #1a1a2e 0%, #c9a84c 100%)', '[]', 5)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('retro', 'Retro', 'Vintage warm palette', 1, 0, 'linear-gradient(135deg, #f4845f 0%, #f25c54 100%)', '[]', 6)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('neon', 'Neon', 'Dark mode neon glow', 1, 0, 'linear-gradient(135deg, #0d0d0d 0%, #ff00ff 100%)', '[]', 7)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('earthy', 'Earthy', 'Natural organic feel', 1, 0, 'linear-gradient(135deg, #606c38 0%, #dda15e 100%)', '[]', 8)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('pastel', 'Pastel', 'Soft dreamy aesthetic', 1, 0, 'linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)', '[]', 9)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('tech', 'Tech', 'Clean tech startup look', 1, 0, 'linear-gradient(135deg, #0f172a 0%, #1e40af 100%)', '[]', 10)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('flash-drop', 'Flash Drop', 'Urgency-driven with countdown timer', 0, 249, 'linear-gradient(135deg, #dc2626 0%, #f59e0b 100%)', '["countdown","urgency-badges"]', 11)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('parallax-pro', 'Parallax Pro', 'Depth and motion with parallax', 0, 199, 'linear-gradient(135deg, #e0f2fe 0%, #0284c7 100%)', '["parallax","scroll-animations"]', 12)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('social-proof', 'Social Proof', 'Trust-building purchase notifications', 0, 249, 'linear-gradient(135deg, #10b981 0%, #6ee7b7 100%)', '["social-toast","trust-badges"]', 13)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('spotlight', 'Spotlight', 'Cinematic featured product hero', 0, 349, 'linear-gradient(135deg, #0f172a 0%, #f59e0b 100%)', '["featured-product","hover-zoom"]', 14)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('glassmorphic', 'Glassmorphic', 'Frosted glass with animated gradients', 0, 299, 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)', '["glass-cards","animated-bg"]', 15)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('motion-grid', 'Motion Grid', 'Scroll-triggered animations', 0, 199, 'linear-gradient(135deg, #1e293b 0%, #60a5fa 100%)', '["scroll-animations","stagger"]', 16)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('convert-pro', 'Convert Pro', 'Maximum conversion with urgency', 0, 499, 'linear-gradient(135deg, #f97316 0%, #1e293b 100%)', '["conversion-bar","countdown","quick-add"]', 17)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('editorial', 'Editorial', 'Magazine-style elegant typography', 0, 299, 'linear-gradient(135deg, #faf5ff 0%, #7c3aed 100%)', '["magazine-layout","drop-caps"]', 18)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('streetwear', 'Streetwear', 'Urban drops with marquee ticker', 0, 249, 'linear-gradient(135deg, #18181b 0%, #22d3ee 100%)', '["marquee","hover-invert","drop-badges"]', 19)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('seasonal', 'Seasonal', 'Animated particles and decorations', 0, 349, 'linear-gradient(135deg, #065f46 0%, #fbbf24 100%)', '["particles","seasonal-badge"]', 20)`,
   ];
 
   const results: string[] = [];
@@ -257,6 +283,7 @@ app.route("/", insightsRouter);
 app.route("/", adminRouter);
 app.route("/", assetsRouter);
 app.route("/", analyticsRouter);
+app.route("/", themesRouter);
 app.route("/fulfillment", fulfillmentRouter);
 
 app.get("/auth/session", async (context) => {

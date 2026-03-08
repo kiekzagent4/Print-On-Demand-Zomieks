@@ -31,6 +31,7 @@ const AdminEmailSettingsPage = React.lazy(() => import("./pages/admin/AdminEmail
 const AdminOzowSettingsPage = React.lazy(() => import("./pages/admin/AdminOzowSettingsPage").then(m => ({ default: m.AdminOzowSettingsPage })));
 const AdminPoliciesPage = React.lazy(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
 const AdminProductTemplatesPage = React.lazy(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
+const AdminThemesPage = React.lazy(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
 const PublicStorefrontPage = React.lazy(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = React.lazy(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = React.lazy(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
@@ -106,6 +107,7 @@ export function App() {
               <Route path="/admin/settings/email" element={<AdminEmailSettingsPage />} />
               <Route path="/admin/settings/ozow" element={<AdminOzowSettingsPage />} />
               <Route path="/admin/templates" element={<AdminProductTemplatesPage />} />
+              <Route path="/admin/themes" element={<AdminThemesPage />} />
             </Route>
           </Route>
 
