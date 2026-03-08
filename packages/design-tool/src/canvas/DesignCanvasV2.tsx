@@ -20,6 +20,7 @@ import { usePointerInteraction } from "../engine/usePointerInteraction";
 import type { DesignObject, TextObject } from "../engine/types";
 import { exportToSVG } from "../engine/exportSVG";
 import { DESIGN_FONT_OPTIONS, ensureGoogleFontsLoaded } from "../fonts/googleFonts";
+import { getViewportTransform, type EditorViewportMode } from "../viewModes";
 
 /* ------------------------------------------------------------------ *
  *  Public handle                                                      *
@@ -65,8 +66,11 @@ export type FabricCanvasHandle = CanvasHandle;
 type DesignCanvasProps = {
   tshirtColor: string;
   sideView?: "front" | "back";
+  presentationMode?: EditorViewportMode;
+  maxDisplayWidth?: number;
   onSelectionChange?: (hasSelection: boolean, obj: DesignObject | null) => void;
   onModified?: () => void;
+  onZoomChange?: (zoom: number) => void;
 };
 
 /* ------------------------------------------------------------------ *
@@ -142,12 +146,34 @@ function InlineTextEditor({
  * ------------------------------------------------------------------ */
 
 export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
-  function DesignCanvas({ tshirtColor, sideView = "front", onSelectionChange, onModified }, ref) {
+  function DesignCanvas({
+    tshirtColor,
+    sideView = "front",
+    presentationMode = "mockup",
+    maxDisplayWidth,
+    onSelectionChange,
+    onModified,
+    onZoomChange,
+  }, ref) {
     const scaffoldRef = useRef<HTMLCanvasElement>(null!);
     const userRef = useRef<HTMLCanvasElement>(null!);
     const engineRef = useRef<CanvasEngine | null>(null);
     const [engine, setEngine] = useState<CanvasEngine | null>(null);
     const [editingTextId, setEditingTextId] = useState<string | null>(null);
+    const presentationModeRef = useRef<EditorViewportMode>(presentationMode);
+
+    const applyViewportMode = useCallback((mode: EditorViewportMode) => {
+      const currentEngine = engineRef.current;
+      if (!currentEngine) return;
+
+      const { zoom, panX, panY } = getViewportTransform(mode, sideView);
+      currentEngine.resetView();
+      if (mode === "focus") {
+        currentEngine.setZoom(zoom);
+        currentEngine.setPan(panX, panY);
+      }
+      onZoomChange?.(currentEngine.getZoom());
+    }, [onZoomChange, sideView]);
 
     /* ---- Initialise engine ---------------------------------------- */
 
@@ -190,11 +216,16 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       }
     }, [engine, tshirtColor]);
 
+      useEffect(() => {
+        if (engine) {
+          engine.setSideView(sideView);
+        }
+      }, [engine, sideView]);
+
     useEffect(() => {
-      if (engine) {
-        engine.setSideView(sideView);
-      }
-    }, [engine, sideView]);
+      presentationModeRef.current = presentationMode;
+      applyViewportMode(presentationMode);
+    }, [applyViewportMode, presentationMode, sideView]);
 
     /* ---- Pointer interactions ------------------------------------- */
 
@@ -218,14 +249,15 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       const canvas = userRef.current;
       if (!canvas || !engine) return;
 
-      const handleWheel = (e: WheelEvent) => {
-        if (!e.ctrlKey && !e.metaKey) return;
-        e.preventDefault();
-        const delta = -e.deltaY * 0.002;
-        const newZoom = engine.getZoom() + delta;
-        const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
-        engine.setZoom(newZoom, cx, cy);
-      };
+        const handleWheel = (e: WheelEvent) => {
+          if (!e.ctrlKey && !e.metaKey) return;
+          e.preventDefault();
+          const delta = -e.deltaY * 0.002;
+          const newZoom = engine.getZoom() + delta;
+          const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+          engine.setZoom(newZoom, cx, cy);
+          onZoomChange?.(engine.getZoom());
+        };
 
       canvas.addEventListener("wheel", handleWheel, { passive: false });
       return () => canvas.removeEventListener("wheel", handleWheel);
@@ -299,12 +331,10 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       setZoom: (zoom: number) => {
         if (!engineRef.current) return;
         engineRef.current.setZoom(zoom);
+        onZoomChange?.(engineRef.current.getZoom());
       },
       getZoom: () => engineRef.current?.getZoom() ?? 1,
-      resetView: () => {
-        if (!engineRef.current) return;
-        engineRef.current.resetView();
-      },
+      resetView: () => applyViewportMode(presentationModeRef.current),
 
       // C14: Grid
       setShowGrid: (show: boolean) => {
@@ -332,7 +362,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
         style={{
           position: "relative",
           width: "100%",
-          maxWidth: CANVAS_W,
+          maxWidth: maxDisplayWidth ?? CANVAS_W,
         }}
       >
         {/* Scaffold layer (bottom) */}
@@ -340,7 +370,6 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
           ref={scaffoldRef}
           style={{
             width: "100%",
-            maxWidth: CANVAS_W,
             height: "auto",
             borderRadius: 16,
             display: "block",
@@ -355,7 +384,6 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
             top: 0,
             left: 0,
             width: "100%",
-            maxWidth: CANVAS_W,
             height: "auto",
             borderRadius: 16,
             touchAction: "none",

@@ -92,14 +92,14 @@ export function DesignPage() {
   );
 
   return (
-    <div style={{ position: "relative" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+    <div style={{ position: "relative", display: "grid", gap: 16, width: "100%", minHeight: "calc(100vh - 140px)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 4 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: "1.25rem", fontWeight: 700 }}>
+          <h1 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 800 }}>
             {editProduct ? "Edit Design" : "Design Your Product"}
           </h1>
           <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-            Create your custom t-shirt design, set your price, and choose which colors to sell.
+            Switch between the full mockup and a close safe-zone editing view for finer detail work.
           </p>
         </div>
         <button

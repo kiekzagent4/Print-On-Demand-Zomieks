@@ -5,7 +5,14 @@
  * ------------------------------------------------------------------ */
 
 import { useEffect, useRef, useState } from "react";
-import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE, TSHIRT_PATH, COLLAR } from "../templates/tshirt";
+import {
+  CANVAS_W,
+  CANVAS_H,
+  getSafezoneForSide,
+  TSHIRT_PATH,
+  COLLAR,
+  type TshirtSide,
+} from "../templates/tshirt";
 
 type MockupPreviewProps = {
   /** URL of the design image to overlay on the chest area. */
@@ -14,6 +21,8 @@ type MockupPreviewProps = {
   tshirtColor?: string;
   /** Rendered width in CSS pixels. Height scales proportionally. */
   width?: number;
+  /** Garment side to render. Defaults to front. */
+  sideView?: TshirtSide;
 };
 
 /**
@@ -69,6 +78,7 @@ function drawRealisticTshirt(
   color: string,
   w: number,
   h: number,
+  sideView: TshirtSide,
 ): void {
   const sx = w / CANVAS_W;
   const sy = h / CANVAS_H;
@@ -119,28 +129,37 @@ function drawRealisticTshirt(
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
 
-  // Collar with depth
-  const cx = COLLAR.cx * sx;
-  const cy = COLLAR.cy * sy;
-  const rx = COLLAR.rx * sx;
-  const ry = COLLAR.ry * sy;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-  ctx.closePath();
-  const collarGrad = ctx.createRadialGradient(cx, cy - 2 * sy, 3 * Math.min(sx, sy), cx, cy, rx);
-  collarGrad.addColorStop(0, "#f0f4ff");
-  collarGrad.addColorStop(1, "#e0e6f0");
-  ctx.fillStyle = collarGrad;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.12)";
-  ctx.lineWidth = 1 * Math.min(sx, sy);
-  ctx.stroke();
+  if (sideView === "front") {
+    const cx = COLLAR.cx * sx;
+    const cy = COLLAR.cy * sy;
+    const rx = COLLAR.rx * sx;
+    const ry = COLLAR.ry * sy;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.closePath();
+    const collarGrad = ctx.createRadialGradient(cx, cy - 2 * sy, 3 * Math.min(sx, sy), cx, cy, rx);
+    collarGrad.addColorStop(0, "#f0f4ff");
+    collarGrad.addColorStop(1, "#e0e6f0");
+    ctx.fillStyle = collarGrad;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.12)";
+    ctx.lineWidth = 1 * Math.min(sx, sy);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo((COLLAR.cx - COLLAR.rx) * sx, COLLAR.cy * sy);
+    ctx.quadraticCurveTo(COLLAR.cx * sx, (COLLAR.cy - 10) * sy, (COLLAR.cx + COLLAR.rx) * sx, COLLAR.cy * sy);
+    ctx.strokeStyle = "rgba(0,0,0,0.15)";
+    ctx.lineWidth = 1 * Math.min(sx, sy);
+    ctx.stroke();
+  }
 }
 
 export function MockupPreview({
   designImageUrl,
   tshirtColor = "#FFFFFF",
   width = 180,
+  sideView = "front",
 }: MockupPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null!);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -179,13 +198,14 @@ export function MockupPreview({
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    drawRealisticTshirt(ctx, tshirtColor, w, h);
+    const safezone = getSafezoneForSide(sideView);
+    drawRealisticTshirt(ctx, tshirtColor, w, h, sideView);
 
     if (img) {
-      const dx = CHEST_SAFEZONE.x * sx;
-      const dy = CHEST_SAFEZONE.y * sy;
-      const dw = CHEST_SAFEZONE.width * sx;
-      const dh = CHEST_SAFEZONE.height * sy;
+      const dx = safezone.x * sx;
+      const dy = safezone.y * sy;
+      const dw = safezone.width * sx;
+      const dh = safezone.height * sy;
 
       // Fit image within safezone preserving aspect ratio
       const imgRatio = img.naturalWidth / img.naturalHeight;
@@ -204,7 +224,7 @@ export function MockupPreview({
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
     }
-  }, [tshirtColor, img]);
+  }, [img, sideView, tshirtColor]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 

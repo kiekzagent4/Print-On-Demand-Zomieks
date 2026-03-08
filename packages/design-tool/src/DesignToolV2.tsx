@@ -14,6 +14,7 @@ import { TextControls } from "./controls/TextControlsV2";
 import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
+import { getViewportCopy, type EditorViewportMode } from "./viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
 
@@ -70,6 +71,7 @@ export function DesignTool({
   const [exporting, setExporting] = useState(false);
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
+  const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
 
   /* ---- Sellable / preview color state ----------------------------- */
   const BUYER_COLORS = [
@@ -309,6 +311,10 @@ export function DesignTool({
     canvasHandle.current.setShowGrid(next);
   }, [showGrid]);
 
+  const toggleEditorMode = useCallback(() => {
+    setEditorMode((mode) => mode === "mockup" ? "focus" : "mockup");
+  }, []);
+
   /* ---- View / Shirt side switcher --------------------------------- */
 
   const switchView = useCallback((newView: "front" | "back") => {
@@ -430,6 +436,9 @@ export function DesignTool({
     return { salePrice, profit: markup };
   }, [basePrice, markup]);
 
+  const viewportCopy = useMemo(() => getViewportCopy(editorMode), [editorMode]);
+  const currentViewLabel = currentView === "front" ? "Front" : "Back";
+
   const handleMarkupChange = useCallback(
     (value: number) => {
       setMarkup(value);
@@ -499,7 +508,7 @@ export function DesignTool({
   /* ---- Render ----------------------------------------------------- */
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gap: 16, width: "100%" }}>
       {/* Auto-save restore banner */}
       {showRestore && (
         <div style={{
@@ -527,7 +536,8 @@ export function DesignTool({
       style={{
         display: "grid",
         gap: 16,
-        gridTemplateColumns: "290px 1fr",
+        width: "100%",
+        gridTemplateColumns: "clamp(300px, 24vw, 340px) minmax(0, 1fr)",
         alignItems: "start",
       }}
     >
@@ -542,12 +552,93 @@ export function DesignTool({
           WebkitBackdropFilter: "blur(28px) saturate(1.5)",
           borderRadius: 22,
           border: "1px solid rgba(255, 255, 255, 0.45)",
-          maxHeight: 740,
+          maxHeight: "calc(100vh - 180px)",
           overflowY: "auto",
           boxShadow: "0 4px 24px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.6)",
+          position: "sticky",
+          top: 12,
         }}
       >
         <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
+
+        <section
+          aria-label="Viewport controls"
+          style={{
+            display: "grid",
+            gap: 10,
+            padding: 16,
+            borderRadius: 20,
+            background: editorMode === "focus"
+              ? "linear-gradient(145deg, rgba(123,44,191,0.18), rgba(168,85,247,0.1), rgba(255,255,255,0.58))"
+              : "linear-gradient(145deg, rgba(255,255,255,0.88), rgba(236,242,255,0.74))",
+            border: editorMode === "focus"
+              ? "1px solid rgba(123,44,191,0.28)"
+              : "1px solid rgba(148,163,184,0.18)",
+            boxShadow: editorMode === "focus"
+              ? "0 18px 38px rgba(123,44,191,0.14)"
+              : "0 14px 28px rgba(15,23,42,0.06)",
+          }}
+        >
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <span style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: "0.78rem",
+                fontWeight: 800,
+                letterSpacing: "0.06em",
+                textTransform: "uppercase",
+                color: editorMode === "focus" ? "#6b21a8" : "#475569",
+              }}>
+                <span style={{ fontSize: "1rem" }}>{editorMode === "focus" ? "🎯" : "🔍"}</span>
+                Precision View
+              </span>
+              <span style={{
+                padding: "5px 10px",
+                borderRadius: 999,
+                background: editorMode === "focus" ? "rgba(255,255,255,0.72)" : "rgba(123,44,191,0.08)",
+                color: editorMode === "focus" ? "#7b2cbf" : "#5b21b6",
+                fontSize: "0.72rem",
+                fontWeight: 800,
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.5)",
+              }}>
+                {currentViewLabel} · {viewportCopy.badge}
+              </span>
+            </div>
+            <p style={{
+              margin: 0,
+              fontSize: "0.8rem",
+              lineHeight: 1.55,
+              color: "#475569",
+            }}>
+              {viewportCopy.helper}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleEditorMode}
+            style={{
+              width: "100%",
+              padding: "13px 16px",
+              borderRadius: 16,
+              border: editorMode === "focus" ? "1px solid rgba(255,255,255,0.22)" : "1px solid rgba(123,44,191,0.14)",
+              background: editorMode === "focus"
+                ? "linear-gradient(135deg, #6d28d9, #9333ea)"
+                : "linear-gradient(135deg, #ffffff, #eef2ff)",
+              color: editorMode === "focus" ? "#fff" : "#4c1d95",
+              boxShadow: editorMode === "focus"
+                ? "0 16px 30px rgba(123,44,191,0.22)"
+                : "0 12px 24px rgba(79,70,229,0.12)",
+              fontWeight: 800,
+              fontSize: "0.88rem",
+              letterSpacing: "0.01em",
+            }}
+          >
+            {editorMode === "focus" ? "🪄 Show Full Mockup" : "🔎 Focus Safe Zone"}
+          </button>
+        </section>
 
         <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
@@ -828,58 +919,74 @@ export function DesignTool({
       </div>
 
       {/* RIGHT PANEL — canvas + toolbar */}
-      <div style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
         
-        {/* View Switcher */}
         <div style={{
           display: "flex",
-          gap: 0,
-          background: "rgba(255,255,255,0.4)",
-          backdropFilter: "blur(16px)",
-          WebkitBackdropFilter: "blur(16px)",
-          padding: "5px",
-          borderRadius: 16,
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "flex-start",
+          gap: 12,
+          padding: "12px 14px",
+          background: "rgba(255,255,255,0.48)",
+          backdropFilter: "blur(18px)",
+          WebkitBackdropFilter: "blur(18px)",
+          borderRadius: 18,
           border: "1px solid rgba(255,255,255,0.45)",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
+          boxShadow: "0 4px 18px rgba(15,23,42,0.05)",
         }}>
-          <button
-            type="button"
-            onClick={() => switchView("front")}
-            style={{
-              flex: 1,
-              padding: "9px 14px",
-              borderRadius: 12,
-              border: "none",
-              background: currentView === "front" ? "rgba(255,255,255,0.85)" : "transparent",
-              fontWeight: currentView === "front" ? 700 : 500,
-              color: currentView === "front" ? "#1e293b" : "#64748b",
-              cursor: "pointer",
-              transition: "all 0.25s ease",
-              boxShadow: currentView === "front" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
-              fontSize: "0.85rem",
-            }}
-          >
-            👕 Front View
-          </button>
-          <button
-            type="button"
-            onClick={() => switchView("back")}
-            style={{
-              flex: 1,
-              padding: "9px 14px",
-              borderRadius: 12,
-              border: "none",
-              background: currentView === "back" ? "rgba(255,255,255,0.85)" : "transparent",
-              fontWeight: currentView === "back" ? 700 : 500,
-              color: currentView === "back" ? "#1e293b" : "#64748b",
-              cursor: "pointer",
-              transition: "all 0.25s ease",
-              boxShadow: currentView === "back" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
-              fontSize: "0.85rem",
-            }}
-          >
-            👕 Back View
-          </button>
+          <div style={{
+            display: "flex",
+            gap: 0,
+            background: "rgba(255,255,255,0.55)",
+            backdropFilter: "blur(16px)",
+            WebkitBackdropFilter: "blur(16px)",
+            padding: "5px",
+            borderRadius: 16,
+            border: "1px solid rgba(255,255,255,0.45)",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
+            minWidth: 260,
+          }}>
+            <button
+              type="button"
+              onClick={() => switchView("front")}
+              style={{
+                flex: 1,
+                padding: "9px 14px",
+                borderRadius: 12,
+                border: "none",
+                background: currentView === "front" ? "rgba(255,255,255,0.88)" : "transparent",
+                fontWeight: currentView === "front" ? 700 : 500,
+                color: currentView === "front" ? "#1e293b" : "#64748b",
+                cursor: "pointer",
+                transition: "all 0.25s ease",
+                boxShadow: currentView === "front" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
+                fontSize: "0.85rem",
+              }}
+            >
+              👕 Front View
+            </button>
+            <button
+              type="button"
+              onClick={() => switchView("back")}
+              style={{
+                flex: 1,
+                padding: "9px 14px",
+                borderRadius: 12,
+                border: "none",
+                background: currentView === "back" ? "rgba(255,255,255,0.88)" : "transparent",
+                fontWeight: currentView === "back" ? 700 : 500,
+                color: currentView === "back" ? "#1e293b" : "#64748b",
+                cursor: "pointer",
+                transition: "all 0.25s ease",
+                boxShadow: currentView === "back" ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
+                fontSize: "0.85rem",
+              }}
+            >
+              👕 Back View
+            </button>
+          </div>
+
         </div>
 
         <ToolBar
@@ -902,8 +1009,12 @@ export function DesignTool({
         <DesignCanvas
           ref={canvasHandle}
           tshirtColor={tshirtColor}
+          sideView={currentView}
+          presentationMode={editorMode}
+          maxDisplayWidth={viewportCopy.canvasMaxWidth}
           onSelectionChange={handleSelectionChange}
           onModified={handleCanvasModified}
+          onZoomChange={setZoomState}
         />
 
         <p

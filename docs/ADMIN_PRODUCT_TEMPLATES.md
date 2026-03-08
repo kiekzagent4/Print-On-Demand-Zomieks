@@ -270,7 +270,7 @@ eventually override this default.
 ### Safezone Sizing
 - **Chest print:** `x=170, y=110, w=160, h=226` (default) — A4 aspect ratio
 - **Full front:** `x=135, y=100, w=230, h=340` — oversized print
-- **Back print:** `x=170, y=130, w=160, h=226` — same width, slightly lower
+- **Back print:** `x=170, y=130, w=160, h=226` — built-in back mockup safezone, same width and slightly lower
 - **Always** leave at least **30 px** buffer from the garment edges to avoid seam wrap
 - **Never** cross the armhole line (~y=150 on standard t-shirts)
 

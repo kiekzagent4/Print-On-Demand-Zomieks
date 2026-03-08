@@ -14,7 +14,7 @@
 import {
   CANVAS_W,
   CANVAS_H,
-  CHEST_SAFEZONE,
+  getSafezoneForSide,
   TSHIRT_PATH,
   COLLAR,
 } from "../templates/tshirt";
@@ -171,6 +171,10 @@ export class CanvasEngine {
     this.userDirty = true;
   }
 
+  private getActiveSafezone() {
+    return getSafezoneForSide(this.sideView);
+  }
+
   /* ---- Scaffold layer (background + tshirt + safezone) ------------ */
 
   private renderScaffold(): void {
@@ -317,7 +321,7 @@ export class CanvasEngine {
   }
 
   private drawSafezoneOverlay(ctx: CanvasRenderingContext2D): void {
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     ctx.save();
 
     // Dim non-printable area
@@ -363,7 +367,7 @@ export class CanvasEngine {
   /* ---- C14: Grid overlay ----------------------------------------- */
 
   private drawGridOverlay(ctx: CanvasRenderingContext2D): void {
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const step = 10;
     ctx.save();
     ctx.strokeStyle = "rgba(79, 70, 229, 0.10)";
@@ -694,6 +698,7 @@ export class CanvasEngine {
 
   private drawSnapGuides(ctx: CanvasRenderingContext2D): void {
     if (this.snapGuides.length === 0) return;
+    const sz = this.getActiveSafezone();
     ctx.save();
     ctx.strokeStyle = GUIDE_COLOR;
     ctx.lineWidth = 1;
@@ -702,11 +707,11 @@ export class CanvasEngine {
     for (const guide of this.snapGuides) {
       ctx.beginPath();
       if (guide.axis === "x") {
-        ctx.moveTo(guide.position, CHEST_SAFEZONE.y);
-        ctx.lineTo(guide.position, CHEST_SAFEZONE.y + CHEST_SAFEZONE.height);
+        ctx.moveTo(guide.position, sz.y);
+        ctx.lineTo(guide.position, sz.y + sz.height);
       } else {
-        ctx.moveTo(CHEST_SAFEZONE.x, guide.position);
-        ctx.lineTo(CHEST_SAFEZONE.x + CHEST_SAFEZONE.width, guide.position);
+        ctx.moveTo(sz.x, guide.position);
+        ctx.lineTo(sz.x + sz.width, guide.position);
       }
       ctx.stroke();
     }
@@ -792,7 +797,7 @@ export class CanvasEngine {
   /* ---- Add text -------------------------------------------------- */
 
   addText(text = "Your text"): TextObject {
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const fontSize = 24;
     const obj: TextObject = {
       id: uid(),
@@ -877,7 +882,7 @@ export class CanvasEngine {
       bitmap = await createImageBitmap(img);
     } catch { /* fallback to img element */ }
 
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const maxW = sz.width - 10;
     const maxH = sz.height - 10;
     const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
@@ -1097,7 +1102,7 @@ export class CanvasEngine {
 
   clampToSafezone(obj: DesignObject): void {
     const aabb = getAABB(obj);
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
 
     if (aabb.x < sz.x) obj.x += sz.x - aabb.x;
     if (aabb.y < sz.y) obj.y += sz.y - aabb.y;
@@ -1110,7 +1115,7 @@ export class CanvasEngine {
   }
 
   clampScaleToSafezone(obj: DesignObject): void {
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const aabb = getAABB(obj);
 
     if (
@@ -1139,7 +1144,7 @@ export class CanvasEngine {
     }
     this._lastSnapTime = now;
 
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const centerX = sz.x + sz.width / 2;
     const centerY = sz.y + sz.height / 2;
     const guides: SnapGuide[] = [];
@@ -1194,7 +1199,7 @@ export class CanvasEngine {
   alignObject(alignment: "left" | "centerH" | "right" | "top" | "centerV" | "bottom"): void {
     const obj = this.getSelectedObject();
     if (!obj) return;
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const aabb = getAABB(obj);
 
     switch (alignment) {
@@ -1486,7 +1491,7 @@ export class CanvasEngine {
 
   /** Main-thread print-area export (original path). */
   private async exportPrintAreaMainThread(dpi = 300): Promise<Blob> {
-    const sz = CHEST_SAFEZONE;
+    const sz = this.getActiveSafezone();
     const multiplier = (dpi / 300) * 15.5;
     const exportW = Math.round(sz.width * multiplier);
     const exportH = Math.round(sz.height * multiplier);
@@ -1635,28 +1640,37 @@ export class CanvasEngine {
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Collar with depth
-    ctx.beginPath();
-    ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-    ctx.closePath();
-    const collarGrad = ctx.createRadialGradient(
-      COLLAR.cx, COLLAR.cy - 4, 5,
-      COLLAR.cx, COLLAR.cy, COLLAR.rx,
-    );
-    collarGrad.addColorStop(0, "#f0f4ff");
-    collarGrad.addColorStop(1, "#e2e8f0");
-    ctx.fillStyle = collarGrad;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.15)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
+    if (this.sideView === "front") {
+      // Collar with depth
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      const collarGrad = ctx.createRadialGradient(
+        COLLAR.cx, COLLAR.cy - 4, 5,
+        COLLAR.cx, COLLAR.cy, COLLAR.rx,
+      );
+      collarGrad.addColorStop(0, "#f0f4ff");
+      collarGrad.addColorStop(1, "#e2e8f0");
+      ctx.fillStyle = collarGrad;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
-    // Inner collar shadow
-    ctx.beginPath();
-    ctx.ellipse(COLLAR.cx, COLLAR.cy + 3, COLLAR.rx - 4, COLLAR.ry - 4, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(0,0,0,0.06)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
+      // Inner collar shadow
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy + 3, COLLAR.rx - 4, COLLAR.ry - 4, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(0,0,0,0.06)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
+      ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
 
     // Draw user objects
     const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
@@ -1754,6 +1768,30 @@ export class CanvasEngine {
     ctx.fillStyle = fabricGrad;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.restore();
+
+    if (this.sideView === "front") {
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      const collarGrad = ctx.createRadialGradient(
+        COLLAR.cx, COLLAR.cy - 4, 5,
+        COLLAR.cx, COLLAR.cy, COLLAR.rx,
+      );
+      collarGrad.addColorStop(0, "#f0f4ff");
+      collarGrad.addColorStop(1, "#e2e8f0");
+      ctx.fillStyle = collarGrad;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
+      ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
+      ctx.strokeStyle = "rgba(0,0,0,0.14)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
 
     // Draw user objects
     const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
