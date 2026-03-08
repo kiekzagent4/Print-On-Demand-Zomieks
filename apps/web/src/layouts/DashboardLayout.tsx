@@ -228,6 +228,7 @@ export function DashboardLayout() {
   const isAdmin = user.role === "admin";
   const navItems = isAdmin ? ADMIN_NAV : SELLER_NAV;
   const pageTitle = pageTitleFromPath(location.pathname);
+  const isDesignToolPage = location.pathname === "/dashboard/products/design";
 
   return (
     <div className="dashboard-layout">
@@ -360,7 +361,7 @@ export function DashboardLayout() {
             </button>
           </div>
         </header>
-        <div className="dashboard-content">
+        <div className={`dashboard-content${isDesignToolPage ? " dashboard-content--full-bleed" : ""}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}

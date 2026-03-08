@@ -41,6 +41,7 @@ function renderLayout(user: AuthUser, initialEntry: string) {
       <Routes>
         <Route element={<DashboardLayout />}>
           <Route path="/dashboard" element={<div>Seller overview page</div>} />
+          <Route path="/dashboard/products/design" element={<div>Design tool page</div>} />
           <Route path="/admin" element={<div>Admin home page</div>} />
         </Route>
       </Routes>
@@ -96,5 +97,22 @@ describe("DashboardLayout", () => {
 
     expect(screen.queryByText("Admin console")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /expand sidebar/i })).toBeInTheDocument();
+  });
+
+  it("uses the full-bleed content container on the design tool route", () => {
+    const { container } = renderLayout(
+      {
+        id: "seller-1",
+        role: "seller",
+        email: "seller@example.com",
+        name: "Seller Sam",
+        storeSlug: "lulu-shop",
+      },
+      "/dashboard/products/design",
+    );
+
+    const content = container.querySelector(".dashboard-content");
+    expect(content).toHaveClass("dashboard-content--full-bleed");
+    expect(screen.getByText("Design tool page")).toBeInTheDocument();
   });
 });

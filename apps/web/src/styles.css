@@ -577,6 +577,12 @@ button, .btn {
   max-width: 1200px;
 }
 
+.dashboard-content--full-bleed {
+  max-width: none;
+  width: 100%;
+  padding: var(--space-6) var(--space-8) var(--space-8);
+}
+
 /* Mobile sidebar overlay */
 .sidebar-overlay {
   display: none;
@@ -2179,6 +2185,10 @@ textarea:focus-visible {
     margin-left: 0 !important;
     padding-bottom: 70px;
     width: 100%;
+  }
+
+  .dashboard-content--full-bleed {
+    padding: var(--space-4) var(--space-4) calc(70px + var(--space-4));
   }
 
   .dashboard-topbar {
