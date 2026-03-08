@@ -25,7 +25,7 @@ type AdminOrder = {
   store_slug: string;
 };
 
-const STATUSES = ["pending", "paid", "processing", "shipped", "delivered", "cancelled"];
+const STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shipped", "delivered", "cancelled", "refunded"];
 
 export function AdminOrdersPage() {
   const { user } = useAuth();
@@ -100,7 +100,7 @@ export function AdminOrdersPage() {
   const totalFees = orders.reduce((s, o) => s + (o.platform_fee || 0), 0);
 
   const statusClass = (status: string) =>
-    `badge badge--${({ pending: "pending", paid: "paid", processing: "published", shipped: "shipped", delivered: "delivered", cancelled: "cancelled" }[status]) ?? "draft"}`;
+    `badge badge--${({ pending_payment: "pending", paid: "paid", payment_failed: "cancelled", completed: "published", shipped: "shipped", delivered: "delivered", cancelled: "cancelled", refunded: "pending" }[status]) ?? "draft"}`;
 
   return (
     <>
@@ -151,7 +151,7 @@ export function AdminOrdersPage() {
             onClick={() => setFilter(f)}
             style={{ textTransform: "capitalize", borderRadius: "var(--radius-md)" }}
           >
-            {f}
+            {f.replace(/_/g, " ")}
           </button>
         ))}
       </div>
@@ -258,7 +258,7 @@ export function AdminOrdersPage() {
                         style={{ padding: "4px 8px", fontSize: "0.75rem", background: "transparent", color: "inherit", border: "1px solid var(--glass-border)", borderRadius: "var(--radius-sm)", cursor: "pointer" }}
                       >
                         {STATUSES.map((s) => (
-                          <option key={s} value={s}>{s}</option>
+                          <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
                         ))}
                       </select>
                     </div>

@@ -94,7 +94,7 @@ ordersRouter.post("/checkout", async (context) => {
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
           platform_fee, seller_amount, currency, tshirt_color, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'pending_payment', 'awaiting_payment')`
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,

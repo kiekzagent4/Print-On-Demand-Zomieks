@@ -46,7 +46,7 @@ themesRouter.get("/themes", async (c) => {
 /* ------------------------------------------------------------------ */
 themesRouter.get("/seller/themes", async (c) => {
   const user = getUserContext(c);
-  const roleErr = requireRole(c, "seller");
+  const roleErr = requireRole(c, ["seller"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
@@ -83,7 +83,7 @@ themesRouter.get("/seller/themes", async (c) => {
 /* ------------------------------------------------------------------ */
 themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
   const user = getUserContext(c);
-  const roleErr = requireRole(c, "seller");
+  const roleErr = requireRole(c, ["seller"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
@@ -146,7 +146,7 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
 /* ------------------------------------------------------------------ */
 themesRouter.get("/seller/theme-config", async (c) => {
   const user = getUserContext(c);
-  const roleErr = requireRole(c, "seller");
+  const roleErr = requireRole(c, ["seller"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
@@ -171,7 +171,7 @@ themesRouter.get("/seller/theme-config", async (c) => {
 /* ------------------------------------------------------------------ */
 themesRouter.put("/seller/theme-config", async (c) => {
   const user = getUserContext(c);
-  const roleErr = requireRole(c, "seller");
+  const roleErr = requireRole(c, ["seller"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
@@ -206,7 +206,7 @@ themesRouter.put("/seller/theme-config", async (c) => {
 /*  Admin: list all themes with purchase stats                         */
 /* ------------------------------------------------------------------ */
 themesRouter.get("/admin/themes", async (c) => {
-  const roleErr = requireRole(c, "admin");
+  const roleErr = requireRole(c, ["admin"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
@@ -249,7 +249,7 @@ themesRouter.get("/admin/themes", async (c) => {
 /*  Admin: update theme pricing/details                                */
 /* ------------------------------------------------------------------ */
 themesRouter.put("/admin/themes/:themeId", async (c) => {
-  const roleErr = requireRole(c, "admin");
+  const roleErr = requireRole(c, ["admin"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);

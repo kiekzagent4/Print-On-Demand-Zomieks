@@ -136,17 +136,22 @@ adminRouter.get("/admin/settings", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  const row = await database
-    .prepare(`SELECT * FROM platform_settings WHERE id = 'default'`)
-    .first();
+  const rows = await database
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar')`)
+    .all();
 
-  return context.json({
-    settings: row || {
-      hold_period_days: 7,
-      platform_fee_percent: 15,
-      withdrawal_min_zar: 100,
-    },
-  });
+  const defaults: Record<string, number> = {
+    hold_period_days: 7,
+    platform_fee_percent: 15,
+    withdrawal_min_zar: 100,
+  };
+
+  const settings: Record<string, number> = { ...defaults };
+  for (const r of (rows.results || []) as { key: string; value: string }[]) {
+    settings[r.key] = Number(r.value);
+  }
+
+  return context.json({ settings });
 });
 
 adminRouter.put("/admin/settings", async (context) => {
@@ -185,20 +190,17 @@ adminRouter.put("/admin/settings", async (context) => {
     }
   }
 
-  await database
-    .prepare(
-      `UPDATE platform_settings
-       SET hold_period_days = COALESCE(?1, hold_period_days),
-           platform_fee_percent = COALESCE(?2, platform_fee_percent),
-           withdrawal_min_zar = COALESCE(?3, withdrawal_min_zar)
-       WHERE id = 'default'`
-    )
-    .bind(
-      body.hold_period_days ?? null,
-      body.platform_fee_percent ?? null,
-      body.withdrawal_min_zar ?? null,
-    )
-    .run();
+  const updates: { key: string; value: string }[] = [];
+  if (body.hold_period_days !== undefined) updates.push({ key: "hold_period_days", value: String(body.hold_period_days) });
+  if (body.platform_fee_percent !== undefined) updates.push({ key: "platform_fee_percent", value: String(body.platform_fee_percent) });
+  if (body.withdrawal_min_zar !== undefined) updates.push({ key: "withdrawal_min_zar", value: String(body.withdrawal_min_zar) });
+
+  for (const u of updates) {
+    await database
+      .prepare(`INSERT INTO platform_settings (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP`)
+      .bind(u.key, u.value)
+      .run();
+  }
 
   return context.json({ ok: true });
 });

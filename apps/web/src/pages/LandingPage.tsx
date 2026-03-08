@@ -173,9 +173,9 @@ function HeroStat({ stat, delay }: { stat: typeof HERO_STATS[number]; delay: num
 /* ------------------------------------------------------------------ */
 /*  useCountUp hook                                                    */
 /* ------------------------------------------------------------------ */
-function useCountUp(target: number, duration = 1200, startOnView = true): [number, React.RefObject<HTMLDivElement | null>] {
+function useCountUp(target: number, duration = 1200, startOnView = true): [number, React.RefObject<HTMLDivElement>] {
   const [value, setValue] = useState(0);
-  const ref = useRef<HTMLDivElement | null>(null);
+  const ref = useRef<HTMLDivElement>(null!);
   const started = useRef(false);
 
   useEffect(() => {
