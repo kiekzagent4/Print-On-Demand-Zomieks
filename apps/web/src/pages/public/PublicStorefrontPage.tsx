@@ -47,6 +47,9 @@ type StoreProduct = {
   markup: number;
   salePrice: number;
   designImageUrl: string | null;
+  designImageUrlBack: string | null;
+  mockupImageUrlFront: string | null;
+  mockupImageUrlBack: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -423,8 +426,15 @@ export function PublicStorefrontPage() {
                 }}
               >
                 <div style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
-                  {/* B8: Render t-shirt mockup instead of flat design image */}
-                  {p.designImageUrl ? (
+                  {/* Use pre-rendered HD mockup if available, fallback to live MockupPreview */}
+                  {p.mockupImageUrlFront ? (
+                    <img
+                      src={p.mockupImageUrlFront}
+                      alt={p.name}
+                      style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                      loading="lazy"
+                    />
+                  ) : p.designImageUrl ? (
                     <MockupPreview
                       designImageUrl={p.designImageUrl}
                       tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"}

@@ -686,7 +686,7 @@ app.get("/products", async (context) => {
   const result = await database
     .prepare(
       `
-      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_json, tshirt_color, status, created_at, updated_at
+      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at
       FROM products
       WHERE seller_id = ?1
       ORDER BY updated_at DESC
@@ -715,7 +715,11 @@ app.post("/products", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designImageUrlBack?: string | null;
     designJson?: string | null;
+    designJsonBack?: string | null;
+    mockupImageUrlFront?: string | null;
+    mockupImageUrlBack?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -760,13 +764,15 @@ app.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_json, tshirt_color, sellable_colors, preview_color, status)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
+      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
     )
     .bind(
       id, user.id, payload.name, payload.basePrice, payload.markup,
       payload.designText || "", payload.designImageUrl || null,
-      payload.designJson || null,
+      payload.designImageUrlBack || null,
+      payload.designJson || null, payload.designJsonBack || null,
+      payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
       payload.previewColor || "#1A1A1A", payload.status || "draft"
     )
@@ -792,7 +798,11 @@ app.patch("/products/:id", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designImageUrlBack?: string | null;
     designJson?: string | null;
+    designJsonBack?: string | null;
+    mockupImageUrlFront?: string | null;
+    mockupImageUrlBack?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -822,13 +832,17 @@ app.patch("/products/:id", async (context) => {
           markup = ?3,
           design_text = ?4,
           design_image_url = ?5,
-          design_json = ?6,
-          tshirt_color = ?7,
-          sellable_colors = ?8,
-          preview_color = ?9,
-          status = ?10,
+          design_image_url_back = ?6,
+          design_json = ?7,
+          design_json_back = ?8,
+          mockup_image_url_front = ?9,
+          mockup_image_url_back = ?10,
+          tshirt_color = ?11,
+          sellable_colors = ?12,
+          preview_color = ?13,
+          status = ?14,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?11 AND seller_id = ?12
+      WHERE id = ?15 AND seller_id = ?16
       `
     )
     .bind(
@@ -837,7 +851,11 @@ app.patch("/products/:id", async (context) => {
       payload.markup,
       payload.designText || "",
       payload.designImageUrl || null,
+      payload.designImageUrlBack || null,
       payload.designJson || null,
+      payload.designJsonBack || null,
+      payload.mockupImageUrlFront || null,
+      payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A",
       payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
       payload.previewColor || "#1A1A1A",

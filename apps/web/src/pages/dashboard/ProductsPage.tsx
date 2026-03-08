@@ -100,11 +100,20 @@ export function ProductsPage() {
                 variants={cardVariants}
               >
                 <div className="product-card-enhanced__image-wrap" style={{ padding: "1.5rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <MockupPreview
-                    designImageUrl={product.designImageUrl}
-                    tshirtColor={product.tshirtColor || "#FFFFFF"}
-                    width={220}
-                  />
+                  {product.mockupImageUrlFront ? (
+                    <img
+                      src={product.mockupImageUrlFront}
+                      alt={product.name}
+                      style={{ maxWidth: 220, width: "100%", height: "auto", objectFit: "contain" }}
+                      loading="lazy"
+                    />
+                  ) : (
+                    <MockupPreview
+                      designImageUrl={product.designImageUrl}
+                      tshirtColor={product.tshirtColor || "#FFFFFF"}
+                      width={220}
+                    />
+                  )}
                   <div className="product-card-enhanced__status">
                     <span className={`badge badge--${product.status || "draft"}`}>
                       {product.status || "draft"}

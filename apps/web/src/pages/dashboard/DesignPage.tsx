@@ -1,6 +1,6 @@
 import { useCallback, useState, useMemo, lazy, Suspense } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import type { DesignState } from "@zomieks/design-tool";
+import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 
 const LazyDesignTool = lazy(() =>
@@ -36,22 +36,35 @@ export function DesignPage() {
         (base as any).canvasJson = editProduct.designJson;
       } catch { /* ignore */ }
     }
+    if (editProduct.designJsonBack) {
+      try {
+        const parsed = JSON.parse(editProduct.designJsonBack);
+        base.objects_back = parsed.objects ?? [];
+      } catch { /* ignore */ }
+    }
     return base;
   }, [editProduct]);
 
-  const handleDesignExport = useCallback(
-    async (blob: Blob, state: DesignState) => {
+  const handleFullExport = useCallback(
+    async (payload: DesignExportPayload) => {
       setSaving(true);
       try {
+        const { state } = payload;
         const tshirtColor = state.tshirtColor;
         const sellableColors = state.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
         const previewColor = state.previewColor ?? tshirtColor;
         const designJson = JSON.stringify({ objects: state.objects ?? [] });
+        const designJsonBack = (state.objects_back && state.objects_back.length > 0)
+          ? JSON.stringify({ objects: state.objects_back })
+          : null;
 
         let designText = "";
         try {
-          const objects: Array<{ type?: string; text?: string }> = state.objects ?? [];
-          designText = objects
+          const allObjects: Array<{ type?: string; text?: string }> = [
+            ...(state.objects ?? []),
+            ...(state.objects_back ?? []),
+          ];
+          designText = allObjects
             .filter((o) => o.type === "text" && o.text)
             .map((o) => o.text)
             .join(" | ");
@@ -63,10 +76,17 @@ export function DesignPage() {
           if (!productId) return;
         }
 
-        const designImageUrl = await vm.uploadDesignAsset(blob);
-        if (!designImageUrl) {
-            // Upload failed. Exit early to avoid wiping the design image.
-            return;
+        // Upload all blobs in parallel
+        const [designImageUrl, designImageUrlBack, mockupImageUrlFront, mockupImageUrlBack] =
+          await Promise.all([
+            vm.uploadDesignAsset(payload.frontPrintArea),
+            payload.backPrintArea ? vm.uploadDesignAsset(payload.backPrintArea) : Promise.resolve(null),
+            vm.uploadDesignAsset(payload.frontMockup),
+            payload.backMockup ? vm.uploadDesignAsset(payload.backMockup) : Promise.resolve(null),
+          ]);
+
+        if (!designImageUrl || !mockupImageUrlFront) {
+          return; // Upload failed
         }
 
         await vm.saveProduct({
@@ -76,7 +96,11 @@ export function DesignPage() {
           markup: designMarkup,
           designText,
           designImageUrl,
+          designImageUrlBack: designImageUrlBack ?? null,
           designJson,
+          designJsonBack,
+          mockupImageUrlFront,
+          mockupImageUrlBack: mockupImageUrlBack ?? null,
           tshirtColor,
           sellableColors,
           previewColor,
@@ -126,7 +150,7 @@ export function DesignPage() {
       >
         <LazyDesignTool
           basePrice={180}
-          onDesignExport={handleDesignExport}
+          onFullExport={handleFullExport}
           onMarkupChange={setDesignMarkup}
           initialState={initialState}
         />

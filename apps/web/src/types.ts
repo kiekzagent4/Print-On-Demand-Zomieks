@@ -5,7 +5,11 @@ export type Product = {
   markup: number;
   designText: string;
   designImageUrl: string | null;
+  designImageUrlBack: string | null;
   designJson: string | null;
+  designJsonBack: string | null;
+  mockupImageUrlFront: string | null;
+  mockupImageUrlBack: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -44,6 +48,9 @@ export type PublicStorefront = {
     markup: number;
     salePrice: number;
     designImageUrl: string | null;
+    designImageUrlBack: string | null;
+    mockupImageUrlFront: string | null;
+    mockupImageUrlBack: string | null;
     tshirtColor: string;
     sellableColors: string[];
     previewColor: string;

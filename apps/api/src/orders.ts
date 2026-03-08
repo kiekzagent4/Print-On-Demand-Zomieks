@@ -441,7 +441,9 @@ ordersRouter.get("/admin/orders", async (context) => {
   const cursor = context.req.query("cursor");
 
   let query = `SELECT o.id, o.order_ref, o.buyer_email, o.buyer_name, o.buyer_phone, o.shipping_address,
-              o.product_id, p.name AS product_name, p.design_image_url,
+              o.product_id, p.name AS product_name, p.design_image_url, p.design_image_url_back,
+              p.design_json, p.design_json_back,
+              p.mockup_image_url_front, p.mockup_image_url_back,
               o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
               o.status, o.fulfillment_status, o.tshirt_color, o.created_at,
               s.name AS seller_name, s.store_slug

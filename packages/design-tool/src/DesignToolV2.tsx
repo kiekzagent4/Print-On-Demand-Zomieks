@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TSHIRT_COLORS } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
-import type { DesignObject, TextObject, DesignState } from "./engine/types";
+import type { DesignObject, TextObject, DesignState, DesignExportPayload } from "./engine/types";
 import { ColorPicker } from "./controls/ColorPicker";
 import { TextControls } from "./controls/TextControlsV2";
 import { ImageUpload } from "./controls/ImageUpload";
@@ -24,8 +24,10 @@ const BRAND_COLOR = "#7b2cbf";
 
 export type DesignToolProps = {
   basePrice: number;
-  /** Called when the user clicks "Finish Design". */
+  /** Called when the user clicks "Finish Design". Receives full export payload. */
   onDesignExport?: (blob: Blob, state: DesignState) => void;
+  /** Enhanced export callback with front/back print areas + HD mockups. */
+  onFullExport?: (payload: DesignExportPayload) => void;
   /** Called whenever the markup value changes. */
   onMarkupChange?: (markup: number) => void;
   /** Load a previously-saved design state. */
@@ -46,6 +48,7 @@ const HISTORY_DEBOUNCE_MS = 300;
 export function DesignTool({
   basePrice,
   onDesignExport,
+  onFullExport,
   onMarkupChange,
   initialState,
 }: DesignToolProps) {
@@ -453,18 +456,74 @@ export function DesignTool({
     if (!canvasHandle.current) return;
     setExporting(true);
     try {
-      // Refresh current active view state
+      // Save current view state
       viewsRef.current[currentView] = canvasHandle.current.toJSON();
-      
-      const blob = await canvasHandle.current.exportPrintArea(300);
+
+      const frontJson = viewsRef.current["front"];
+      const backJson = viewsRef.current["back"];
+      const frontObjects = JSON.parse(frontJson).objects ?? [];
+      const backObjects = JSON.parse(backJson).objects ?? [];
+      const hasBackDesign = backObjects.length > 0;
+
       const state: DesignState = {
-        objects: JSON.parse(viewsRef.current["front"]).objects ?? [],
-        objects_back: JSON.parse(viewsRef.current["back"]).objects ?? [],
+        objects: frontObjects,
+        objects_back: backObjects,
         tshirtColor,
         sellableColors,
         previewColor,
       };
-      onDesignExport?.(blob, state);
+
+      // If enhanced export callback is provided, generate full payload
+      if (onFullExport) {
+        // Switch to front view to export front assets
+        if (currentView !== "front") {
+          await canvasHandle.current.loadFromJSON(frontJson);
+        }
+
+        // Export front print area and mockup in parallel
+        const [frontPrintArea, frontMockup] = await Promise.all([
+          canvasHandle.current.exportPrintArea(300),
+          canvasHandle.current.exportFullMockup(),
+        ]);
+
+        let backPrintArea: Blob | null = null;
+        let backMockup: Blob | null = null;
+
+        if (hasBackDesign) {
+          // Switch to back view
+          const engine = canvasHandle.current.getEngine();
+          if (engine) engine.setSideView("back");
+          await canvasHandle.current.loadFromJSON(backJson);
+
+          [backPrintArea, backMockup] = await Promise.all([
+            canvasHandle.current.exportPrintArea(300),
+            canvasHandle.current.exportFullMockup(),
+          ]);
+
+          // Restore original view
+          if (engine) engine.setSideView(currentView);
+          await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
+        }
+
+        onFullExport({
+          frontPrintArea,
+          backPrintArea,
+          frontMockup,
+          backMockup,
+          state,
+        });
+      } else if (onDesignExport) {
+        // Legacy path: export front print area only
+        if (currentView !== "front") {
+          await canvasHandle.current.loadFromJSON(frontJson);
+        }
+        const blob = await canvasHandle.current.exportPrintArea(300);
+        if (currentView !== "front") {
+          await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
+        }
+        onDesignExport(blob, state);
+      }
+
       // Clear auto-save on successful export
       try { localStorage.removeItem("zomieks-design-autosave"); } catch { /* ignore */ }
     } catch (err) {
@@ -472,7 +531,7 @@ export function DesignTool({
     } finally {
       setExporting(false);
     }
-  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport]);
+  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport]);
 
   /* ---- Keyboard shortcuts ----------------------------------------- */
 

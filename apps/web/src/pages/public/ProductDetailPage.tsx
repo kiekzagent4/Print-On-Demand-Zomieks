@@ -17,6 +17,9 @@ type StoreProduct = {
   markup: number;
   salePrice: number;
   designImageUrl: string | null;
+  designImageUrlBack: string | null;
+  mockupImageUrlFront: string | null;
+  mockupImageUrlBack: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -75,6 +78,8 @@ export function ProductDetailPage() {
 
   // B7: Color selection
   const [selectedColor, setSelectedColor] = useState<string>("#1A1A1A");
+  // Front/back view toggle
+  const [viewSide, setViewSide] = useState<"front" | "back">("front");
 
   /* ---- Fetch store + product ------------------------------------- */
 
@@ -198,19 +203,73 @@ export function ProductDetailPage() {
 
           <AnimatePresence mode="wait">
             <motion.div
-              key={selectedColor}
+              key={`${selectedColor}-${viewSide}`}
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
-              <MockupPreview
-                designImageUrl={product.designImageUrl}
-                tshirtColor={selectedColor}
-                width={380}
-              />
+              {/* Use pre-rendered HD mockup when available */}
+              {viewSide === "front" && product.mockupImageUrlFront ? (
+                <img
+                  src={product.mockupImageUrlFront}
+                  alt={`${product.name} - Front`}
+                  style={{ maxWidth: 380, width: "100%", height: "auto", objectFit: "contain" }}
+                />
+              ) : viewSide === "back" && product.mockupImageUrlBack ? (
+                <img
+                  src={product.mockupImageUrlBack}
+                  alt={`${product.name} - Back`}
+                  style={{ maxWidth: 380, width: "100%", height: "auto", objectFit: "contain" }}
+                />
+              ) : (
+                <MockupPreview
+                  designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
+                  tshirtColor={selectedColor}
+                  width={380}
+                />
+              )}
             </motion.div>
           </AnimatePresence>
+
+          {/* Front/Back toggle */}
+          {(product.mockupImageUrlBack || product.designImageUrlBack) && (
+            <div style={{
+              position: "absolute",
+              bottom: 16,
+              left: "50%",
+              transform: "translateX(-50%)",
+              display: "flex",
+              gap: 8,
+              background: "rgba(255,255,255,0.9)",
+              backdropFilter: "blur(8px)",
+              borderRadius: 20,
+              padding: "4px 6px",
+              boxShadow: "0 2px 12px rgba(0,0,0,0.1)",
+            }}>
+              {(["front", "back"] as const).map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  onClick={() => setViewSide(side)}
+                  style={{
+                    padding: "6px 16px",
+                    borderRadius: 16,
+                    border: "none",
+                    background: viewSide === side ? primary : "transparent",
+                    color: viewSide === side ? "#fff" : "#4b5563",
+                    fontWeight: 600,
+                    fontSize: "0.8rem",
+                    cursor: "pointer",
+                    transition: "all 0.2s ease",
+                    textTransform: "capitalize",
+                  }}
+                >
+                  {side}
+                </button>
+              ))}
+            </div>
+          )}
         </motion.div>
 
         {/* RIGHT: Product info */}

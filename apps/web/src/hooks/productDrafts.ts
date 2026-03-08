@@ -7,7 +7,11 @@ type ProductCreateDraft = {
   status: "draft";
   designText: string;
   designImageUrl: string | null;
+  designImageUrlBack: string | null;
   designJson: string | null;
+  designJsonBack: string | null;
+  mockupImageUrlFront: string | null;
+  mockupImageUrlBack: string | null;
   tshirtColor: string;
   sellableColors: string;
   previewColor: string;
@@ -21,7 +25,11 @@ export function buildNewProductDraft(): ProductCreateDraft {
     status: "draft",
     designText: "",
     designImageUrl: null,
+    designImageUrlBack: null,
     designJson: null,
+    designJsonBack: null,
+    mockupImageUrlFront: null,
+    mockupImageUrlBack: null,
     tshirtColor: "#1A1A1A",
     sellableColors: JSON.stringify(["#FFFFFF", "#1A1A1A"]),
     previewColor: "#1A1A1A",
@@ -36,7 +44,11 @@ export function mapDraftToProduct(id: string, draft: ProductCreateDraft): Produc
     markup: draft.markup,
     designText: draft.designText,
     designImageUrl: draft.designImageUrl,
+    designImageUrlBack: draft.designImageUrlBack,
     designJson: draft.designJson,
+    designJsonBack: draft.designJsonBack,
+    mockupImageUrlFront: draft.mockupImageUrlFront,
+    mockupImageUrlBack: draft.mockupImageUrlBack,
     tshirtColor: draft.tshirtColor,
     sellableColors: JSON.parse(draft.sellableColors),
     previewColor: draft.previewColor,
@@ -52,7 +64,11 @@ export function mapProductToSavePayload(product: Product) {
     status: product.status,
     designText: product.designText,
     designImageUrl: product.designImageUrl,
+    designImageUrlBack: product.designImageUrlBack,
     designJson: product.designJson,
+    designJsonBack: product.designJsonBack,
+    mockupImageUrlFront: product.mockupImageUrlFront,
+    mockupImageUrlBack: product.mockupImageUrlBack,
     tshirtColor: product.tshirtColor,
     sellableColors: JSON.stringify(product.sellableColors),
     previewColor: product.previewColor,

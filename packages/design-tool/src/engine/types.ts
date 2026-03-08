@@ -139,6 +139,20 @@ export interface DesignState {
   previewColor: string;
 }
 
+/** Full export payload with front/back print areas and HD mockup previews. */
+export interface DesignExportPayload {
+  /** Front print area (A4 300 DPI, only safezone content). */
+  frontPrintArea: Blob;
+  /** Back print area (A4 300 DPI, only safezone content). Null if back has no objects. */
+  backPrintArea: Blob | null;
+  /** HD mockup of front (full t-shirt with design, no safezone overlay). */
+  frontMockup: Blob;
+  /** HD mockup of back (full t-shirt with design, no safezone overlay). Null if back has no objects. */
+  backMockup: Blob | null;
+  /** The full design state for persistence. */
+  state: DesignState;
+}
+
 /* ---- Legacy compat re-exports ------------------------------------ */
 
 export type DesignElement = { type: "text" | "image"; id: string };
