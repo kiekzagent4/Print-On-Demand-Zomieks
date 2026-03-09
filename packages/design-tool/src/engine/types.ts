@@ -61,6 +61,10 @@ export interface BaseObject {
   blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
 }
 
+/* ---- Text warp types -------------------------------------------- */
+
+export type WarpType = "none" | "arc" | "wave" | "flag" | "inflate" | "bridge" | "valley";
+
 /* ---- Text object ------------------------------------------------- */
 
 export interface TextObject extends BaseObject {
@@ -81,6 +85,22 @@ export interface TextObject extends BaseObject {
   textAlign: "left" | "center" | "right";
   /** Arc radius for curved text. 0 = straight. Positive = curve up, negative = curve down. */
   arcRadius: number;
+  /** F5: Text warp effect type. */
+  warpType?: WarpType;
+  /** F5: Warp intensity 0-100. Default 50. */
+  warpIntensity?: number;
+  /** F6: Auto-fit mode — scale text to fill bounding box width. */
+  autoFit?: boolean;
+}
+
+/* ---- Image filters ----------------------------------------------- */
+
+export interface ImageFilters {
+  brightness: number;  // 0-200, default 100
+  contrast: number;    // 0-200, default 100
+  saturation: number;  // 0-200, default 100
+  blur: number;        // 0-20, default 0
+  hueRotate: number;   // 0-360, default 0
 }
 
 /* ---- Image object ------------------------------------------------ */
@@ -96,6 +116,8 @@ export interface ImageObject extends BaseObject {
   /** Original natural dimensions (before any scaling). */
   naturalWidth: number;
   naturalHeight: number;
+  /** F8: Image filters (non-destructive). */
+  filters?: ImageFilters;
 }
 
 /* ---- Shape object ------------------------------------------------ */
@@ -174,6 +196,9 @@ export interface SerializedTextObject {
   shadow: TextObject["shadow"];
   outline: TextObject["outline"];
   arcRadius: number;
+  warpType?: WarpType;
+  warpIntensity?: number;
+  autoFit?: boolean;
 }
 
 export interface SerializedImageObject {
@@ -186,6 +211,7 @@ export interface SerializedImageObject {
   opacity?: number;
   src: string;
   naturalWidth: number; naturalHeight: number;
+  filters?: ImageFilters;
 }
 
 export interface SerializedShapeObject {

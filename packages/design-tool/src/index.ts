@@ -15,6 +15,8 @@ export type {
   GradientFill,
   GradientStop,
   Fill,
+  WarpType,
+  ImageFilters,
 } from "./engine/types";
 
 export type { CanvasHandle, FabricCanvasHandle } from "./canvas/DesignCanvasV2";
@@ -35,6 +37,11 @@ export {
 export type { TshirtColor, Rect, TshirtSide } from "./templates/tshirt";
 
 export { MockupPreview } from "./preview/MockupPreview";
+
+export { ColorWheel } from "./controls/ColorWheel";
+export { FilterPanel } from "./controls/FilterPanel";
+export { FONT_PAIRINGS } from "./fonts/fontPairings";
+export type { FontPairing } from "./fonts/fontPairings";
 
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 

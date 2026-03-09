@@ -4,7 +4,7 @@
  * ------------------------------------------------------------------ */
 
 import { useState } from "react";
-import type { DesignObject, TextObject } from "../engine/types";
+import type { DesignObject, TextObject, WarpType } from "../engine/types";
 import { DESIGN_FONT_OPTIONS } from "../fonts/googleFonts";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -281,6 +281,79 @@ export function TextControls({
                   style={{ width: "100%", accentColor: BRAND_COLOR }}
                 />
               </div>
+            </div>
+          </details>
+
+          {/* F5: Text Warp */}
+          <details style={{ fontSize: "0.78rem" }}>
+            <summary style={{
+              cursor: "pointer", color: "#475569", fontWeight: 600,
+              userSelect: "none", padding: "4px 0", listStyleType: "none",
+              display: "flex", alignItems: "center", gap: 6,
+            }}>
+              <span style={{ fontSize: "0.85rem" }}>〰️</span> Text Warp
+            </summary>
+            <div style={{ display: "grid", gap: 8, marginTop: 8, padding: 12, background: "rgba(255,255,255,0.5)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.4)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 4 }}>
+                {(["none", "wave", "flag", "inflate", "bridge", "valley"] as WarpType[]).map((wt) => (
+                  <button key={wt} type="button"
+                    onClick={() => update({ warpType: wt, arcRadius: wt === "none" ? textObj.arcRadius : 0 })}
+                    style={{
+                      padding: "5px 4px", borderRadius: 6, border: `1px solid ${(textObj.warpType ?? "none") === wt ? BRAND_COLOR : "rgba(0,0,0,0.06)"}`,
+                      background: (textObj.warpType ?? "none") === wt ? "rgba(123,44,191,0.08)" : "#fff",
+                      cursor: "pointer", fontSize: "0.65rem", fontWeight: 600,
+                      color: (textObj.warpType ?? "none") === wt ? BRAND_COLOR : "#64748b",
+                      textTransform: "capitalize",
+                    }}>
+                    {wt}
+                  </button>
+                ))}
+              </div>
+              {textObj.warpType && textObj.warpType !== "none" && (
+                <div>
+                  <label style={{ fontSize: "0.65rem", color: "#94a3b8", fontWeight: 500 }}>
+                    Intensity — {textObj.warpIntensity ?? 50}%
+                  </label>
+                  <input type="range" min={10} max={100} step={5}
+                    value={textObj.warpIntensity ?? 50}
+                    onChange={(e) => update({ warpIntensity: Number(e.target.value) })}
+                    style={{ width: "100%", accentColor: BRAND_COLOR }}
+                  />
+                </div>
+              )}
+            </div>
+          </details>
+
+          {/* F6: Text Presets */}
+          <details style={{ fontSize: "0.78rem" }}>
+            <summary style={{
+              cursor: "pointer", color: "#475569", fontWeight: 600,
+              userSelect: "none", padding: "4px 0", listStyleType: "none",
+              display: "flex", alignItems: "center", gap: 6,
+            }}>
+              <span style={{ fontSize: "0.85rem" }}>📐</span> Text Presets
+            </summary>
+            <div style={{ display: "grid", gap: 4, marginTop: 8 }}>
+              {[
+                { label: "Heading", fontSize: 48, fontWeight: "bold" as const },
+                { label: "Subheading", fontSize: 32, fontWeight: "bold" as const },
+                { label: "Body", fontSize: 18, fontWeight: "normal" as const },
+                { label: "Caption", fontSize: 14, fontWeight: "normal" as const },
+              ].map((preset) => (
+                <button key={preset.label} type="button"
+                  onClick={() => update({ fontSize: preset.fontSize, fontWeight: preset.fontWeight })}
+                  style={{
+                    padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)",
+                    background: "#fff", cursor: "pointer", textAlign: "left",
+                    fontSize: "0.72rem", color: "#475569", fontWeight: 500,
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123,44,191,0.04)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; }}
+                >
+                  <span style={{ fontWeight: 700 }}>{preset.label}</span>
+                  <span style={{ color: "#94a3b8", marginLeft: 8 }}>{preset.fontSize}px {preset.fontWeight}</span>
+                </button>
+              ))}
             </div>
           </details>
 

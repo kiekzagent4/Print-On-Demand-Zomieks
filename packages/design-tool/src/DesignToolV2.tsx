@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TSHIRT_COLORS } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
-import type { DesignObject, TextObject, ShapeObject, ShapeType, DesignState, DesignExportPayload } from "./engine/types";
+import type { DesignObject, TextObject, ImageObject, ShapeObject, ShapeType, ImageFilters, DesignState, DesignExportPayload } from "./engine/types";
 import { isGradientFill } from "./engine/types";
 import { ColorPicker } from "./controls/ColorPicker";
 import { TextControls } from "./controls/TextControlsV2";
@@ -17,6 +17,8 @@ import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
 import { ShapePicker } from "./controls/ShapePicker";
 import { GradientPicker } from "./controls/GradientPicker";
+import { ColorWheel } from "./controls/ColorWheel";
+import { FilterPanel } from "./controls/FilterPanel";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -1166,7 +1168,52 @@ export function DesignTool({
             />
           </div>
 
+          {/* Blend mode (all object types) */}
+          <div>
+            <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              Blend Mode
+            </label>
+            <select
+              value={selectedObject.blendMode ?? "normal"}
+              onChange={(e) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.updateObject(selectedObject.id, { blendMode: e.target.value as DesignObject["blendMode"] }); handleCanvasModified(); }
+              }}
+              style={{
+                width: "100%", padding: "5px 8px", fontSize: "0.78rem",
+                border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6,
+                background: "#fff", color: "#1e293b", outline: "none",
+                textTransform: "capitalize",
+              }}
+            >
+              {(["normal", "multiply", "screen", "overlay", "darken", "lighten"] as const).map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </div>
+
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+          {/* Image filters (image objects only) */}
+          {selectedObject.type === "image" && (() => {
+            const imgObj = selectedObject as ImageObject;
+            const filters = imgObj.filters ?? { brightness: 100, contrast: 100, saturation: 100, blur: 0, hueRotate: 0 };
+            return (
+              <div style={{ display: "grid", gap: 8 }}>
+                <label style={{ fontSize: "0.68rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
+                  Image Filters
+                </label>
+                <FilterPanel
+                  filters={filters}
+                  onFiltersChange={(newFilters: ImageFilters) => {
+                    const engine = canvasHandle.current?.getEngine();
+                    if (engine) { engine.updateObject(selectedObject.id, { filters: newFilters } as Partial<ImageObject>); handleCanvasModified(); }
+                  }}
+                />
+                <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+              </div>
+            );
+          })()}
 
           {/* Text-specific properties */}
           {selectedObject.type === "text" && (

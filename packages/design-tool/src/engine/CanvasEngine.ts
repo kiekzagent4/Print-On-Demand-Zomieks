@@ -471,7 +471,10 @@ export class CanvasEngine {
 
       if (obj.type === "text") {
         const textObj = obj as TextObject;
-        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+        const _warpType = textObj.warpType ?? "none";
+        if (_warpType !== "none" && _warpType !== "arc") {
+          this.renderWarpedText(ctx, textObj);
+        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
           this.renderCurvedText(ctx, textObj);
         } else {
           this.renderText(ctx, textObj);
@@ -536,7 +539,25 @@ export class CanvasEngine {
   /* ---- Text rendering -------------------------------------------- */
 
   private renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
-    const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
+    /* F6: Auto-fit — scale fontSize to fill bounding box width */
+    let fontSize = obj.fontSize;
+    if (obj.autoFit && obj.width > 0) {
+      const testFont = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
+      ctx.font = testFont;
+      const lines = obj.text.split("\n");
+      let maxWidth = 0;
+      for (const line of lines) {
+        const m = ctx.measureText(line);
+        if (m.width > maxWidth) maxWidth = m.width;
+      }
+      if (maxWidth > 0) {
+        const targetWidth = obj.width * obj.scaleX;
+        const ratio = targetWidth / maxWidth;
+        fontSize = Math.max(8, Math.min(200, Math.round(obj.fontSize * ratio)));
+      }
+    }
+
+    const style = `${obj.fontStyle} ${obj.fontWeight} ${fontSize}px ${obj.fontFamily}`;
     ctx.font = style;
     ctx.textAlign = obj.textAlign;
     ctx.textBaseline = "middle";
@@ -664,6 +685,91 @@ export class CanvasEngine {
     }
   }
 
+  /* ---- F5: Warped text rendering --------------------------------- */
+
+  private renderWarpedText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
+    const warpType = obj.warpType ?? "none";
+    const intensity = (obj.warpIntensity ?? 50) / 100;
+    const text = obj.text;
+    const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
+    ctx.font = style;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // Measure characters
+    const charWidths: number[] = [];
+    let totalWidth = 0;
+    for (let i = 0; i < text.length; i++) {
+      const w = ctx.measureText(text[i]).width + (obj.letterSpacing || 0);
+      charWidths.push(w);
+      totalWidth += w;
+    }
+
+    const amplitude = obj.fontSize * intensity * 0.8;
+    let xPos = -totalWidth / 2;
+
+    for (let i = 0; i < text.length; i++) {
+      const halfChar = charWidths[i] / 2;
+      const charCenter = xPos + halfChar;
+      const t = totalWidth > 0 ? (charCenter + totalWidth / 2) / totalWidth : 0.5; // 0-1 across text
+
+      let yOffset = 0;
+      let rotation = 0;
+
+      switch (warpType) {
+        case "wave":
+          yOffset = Math.sin(t * Math.PI * 2) * amplitude;
+          rotation = Math.cos(t * Math.PI * 2) * intensity * 0.3;
+          break;
+        case "flag":
+          yOffset = Math.sin(t * Math.PI * 3) * amplitude * (0.3 + t * 0.7);
+          rotation = Math.cos(t * Math.PI * 3) * intensity * 0.2 * (0.3 + t * 0.7);
+          break;
+        case "inflate": {
+          const dist = Math.abs(t - 0.5) * 2; // 0 at center, 1 at edges
+          yOffset = -(1 - dist * dist) * amplitude;
+          break;
+        }
+        case "bridge":
+          yOffset = -(1 - Math.pow(t * 2 - 1, 2)) * amplitude;
+          break;
+        case "valley":
+          yOffset = (1 - Math.pow(t * 2 - 1, 2)) * amplitude;
+          break;
+      }
+
+      ctx.save();
+      ctx.translate(charCenter, yOffset);
+      ctx.rotate(rotation);
+
+      // Shadow
+      if (obj.shadow) {
+        ctx.save();
+        ctx.shadowOffsetX = obj.shadow.offsetX;
+        ctx.shadowOffsetY = obj.shadow.offsetY;
+        ctx.shadowBlur = obj.shadow.blur;
+        ctx.shadowColor = obj.shadow.color;
+        ctx.fillStyle = obj.fill;
+        ctx.fillText(text[i], 0, 0);
+        ctx.restore();
+      }
+
+      // Outline
+      if (obj.outline) {
+        ctx.strokeStyle = obj.outline.color;
+        ctx.lineWidth = obj.outline.width;
+        ctx.lineJoin = "round";
+        ctx.strokeText(text[i], 0, 0);
+      }
+
+      ctx.fillStyle = obj.fill;
+      ctx.fillText(text[i], 0, 0);
+      ctx.restore();
+
+      xPos += charWidths[i];
+    }
+  }
+
   /* ---- Image rendering ------------------------------------------- */
 
   private renderImage(ctx: CanvasRenderingContext2D, obj: ImageObject, unchanged?: boolean): void {
@@ -676,16 +782,39 @@ export class CanvasEngine {
     const w = obj.width;
     const h = obj.height;
 
+    // F8: Apply image filters via CSS filter string
+    const hasFilters = obj.filters && (
+      obj.filters.brightness !== 100 || obj.filters.contrast !== 100 ||
+      obj.filters.saturation !== 100 || obj.filters.blur > 0 || obj.filters.hueRotate !== 0
+    );
+    if (hasFilters && obj.filters) {
+      const f = obj.filters;
+      ctx.filter = [
+        f.brightness !== 100 ? `brightness(${f.brightness}%)` : "",
+        f.contrast !== 100 ? `contrast(${f.contrast}%)` : "",
+        f.saturation !== 100 ? `saturate(${f.saturation}%)` : "",
+        f.blur > 0 ? `blur(${f.blur}px)` : "",
+        f.hueRotate !== 0 ? `hue-rotate(${f.hueRotate}deg)` : "",
+      ].filter(Boolean).join(" ");
+    }
+
     // DT-5: Use pre-scaled bitmap cache for display-resolution rendering
-    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}`;
+    const filterHash = hasFilters && obj.filters
+      ? `|${obj.filters.brightness}|${obj.filters.contrast}|${obj.filters.saturation}|${obj.filters.blur}|${obj.filters.hueRotate}`
+      : "";
+    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}${filterHash}`;
     const cached = this._scaledBitmapCache.get(cacheKey);
     if (cached && unchanged) {
       ctx.drawImage(cached.canvas, -w / 2, -h / 2, w, h);
+      if (hasFilters) ctx.filter = "none";
       return;
     }
 
     // Draw normally
     ctx.drawImage(drawable, -w / 2, -h / 2, w, h);
+
+    // Reset filter
+    if (hasFilters) ctx.filter = "none";
 
     // DT-5: Cache the rendered result at display size for future frames
     try {
@@ -714,10 +843,12 @@ export class CanvasEngine {
     const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}`;
     if (obj.type === "text") {
       const t = obj as TextObject;
-      return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}`;
+      return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}|${t.warpType ?? ""}|${t.warpIntensity ?? ""}`;
     }
     if (obj.type === "image") {
-      return `${base}|${(obj as ImageObject).src}`;
+      const img = obj as ImageObject;
+      const f = img.filters;
+      return `${base}|${img.src}${f ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}` : ""}`;
     }
     if (obj.type === "shape") {
       const s = obj as ShapeObject;
@@ -1939,6 +2070,9 @@ export class CanvasEngine {
           shadow: t.shadow,
           outline: t.outline,
           arcRadius: t.arcRadius ?? 0,
+          warpType: t.warpType,
+          warpIntensity: t.warpIntensity,
+          autoFit: t.autoFit,
         } satisfies SerializedTextObject;
       } else if (obj.type === "image") {
         const img = obj as ImageObject;
@@ -1952,6 +2086,7 @@ export class CanvasEngine {
           opacity: img.opacity ?? 1,
           src: img.src,
           naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight,
+          filters: img.filters,
         } satisfies SerializedImageObject;
       } else {
         const shape = obj as ShapeObject;
@@ -1997,7 +2132,7 @@ export class CanvasEngine {
 
         if (s.type === "text") {
           const t = s as SerializedTextObject;
-          const obj: TextObject = { ...t, visible: true, locked: false, opacity: t.opacity ?? 1, arcRadius: t.arcRadius ?? 0 };
+          const obj: TextObject = { ...t, visible: true, locked: false, opacity: t.opacity ?? 1, arcRadius: t.arcRadius ?? 0, warpType: t.warpType, warpIntensity: t.warpIntensity, autoFit: t.autoFit };
           this.measureText(obj);
           textObjects.push(obj);
         } else if (s.type === "image") {
@@ -2034,7 +2169,7 @@ export class CanvasEngine {
       for (const result of imageLoadResults) {
         if (result.status === "fulfilled") {
           const { s, bitmap, imageElement } = result.value;
-          imageObjects.push({ ...s, visible: true, locked: false, opacity: s.opacity ?? 1, bitmap, imageElement });
+          imageObjects.push({ ...s, visible: true, locked: false, opacity: s.opacity ?? 1, bitmap, imageElement, filters: s.filters });
         } else {
           console.warn("Failed to reload image during parallel load");
         }
@@ -2131,7 +2266,10 @@ export class CanvasEngine {
 
       if (obj.type === "text") {
         const textObj = obj as TextObject;
-        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+        const _warpType = textObj.warpType ?? "none";
+        if (_warpType !== "none" && _warpType !== "arc") {
+          this.renderWarpedText(ctx as CanvasRenderingContext2D, textObj);
+        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
           this.renderCurvedText(ctx as CanvasRenderingContext2D, textObj);
         } else {
           this.renderText(ctx as CanvasRenderingContext2D, textObj);
@@ -2287,7 +2425,10 @@ export class CanvasEngine {
       ctx.scale(obj.scaleX, obj.scaleY);
       if (obj.type === "text") {
         const textObj = obj as TextObject;
-        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+        const _warpType = textObj.warpType ?? "none";
+        if (_warpType !== "none" && _warpType !== "arc") {
+          this.renderWarpedText(ctx as CanvasRenderingContext2D, textObj);
+        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
           this.renderCurvedText(ctx as CanvasRenderingContext2D, textObj);
         } else {
           this.renderText(ctx as CanvasRenderingContext2D, textObj);
@@ -2408,7 +2549,10 @@ export class CanvasEngine {
       ctx.scale(obj.scaleX, obj.scaleY);
       if (obj.type === "text") {
         const textObj = obj as TextObject;
-        if (textObj.arcRadius && textObj.arcRadius !== 0) {
+        const _warpType = textObj.warpType ?? "none";
+        if (_warpType !== "none" && _warpType !== "arc") {
+          this.renderWarpedText(ctx, textObj);
+        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
           this.renderCurvedText(ctx, textObj);
         } else {
           this.renderText(ctx, textObj);
