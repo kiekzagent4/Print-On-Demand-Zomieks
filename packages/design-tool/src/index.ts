@@ -59,5 +59,21 @@ export { ImageEditor } from "./controls/ImageEditor";
 export { RulerOverlay } from "./controls/RulerOverlay";
 export { exportAsPDF } from "./export/exportPDF";
 
+export { PRODUCT_TEMPLATES } from "./templates/products";
+export type { ProductTemplate } from "./templates/products";
+export { BulkCreatePanel } from "./controls/BulkCreatePanel";
+export type { BulkCreateOptions } from "./controls/BulkCreatePanel";
+export {
+  createVersionHistory,
+  addVersion,
+  renameVersion,
+  restoreVersion,
+  deleteVersion,
+  serializeVersionHistory,
+  deserializeVersionHistory,
+  statesEqual,
+} from "./engine/versionHistory";
+export type { DesignVersion, VersionHistory } from "./engine/versionHistory";
+
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 
