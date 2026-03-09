@@ -222,13 +222,15 @@ export class CanvasEngine {
     const ctx = this.scaffoldCtx;
     const w = CANVAS_W;
     const h = CANVAS_H;
+    const isZoomed = this._zoom !== 1 || this._panX !== 0 || this._panY !== 0;
 
-    // A4: Use cached scaffold if available and colour/grid hasn't changed
+    // A4: Use cached scaffold if available and colour/grid/zoom hasn't changed
     if (
       this._scaffoldCache &&
       this._scaffoldCacheColor === this.tshirtColor &&
       this._scaffoldCacheGrid === this._showGrid &&
-      this._scaffoldCacheSide === this.sideView
+      this._scaffoldCacheSide === this.sideView &&
+      !isZoomed
     ) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -237,6 +239,14 @@ export class CanvasEngine {
       ctx.restore();
       return;
     }
+
+    // Clear scaffold canvas before drawing (needed when zoomed)
+    ctx.clearRect(0, 0, w, h);
+
+    // Apply zoom/pan transform so scaffold matches user layer
+    ctx.save();
+    ctx.translate(this._panX, this._panY);
+    ctx.scale(this._zoom, this._zoom);
 
     // Background — studio-style gradient
     const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -344,21 +354,26 @@ export class CanvasEngine {
       this.drawGridOverlay(ctx);
     }
 
-    // A4: Cache the scaffold to an OffscreenCanvas
-    try {
-      if (typeof OffscreenCanvas !== "undefined") {
-        const cache = new OffscreenCanvas(
-          this.scaffoldCanvas.width,
-          this.scaffoldCanvas.height,
-        );
-        const cacheCtx = cache.getContext("2d")!;
-        cacheCtx.drawImage(this.scaffoldCanvas, 0, 0);
-        this._scaffoldCache = cache;
-        this._scaffoldCacheColor = this.tshirtColor;
-        this._scaffoldCacheGrid = this._showGrid;
-        this._scaffoldCacheSide = this.sideView;
-      }
-    } catch { /* fallback: no caching */ }
+    // Close the zoom/pan transform
+    ctx.restore();
+
+    // A4: Cache the scaffold to an OffscreenCanvas (only when not zoomed)
+    if (!isZoomed) {
+      try {
+        if (typeof OffscreenCanvas !== "undefined") {
+          const cache = new OffscreenCanvas(
+            this.scaffoldCanvas.width,
+            this.scaffoldCanvas.height,
+          );
+          const cacheCtx = cache.getContext("2d")!;
+          cacheCtx.drawImage(this.scaffoldCanvas, 0, 0);
+          this._scaffoldCache = cache;
+          this._scaffoldCacheColor = this.tshirtColor;
+          this._scaffoldCacheGrid = this._showGrid;
+          this._scaffoldCacheSide = this.sideView;
+        }
+      } catch { /* fallback: no caching */ }
+    }
   }
 
   private drawSafezoneOverlay(ctx: CanvasRenderingContext2D): void {
@@ -649,9 +664,12 @@ export class CanvasEngine {
 
       ctx.save();
 
-      // Position on the arc
+      // Position on the arc, centered at object origin
       const x = radius * Math.sin(angle * direction);
-      const y = -radius * Math.cos(angle * direction) + (clockwise ? radius : -radius);
+      const rawY = -radius * Math.cos(angle * direction);
+      // Offset so the arc midpoint sits at y=0 (stable anchor)
+      const arcCenterY = clockwise ? -radius : radius;
+      const y = rawY - arcCenterY;
 
       ctx.translate(x, y);
       ctx.rotate(angle * direction);
@@ -1119,8 +1137,23 @@ export class CanvasEngine {
       maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, style));
     }
     const lineHeight = obj.fontSize * 1.25;
-    obj.width = maxWidth + 4; // small padding
-    obj.height = lines.length * lineHeight;
+    let finalWidth = maxWidth + 4; // small padding
+    let finalHeight = lines.length * lineHeight;
+
+    // Expand bounding box for curved text
+    if (obj.arcRadius && obj.arcRadius !== 0) {
+      const radius = Math.abs(obj.arcRadius);
+      const totalAngle = maxWidth / radius;
+      // Arc chord width
+      const arcWidth = 2 * radius * Math.sin(Math.min(totalAngle / 2, Math.PI));
+      // Arc sagitta height
+      const arcHeight = radius * (1 - Math.cos(Math.min(totalAngle / 2, Math.PI)));
+      finalWidth = Math.max(finalWidth, arcWidth + 4);
+      finalHeight = Math.max(finalHeight, arcHeight + obj.fontSize);
+    }
+
+    obj.width = finalWidth;
+    obj.height = finalHeight;
   }
 
   /** DT-2: Cached text width measurement to avoid redundant measureText calls */
@@ -1660,7 +1693,7 @@ export class CanvasEngine {
 
   /** Dimensional text props that require re-measurement. */
   private static readonly TEXT_MEASURE_KEYS: ReadonlySet<string> = new Set([
-    "text", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing",
+    "text", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "arcRadius",
   ]);
 
   updateTextProps(id: string, props: Partial<Omit<TextObject, "id" | "type">>): void {

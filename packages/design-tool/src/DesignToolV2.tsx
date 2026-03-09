@@ -1152,47 +1152,6 @@ export function DesignTool({
 
               <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
-              {/* Export options */}
-              <button type="button" onClick={() => {
-                if (!canvasHandle.current) return;
-                const svg = canvasHandle.current.exportSVG();
-                const blob = new Blob([svg], { type: "image/svg+xml" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a"); a.href = url; a.download = "design.svg"; a.click();
-                URL.revokeObjectURL(url);
-              }}
-                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#4f46e5", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                ⬇ Export SVG
-              </button>
-
-              <button type="button" onClick={async () => {
-                if (!canvasHandle.current) return;
-                try {
-                  const blob = await canvasHandle.current.exportRealisticMockup();
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a"); a.href = url; a.download = "mockup-hd.png"; a.click();
-                  URL.revokeObjectURL(url);
-                } catch (err) { console.error("Mockup export failed:", err); }
-              }}
-                style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff", border: "none", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxShadow: "0 4px 12px rgba(124,58,237,0.18)" }}>
-                🎨 Download HD Mockup
-              </button>
-
-              {/* F18: PDF Export */}
-              <button type="button" onClick={async () => {
-                if (!canvasHandle.current) return;
-                try {
-                  const pngBlob = await canvasHandle.current.exportPrintArea(300);
-                  const pdfBlob = await exportAsPDF(pngBlob, { dpi: 300, cropMarks: true, title: "Zomieks Design" });
-                  const url = URL.createObjectURL(pdfBlob);
-                  const a = document.createElement("a"); a.href = url; a.download = "design-print-ready.pdf"; a.click();
-                  URL.revokeObjectURL(url);
-                } catch (err) { console.error("PDF export failed:", err); }
-              }}
-                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#dc2626", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                📄 Export PDF (Print-Ready)
-              </button>
-
               {/* F23: Print Validation */}
               <button type="button" onClick={() => {
                 const engine = canvasHandle.current?.getEngine();
@@ -1209,9 +1168,6 @@ export function DesignTool({
                 ✓ Validate for Print
               </button>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", background: "rgba(22,163,74,0.05)", borderRadius: 10, fontSize: "0.7rem", color: "#166534" }}>
-                <span>✨</span> <strong>HD Quality:</strong> 2000×2400px · 300 DPI
-              </div>
             </div>
           )}
 
