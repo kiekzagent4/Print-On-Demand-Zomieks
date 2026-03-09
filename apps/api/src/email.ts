@@ -137,6 +137,72 @@ export function withdrawalProcessedEmail(name: string, amount: number): EmailPay
   };
 }
 
+export function orderPrintingEmail(orderRef: string, productName: string, buyerName: string): EmailPayload {
+  return {
+    to: "",
+    subject: `Your Order is Being Printed — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Your Order is Being Printed!</h2>
+      <p style="color:#4b5563;">Hi ${buyerName || "there"},</p>
+      <p style="color:#4b5563;">Great news! Your order <strong>${orderRef}</strong> for <strong>${productName}</strong> is now being printed.</p>
+      <p style="color:#4b5563;">We'll notify you again once it's shipped.</p>
+      <a href="https://zomieks.co.za/track-order?ref=${orderRef}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">Track Order</a>
+    `),
+  };
+}
+
+export function orderShippedEmail(orderRef: string, productName: string, buyerName: string, trackingNumber?: string, courier?: string): EmailPayload {
+  const trackingInfo = trackingNumber
+    ? `<div style="background:#f8f9fa;border-radius:8px;padding:16px;margin:20px 0;">
+        <p style="margin:0;font-weight:600;color:#1a1a2e;">Tracking Details</p>
+        ${courier ? `<p style="margin:4px 0 0;color:#4b5563;">Courier: <strong>${courier}</strong></p>` : ""}
+        <p style="margin:4px 0 0;color:#4b5563;">Tracking Number: <strong>${trackingNumber}</strong></p>
+      </div>`
+    : "";
+  return {
+    to: "",
+    subject: `Your Order Has Shipped — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Your Order Has Shipped!</h2>
+      <p style="color:#4b5563;">Hi ${buyerName || "there"},</p>
+      <p style="color:#4b5563;">Your order <strong>${orderRef}</strong> for <strong>${productName}</strong> is on its way!</p>
+      ${trackingInfo}
+      <p style="color:#4b5563;">You should receive it within 3-5 business days.</p>
+      <a href="https://zomieks.co.za/track-order?ref=${orderRef}" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">Track Order</a>
+    `),
+  };
+}
+
+export function orderDeliveredEmail(orderRef: string, productName: string, buyerName: string): EmailPayload {
+  return {
+    to: "",
+    subject: `Your Order Has Been Delivered — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Your Order Has Been Delivered!</h2>
+      <p style="color:#4b5563;">Hi ${buyerName || "there"},</p>
+      <p style="color:#4b5563;">Your order <strong>${orderRef}</strong> for <strong>${productName}</strong> has been delivered.</p>
+      <p style="color:#4b5563;">We hope you love it! If you have any issues, please don't hesitate to reach out.</p>
+    `),
+  };
+}
+
+export function orderRefundedEmail(orderRef: string, productName: string, buyerName: string, amount: number, reason: string): EmailPayload {
+  return {
+    to: "",
+    subject: `Your Order Has Been Refunded — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Order Refunded</h2>
+      <p style="color:#4b5563;">Hi ${buyerName || "there"},</p>
+      <p style="color:#4b5563;">Your order <strong>${orderRef}</strong> for <strong>${productName}</strong> has been refunded.</p>
+      <div style="background:#fef2f2;border-radius:8px;padding:16px;margin:20px 0;">
+        <p style="margin:0;font-weight:600;color:#991b1b;">Refund Amount: R${amount.toFixed(2)}</p>
+        <p style="margin:4px 0 0;color:#7f1d1d;">Reason: ${reason}</p>
+      </div>
+      <p style="color:#4b5563;">The refund will be processed back to your original payment method.</p>
+    `),
+  };
+}
+
 export function referralEarningEmail(name: string, commission: number, orderId: string): EmailPayload {
   return {
     to: "",

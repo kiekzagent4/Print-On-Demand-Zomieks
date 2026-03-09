@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, isValidEmail } from "./security";
-import { sendEmail, orderConfirmationEmail } from "./email";
+import { sendEmail, orderConfirmationEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
 import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
 
 type Env = {
@@ -450,7 +450,7 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
   const order = await database
     .prepare(
       `
-      SELECT order_ref, status, fulfillment_status, updated_at
+      SELECT order_ref, status, fulfillment_status, tracking_number, courier, updated_at
       FROM orders
       WHERE order_ref = ?1
       `
@@ -478,56 +478,13 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
     reference: String(order.order_ref),
     status: String(order.status),
     fulfillmentStatus: String(order.fulfillment_status),
+    trackingNumber: order.tracking_number ? String(order.tracking_number) : null,
+    courier: order.courier ? String(order.courier) : null,
     etaBusinessDays: "3-5",
     updatedAt: String(order.updated_at),
     timeline: timeline.results || [],
     note: "Customer details are hidden from sellers by platform policy."
   });
-});
-
-ordersRouter.get("/seller/orders", async (context) => {
-  const authError = requireRole(context, ["seller", "admin"]);
-  if (authError) return authError;
-
-  const database = requireDatabase(context);
-  if (!database) {
-    return context.json({ error: "D1 database is not configured." }, 503);
-  }
-
-  const user = getUserContext(context);
-  const url = new URL(context.req.url);
-  const params = parsePaginationParams(url);
-
-  const cursorValue = params.cursor ? decodeCursor(params.cursor) : null;
-
-  let query: string;
-  const binds: unknown[] = [user.id];
-
-  if (cursorValue) {
-    query = `
-      SELECT order_ref, product_id, buyer_name, buyer_phone, shipping_address, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
-      FROM orders
-      WHERE seller_id = ?1 AND created_at < ?2
-      ORDER BY created_at DESC
-      LIMIT ?3
-    `;
-    binds.push(cursorValue, params.limit + 1);
-  } else {
-    query = `
-      SELECT order_ref, product_id, buyer_name, buyer_phone, shipping_address, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
-      FROM orders
-      WHERE seller_id = ?1
-      ORDER BY created_at DESC
-      LIMIT ?2
-    `;
-    binds.push(params.limit + 1);
-  }
-
-  const result = await database.prepare(query).bind(...binds).all();
-  const rows = (result.results || []) as Record<string, any>[];
-  const paginated = buildPaginatedResponse(rows, params);
-
-  return context.json({ orders: paginated.data, pagination: paginated.pagination });
 });
 
 /* ------------------------------------------------------------------ */
@@ -549,7 +506,7 @@ ordersRouter.get("/admin/orders", async (context) => {
               p.design_json, p.design_json_back,
               p.mockup_image_url_front, p.mockup_image_url_back,
               o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
-              o.status, o.fulfillment_status, o.tshirt_color, o.created_at,
+              o.status, o.fulfillment_status, o.tshirt_color, o.tracking_number, o.courier, o.created_at,
               s.name AS seller_name, s.store_slug
        FROM orders o
        LEFT JOIN products p ON p.id = o.product_id
@@ -582,8 +539,14 @@ ordersRouter.put("/admin/orders/:orderId/status", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
+  const user = getUserContext(context);
   const { orderId } = context.req.param();
-  const body = await context.req.json<{ status: string; fulfillmentStatus?: string }>();
+  const body = await context.req.json<{
+    status?: string;
+    fulfillmentStatus?: string;
+    trackingNumber?: string;
+    courier?: string;
+  }>();
 
   // Validate status values
   if (body.status && !(VALID_ORDER_STATUSES as readonly string[]).includes(body.status)) {
@@ -593,16 +556,316 @@ ordersRouter.put("/admin/orders/:orderId/status", async (context) => {
     return context.json({ error: `Invalid fulfillment status. Allowed: ${VALID_FULFILLMENT_STATUSES.join(", ")}` }, 400);
   }
 
+  // Fetch current order state for timeline logging and guards
+  const currentOrder = await database
+    .prepare(`SELECT id, order_ref, status, fulfillment_status, buyer_email, buyer_name, seller_id, seller_amount, tracking_number, courier FROM orders WHERE id = ?1`)
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!currentOrder) {
+    return context.json({ error: "Order not found." }, 404);
+  }
+
+  const oldStatus = String(currentOrder.status);
+  const oldFulfillment = String(currentOrder.fulfillment_status);
+
+  // Update order with status + tracking info
   await database
     .prepare(
       `UPDATE orders
        SET status = COALESCE(?2, status),
            fulfillment_status = COALESCE(?3, fulfillment_status),
+           tracking_number = COALESCE(?4, tracking_number),
+           courier = COALESCE(?5, courier),
            updated_at = datetime('now')
        WHERE id = ?1`
     )
-    .bind(orderId, body.status || null, body.fulfillmentStatus || null)
+    .bind(
+      orderId,
+      body.status || null,
+      body.fulfillmentStatus || null,
+      body.trackingNumber || null,
+      body.courier || null
+    )
     .run();
+
+  // Log timeline events
+  const eventStatements: D1PreparedStatement[] = [];
+  if (body.status && body.status !== oldStatus) {
+    eventStatements.push(
+      database.prepare(
+        `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'status_change', ?3, ?4, ?5)`
+      ).bind(crypto.randomUUID(), orderId, oldStatus, body.status, user.id)
+    );
+  }
+  if (body.fulfillmentStatus && body.fulfillmentStatus !== oldFulfillment) {
+    eventStatements.push(
+      database.prepare(
+        `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'fulfillment_change', ?3, ?4, ?5)`
+      ).bind(crypto.randomUUID(), orderId, oldFulfillment, body.fulfillmentStatus, user.id)
+    );
+  }
+  if (body.trackingNumber) {
+    eventStatements.push(
+      database.prepare(
+        `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'tracking_added', ?3, ?4, ?5)`
+      ).bind(crypto.randomUUID(), orderId, null, `${body.courier || ""}: ${body.trackingNumber}`, user.id)
+    );
+  }
+  if (eventStatements.length > 0) {
+    await database.batch(eventStatements);
+  }
+
+  // Fetch product name for emails
+  const product = await database
+    .prepare(`SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1`)
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  const productName = product ? String(product.name) : "your product";
+  const buyerEmail = String(currentOrder.buyer_email);
+  const buyerName = String(currentOrder.buyer_name || "");
+  const orderRef = String(currentOrder.order_ref);
+  const trackingNum = body.trackingNumber || (currentOrder.tracking_number ? String(currentOrder.tracking_number) : undefined);
+  const courierName = body.courier || (currentOrder.courier ? String(currentOrder.courier) : undefined);
+
+  // Send buyer email notifications based on fulfillment status change
+  const newFulfillment = body.fulfillmentStatus;
+  if (newFulfillment && newFulfillment !== oldFulfillment) {
+    let email: { to: string; subject: string; html: string } | null = null;
+    if (newFulfillment === "printing") {
+      email = orderPrintingEmail(orderRef, productName, buyerName);
+    } else if (newFulfillment === "shipped") {
+      email = orderShippedEmail(orderRef, productName, buyerName, trackingNum, courierName);
+    } else if (newFulfillment === "delivered") {
+      email = orderDeliveredEmail(orderRef, productName, buyerName);
+    }
+    if (email) {
+      email.to = buyerEmail;
+      sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
+    }
+  }
+
+  // Auto seller payout on delivery
+  if (newFulfillment === "delivered" && oldFulfillment !== "delivered") {
+    const sellerAmount = Number(currentOrder.seller_amount);
+    const sellerId = String(currentOrder.seller_id);
+    if (sellerAmount > 0 && sellerId) {
+      await database
+        .prepare(
+          `UPDATE seller_balances
+           SET available_amount = available_amount + ?1,
+               pending_amount = pending_amount - ?1,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE seller_id = ?2`
+        )
+        .bind(sellerAmount, sellerId)
+        .run();
+    }
+  }
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Batch status update                                         */
+/* ------------------------------------------------------------------ */
+ordersRouter.put("/admin/orders/batch-status", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const body = await context.req.json<{
+    orderIds: string[];
+    status?: string;
+    fulfillmentStatus?: string;
+  }>();
+
+  if (!body.orderIds || !Array.isArray(body.orderIds) || body.orderIds.length === 0) {
+    return context.json({ error: "orderIds array is required." }, 400);
+  }
+  if (body.status && !(VALID_ORDER_STATUSES as readonly string[]).includes(body.status)) {
+    return context.json({ error: `Invalid status.` }, 400);
+  }
+  if (body.fulfillmentStatus && !(VALID_FULFILLMENT_STATUSES as readonly string[]).includes(body.fulfillmentStatus)) {
+    return context.json({ error: `Invalid fulfillment status.` }, 400);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  for (const oid of body.orderIds) {
+    statements.push(
+      database.prepare(
+        `UPDATE orders
+         SET status = COALESCE(?2, status),
+             fulfillment_status = COALESCE(?3, fulfillment_status),
+             updated_at = datetime('now')
+         WHERE id = ?1`
+      ).bind(oid, body.status || null, body.fulfillmentStatus || null)
+    );
+    // Log event for each
+    if (body.status) {
+      statements.push(
+        database.prepare(
+          `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'status_change', NULL, ?3, ?4)`
+        ).bind(crypto.randomUUID(), oid, body.status, user.id)
+      );
+    }
+    if (body.fulfillmentStatus) {
+      statements.push(
+        database.prepare(
+          `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'fulfillment_change', NULL, ?3, ?4)`
+        ).bind(crypto.randomUUID(), oid, body.fulfillmentStatus, user.id)
+      );
+    }
+  }
+
+  await database.batch(statements);
+  return context.json({ ok: true, updated: body.orderIds.length });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Order notes                                                 */
+/* ------------------------------------------------------------------ */
+ordersRouter.get("/admin/orders/:orderId/notes", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const { orderId } = context.req.param();
+  const result = await database
+    .prepare(`SELECT n.id, n.note, n.created_at, s.name AS admin_name FROM order_notes n LEFT JOIN sellers s ON s.id = n.admin_id WHERE n.order_id = ?1 ORDER BY n.created_at DESC`)
+    .bind(orderId)
+    .all();
+
+  return context.json({ notes: result.results || [] });
+});
+
+ordersRouter.post("/admin/orders/:orderId/notes", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const { orderId } = context.req.param();
+  const body = await context.req.json<{ note: string }>();
+
+  if (!body.note || !body.note.trim()) {
+    return context.json({ error: "Note text is required." }, 400);
+  }
+
+  const noteId = crypto.randomUUID();
+  await database
+    .prepare(`INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1, ?2, ?3, ?4)`)
+    .bind(noteId, orderId, user.id, body.note.trim())
+    .run();
+
+  // Also log as timeline event
+  await database
+    .prepare(`INSERT INTO order_events (id, order_id, event_type, new_value, actor_id) VALUES (?1, ?2, 'note_added', ?3, ?4)`)
+    .bind(crypto.randomUUID(), orderId, body.note.trim(), user.id)
+    .run();
+
+  return context.json({ ok: true, id: noteId });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Order timeline                                              */
+/* ------------------------------------------------------------------ */
+ordersRouter.get("/admin/orders/:orderId/timeline", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const { orderId } = context.req.param();
+  const result = await database
+    .prepare(
+      `SELECT e.id, e.event_type, e.old_value, e.new_value, e.created_at, s.name AS actor_name
+       FROM order_events e
+       LEFT JOIN sellers s ON s.id = e.actor_id
+       WHERE e.order_id = ?1
+       ORDER BY e.created_at ASC`
+    )
+    .bind(orderId)
+    .all();
+
+  return context.json({ events: result.results || [] });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Refund order                                                */
+/* ------------------------------------------------------------------ */
+ordersRouter.post("/admin/orders/:orderId/refund", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const { orderId } = context.req.param();
+  const body = await context.req.json<{ reason: string }>();
+
+  if (!body.reason || !body.reason.trim()) {
+    return context.json({ error: "Refund reason is required." }, 400);
+  }
+
+  // Fetch order details
+  const order = await database
+    .prepare(`SELECT id, order_ref, status, buyer_email, buyer_name, seller_id, seller_amount, subtotal FROM orders WHERE id = ?1`)
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!order) {
+    return context.json({ error: "Order not found." }, 404);
+  }
+  if (String(order.status) === "refunded") {
+    return context.json({ error: "Order is already refunded." }, 400);
+  }
+
+  const sellerAmount = Number(order.seller_amount);
+  const sellerId = String(order.seller_id);
+  const orderRef = String(order.order_ref);
+  const buyerEmail = String(order.buyer_email);
+  const buyerName = String(order.buyer_name || "");
+  const subtotal = Number(order.subtotal);
+
+  // Fetch product name
+  const product = await database
+    .prepare(`SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1`)
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  const productName = product ? String(product.name) : "your product";
+
+  // Batch: update order, deduct seller balance, add note, add event
+  const statements: D1PreparedStatement[] = [
+    database.prepare(
+      `UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1`
+    ).bind(orderId),
+    database.prepare(
+      `UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    ).bind(sellerAmount, sellerId),
+    database.prepare(
+      `INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1, ?2, ?3, ?4)`
+    ).bind(crypto.randomUUID(), orderId, user.id, `Refund: ${body.reason.trim()}`),
+    database.prepare(
+      `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'refund', ?3, 'refunded', ?4)`
+    ).bind(crypto.randomUUID(), orderId, String(order.status), user.id),
+  ];
+
+  await database.batch(statements);
+
+  // Send refund email to buyer
+  const email = orderRefundedEmail(orderRef, productName, buyerName, subtotal, body.reason.trim());
+  email.to = buyerEmail;
+  sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
 
   return context.json({ ok: true });
 });
