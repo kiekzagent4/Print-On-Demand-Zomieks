@@ -27,6 +27,8 @@ import type { ClipartItem } from "./clipart/clipartLibrary";
 import { validateDesign } from "./engine/printValidation";
 import { exportAsPDF } from "./export/exportPDF";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
+import { StorefrontPreview } from "./preview/StorefrontPreview";
+import { SplitViewPreview } from "./preview/SplitViewPreview";
 
 const BRAND_COLOR = "#7b2cbf";
 
@@ -66,7 +68,7 @@ const HISTORY_DEBOUNCE_MS = 300;
  * ------------------------------------------------------------------ */
 
 /* Sidebar tab types */
-type SidebarTab = "colors" | "text" | "shapes" | "images" | "clipart" | "templates" | "layers" | "history" | "pricing" | "settings" | null;
+type SidebarTab = "colors" | "text" | "shapes" | "images" | "clipart" | "templates" | "layers" | "history" | "pricing" | "settings" | "preview" | null;
 
 export function DesignTool({
   basePrice,
@@ -111,6 +113,11 @@ export function DesignTool({
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
   /* ---- F11: Copy/paste clipboard ----------------------------------- */
   const clipboardRef = useRef<string | null>(null);
+  /* ---- F27/F29: Preview state --------------------------------------- */
+  const [splitViewVisible, setSplitViewVisible] = useState(false);
+  const [storefrontViewMode, setStorefrontViewMode] = useState<"card" | "pdp">("card");
+  const [previewDesignUrl, setPreviewDesignUrl] = useState<string | null>(null);
+  const previewTickRef = useRef(0);
 
   /* ---- Sidebar tab state ------------------------------------------ */
   const [activeTab, setActiveTab] = useState<SidebarTab>(null);
@@ -294,7 +301,19 @@ export function DesignTool({
     // Sync layers panel
     const engine = canvasHandle.current?.getEngine();
     if (engine) setLayerObjects([...engine.getObjects()]);
-  }, [pushHistory]);
+    // F29: Update preview URL for split-view (throttled in component)
+    previewTickRef.current++;
+    if (splitViewVisible || activeTab === "preview") {
+      try {
+        canvasHandle.current?.exportRealisticMockup?.()
+          .then((blob: Blob) => {
+            const url = URL.createObjectURL(blob);
+            setPreviewDesignUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
+          })
+          .catch(() => {/* ignore export errors during editing */});
+      } catch {/* ignore */}
+    }
+  }, [pushHistory, splitViewVisible, activeTab]);
 
   /* ---- Element actions -------------------------------------------- */
 
@@ -756,6 +775,7 @@ export function DesignTool({
     { id: "history", icon: "↻", label: "History" },
     { id: "pricing", icon: "💰", label: "Pricing" },
     { id: "settings", icon: "⚙", label: "Settings" },
+    { id: "preview", icon: "👁", label: "Preview" },
   ];
 
   /* ---- Render ----------------------------------------------------- */
@@ -1194,6 +1214,65 @@ export function DesignTool({
               </div>
             </div>
           )}
+
+          {/* PREVIEW PANEL (F27/F29) */}
+          {activeTab === "preview" && (
+            <div style={{ display: "grid", gap: 12 }}>
+              {/* Storefront preview */}
+              <div>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
+                  Storefront Preview
+                </label>
+                <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+                  {(["card", "pdp"] as const).map((mode) => (
+                    <button key={mode} type="button" onClick={() => setStorefrontViewMode(mode)}
+                      style={{
+                        flex: 1, padding: "6px 10px", borderRadius: 8, border: "none",
+                        background: storefrontViewMode === mode ? BRAND_COLOR : "rgba(0,0,0,0.04)",
+                        color: storefrontViewMode === mode ? "#fff" : "#64748b",
+                        fontSize: "0.72rem", fontWeight: 600, cursor: "pointer",
+                        textTransform: "uppercase",
+                      }}>
+                      {mode === "card" ? "Card" : "Full Page"}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <StorefrontPreview
+                    mockupUrl={previewDesignUrl}
+                    title="My Product"
+                    price={pricing.salePrice}
+                    colorName={TSHIRT_COLORS.find((c) => c.hex === tshirtColor)?.name ?? "Custom"}
+                    storeName="My Store"
+                    themeColor={BRAND_COLOR}
+                    viewMode={storefrontViewMode}
+                  />
+                </div>
+              </div>
+
+              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
+
+              {/* Split-view toggle */}
+              <div>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
+                  Live Preview Panel
+                </label>
+                <button type="button" onClick={() => setSplitViewVisible((v) => !v)}
+                  style={{
+                    width: "100%", padding: "10px 14px", borderRadius: 10, border: "none",
+                    background: splitViewVisible ? "linear-gradient(135deg, #6d28d9, #9333ea)" : "rgba(0,0,0,0.04)",
+                    color: splitViewVisible ? "#fff" : "#475569",
+                    fontWeight: 600, fontSize: "0.8rem", cursor: "pointer",
+                    boxShadow: splitViewVisible ? "0 4px 12px rgba(124,58,237,0.2)" : "none",
+                  }}>
+                  {splitViewVisible ? "Hide Live Preview" : "Show Live Preview"}
+                </button>
+                <p style={{ fontSize: "0.7rem", color: "#94a3b8", margin: "6px 0 0", lineHeight: 1.4 }}>
+                  Shows a floating mockup that updates in real-time as you edit.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {/* ========== CENTER — Canvas area (fills remaining space) ========== */}
@@ -1245,6 +1324,16 @@ export function DesignTool({
             onResetZoom={onResetZoom}
           />
         </div>
+
+        {/* F29: Split-view live preview */}
+        <SplitViewPreview
+          designImageUrl={previewDesignUrl}
+          tshirtColor={tshirtColor}
+          sideView={currentView}
+          visible={splitViewVisible}
+          onToggle={() => setSplitViewVisible((v) => !v)}
+          renderTick={previewTickRef.current}
+        />
 
         {/* CANVAS — fills available space */}
         <div style={{

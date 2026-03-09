@@ -77,3 +77,8 @@ export type { DesignVersion, VersionHistory } from "./engine/versionHistory";
 
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 
+export { StorefrontPreview } from "./preview/StorefrontPreview";
+export { SplitViewPreview } from "./preview/SplitViewPreview";
+export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";
+export type { PrintJob } from "./controls/PrintQueuePanel";
+
