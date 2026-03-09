@@ -154,6 +154,8 @@ export function usePointerInteraction(
     const handle = activeHandle.current;
 
     if (handle === "body" || handle === null) {
+      // F12: Skip drag if position locked
+      if (obj.locked || obj.lockPosition) return;
       // Drag
       let newX = dragStart.current.objX + (cx - dragStart.current.x);
       let newY = dragStart.current.objY + (cy - dragStart.current.y);
@@ -174,6 +176,8 @@ export function usePointerInteraction(
       engine.moveObject(obj.id, newX, newY);
       engine.clampToSafezone(obj);
     } else if (handle === "rotate") {
+      // F12: Skip rotation if locked
+      if (obj.locked || obj.lockRotation) return;
       const angle = Math.atan2(cy - obj.y, cx - obj.x);
       let newRotation = rotateStart.current.objRotation + (angle - rotateStart.current.startAngle);
 
@@ -199,6 +203,8 @@ export function usePointerInteraction(
 
       engine.rotateObject(obj.id, newRotation);
     } else {
+      // F12: Skip resize if locked
+      if (obj.locked || obj.lockSize) return;
       // Corner resize (proportional)
       const dist = Math.hypot(cx - obj.x, cy - obj.y);
       const ratio = dist / scaleStart.current.dist;

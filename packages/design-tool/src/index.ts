@@ -43,5 +43,14 @@ export { FilterPanel } from "./controls/FilterPanel";
 export { FONT_PAIRINGS } from "./fonts/fontPairings";
 export type { FontPairing } from "./fonts/fontPairings";
 
+export { ShortcutsOverlay } from "./controls/ShortcutsOverlay";
+export { ClipartBrowser } from "./controls/ClipartBrowser";
+export { HistoryPanel } from "./controls/HistoryPanel";
+export type { HistorySnapshot } from "./controls/HistoryPanel";
+export { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES } from "./templates/designTemplates";
+export type { DesignTemplate, TemplateCategory } from "./templates/designTemplates";
+export { CLIPART_LIBRARY, CLIPART_CATEGORIES } from "./clipart/clipartLibrary";
+export type { ClipartItem, ClipartCategory } from "./clipart/clipartLibrary";
+
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 

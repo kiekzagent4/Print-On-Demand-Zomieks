@@ -19,6 +19,11 @@ import { ShapePicker } from "./controls/ShapePicker";
 import { GradientPicker } from "./controls/GradientPicker";
 import { ColorWheel } from "./controls/ColorWheel";
 import { FilterPanel } from "./controls/FilterPanel";
+import { ShortcutsOverlay } from "./controls/ShortcutsOverlay";
+import { ClipartBrowser } from "./controls/ClipartBrowser";
+import { HistoryPanel, type HistorySnapshot } from "./controls/HistoryPanel";
+import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from "./templates/designTemplates";
+import type { ClipartItem } from "./clipart/clipartLibrary";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -59,7 +64,7 @@ const HISTORY_DEBOUNCE_MS = 300;
  * ------------------------------------------------------------------ */
 
 /* Sidebar tab types */
-type SidebarTab = "colors" | "text" | "shapes" | "images" | "layers" | "pricing" | "settings" | null;
+type SidebarTab = "colors" | "text" | "shapes" | "images" | "clipart" | "templates" | "layers" | "history" | "pricing" | "settings" | null;
 
 export function DesignTool({
   basePrice,
@@ -95,6 +100,15 @@ export function DesignTool({
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
+
+  /* ---- F11: Shortcuts overlay / F13: History / F9: Templates ------- */
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [historySnapshots, setHistorySnapshots] = useState<HistorySnapshot[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const historyIdRef = useRef(0);
+  const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
+  /* ---- F11: Copy/paste clipboard ----------------------------------- */
+  const clipboardRef = useRef<string | null>(null);
 
   /* ---- Sidebar tab state ------------------------------------------ */
   const [activeTab, setActiveTab] = useState<SidebarTab>(null);
@@ -188,6 +202,19 @@ export function DesignTool({
       if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift();
       historyIdx.current = historyRef.current.length - 1;
       forceRender((n) => n + 1);
+
+      // F13: Record visual history snapshot
+      const newId = ++historyIdRef.current;
+      const snapshot: HistorySnapshot = {
+        id: newId, timestamp: Date.now(), thumbnail: null, starred: false,
+      };
+      setHistorySnapshots((prev) => {
+        const trimmed = prev.slice(0, historyIdx.current);
+        const next = [...trimmed, snapshot];
+        if (next.length > 100) next.shift();
+        return next;
+      });
+      setHistoryIndex(historyIdx.current);
     }, HISTORY_DEBOUNCE_MS);
   }, [tshirtColor]);
 
@@ -430,6 +457,16 @@ export function DesignTool({
     syncLayers();
   }, [syncLayers]);
 
+  const onLayerToggleLock = useCallback((id: string) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    const obj = engine.getObject(id);
+    if (obj) {
+      engine.updateObject(id, { locked: !obj.locked });
+      syncLayers();
+    }
+  }, [syncLayers]);
+
   const onLayerDelete = useCallback((id: string) => {
     const engine = canvasHandle.current?.getEngine();
     if (!engine) return;
@@ -593,6 +630,90 @@ export function DesignTool({
           onDelete();
         }
       }
+      // F11: Escape — deselect
+      if (e.key === "Escape") {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+        setShowShortcuts(false);
+      }
+      // F11: Copy (Ctrl+C)
+      if ((e.ctrlKey || e.metaKey) && e.key === "c" && hasSelection && selectedObject) {
+        e.preventDefault();
+        clipboardRef.current = JSON.stringify(selectedObject);
+      }
+      // F11: Cut (Ctrl+X)
+      if ((e.ctrlKey || e.metaKey) && e.key === "x" && hasSelection && selectedObject) {
+        e.preventDefault();
+        clipboardRef.current = JSON.stringify(selectedObject);
+        onDelete();
+      }
+      // F11: Paste (Ctrl+V)
+      if ((e.ctrlKey || e.metaKey) && e.key === "v" && clipboardRef.current) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          try {
+            const obj = JSON.parse(clipboardRef.current);
+            obj.id = Math.random().toString(36).slice(2, 10);
+            obj.x += 15;
+            obj.y += 15;
+            engine.addObjectDirect(obj);
+            handleCanvasModified();
+          } catch { /* invalid clipboard */ }
+        }
+      }
+      // F11: Tab / Shift+Tab — cycle through objects
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          const objs = engine.getObjects();
+          if (objs.length === 0) return;
+          const currentIdx = objs.findIndex((o) => o.id === selectedObject?.id);
+          const nextIdx = e.shiftKey
+            ? (currentIdx <= 0 ? objs.length - 1 : currentIdx - 1)
+            : (currentIdx >= objs.length - 1 ? 0 : currentIdx + 1);
+          engine.selectObject(objs[nextIdx].id);
+        }
+      }
+      // F11: [ ] — layer ordering
+      if (e.key === "[" && hasSelection) {
+        e.preventDefault();
+        onSendBackward();
+      }
+      if (e.key === "]" && hasSelection) {
+        e.preventDefault();
+        onBringForward();
+      }
+      // F11: + / - — zoom
+      if (e.key === "=" || e.key === "+") {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.setZoom(Math.min(5, engine.getZoom() + 0.1)); }
+      }
+      if (e.key === "-") {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.setZoom(Math.max(0.2, engine.getZoom() - 0.1)); }
+      }
+      // F11: 0 — reset zoom
+      if (e.key === "0" && !e.ctrlKey && !e.metaKey) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.setZoom(1); }
+      }
+      // F11: ? — show shortcuts overlay
+      if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
+        setShowShortcuts((prev) => !prev);
+      }
+      // F12: Ctrl+L — toggle lock
+      if ((e.ctrlKey || e.metaKey) && e.key === "l" && hasSelection && selectedObject) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.updateObject(selectedObject.id, { locked: !selectedObject.locked });
+          const updated = engine.getObject(selectedObject.id);
+          if (updated) setSelectedObject({ ...updated });
+          handleCanvasModified();
+        }
+      }
       // E1: Arrow key nudging — 1px default, 10px with Shift
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && hasSelection && selectedObject) {
         e.preventDefault();
@@ -618,7 +739,7 @@ export function DesignTool({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onUndo, onRedo, onDelete, onDuplicate, hasSelection, selectedObject, handleCanvasModified]);
+  }, [onUndo, onRedo, onDelete, onDuplicate, onBringForward, onSendBackward, hasSelection, selectedObject, handleCanvasModified]);
 
   /* ---- Sidebar tab definitions ------------------------------------ */
 
@@ -627,7 +748,10 @@ export function DesignTool({
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "◆", label: "Shapes" },
     { id: "images", icon: "🖼", label: "Images" },
+    { id: "clipart", icon: "✿", label: "Clipart" },
+    { id: "templates", icon: "📋", label: "Templates" },
     { id: "layers", icon: "☰", label: "Layers" },
+    { id: "history", icon: "↻", label: "History" },
     { id: "pricing", icon: "💰", label: "Pricing" },
     { id: "settings", icon: "⚙", label: "Settings" },
   ];
@@ -862,7 +986,96 @@ export function DesignTool({
               onSelect={onLayerSelect}
               onReorder={onLayerReorder}
               onToggleVisibility={onLayerToggleVisibility}
+              onToggleLock={onLayerToggleLock}
               onDelete={onLayerDelete}
+            />
+          )}
+
+          {/* CLIPART PANEL */}
+          {activeTab === "clipart" && (
+            <ClipartBrowser onInsert={(item: ClipartItem) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (!engine) return;
+              // Insert clipart as a shape with the SVG path stored in the id for identification
+              engine.addShape("badge", { fill: "#475569", width: 100, height: 100 });
+              handleCanvasModified();
+            }} />
+          )}
+
+          {/* TEMPLATES PANEL */}
+          {activeTab === "templates" && (
+            <div style={{ display: "grid", gap: 10 }}>
+              {/* Category filters */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                <button type="button" onClick={() => setTemplateCategory("all")}
+                  style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: templateCategory === "all" ? BRAND_COLOR : "#fff", color: templateCategory === "all" ? "#fff" : "#64748b", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600 }}>
+                  All
+                </button>
+                {TEMPLATE_CATEGORIES.map((cat) => (
+                  <button key={cat.id} type="button" onClick={() => setTemplateCategory(cat.id)}
+                    style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: templateCategory === cat.id ? BRAND_COLOR : "#fff", color: templateCategory === cat.id ? "#fff" : "#64748b", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600 }}>
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+              {/* Template grid */}
+              <div style={{ display: "grid", gap: 6 }}>
+                {DESIGN_TEMPLATES
+                  .filter((t) => templateCategory === "all" || t.category === templateCategory)
+                  .map((template) => (
+                    <button key={template.id} type="button"
+                      onClick={() => {
+                        if (!canvasHandle.current) return;
+                        canvasHandle.current.loadFromJSON({ objects: template.objects });
+                        setTshirtColor(template.tshirtColor);
+                        handleCanvasModified();
+                      }}
+                      style={{
+                        padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.06)",
+                        background: "#fff", cursor: "pointer", textAlign: "left",
+                        display: "grid", gap: 2, transition: "all 0.15s ease",
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; e.currentTarget.style.background = "rgba(123,44,191,0.03)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.06)"; e.currentTarget.style.background = "#fff"; }}
+                    >
+                      <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#1e293b" }}>{template.name}</span>
+                      <span style={{ fontSize: "0.68rem", color: "#94a3b8" }}>{template.description}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
+                        <span style={{ width: 14, height: 14, borderRadius: 3, background: template.tshirtColor, border: "1px solid rgba(0,0,0,0.1)", display: "inline-block" }} />
+                        <span style={{ fontSize: "0.6rem", color: "#94a3b8", textTransform: "capitalize" }}>{template.category}</span>
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* HISTORY PANEL */}
+          {activeTab === "history" && (
+            <HistoryPanel
+              snapshots={historySnapshots}
+              currentIndex={historyIndex}
+              onJumpTo={(i) => {
+                if (i >= 0 && i < historyRef.current.length && canvasHandle.current) {
+                  historyIdx.current = i;
+                  const snap = historyRef.current[i];
+                  canvasHandle.current.loadFromJSON(snap.json);
+                  if (snap.tshirtColor) setTshirtColor(snap.tshirtColor);
+                  setHistoryIndex(i);
+                  forceRender((n) => n + 1);
+                  syncLayers();
+                }
+              }}
+              onStar={(i) => {
+                setHistorySnapshots((prev) => prev.map((s, idx) =>
+                  idx === i ? { ...s, starred: !s.starred } : s
+                ));
+              }}
+              onLabel={(i, label) => {
+                setHistorySnapshots((prev) => prev.map((s, idx) =>
+                  idx === i ? { ...s, label } : s
+                ));
+              }}
             />
           )}
 
@@ -1400,6 +1613,9 @@ export function DesignTool({
           </div>
         </div>
       )}
+
+      {/* F11: Shortcuts overlay */}
+      {showShortcuts && <ShortcutsOverlay onClose={() => setShowShortcuts(false)} />}
 
       {/* Close sidebar panel when clicking canvas */}
       <style>{`

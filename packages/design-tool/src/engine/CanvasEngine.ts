@@ -1221,6 +1221,15 @@ export class CanvasEngine {
     return obj;
   }
 
+  /** F11/F10: Add a pre-built object directly (for paste/clipart). */
+  addObjectDirect(obj: DesignObject): void {
+    obj.zIndex = this.nextZIndex++;
+    this.objects.push(obj);
+    if (obj.type === "text") this.measureText(obj as TextObject);
+    this.selectObject(obj.id);
+    this.userDirty = true;
+  }
+
   /* ---- Shape rendering ------------------------------------------- */
 
   private createFillStyle(ctx: CanvasRenderingContext2D, fill: Fill, w: number, h: number): string | CanvasGradient {

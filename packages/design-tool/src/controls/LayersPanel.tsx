@@ -2,7 +2,7 @@
  *  LayersPanel — Draggable layer reordering for design objects        *
  * ------------------------------------------------------------------ */
 
-import type { DesignObject, TextObject, ImageObject } from "../engine/types";
+import type { DesignObject, TextObject, ImageObject, ShapeObject } from "../engine/types";
 
 type LayersPanelProps = {
   objects: DesignObject[];
@@ -10,6 +10,7 @@ type LayersPanelProps = {
   onSelect: (id: string) => void;
   onReorder: (id: string, direction: "up" | "down" | "top" | "bottom") => void;
   onToggleVisibility: (id: string) => void;
+  onToggleLock: (id: string) => void;
   onDelete: (id: string) => void;
 };
 
@@ -28,10 +29,14 @@ const layerBtn: React.CSSProperties = {
 function getLabel(obj: DesignObject): string {
   if (obj.type === "text") {
     const t = obj as TextObject;
-    const preview = t.text.length > 18 ? t.text.slice(0, 18) + "…" : t.text;
+    const preview = t.text.length > 18 ? t.text.slice(0, 18) + "..." : t.text;
     return `T "${preview}"`;
   }
-  return "🖼 Image";
+  if (obj.type === "shape") {
+    const s = obj as ShapeObject;
+    return `◆ ${s.shapeType}`;
+  }
+  return "Image";
 }
 
 export function LayersPanel({
@@ -40,6 +45,7 @@ export function LayersPanel({
   onSelect,
   onReorder,
   onToggleVisibility,
+  onToggleLock,
   onDelete,
 }: LayersPanelProps) {
   // Sort by zIndex descending (top layer first)
@@ -124,7 +130,17 @@ export function LayersPanel({
               style={{ ...layerBtn, opacity: obj.visible ? 0.8 : 0.3 }}
               title={obj.visible ? "Hide" : "Show"}
             >
-              {obj.visible ? "👁" : "👁‍🗨"}
+              {obj.visible ? "O" : "-"}
+            </button>
+
+            {/* Lock toggle */}
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onToggleLock(obj.id); }}
+              style={{ ...layerBtn, opacity: obj.locked ? 0.9 : 0.3 }}
+              title={obj.locked ? "Unlock" : "Lock"}
+            >
+              {obj.locked ? "L" : "U"}
             </button>
 
             {/* Layer name */}
@@ -133,8 +149,9 @@ export function LayersPanel({
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
-              color: obj.visible ? "#1e293b" : "#94a3b8",
+              color: obj.visible ? (obj.locked ? "#94a3b8" : "#1e293b") : "#94a3b8",
               fontWeight: isSelected ? 600 : 400,
+              fontStyle: obj.locked ? "italic" : "normal",
             }}>
               {getLabel(obj)}
             </span>

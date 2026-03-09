@@ -55,6 +55,10 @@ export interface BaseObject {
   visible: boolean;
   /** Lock object from user interaction. */
   locked: boolean;
+  /** F12: Lock individual properties. */
+  lockPosition?: boolean;
+  lockSize?: boolean;
+  lockRotation?: boolean;
   /** Object opacity (0-1). Default 1. */
   opacity: number;
   /** Blend mode for compositing. */
