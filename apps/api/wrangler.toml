@@ -9,7 +9,7 @@ DEFAULT_CURRENCY = "ZAR"
 WITHDRAWAL_MIN_ZAR = "100"
 OZOW_CALLBACK_SECRET = "replace-me"
 JWT_SECRET = "dev-only-change-in-production-32chars!"
-ENABLE_DEV_HTTP_ROUTES = "true"
+ENABLE_DEV_HTTP_ROUTES = "false"
 
 [[d1_databases]]
 binding = "DB"

@@ -12,9 +12,9 @@
 
 # HTML pages — short cache with SWR, Early Hints for critical resources
 /
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: public, max-age=60, stale-while-revalidate=3600
 /index.html
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: public, max-age=60, stale-while-revalidate=3600
 
 # Vite hashed static assets — immutable long-term cache
 /assets/*

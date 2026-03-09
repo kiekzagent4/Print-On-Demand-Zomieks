@@ -83,8 +83,9 @@ app.use("*", cors({
       "http://localhost:4173",
       "http://127.0.0.1:5173",
       "http://127.0.0.1:4173",
-      "https://zomieks.co.za",
-      "https://www.zomieks.co.za",
+      "https://zomieks.com",
+      "https://www.zomieks.com",
+      "https://zomieks-pod.pages.dev",
     ];
     if (allowed.includes(origin)) return origin;
 

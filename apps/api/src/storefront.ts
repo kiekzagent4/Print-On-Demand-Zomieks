@@ -2,9 +2,11 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
+import { kvCacheGet } from "./kv-cache";
 
 type Env = {
   DB?: D1Database;
+  CONFIG_CACHE?: KVNamespace;
 };
 
 type Variables = {
@@ -680,27 +682,32 @@ storefrontRouter.get("/pricing-settings", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "Database not configured" }, 503);
 
-  const rows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('base_price_zar', 'shipping_flat_zar', 'platform_fee_percent', 'vat_rate_percent')`)
-    .all();
+  const kv = context.env.CONFIG_CACHE as KVNamespace | undefined;
+  const pricing = await kvCacheGet(kv, "pricing-settings", 300, async () => {
+    const rows = await database
+      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('base_price_zar', 'shipping_flat_zar', 'platform_fee_percent', 'vat_rate_percent')`)
+      .all();
 
-  const defaults: Record<string, string> = {
-    base_price_zar: "231",
-    shipping_flat_zar: "100",
-    platform_fee_percent: "15",
-    vat_rate_percent: "15",
-  };
+    const defaults: Record<string, string> = {
+      base_price_zar: "231",
+      shipping_flat_zar: "100",
+      platform_fee_percent: "15",
+      vat_rate_percent: "15",
+    };
 
-  for (const r of (rows.results || []) as { key: string; value: string }[]) {
-    defaults[r.key] = r.value;
-  }
+    for (const r of (rows.results || []) as { key: string; value: string }[]) {
+      defaults[r.key] = r.value;
+    }
 
-  return context.json({
-    basePrice: Number(defaults.base_price_zar),
-    shippingFlat: Number(defaults.shipping_flat_zar),
-    platformFeePercent: Number(defaults.platform_fee_percent),
-    vatRatePercent: Number(defaults.vat_rate_percent),
+    return {
+      basePrice: Number(defaults.base_price_zar),
+      shippingFlat: Number(defaults.shipping_flat_zar),
+      platformFeePercent: Number(defaults.platform_fee_percent),
+      vatRatePercent: Number(defaults.vat_rate_percent),
+    };
   });
+
+  return context.json(pricing);
 });
 
 /** GET /available-colors — returns all fabric palette colors (for the design tool) */
@@ -708,14 +715,17 @@ storefrontRouter.get("/available-colors", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "Database not configured" }, 503);
 
-  const rows = (await database
-    .prepare(`SELECT fp.color_name, fp.hex_code FROM fabric_palettes fp ORDER BY fp.created_at ASC`)
-    .all()).results || [];
+  const kv = context.env.CONFIG_CACHE as KVNamespace | undefined;
+  const colors = await kvCacheGet(kv, "available-colors", 600, async () => {
+    const rows = (await database
+      .prepare(`SELECT fp.color_name, fp.hex_code FROM fabric_palettes fp ORDER BY fp.created_at ASC`)
+      .all()).results || [];
 
-  const colors = (rows as { color_name: string; hex_code: string }[]).map((r) => ({
-    name: r.color_name,
-    hex: r.hex_code,
-  }));
+    return (rows as { color_name: string; hex_code: string }[]).map((r) => ({
+      name: r.color_name,
+      hex: r.hex_code,
+    }));
+  });
 
   return context.json({ colors });
 });
