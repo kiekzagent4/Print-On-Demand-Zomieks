@@ -10,6 +10,11 @@ export type {
   DesignObject,
   TextObject,
   ImageObject,
+  ShapeObject,
+  ShapeType,
+  GradientFill,
+  GradientStop,
+  Fill,
 } from "./engine/types";
 
 export type { CanvasHandle, FabricCanvasHandle } from "./canvas/DesignCanvasV2";

@@ -8,12 +8,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TSHIRT_COLORS } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
-import type { DesignObject, TextObject, DesignState, DesignExportPayload } from "./engine/types";
+import type { DesignObject, TextObject, ShapeObject, ShapeType, DesignState, DesignExportPayload } from "./engine/types";
+import { isGradientFill } from "./engine/types";
 import { ColorPicker } from "./controls/ColorPicker";
 import { TextControls } from "./controls/TextControlsV2";
 import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
+import { ShapePicker } from "./controls/ShapePicker";
+import { GradientPicker } from "./controls/GradientPicker";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -54,7 +57,7 @@ const HISTORY_DEBOUNCE_MS = 300;
  * ------------------------------------------------------------------ */
 
 /* Sidebar tab types */
-type SidebarTab = "colors" | "text" | "images" | "layers" | "pricing" | "settings" | null;
+type SidebarTab = "colors" | "text" | "shapes" | "images" | "layers" | "pricing" | "settings" | null;
 
 export function DesignTool({
   basePrice,
@@ -576,6 +579,12 @@ export function DesignTool({
         e.preventDefault();
         onDuplicate();
       }
+      // F3: Select all
+      if ((e.ctrlKey || e.metaKey) && e.key === "a") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) engine.selectAll();
+      }
       if (e.key === "Delete" || e.key === "Backspace") {
         if (hasSelection) {
           e.preventDefault();
@@ -593,10 +602,15 @@ export function DesignTool({
         if (e.key === "ArrowRight") dx = step;
         if (e.key === "ArrowUp") dy = -step;
         if (e.key === "ArrowDown") dy = step;
-        engine.updateObject(selectedObject.id, {
-          x: selectedObject.x + dx,
-          y: selectedObject.y + dy,
-        });
+        // Multi-select nudge
+        if (engine.isMultiSelected()) {
+          engine.moveSelectedObjects(dx, dy);
+        } else {
+          engine.updateObject(selectedObject.id, {
+            x: selectedObject.x + dx,
+            y: selectedObject.y + dy,
+          });
+        }
         handleCanvasModified();
       }
     };
@@ -609,6 +623,7 @@ export function DesignTool({
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
     { id: "colors", icon: "🎨", label: "Colors" },
     { id: "text", icon: "T", label: "Text" },
+    { id: "shapes", icon: "◆", label: "Shapes" },
     { id: "images", icon: "🖼", label: "Images" },
     { id: "layers", icon: "☰", label: "Layers" },
     { id: "pricing", icon: "💰", label: "Pricing" },
@@ -822,6 +837,14 @@ export function DesignTool({
                 </>
               )}
             </>
+          )}
+
+          {/* SHAPES PANEL */}
+          {activeTab === "shapes" && (
+            <ShapePicker onAddShape={(shapeType: ShapeType) => {
+              canvasHandle.current?.addShape(shapeType);
+              handleCanvasModified();
+            }} />
           )}
 
           {/* IMAGES PANEL */}
@@ -1050,7 +1073,7 @@ export function DesignTool({
         }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1e293b" }}>
-              {selectedObject.type === "text" ? "Text Properties" : "Image Properties"}
+              {selectedObject.type === "text" ? "Text Properties" : selectedObject.type === "shape" ? "Shape Properties" : "Image Properties"}
             </span>
             <button type="button" onClick={() => {
               const engine = canvasHandle.current?.getEngine();
@@ -1174,6 +1197,78 @@ export function DesignTool({
             </div>
           )}
 
+          {/* Shape-specific properties */}
+          {selectedObject.type === "shape" && (() => {
+            const shape = selectedObject as ShapeObject;
+            const updateShape = (props: Partial<ShapeObject>) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.updateObject(shape.id, props); handleCanvasModified(); }
+            };
+            return (
+              <div style={{ display: "grid", gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Fill</label>
+                  <GradientPicker value={shape.fill} onChange={(fill) => updateShape({ fill })} />
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Stroke Color</label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input type="color" value={shape.stroke || "#000000"}
+                      onChange={(e) => updateShape({ stroke: e.target.value, strokeWidth: shape.strokeWidth || 2 })}
+                      style={{ width: 40, height: 30, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, cursor: "pointer", padding: 2 }}
+                    />
+                    <input type="number" min={0} max={20} step={1} value={shape.strokeWidth}
+                      onChange={(e) => updateShape({ strokeWidth: Number(e.target.value) })}
+                      placeholder="Width"
+                      style={{ flex: 1, padding: "5px 8px", fontSize: "0.78rem", fontWeight: 600, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, background: "#fff", color: "#1e293b", outline: "none", boxSizing: "border-box" }}
+                    />
+                    {shape.stroke && (
+                      <button type="button" onClick={() => updateShape({ stroke: "", strokeWidth: 0 })}
+                        style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.65rem", color: "#94a3b8" }}>
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {shape.shapeType === "rectangle" && (
+                  <div>
+                    <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      Corner Radius — {shape.cornerRadius}px
+                    </label>
+                    <input type="range" min={0} max={50} step={1} value={shape.cornerRadius}
+                      onChange={(e) => updateShape({ cornerRadius: Number(e.target.value) })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                )}
+                {shape.shapeType === "star" && (
+                  <div>
+                    <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      Points — {shape.points}
+                    </label>
+                    <input type="range" min={3} max={12} step={1} value={shape.points}
+                      onChange={(e) => updateShape({ points: Number(e.target.value) })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                )}
+                {(shape.shapeType === "arrow" || shape.shapeType === "line") && (
+                  <div>
+                    <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Arrow Head</label>
+                    <select value={shape.arrowHead}
+                      onChange={(e) => updateShape({ arrowHead: e.target.value as ShapeObject["arrowHead"] })}
+                      style={{ width: "100%", padding: "5px 8px", fontSize: "0.78rem", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, background: "#fff", color: "#1e293b" }}>
+                      <option value="none">None</option>
+                      <option value="start">Start</option>
+                      <option value="end">End</option>
+                      <option value="both">Both</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
           {/* E1: Alignment buttons */}
@@ -1203,6 +1298,35 @@ export function DesignTool({
               ))}
             </div>
           </div>
+
+          {/* F4: Distribute buttons (visible when 3+ objects selected) */}
+          {(() => {
+            const engine = canvasHandle.current?.getEngine();
+            if (engine && engine.isMultiSelected() && engine.getSelectedObjects().length >= 3) {
+              return (
+                <div>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4, display: "block" }}>Distribute</label>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button type="button" title="Distribute Horizontally"
+                      onClick={() => { engine.distributeObjects("horizontal"); handleCanvasModified(); }}
+                      style={{ flex: 1, padding: "5px 0", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.72rem", color: "#64748b" }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123,44,191,0.06)"; e.currentTarget.style.color = BRAND_COLOR; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#64748b"; }}>
+                      ⇔ Horizontal
+                    </button>
+                    <button type="button" title="Distribute Vertically"
+                      onClick={() => { engine.distributeObjects("vertical"); handleCanvasModified(); }}
+                      style={{ flex: 1, padding: "5px 0", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.72rem", color: "#64748b" }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123,44,191,0.06)"; e.currentTarget.style.color = BRAND_COLOR; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#64748b"; }}>
+                      ⇕ Vertical
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 

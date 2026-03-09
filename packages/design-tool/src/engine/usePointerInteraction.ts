@@ -40,6 +40,12 @@ export function usePointerInteraction(
   const lastPointer = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastClickTime = useRef(0);
   const lastClickId = useRef<string | null>(null);
+  /** Whether we're in marquee mode (dragging on empty space). */
+  const marqueeMode = useRef(false);
+  const marqueeStart = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  /** Whether we're dragging a multi-selected group. */
+  const multiDrag = useRef(false);
+  const multiDragStart = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const handlePointerDown = useCallback((e: PointerEvent) => {
     if (!engine) return;
@@ -63,7 +69,35 @@ export function usePointerInteraction(
     lastClickId.current = result.objectId;
 
     if (!result.objectId) {
-      engine.clearSelection();
+      if (!e.shiftKey) {
+        engine.clearSelection();
+      }
+      // Start marquee selection
+      marqueeMode.current = true;
+      marqueeStart.current = { x: cx, y: cy };
+      dragging.current = true;
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+
+    // Shift+Click: toggle multi-selection
+    if (e.shiftKey) {
+      engine.toggleSelection(result.objectId);
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+
+    // If clicking on an already multi-selected object, start group drag
+    const selectedIds = engine.getSelectedIds();
+    if (selectedIds.size > 1 && selectedIds.has(result.objectId) && result.handle === "body") {
+      multiDrag.current = true;
+      multiDragStart.current = { x: cx, y: cy };
+      dragging.current = true;
+      engine.beginInteraction();
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
       return;
     }
 
@@ -93,12 +127,30 @@ export function usePointerInteraction(
 
   const processMove = useCallback(() => {
     rafPending.current = false;
-    if (!engine || !dragging.current || !activeObjectId.current) return;
+    if (!engine || !dragging.current) return;
 
+    const { x: cx, y: cy } = lastPointer.current;
+
+    // Marquee selection mode
+    if (marqueeMode.current) {
+      engine.setMarquee(marqueeStart.current.x, marqueeStart.current.y, cx, cy);
+      return;
+    }
+
+    // Multi-drag mode
+    if (multiDrag.current) {
+      const dx = cx - multiDragStart.current.x;
+      const dy = cy - multiDragStart.current.y;
+      engine.moveSelectedObjects(dx, dy);
+      multiDragStart.current = { x: cx, y: cy };
+      engine.markDirty();
+      return;
+    }
+
+    if (!activeObjectId.current) return;
     const obj = engine.getObject(activeObjectId.current);
     if (!obj) return;
 
-    const { x: cx, y: cy } = lastPointer.current;
     const handle = activeHandle.current;
 
     if (handle === "body" || handle === null) {
@@ -174,6 +226,27 @@ export function usePointerInteraction(
 
   const handlePointerUp = useCallback((e: PointerEvent) => {
     if (!engine) return;
+
+    // Commit marquee selection
+    if (marqueeMode.current) {
+      engine.commitMarquee();
+      marqueeMode.current = false;
+      dragging.current = false;
+      canvasRef.current?.releasePointerCapture(e.pointerId);
+      return;
+    }
+
+    // End multi-drag
+    if (multiDrag.current) {
+      multiDrag.current = false;
+      engine.clearSnapGuides();
+      onModified?.();
+      engine.endInteraction();
+      dragging.current = false;
+      canvasRef.current?.releasePointerCapture(e.pointerId);
+      return;
+    }
+
     if (dragging.current && activeObjectId.current) {
       engine.clearSnapGuides();
       onModified?.();

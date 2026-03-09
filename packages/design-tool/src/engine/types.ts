@@ -10,11 +10,33 @@ export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
+/* ---- Gradient fill ---------------------------------------------- */
+
+export interface GradientStop {
+  offset: number; // 0-1
+  color: string;
+}
+
+export interface GradientFill {
+  type: "linear" | "radial";
+  stops: GradientStop[];
+  /** Angle in degrees (for linear gradients). */
+  angle: number;
+}
+
+/** A fill can be a solid color string or a gradient. */
+export type Fill = string | GradientFill;
+
+/** Type guard for gradient fills. */
+export function isGradientFill(fill: Fill): fill is GradientFill {
+  return typeof fill === "object" && fill !== null && "type" in fill;
+}
+
 /* ---- Base object ------------------------------------------------- */
 
 export interface BaseObject {
   id: ObjectId;
-  type: "text" | "image";
+  type: "text" | "image" | "shape";
   /** Centre-x in canvas coordinates. */
   x: number;
   /** Centre-y in canvas coordinates. */
@@ -35,6 +57,8 @@ export interface BaseObject {
   locked: boolean;
   /** Object opacity (0-1). Default 1. */
   opacity: number;
+  /** Blend mode for compositing. */
+  blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
 }
 
 /* ---- Text object ------------------------------------------------- */
@@ -74,9 +98,40 @@ export interface ImageObject extends BaseObject {
   naturalHeight: number;
 }
 
+/* ---- Shape object ------------------------------------------------ */
+
+export type ShapeType =
+  | "rectangle"
+  | "circle"
+  | "triangle"
+  | "star"
+  | "line"
+  | "arrow"
+  | "badge"
+  | "diamond"
+  | "hexagon"
+  | "heart";
+
+export interface ShapeObject extends BaseObject {
+  type: "shape";
+  shapeType: ShapeType;
+  /** Fill color or gradient. */
+  fill: Fill;
+  /** Stroke color. Empty string = no stroke. */
+  stroke: string;
+  /** Stroke width in pixels. */
+  strokeWidth: number;
+  /** Corner radius for rectangles. 0 = sharp corners. */
+  cornerRadius: number;
+  /** Number of points for star shapes. Default 5. */
+  points: number;
+  /** Arrow head style for arrow/line shapes. */
+  arrowHead: "none" | "start" | "end" | "both";
+}
+
 /* ---- Union ------------------------------------------------------- */
 
-export type DesignObject = TextObject | ImageObject;
+export type DesignObject = TextObject | ImageObject | ShapeObject;
 
 /* ---- Selection & interaction ------------------------------------- */
 
@@ -133,7 +188,25 @@ export interface SerializedImageObject {
   naturalWidth: number; naturalHeight: number;
 }
 
-export type SerializedObject = SerializedTextObject | SerializedImageObject;
+export interface SerializedShapeObject {
+  type: "shape";
+  id: string;
+  x: number; y: number;
+  width: number; height: number;
+  scaleX: number; scaleY: number;
+  rotation: number; zIndex: number;
+  opacity?: number;
+  blendMode?: BaseObject["blendMode"];
+  shapeType: ShapeType;
+  fill: Fill;
+  stroke: string;
+  strokeWidth: number;
+  cornerRadius: number;
+  points: number;
+  arrowHead: "none" | "start" | "end" | "both";
+}
+
+export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;
 
 export interface DesignState {
   objects: SerializedObject[];
@@ -159,6 +232,6 @@ export interface DesignExportPayload {
 
 /* ---- Legacy compat re-exports ------------------------------------ */
 
-export type DesignElement = { type: "text" | "image"; id: string };
+export type DesignElement = { type: "text" | "image" | "shape"; id: string };
 export type TextElement = DesignElement & { type: "text" };
 export type ImageElement = DesignElement & { type: "image" };

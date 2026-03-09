@@ -22,13 +22,17 @@ import type {
   DesignObject,
   TextObject,
   ImageObject,
+  ShapeObject,
   SnapGuide,
   SerializedObject,
   SerializedTextObject,
   SerializedImageObject,
+  SerializedShapeObject,
   ObjectId,
+  Fill,
+  ShapeType,
 } from "./types";
-import { uid } from "./types";
+import { uid, isGradientFill } from "./types";
 import { getCorners, getAABB } from "./hitTest";
 import { generateProceduralWrinkleMap, generateHDWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
 
@@ -87,7 +91,10 @@ export class CanvasEngine {
 
   /* ---- Selection -------------------------------------------------- */
   private selectedId: string | null = null;
+  private selectedIds: Set<string> = new Set();
   private snapGuides: SnapGuide[] = [];
+  /** Marquee selection rectangle (canvas coords). */
+  private _marquee: { x1: number; y1: number; x2: number; y2: number } | null = null;
 
   /* ---- Performance: Text measurement cache (DT-2) ---------------- */
   private _textMeasureCache = new Map<string, number>();
@@ -457,6 +464,11 @@ export class CanvasEngine {
       const unchanged = objHash === prevHash;
       this._objectHashes.set(obj.id, objHash);
 
+      // Apply blend mode
+      if (obj.blendMode && obj.blendMode !== "normal") {
+        ctx.globalCompositeOperation = obj.blendMode;
+      }
+
       if (obj.type === "text") {
         const textObj = obj as TextObject;
         if (textObj.arcRadius && textObj.arcRadius !== 0) {
@@ -466,15 +478,48 @@ export class CanvasEngine {
         }
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj, unchanged);
+      } else if (obj.type === "shape") {
+        this.renderShape(ctx, obj as ShapeObject);
       }
 
       ctx.restore();
     }
 
     // Draw selection & guides on top
-    if (this.selectedId) {
+    if (this.selectedIds.size > 1) {
+      // Draw individual selections for each multi-selected object
+      for (const id of this.selectedIds) {
+        const obj = this.objects.find(o => o.id === id);
+        if (obj) this.drawSelection(ctx, obj);
+      }
+      // Draw group bounding box
+      const bounds = this.getMultiSelectionBounds();
+      if (bounds) {
+        ctx.save();
+        ctx.strokeStyle = "#4f46e5";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    } else if (this.selectedId) {
       const sel = this.objects.find((o) => o.id === this.selectedId);
       if (sel) this.drawSelection(ctx, sel);
+    }
+
+    // Draw marquee selection rectangle
+    if (this._marquee) {
+      ctx.save();
+      const { x1, y1, x2, y2 } = this._marquee;
+      ctx.fillStyle = "rgba(79, 70, 229, 0.08)";
+      ctx.strokeStyle = "rgba(79, 70, 229, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
     // Draw snap guides
@@ -666,10 +711,19 @@ export class CanvasEngine {
 
   private computeObjectHash(obj: DesignObject): string {
     // Fast hash based on transform + visual properties that affect rendering
-    return `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${
-      obj.type === "text" ? `${(obj as TextObject).text}|${(obj as TextObject).fill}|${(obj as TextObject).fontSize}|${(obj as TextObject).fontFamily}|${(obj as TextObject).arcRadius}` :
-      obj.type === "image" ? `${(obj as ImageObject).src}` : ""
-    }`;
+    const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}`;
+    if (obj.type === "text") {
+      const t = obj as TextObject;
+      return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}`;
+    }
+    if (obj.type === "image") {
+      return `${base}|${(obj as ImageObject).src}`;
+    }
+    if (obj.type === "shape") {
+      const s = obj as ShapeObject;
+      return `${base}|${s.shapeType}|${JSON.stringify(s.fill)}|${s.stroke}|${s.strokeWidth}|${s.cornerRadius}|${s.points}`;
+    }
+    return base;
   }
 
   /* ---- Selection chrome ------------------------------------------ */
@@ -1003,17 +1057,266 @@ export class CanvasEngine {
     return obj;
   }
 
+  /* ---- Add shape ------------------------------------------------- */
+
+  addShape(shapeType: ShapeType, options?: Partial<Pick<ShapeObject, "fill" | "stroke" | "strokeWidth" | "cornerRadius" | "width" | "height">>): ShapeObject {
+    const sz = this.getActiveSafezone();
+    const defaultSize = shapeType === "line" || shapeType === "arrow" ? { w: 150, h: 4 } : { w: 100, h: 100 };
+    const obj: ShapeObject = {
+      id: uid(),
+      type: "shape",
+      x: sz.x + sz.width / 2,
+      y: sz.y + sz.height / 2,
+      width: options?.width ?? defaultSize.w,
+      height: options?.height ?? defaultSize.h,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      zIndex: this.nextZIndex++,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      shapeType,
+      fill: options?.fill ?? "#4f46e5",
+      stroke: options?.stroke ?? "",
+      strokeWidth: options?.strokeWidth ?? 0,
+      cornerRadius: options?.cornerRadius ?? 0,
+      points: 5,
+      arrowHead: shapeType === "arrow" ? "end" : "none",
+    };
+    this.objects.push(obj);
+    this.selectObject(obj.id);
+    this.userDirty = true;
+    return obj;
+  }
+
+  /* ---- Shape rendering ------------------------------------------- */
+
+  private createFillStyle(ctx: CanvasRenderingContext2D, fill: Fill, w: number, h: number): string | CanvasGradient {
+    if (!isGradientFill(fill)) return fill;
+    if (fill.type === "radial") {
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h) / 2);
+      for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
+      return grad;
+    }
+    // Linear gradient
+    const angle = (fill.angle * Math.PI) / 180;
+    const len = Math.max(w, h) / 2;
+    const dx = Math.cos(angle) * len;
+    const dy = Math.sin(angle) * len;
+    const grad = ctx.createLinearGradient(-dx, -dy, dx, dy);
+    for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
+    return grad;
+  }
+
+  private renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): void {
+    const hw = obj.width / 2;
+    const hh = obj.height / 2;
+
+    ctx.beginPath();
+    switch (obj.shapeType) {
+      case "rectangle":
+        if (obj.cornerRadius > 0) {
+          this.roundRect(ctx, -hw, -hh, obj.width, obj.height, obj.cornerRadius);
+        } else {
+          ctx.rect(-hw, -hh, obj.width, obj.height);
+        }
+        break;
+
+      case "circle":
+        ctx.ellipse(0, 0, hw, hh, 0, 0, Math.PI * 2);
+        break;
+
+      case "triangle":
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw, hh);
+        ctx.lineTo(-hw, hh);
+        ctx.closePath();
+        break;
+
+      case "diamond":
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw, 0);
+        ctx.lineTo(0, hh);
+        ctx.lineTo(-hw, 0);
+        ctx.closePath();
+        break;
+
+      case "hexagon": {
+        const sides = 6;
+        for (let i = 0; i < sides; i++) {
+          const angle = (Math.PI * 2 * i) / sides - Math.PI / 2;
+          const px = Math.cos(angle) * hw;
+          const py = Math.sin(angle) * hh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+
+      case "star": {
+        const pts = obj.points || 5;
+        const outerR = Math.min(hw, hh);
+        const innerR = outerR * 0.4;
+        for (let i = 0; i < pts * 2; i++) {
+          const angle = (Math.PI * i) / pts - Math.PI / 2;
+          const r = i % 2 === 0 ? outerR : innerR;
+          const px = Math.cos(angle) * r;
+          const py = Math.sin(angle) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+
+      case "heart": {
+        // Heart shape using bezier curves
+        ctx.moveTo(0, hh * 0.4);
+        ctx.bezierCurveTo(-hw, -hh * 0.2, -hw, -hh * 0.9, 0, -hh * 0.4);
+        ctx.bezierCurveTo(hw, -hh * 0.9, hw, -hh * 0.2, 0, hh * 0.4);
+        ctx.closePath();
+        break;
+      }
+
+      case "badge": {
+        // Rounded rectangle with notch at top
+        const r = Math.min(hw, hh) * 0.15;
+        this.roundRect(ctx, -hw, -hh, obj.width, obj.height, r);
+        break;
+      }
+
+      case "line":
+        ctx.moveTo(-hw, 0);
+        ctx.lineTo(hw, 0);
+        break;
+
+      case "arrow":
+        ctx.moveTo(-hw, 0);
+        ctx.lineTo(hw, 0);
+        break;
+    }
+
+    // Fill (skip for line/arrow)
+    if (obj.shapeType !== "line" && obj.shapeType !== "arrow") {
+      const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
+      ctx.fillStyle = fillStyle as string;
+      ctx.fill();
+    }
+
+    // Stroke
+    if (obj.stroke && obj.strokeWidth > 0) {
+      ctx.strokeStyle = obj.stroke;
+      ctx.lineWidth = obj.strokeWidth;
+      ctx.stroke();
+    } else if (obj.shapeType === "line" || obj.shapeType === "arrow") {
+      // Lines always have a stroke
+      const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
+      ctx.strokeStyle = fillStyle as string;
+      ctx.lineWidth = obj.strokeWidth || 3;
+      ctx.stroke();
+    }
+
+    // Arrow heads
+    if (obj.shapeType === "arrow") {
+      const arrowSize = 10;
+      const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
+      ctx.fillStyle = fillStyle as string;
+      if (obj.arrowHead === "end" || obj.arrowHead === "both") {
+        ctx.beginPath();
+        ctx.moveTo(hw, 0);
+        ctx.lineTo(hw - arrowSize, -arrowSize / 2);
+        ctx.lineTo(hw - arrowSize, arrowSize / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (obj.arrowHead === "start" || obj.arrowHead === "both") {
+        ctx.beginPath();
+        ctx.moveTo(-hw, 0);
+        ctx.lineTo(-hw + arrowSize, -arrowSize / 2);
+        ctx.lineTo(-hw + arrowSize, arrowSize / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
   /* ---- Selection ------------------------------------------------- */
 
   selectObject(id: string | null): void {
     this.selectedId = id;
+    this.selectedIds.clear();
+    if (id) this.selectedIds.add(id);
     const obj = id ? this.objects.find((o) => o.id === id) ?? null : null;
     this.onSelectionChange?.(id, obj);
     this.userDirty = true;
   }
 
+  /** Toggle an object in the multi-selection (Shift+Click). */
+  toggleSelection(id: string): void {
+    if (this.selectedIds.has(id)) {
+      this.selectedIds.delete(id);
+    } else {
+      this.selectedIds.add(id);
+    }
+    // Primary selectedId = first item or null
+    if (this.selectedIds.size === 0) {
+      this.selectedId = null;
+      this.onSelectionChange?.(null, null);
+    } else if (this.selectedIds.size === 1) {
+      const singleId = [...this.selectedIds][0];
+      this.selectedId = singleId;
+      this.onSelectionChange?.(singleId, this.objects.find(o => o.id === singleId) ?? null);
+    } else {
+      this.selectedId = [...this.selectedIds][0];
+      // For multi-select, report primary object
+      this.onSelectionChange?.(this.selectedId, this.objects.find(o => o.id === this.selectedId) ?? null);
+    }
+    this.userDirty = true;
+  }
+
+  /** Select all visible, unlocked objects. */
+  selectAll(): void {
+    this.selectedIds.clear();
+    for (const obj of this.objects) {
+      if (obj.visible && !obj.locked) this.selectedIds.add(obj.id);
+    }
+    if (this.selectedIds.size > 0) {
+      this.selectedId = [...this.selectedIds][0];
+      this.onSelectionChange?.(this.selectedId, this.objects.find(o => o.id === this.selectedId) ?? null);
+    }
+    this.userDirty = true;
+  }
+
   getSelectedId(): string | null {
     return this.selectedId;
+  }
+
+  getSelectedIds(): Set<string> {
+    return this.selectedIds;
+  }
+
+  getSelectedObjects(): DesignObject[] {
+    return this.objects.filter(o => this.selectedIds.has(o.id));
+  }
+
+  isMultiSelected(): boolean {
+    return this.selectedIds.size > 1;
   }
 
   getSelectedObject(): DesignObject | null {
@@ -1024,15 +1327,96 @@ export class CanvasEngine {
   clearSelection(): void {
     this.selectObject(null);
     this.snapGuides = [];
+    this._marquee = null;
+  }
+
+  /* ---- Marquee selection ----------------------------------------- */
+
+  setMarquee(x1: number, y1: number, x2: number, y2: number): void {
+    this._marquee = { x1, y1, x2, y2 };
+    this.userDirty = true;
+  }
+
+  commitMarquee(): void {
+    if (!this._marquee) return;
+    const { x1, y1, x2, y2 } = this._marquee;
+    const left = Math.min(x1, x2);
+    const right = Math.max(x1, x2);
+    const top = Math.min(y1, y2);
+    const bottom = Math.max(y1, y2);
+
+    this.selectedIds.clear();
+    for (const obj of this.objects) {
+      if (!obj.visible || obj.locked) continue;
+      // Check if object center is within marquee
+      if (obj.x >= left && obj.x <= right && obj.y >= top && obj.y <= bottom) {
+        this.selectedIds.add(obj.id);
+      }
+    }
+    if (this.selectedIds.size > 0) {
+      this.selectedId = [...this.selectedIds][0];
+      this.onSelectionChange?.(this.selectedId, this.objects.find(o => o.id === this.selectedId) ?? null);
+    } else {
+      this.selectedId = null;
+      this.onSelectionChange?.(null, null);
+    }
+    this._marquee = null;
+    this.userDirty = true;
+  }
+
+  /** Move all selected objects by delta. */
+  moveSelectedObjects(dx: number, dy: number): void {
+    for (const id of this.selectedIds) {
+      const obj = this.objects.find(o => o.id === id);
+      if (obj) {
+        obj.x += dx;
+        obj.y += dy;
+      }
+    }
+    this.userDirty = true;
+  }
+
+  /** Delete all selected objects. */
+  deleteAllSelected(): void {
+    if (this.selectedIds.size === 0) return;
+    for (const id of this.selectedIds) {
+      this.invalidateObjectCaches(id);
+    }
+    this.objects = this.objects.filter(o => !this.selectedIds.has(o.id));
+    this.selectedIds.clear();
+    this.selectedId = null;
+    this.onSelectionChange?.(null, null);
+    this.userDirty = true;
+  }
+
+  /** Compute the bounding box of all selected objects. */
+  getMultiSelectionBounds(): { x: number; y: number; width: number; height: number } | null {
+    const selected = this.getSelectedObjects();
+    if (selected.length === 0) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const obj of selected) {
+      const hw = (obj.width * obj.scaleX) / 2;
+      const hh = (obj.height * obj.scaleY) / 2;
+      minX = Math.min(minX, obj.x - hw);
+      maxX = Math.max(maxX, obj.x + hw);
+      minY = Math.min(minY, obj.y - hh);
+      maxY = Math.max(maxY, obj.y + hh);
+    }
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   }
 
   /* ---- Delete ----------------------------------------------------- */
 
   deleteSelected(): void {
+    if (this.selectedIds.size > 1) {
+      this.deleteAllSelected();
+      return;
+    }
     if (!this.selectedId) return;
     this.invalidateObjectCaches(this.selectedId);
     this.objects = this.objects.filter((o) => o.id !== this.selectedId);
     this.selectedId = null;
+    this.selectedIds.clear();
     this.onSelectionChange?.(null, null);
     this.userDirty = true;
   }
@@ -1272,6 +1656,67 @@ export class CanvasEngine {
       dy = (sz.y + sz.height) - (aabb.y + aabb.height);
     }
 
+    // F4: Object-to-object snapping
+    for (const other of this.objects) {
+      if (other.id === obj.id || !other.visible) continue;
+      if (this.selectedIds.has(other.id)) continue;
+      const otherAabb = getAABB(other);
+
+      // Snap to other object's center
+      if (!dx && Math.abs(obj.x - other.x) < SNAP_THRESHOLD) {
+        guides.push({ axis: "x", position: other.x });
+        dx = other.x - obj.x;
+      }
+      if (!dy && Math.abs(obj.y - other.y) < SNAP_THRESHOLD) {
+        guides.push({ axis: "y", position: other.y });
+        dy = other.y - obj.y;
+      }
+
+      // Snap to other object's edges
+      const objLeft = aabb.x + dx;
+      const objRight = aabb.x + aabb.width + dx;
+      const objTop = aabb.y + dy;
+      const objBottom = aabb.y + aabb.height + dy;
+      const otherLeft = otherAabb.x;
+      const otherRight = otherAabb.x + otherAabb.width;
+      const otherTop = otherAabb.y;
+      const otherBottom = otherAabb.y + otherAabb.height;
+
+      // Left edge to right edge / left to left / right to right
+      if (!dx) {
+        if (Math.abs(objLeft - otherRight) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: otherRight });
+          dx = otherRight - aabb.x;
+        } else if (Math.abs(objLeft - otherLeft) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: otherLeft });
+          dx = otherLeft - aabb.x;
+        } else if (Math.abs(objRight - otherRight) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: otherRight });
+          dx = otherRight - (aabb.x + aabb.width);
+        } else if (Math.abs(objRight - otherLeft) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: otherLeft });
+          dx = otherLeft - (aabb.x + aabb.width);
+        }
+      }
+
+      // Top edge to bottom edge / top to top / bottom to bottom
+      if (!dy) {
+        if (Math.abs(objTop - otherBottom) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: otherBottom });
+          dy = otherBottom - aabb.y;
+        } else if (Math.abs(objTop - otherTop) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: otherTop });
+          dy = otherTop - aabb.y;
+        } else if (Math.abs(objBottom - otherBottom) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: otherBottom });
+          dy = otherBottom - (aabb.y + aabb.height);
+        } else if (Math.abs(objBottom - otherTop) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: otherTop });
+          dy = otherTop - (aabb.y + aabb.height);
+        }
+      }
+    }
+
     this.snapGuides = guides;
     this._lastSnapResult = { dx, dy };
     return { dx, dy };
@@ -1313,6 +1758,36 @@ export class CanvasEngine {
         break;
     }
 
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- F4: Distribute evenly ------------------------------------- */
+
+  /** Distribute selected objects evenly along an axis. */
+  distributeObjects(axis: "horizontal" | "vertical"): void {
+    const selected = this.getSelectedObjects();
+    if (selected.length < 3) return;
+
+    if (axis === "horizontal") {
+      const sorted = [...selected].sort((a, b) => a.x - b.x);
+      const first = sorted[0];
+      const last = sorted[sorted.length - 1];
+      const totalSpan = last.x - first.x;
+      const step = totalSpan / (sorted.length - 1);
+      for (let i = 1; i < sorted.length - 1; i++) {
+        sorted[i].x = first.x + step * i;
+      }
+    } else {
+      const sorted = [...selected].sort((a, b) => a.y - b.y);
+      const first = sorted[0];
+      const last = sorted[sorted.length - 1];
+      const totalSpan = last.y - first.y;
+      const step = totalSpan / (sorted.length - 1);
+      for (let i = 1; i < sorted.length - 1; i++) {
+        sorted[i].y = first.y + step * i;
+      }
+    }
     this.userDirty = true;
     this.onModified?.();
   }
@@ -1359,6 +1834,16 @@ export class CanvasEngine {
       this.selectObject(newId);
       this.userDirty = true;
       return imgObj;
+    } else if (cloned.type === "shape") {
+      const shapeObj: ShapeObject = {
+        ...(cloned as any),
+        visible: true,
+        locked: false,
+      };
+      this.objects.push(shapeObj);
+      this.selectObject(newId);
+      this.userDirty = true;
+      return shapeObj;
     }
 
     return null;
@@ -1455,7 +1940,7 @@ export class CanvasEngine {
           outline: t.outline,
           arcRadius: t.arcRadius ?? 0,
         } satisfies SerializedTextObject;
-      } else {
+      } else if (obj.type === "image") {
         const img = obj as ImageObject;
         return {
           type: "image" as const,
@@ -1468,6 +1953,25 @@ export class CanvasEngine {
           src: img.src,
           naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight,
         } satisfies SerializedImageObject;
+      } else {
+        const shape = obj as ShapeObject;
+        return {
+          type: "shape" as const,
+          id: shape.id,
+          x: shape.x, y: shape.y,
+          width: shape.width, height: shape.height,
+          scaleX: shape.scaleX, scaleY: shape.scaleY,
+          rotation: shape.rotation, zIndex: shape.zIndex,
+          opacity: shape.opacity ?? 1,
+          blendMode: shape.blendMode,
+          shapeType: shape.shapeType,
+          fill: shape.fill,
+          stroke: shape.stroke,
+          strokeWidth: shape.strokeWidth,
+          cornerRadius: shape.cornerRadius,
+          points: shape.points,
+          arrowHead: shape.arrowHead,
+        } satisfies SerializedShapeObject;
       }
     });
     return JSON.stringify({ objects: serialised });
@@ -1483,9 +1987,10 @@ export class CanvasEngine {
 
       const serialized = parsed.objects as SerializedObject[];
       const textObjects: TextObject[] = [];
+      const shapeObjects: ShapeObject[] = [];
       const imageEntries: { s: SerializedImageObject; idx: number }[] = [];
 
-      // A2: Separate text (sync) and image (async) objects
+      // A2: Separate text/shape (sync) and image (async) objects
       for (let i = 0; i < serialized.length; i++) {
         const s = serialized[i];
         if (s.zIndex >= this.nextZIndex) this.nextZIndex = s.zIndex + 1;
@@ -1497,6 +2002,15 @@ export class CanvasEngine {
           textObjects.push(obj);
         } else if (s.type === "image") {
           imageEntries.push({ s: s as SerializedImageObject, idx: i });
+        } else if (s.type === "shape") {
+          const sh = s as SerializedShapeObject;
+          shapeObjects.push({
+            ...sh,
+            visible: true,
+            locked: false,
+            opacity: sh.opacity ?? 1,
+            blendMode: sh.blendMode,
+          });
         }
       }
 
@@ -1526,8 +2040,8 @@ export class CanvasEngine {
         }
       }
 
-      // Merge text + images, sort by original zIndex
-      this.objects = [...textObjects, ...imageObjects].sort(
+      // Merge text + shapes + images, sort by original zIndex
+      this.objects = [...textObjects, ...shapeObjects, ...imageObjects].sort(
         (a, b) => a.zIndex - b.zIndex,
       );
 
