@@ -8,8 +8,14 @@ export type ProductRecord = {
   markup: number;
   designText: string;
   designImageUrl: string | null;
+  designImageUrlBack: string | null;
   designJson: string | null;
+  designJsonBack: string | null;
+  mockupImageUrlFront: string | null;
+  mockupImageUrlBack: string | null;
   tshirtColor: string;
+  sellableColors: string[];
+  previewColor: string;
   status: "draft" | "published";
   createdAt: string;
   updatedAt: string;
@@ -32,8 +38,14 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     markup: Number(row.markup),
     designText: String(row.design_text),
     designImageUrl: row.design_image_url ? String(row.design_image_url) : null,
+    designImageUrlBack: row.design_image_url_back ? String(row.design_image_url_back) : null,
     designJson: row.design_json ? String(row.design_json) : null,
+    designJsonBack: row.design_json_back ? String(row.design_json_back) : null,
+    mockupImageUrlFront: row.mockup_image_url_front ? String(row.mockup_image_url_front) : null,
+    mockupImageUrlBack: row.mockup_image_url_back ? String(row.mockup_image_url_back) : null,
     tshirtColor: String(row.tshirt_color || "White"),
+    sellableColors: (() => { try { return JSON.parse(String(row.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
+    previewColor: String(row.preview_color || "#1A1A1A"),
     status: (String(row.status) as "draft" | "published") || "draft",
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)

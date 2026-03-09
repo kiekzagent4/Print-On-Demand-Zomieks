@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
 
 type Env = {
   DB?: D1Database;
@@ -290,13 +291,19 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     resolvedSellerId = String(bySlug.id);
   }
 
-  // P4: Parallelize the 3 independent queries instead of sequential
+  // Parse pagination params for products
+  const url = new URL(context.req.url);
+  const paginationParams = parsePaginationParams(url);
+  const productCursorValue = paginationParams.cursor ? decodeCursor(paginationParams.cursor) : null;
+
+  // P4: Parallelize the independent queries instead of sequential
   const [sellerInfo, settings, productsResult] = await Promise.all([
     database
       .prepare(`SELECT name, store_slug, logo_url, primary_color, secondary_color, font_family, template_id,
                 gradient_enabled, background_pattern, hero_subtitle, hero_cta_text, products_title,
                 favicon_url, seo_description, og_image_url,
-                menu_style, footer_style, footer_tagline, card_style, card_shadow, banner_overlay
+                menu_style, footer_style, footer_tagline, card_style, card_shadow, banner_overlay,
+                paid_theme_config
                 FROM sellers WHERE id = ?1`)
       .bind(resolvedSellerId)
       .first<Record<string, unknown>>(),
@@ -308,18 +315,70 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       )
       .bind(resolvedSellerId)
       .first<Record<string, unknown>>(),
-    database
-      .prepare(
-        `SELECT id, name, base_price, markup, design_image_url, tshirt_color, sellable_colors, preview_color
-         FROM products
-         WHERE seller_id = ?1 AND status = 'published'
-         ORDER BY updated_at DESC`
-      )
-      .bind(resolvedSellerId)
-      .all(),
+    (async () => {
+      const searchQuery = context.req.query("q")?.trim();
+      const fetchLimit = paginationParams.limit + 1;
+      if (searchQuery && productCursorValue) {
+        return database
+          .prepare(
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+             FROM products
+             WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2 AND updated_at < ?3
+             ORDER BY updated_at DESC
+             LIMIT ?4`
+          )
+          .bind(resolvedSellerId, `%${searchQuery}%`, productCursorValue, fetchLimit)
+          .all();
+      }
+      if (searchQuery) {
+        return database
+          .prepare(
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+             FROM products
+             WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2
+             ORDER BY updated_at DESC
+             LIMIT ?3`
+          )
+          .bind(resolvedSellerId, `%${searchQuery}%`, fetchLimit)
+          .all();
+      }
+      if (productCursorValue) {
+        return database
+          .prepare(
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+             FROM products
+             WHERE seller_id = ?1 AND status = 'published' AND updated_at < ?2
+             ORDER BY updated_at DESC
+             LIMIT ?3`
+          )
+          .bind(resolvedSellerId, productCursorValue, fetchLimit)
+          .all();
+      }
+      return database
+        .prepare(
+          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+           FROM products
+           WHERE seller_id = ?1 AND status = 'published'
+           ORDER BY updated_at DESC
+           LIMIT ?2`
+        )
+        .bind(resolvedSellerId, fetchLimit)
+        .all();
+    })(),
   ]);
 
-  const products = (productsResult.results || []).map((row) => {
+  const allProductRows = (productsResult.results || []) as Record<string, unknown>[];
+  const hasMoreProducts = allProductRows.length > paginationParams.limit;
+  const productRows = hasMoreProducts ? allProductRows.slice(0, paginationParams.limit) : allProductRows;
+
+  const nextProductCursor = hasMoreProducts && productRows.length > 0
+    ? encodeCursor(String(productRows[productRows.length - 1].updated_at))
+    : null;
+  const prevProductCursor = productRows.length > 0 && paginationParams.cursor
+    ? encodeCursor(String(productRows[0].updated_at))
+    : null;
+
+  const products = productRows.map((row) => {
     const value = row as Record<string, unknown>;
     const basePrice = Number(value.base_price);
     const markup = Number(value.markup);
@@ -330,6 +389,9 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       markup,
       salePrice: basePrice + markup,
       designImageUrl: value.design_image_url ? String(value.design_image_url) : null,
+      designImageUrlBack: value.design_image_url_back ? String(value.design_image_url_back) : null,
+      mockupImageUrlFront: value.mockup_image_url_front ? String(value.mockup_image_url_front) : null,
+      mockupImageUrlBack: value.mockup_image_url_back ? String(value.mockup_image_url_back) : null,
       tshirtColor: String(value.tshirt_color || "#1A1A1A"),
       sellableColors: (() => { try { return JSON.parse(String(value.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
       previewColor: String(value.preview_color || "#1A1A1A"),
@@ -338,6 +400,23 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
 
   if (!settings && products.length === 0 && !sellerInfo) {
     return context.json({ error: "Storefront not found." }, 404);
+  }
+
+  // Lookup theme catalog to determine if theme is free/paid
+  let themeIsFree = true;
+  let paidThemeConfig = {};
+  if (sellerInfo) {
+    const templateId = String(sellerInfo.template_id || "starter");
+    const themeCatalog = await database
+      .prepare("SELECT is_free FROM theme_catalog WHERE id = ?1")
+      .bind(templateId)
+      .first<Record<string, unknown>>();
+    if (themeCatalog) {
+      themeIsFree = themeCatalog.is_free === 1;
+    }
+    try {
+      paidThemeConfig = JSON.parse(String(sellerInfo.paid_theme_config || "{}"));
+    } catch { /* empty */ }
   }
 
   // P14: Cache storefront data at the edge for 60s, serve stale for 5min
@@ -375,7 +454,14 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
           updatedAt: String(settings.updated_at)
         }
       : defaultSettings,
-    products
+    products,
+    pagination: {
+      hasMore: hasMoreProducts,
+      nextCursor: nextProductCursor,
+      prevCursor: prevProductCursor,
+    },
+    themeIsFree,
+    paidThemeConfig,
   });
   response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   return response;
@@ -584,4 +670,34 @@ storefrontRouter.put("/seller/theme", async (context) => {
   } catch { /* audit log is best-effort */ }
 
   return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Public: pricing settings (base price, shipping, platform fee %)    */
+/* ------------------------------------------------------------------ */
+storefrontRouter.get("/pricing-settings", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "Database not configured" }, 503);
+
+  const rows = await database
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('base_price_zar', 'shipping_flat_zar', 'platform_fee_percent', 'vat_rate_percent')`)
+    .all();
+
+  const defaults: Record<string, string> = {
+    base_price_zar: "231",
+    shipping_flat_zar: "100",
+    platform_fee_percent: "15",
+    vat_rate_percent: "15",
+  };
+
+  for (const r of (rows.results || []) as { key: string; value: string }[]) {
+    defaults[r.key] = r.value;
+  }
+
+  return context.json({
+    basePrice: Number(defaults.base_price_zar),
+    shippingFlat: Number(defaults.shipping_flat_zar),
+    platformFeePercent: Number(defaults.platform_fee_percent),
+    vatRatePercent: Number(defaults.vat_rate_percent),
+  });
 });

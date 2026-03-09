@@ -6,6 +6,8 @@ import type { AuthUser } from "../context/AuthContext";
 
 vi.mock("../context/AuthContext", () => ({
   useAuth: vi.fn(),
+  getToken: vi.fn(() => null),
+  getAuthHeaders: vi.fn(() => ({})),
 }));
 
 vi.mock("framer-motion", () => ({
@@ -13,6 +15,9 @@ vi.mock("framer-motion", () => ({
   motion: {
     div: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
       <div {...props}>{children}</div>
+    ),
+    span: ({ children, ...props }: HTMLAttributes<HTMLSpanElement>) => (
+      <span {...props}>{children}</span>
     ),
   },
 }));

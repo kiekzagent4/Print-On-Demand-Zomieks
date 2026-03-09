@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DesignTool } from "../DesignToolV2";
 
@@ -68,25 +68,59 @@ vi.mock("../controls/LayersPanel", () => ({
   LayersPanel: () => React.createElement("div", null, "Layers"),
 }));
 
-describe("DesignTool viewport controls", () => {
+describe("DesignTool new layout", () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it("renders the safe-zone zoom control in the sidebar and toggles back to full mockup", () => {
+  it("renders the icon sidebar, canvas, and front/back toggle in top toolbar", () => {
     render(React.createElement(DesignTool, { basePrice: 180 }));
 
-    const viewportRegion = screen.getByRole("region", { name: /viewport controls/i });
-    const focusButton = within(viewportRegion).getByRole("button", { name: /focus safe zone/i });
-
-    expect(focusButton).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /focus safe zone/i })).toHaveLength(1);
-    expect(within(viewportRegion).getByText(/front/i)).toBeTruthy();
+    // Canvas renders in mockup mode by default
     expect(screen.getByTestId("design-canvas").textContent).toContain("Canvas mockup");
 
-    fireEvent.click(focusButton);
+    // Front/Back toggle buttons exist in top toolbar
+    expect(screen.getByText("front")).toBeTruthy();
+    expect(screen.getByText("back")).toBeTruthy();
 
-    expect(within(viewportRegion).getByRole("button", { name: /show full mockup/i })).toBeTruthy();
+    // Toolbar renders
+    expect(screen.getByText("Toolbar")).toBeTruthy();
+  });
+
+  it("opens settings panel and toggles focus mode", () => {
+    render(React.createElement(DesignTool, { basePrice: 180 }));
+
+    // Click settings icon in sidebar to open settings panel
+    const settingsBtn = screen.getByTitle("Settings");
+    fireEvent.click(settingsBtn);
+
+    // Settings panel shows focus zone button
+    const focusButton = screen.getByRole("button", { name: /focus safe zone/i });
+    expect(focusButton).toBeTruthy();
+
+    // Click to enter focus mode
+    fireEvent.click(focusButton);
     expect(screen.getByTestId("design-canvas").textContent).toContain("Canvas focus");
+
+    // Button now shows "Show Full Mockup"
+    expect(screen.getByRole("button", { name: /show full mockup/i })).toBeTruthy();
+  });
+
+  it("opens color panel when color icon is clicked", () => {
+    render(React.createElement(DesignTool, { basePrice: 180 }));
+
+    const colorsBtn = screen.getByTitle("Colors");
+    fireEvent.click(colorsBtn);
+
+    // Color picker renders inside the floating panel
+    expect(screen.getByText("Color picker")).toBeTruthy();
+  });
+
+  it("shows pricing in bottom bar", () => {
+    render(React.createElement(DesignTool, { basePrice: 180 }));
+
+    // Bottom bar shows pricing
+    expect(screen.getByText(/Sale:/)).toBeTruthy();
+    expect(screen.getByText(/Profit:/)).toBeTruthy();
   });
 });

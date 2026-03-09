@@ -12,6 +12,10 @@ import { adminRouter } from "./admin";
 import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
+import { sendEmail, welcomeEmail } from "./email";
+import { themesRouter } from "./themes";
+import { notificationsRouter } from "./notifications";
+import { handleScheduled } from "./scheduled";
 import {
   hashPassword,
   verifyPassword,
@@ -20,6 +24,7 @@ import {
   verifyRefreshToken,
   securityHeaders,
   checkRateLimit,
+  getRateLimitTier,
   isValidEmail,
   sanitizeText,
   auditLog,
@@ -31,6 +36,7 @@ type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
   OZOW_CALLBACK_SECRET?: string;
   JWT_SECRET?: string;
+  RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
@@ -84,12 +90,77 @@ app.use("*", cors({
 // Security headers on all responses
 app.use("*", securityHeaders());
 
+// CSP violation reports (logged only, for monitoring during report-only mode)
+app.post("/csp-report", async (context) => {
+  try {
+    const report = await context.req.json();
+    console.log("[CSP Report]", JSON.stringify(report));
+  } catch {
+    console.log("[CSP Report] Could not parse report body");
+  }
+  return new Response(null, { status: 204 });
+});
+
 app.use("*", attachUserContext);
+
+// Tiered rate limiting middleware
+app.use("*", async (context, next) => {
+  const tier = getRateLimitTier(context.req.path, context.req.method);
+  if (tier) {
+    // Use IP for unauthenticated, user ID for authenticated
+    const user = getUserContext(context);
+    const identifier = user?.id || context.req.header("cf-connecting-ip") || "unknown";
+    if (!checkRateLimit(`${tier.key}:${identifier}`, tier.max)) {
+      const retryAfter = 60; // seconds
+      return context.json(
+        { error: "Too many requests. Please try again later." },
+        429,
+        { "Retry-After": String(retryAfter) },
+      );
+    }
+  }
+  await next();
+});
 
 // Global error handler — log details server-side, return safe message to clients
 app.onError((err, c) => {
   console.error("[API Error]", err.message, err.stack);
   return c.json({ error: "An internal error occurred. Please try again later." }, 500);
+});
+
+// Public: robots.txt
+app.get("/robots.txt", (context) => {
+  const host = context.req.header("host") || "zomieks.co.za";
+  const body = `User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /api/\n\nSitemap: https://${host}/sitemap.xml`;
+  return new Response(body, { headers: { "Content-Type": "text/plain" } });
+});
+
+// Public: sitemap.xml (dynamic from database)
+app.get("/sitemap.xml", async (context) => {
+  const database = requireDatabase(context);
+  const host = context.req.header("host") || "zomieks.co.za";
+  const baseUrl = `https://${host}`;
+
+  let urls = `  <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n`;
+  urls += `  <url><loc>${baseUrl}/track-order</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>\n`;
+
+  if (database) {
+    try {
+      const stores = await database.prepare("SELECT store_slug FROM sellers WHERE store_slug IS NOT NULL").all();
+      for (const row of (stores.results || []) as { store_slug: string }[]) {
+        urls += `  <url><loc>${baseUrl}/store/${row.store_slug}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n`;
+      }
+      const products = await database.prepare(
+        "SELECT p.id, s.store_slug FROM products p JOIN sellers s ON s.id = p.seller_id WHERE p.status = 'published' AND s.store_slug IS NOT NULL"
+      ).all();
+      for (const row of (products.results || []) as { id: string; store_slug: string }[]) {
+        urls += `  <url><loc>${baseUrl}/store/${row.store_slug}/product/${row.id}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>\n`;
+      }
+    } catch { /* skip DB errors, still return static urls */ }
+  }
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}</urlset>`;
+  return new Response(xml, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, s-maxage=3600" } });
 });
 
 app.get("/health", (context) => {
@@ -126,6 +197,7 @@ app.post("/dev/migrate", async (context) => {
     "ALTER TABLE sellers ADD COLUMN bank_details TEXT",
     "ALTER TABLE admin_users ADD COLUMN passphrase_hash TEXT",
     "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+    "ALTER TABLE sellers ADD COLUMN paid_theme_config TEXT DEFAULT '{}'",
   ];
 
   const createStatements = [
@@ -141,6 +213,33 @@ app.post("/dev/migrate", async (context) => {
     `CREATE TABLE IF NOT EXISTS product_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS product_views (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, view_name TEXT NOT NULL, mockup_url TEXT NOT NULL, safezone_json TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS fabric_palettes (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, color_name TEXT NOT NULL, hex_code TEXT, texture_url TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS theme_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_free INTEGER NOT NULL DEFAULT 1, price_zar REAL NOT NULL DEFAULT 0, preview_gradient TEXT NOT NULL DEFAULT '', features_json TEXT DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS seller_theme_purchases (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, theme_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_provider TEXT DEFAULT 'ozow', payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, theme_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_stp_seller ON seller_theme_purchases(seller_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_stp_theme ON seller_theme_purchases(theme_id)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('starter', 'Starter', 'Clean and simple', 1, 0, 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', '[]', 1)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('bold', 'Bold', 'High contrast layout', 1, 0, 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)', '[]', 2)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('minimal', 'Minimal', 'Elegant whitespace design', 1, 0, 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)', '[]', 3)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('vibrant', 'Vibrant', 'Energetic streetwear vibe', 1, 0, 'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)', '[]', 4)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('luxury', 'Luxury', 'Premium dark with gold', 1, 0, 'linear-gradient(135deg, #1a1a2e 0%, #c9a84c 100%)', '[]', 5)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('retro', 'Retro', 'Vintage warm palette', 1, 0, 'linear-gradient(135deg, #f4845f 0%, #f25c54 100%)', '[]', 6)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('neon', 'Neon', 'Dark mode neon glow', 1, 0, 'linear-gradient(135deg, #0d0d0d 0%, #ff00ff 100%)', '[]', 7)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('earthy', 'Earthy', 'Natural organic feel', 1, 0, 'linear-gradient(135deg, #606c38 0%, #dda15e 100%)', '[]', 8)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('pastel', 'Pastel', 'Soft dreamy aesthetic', 1, 0, 'linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)', '[]', 9)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('tech', 'Tech', 'Clean tech startup look', 1, 0, 'linear-gradient(135deg, #0f172a 0%, #1e40af 100%)', '[]', 10)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('flash-drop', 'Flash Drop', 'Urgency-driven with countdown timer', 0, 249, 'linear-gradient(135deg, #dc2626 0%, #f59e0b 100%)', '["countdown","urgency-badges"]', 11)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('parallax-pro', 'Parallax Pro', 'Depth and motion with parallax', 0, 199, 'linear-gradient(135deg, #e0f2fe 0%, #0284c7 100%)', '["parallax","scroll-animations"]', 12)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('social-proof', 'Social Proof', 'Trust-building purchase notifications', 0, 249, 'linear-gradient(135deg, #10b981 0%, #6ee7b7 100%)', '["social-toast","trust-badges"]', 13)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('spotlight', 'Spotlight', 'Cinematic featured product hero', 0, 349, 'linear-gradient(135deg, #0f172a 0%, #f59e0b 100%)', '["featured-product","hover-zoom"]', 14)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('glassmorphic', 'Glassmorphic', 'Frosted glass with animated gradients', 0, 299, 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)', '["glass-cards","animated-bg"]', 15)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('motion-grid', 'Motion Grid', 'Scroll-triggered animations', 0, 199, 'linear-gradient(135deg, #1e293b 0%, #60a5fa 100%)', '["scroll-animations","stagger"]', 16)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('convert-pro', 'Convert Pro', 'Maximum conversion with urgency', 0, 499, 'linear-gradient(135deg, #f97316 0%, #1e293b 100%)', '["conversion-bar","countdown","quick-add"]', 17)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('editorial', 'Editorial', 'Magazine-style elegant typography', 0, 299, 'linear-gradient(135deg, #faf5ff 0%, #7c3aed 100%)', '["magazine-layout","drop-caps"]', 18)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('streetwear', 'Streetwear', 'Urban drops with marquee ticker', 0, 249, 'linear-gradient(135deg, #18181b 0%, #22d3ee 100%)', '["marquee","hover-invert","drop-badges"]', 19)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('seasonal', 'Seasonal', 'Animated particles and decorations', 0, 349, 'linear-gradient(135deg, #065f46 0%, #fbbf24 100%)', '["particles","seasonal-badge"]', 20)`,
+    `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
+    `CREATE INDEX IF NOT EXISTS idx_webhook_processed_endpoint ON webhook_processed(endpoint)`,
+    "ALTER TABLE orders ADD COLUMN tshirt_size TEXT DEFAULT 'M'",
   ];
 
   const results: string[] = [];
@@ -257,6 +356,8 @@ app.route("/", insightsRouter);
 app.route("/", adminRouter);
 app.route("/", assetsRouter);
 app.route("/", analyticsRouter);
+app.route("/", themesRouter);
+app.route("/", notificationsRouter);
 app.route("/fulfillment", fulfillmentRouter);
 
 app.get("/auth/session", async (context) => {
@@ -303,6 +404,7 @@ app.post("/auth/register", async (context) => {
     email: string;
     password: string;
     storeSlug: string;
+    referralCode?: string;
   };
 
   if (!body.name?.trim() || !body.email?.trim() || !body.storeSlug?.trim()) {
@@ -346,12 +448,24 @@ app.post("/auth/register", async (context) => {
   const passwordHash = await hashPassword(body.password);
 
   const id = crypto.randomUUID();
+
+  // Validate referral code if provided
+  let validReferralCode: string | null = null;
+  if (body.referralCode?.trim()) {
+    const refCode = body.referralCode.trim().toUpperCase();
+    const refRow = await database
+      .prepare("SELECT id, code FROM referral_codes WHERE code = ?1 AND active = 1")
+      .bind(refCode)
+      .first<Record<string, unknown>>();
+    if (refRow) validReferralCode = String(refRow.code);
+  }
+
   await database
     .prepare(
-      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash)
-       VALUES (?1, ?2, 'seller', ?3, ?4, ?5)`
+      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash, referred_by_code)
+       VALUES (?1, ?2, 'seller', ?3, ?4, ?5, ?6)`
     )
-    .bind(id, email, name, slug, passwordHash)
+    .bind(id, email, name, slug, passwordHash, validReferralCode)
     .run();
 
   // Auto-create free subscription
@@ -383,6 +497,11 @@ app.post("/auth/register", async (context) => {
   if (!jwtSecret) return context.json({ error: "Server misconfiguration." }, 500);
   const token = await createJWT({ sub: id, role: "seller", email, name, storeSlug: slug }, jwtSecret);
   const refreshToken = await createRefreshToken({ sub: id, role: "seller" }, jwtSecret);
+
+  // Send welcome email (fire and forget)
+  const welcome = welcomeEmail(name);
+  welcome.to = email;
+  sendEmail(welcome, context.env.RESEND_API_KEY).catch(() => {});
 
   return context.json({
     user: { id, email, role: "seller", name, storeSlug: slug },
@@ -686,7 +805,7 @@ app.get("/products", async (context) => {
   const result = await database
     .prepare(
       `
-      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_json, tshirt_color, status, created_at, updated_at
+      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at
       FROM products
       WHERE seller_id = ?1
       ORDER BY updated_at DESC
@@ -715,7 +834,11 @@ app.post("/products", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designImageUrlBack?: string | null;
     designJson?: string | null;
+    designJsonBack?: string | null;
+    mockupImageUrlFront?: string | null;
+    mockupImageUrlBack?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -760,13 +883,15 @@ app.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_json, tshirt_color, sellable_colors, preview_color, status)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
+      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
     )
     .bind(
       id, user.id, payload.name, payload.basePrice, payload.markup,
       payload.designText || "", payload.designImageUrl || null,
-      payload.designJson || null,
+      payload.designImageUrlBack || null,
+      payload.designJson || null, payload.designJsonBack || null,
+      payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
       payload.previewColor || "#1A1A1A", payload.status || "draft"
     )
@@ -792,7 +917,11 @@ app.patch("/products/:id", async (context) => {
     markup: number;
     designText?: string;
     designImageUrl?: string | null;
+    designImageUrlBack?: string | null;
     designJson?: string | null;
+    designJsonBack?: string | null;
+    mockupImageUrlFront?: string | null;
+    mockupImageUrlBack?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -822,13 +951,17 @@ app.patch("/products/:id", async (context) => {
           markup = ?3,
           design_text = ?4,
           design_image_url = ?5,
-          design_json = ?6,
-          tshirt_color = ?7,
-          sellable_colors = ?8,
-          preview_color = ?9,
-          status = ?10,
+          design_image_url_back = ?6,
+          design_json = ?7,
+          design_json_back = ?8,
+          mockup_image_url_front = ?9,
+          mockup_image_url_back = ?10,
+          tshirt_color = ?11,
+          sellable_colors = ?12,
+          preview_color = ?13,
+          status = ?14,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?11 AND seller_id = ?12
+      WHERE id = ?15 AND seller_id = ?16
       `
     )
     .bind(
@@ -837,7 +970,11 @@ app.patch("/products/:id", async (context) => {
       payload.markup,
       payload.designText || "",
       payload.designImageUrl || null,
+      payload.designImageUrlBack || null,
       payload.designJson || null,
+      payload.designJsonBack || null,
+      payload.mockupImageUrlFront || null,
+      payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A",
       payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
       payload.previewColor || "#1A1A1A",
@@ -851,6 +988,71 @@ app.patch("/products/:id", async (context) => {
     return context.json({ error: "Unable to update product." }, 400);
   }
 
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Seller profile endpoints                                            */
+/* ------------------------------------------------------------------ */
+app.get("/seller/profile", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const seller = await database
+    .prepare("SELECT name, email, store_slug, kyc_status, created_at FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first();
+
+  if (!seller) return context.json({ error: "Seller not found" }, 404);
+  return context.json({ profile: seller });
+});
+
+app.put("/seller/profile", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const body = await context.req.json<{ name?: string }>();
+  if (body.name) {
+    const sanitized = sanitizeText(body.name).slice(0, 100);
+    await database.prepare("UPDATE sellers SET name = ?1 WHERE id = ?2").bind(sanitized, user.id).run();
+  }
+  return context.json({ ok: true });
+});
+
+app.put("/seller/change-password", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!checkRateLimit(`change-pw:${ip}`, 5)) {
+    return context.json({ error: "Too many attempts. Try again later." }, 429);
+  }
+
+  const body = await context.req.json<{ currentPassword: string; newPassword: string }>();
+  if (!body.currentPassword || !body.newPassword) {
+    return context.json({ error: "Both current and new passwords required." }, 400);
+  }
+  if (body.newPassword.length < 8) {
+    return context.json({ error: "New password must be at least 8 characters." }, 400);
+  }
+
+  const seller = await database.prepare("SELECT password_hash FROM sellers WHERE id = ?1").bind(user.id).first<Record<string, unknown>>();
+  if (!seller?.password_hash) return context.json({ error: "Account not found." }, 404);
+
+  const valid = await verifyPassword(body.currentPassword, String(seller.password_hash));
+  if (!valid) return context.json({ error: "Current password is incorrect." }, 403);
+
+  const newHash = await hashPassword(body.newPassword);
+  await database.prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2").bind(newHash, user.id).run();
   return context.json({ ok: true });
 });
 
@@ -883,4 +1085,95 @@ app.delete("/products/:id", async (context) => {
   return context.json({ ok: true });
 });
 
-export default app;
+// Seller transaction history
+app.get("/seller/transactions", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+
+  // Combine orders (earnings) and withdrawals into a single timeline
+  let orderQuery = `SELECT 'order' AS type, order_ref AS reference, seller_amount AS amount, platform_fee AS fee, status, created_at
+                    FROM orders WHERE seller_id = ?1`;
+  const binds: unknown[] = [user.id];
+  let bindIdx = 2;
+
+  if (cursor) {
+    orderQuery += ` AND created_at < ?${bindIdx}`;
+    binds.push(cursor);
+    bindIdx++;
+  }
+  orderQuery += ` ORDER BY created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(orderQuery).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const transactions = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((transactions[transactions.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ transactions, nextCursor });
+});
+
+// Seller financial summary
+app.get("/seller/financial-summary", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const result = await database.prepare(
+    `SELECT strftime('%Y-%m', created_at) AS month,
+            COUNT(*) AS order_count,
+            SUM(subtotal) AS total_revenue,
+            SUM(platform_fee) AS total_fees,
+            SUM(seller_amount) AS total_earnings
+     FROM orders
+     WHERE seller_id = ?1 AND status IN ('paid', 'completed', 'shipped', 'delivered')
+     GROUP BY strftime('%Y-%m', created_at)
+     ORDER BY month DESC
+     LIMIT 12`
+  ).bind(user.id).all();
+
+  return context.json({ summary: result.results || [] });
+});
+
+// CSV export
+app.get("/seller/transactions/export", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const result = await database.prepare(
+    `SELECT order_ref, subtotal, platform_fee, seller_amount, status, created_at
+     FROM orders WHERE seller_id = ?1
+     ORDER BY created_at DESC`
+  ).bind(user.id).all();
+
+  const rows = result.results || [];
+  let csv = "Date,Reference,Revenue,Platform Fee,Earnings,Status\n";
+  for (const r of rows as Record<string, unknown>[]) {
+    csv += `${r.created_at},${r.order_ref},${r.subtotal},${r.platform_fee},${r.seller_amount},${r.status}\n`;
+  }
+
+  return new Response(csv, {
+    headers: {
+      "Content-Type": "text/csv",
+      "Content-Disposition": `attachment; filename="zomieks-transactions-${new Date().toISOString().slice(0, 10)}.csv"`,
+    },
+  });
+});
+
+export default {
+  fetch: app.fetch,
+  scheduled: async (event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+    ctx.waitUntil(handleScheduled(env));
+  },
+};

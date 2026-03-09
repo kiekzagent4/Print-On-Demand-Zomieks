@@ -3,10 +3,12 @@
  *  Native Canvas 2D edition (no Fabric.js)                            *
  * ------------------------------------------------------------------ */
 
+import { useState } from "react";
 import type { DesignObject, TextObject } from "../engine/types";
 import { DESIGN_FONT_OPTIONS } from "../fonts/googleFonts";
 
 const BRAND_COLOR = "#7b2cbf";
+const FONT_CATEGORIES = ["all", "sans", "serif", "display", "handwriting", "mono"] as const;
 
 type TextControlsProps = {
   selectedObject: DesignObject | null;
@@ -92,42 +94,32 @@ export function TextControls({
             }}
           />
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <div>
-              <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b" }}>Font</label>
-              <select
-                value={textObj.fontFamily ?? DESIGN_FONT_OPTIONS[0].cssValue}
-                onChange={(e) => update({ fontFamily: e.target.value })}
-                style={{
-                  width: "100%",
-                  border: "1px solid rgba(0,0,0,0.06)",
-                  borderRadius: 10,
-                  padding: "7px 9px",
-                  fontSize: "0.8rem",
-                  background: "rgba(255,255,255,0.6)",
-                  boxSizing: "border-box",
-                  cursor: "pointer",
-                }}
-              >
-                {DESIGN_FONT_OPTIONS.map((font) => (
-                  <option key={font.cssValue} value={font.cssValue} style={{ fontFamily: font.cssValue }}>
-                    {font.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Font picker with search + category filter */}
+          <FontPicker
+            value={textObj.fontFamily ?? DESIGN_FONT_OPTIONS[0].cssValue}
+            onChange={(v) => update({ fontFamily: v })}
+          />
 
-            <div>
-              <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b" }}>
-                Size — {textObj.fontSize ?? 24}px
-              </label>
+          <div>
+            <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b" }}>
+              Size — {textObj.fontSize ?? 24}px
+            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <input
                 type="range"
-                min={12}
-                max={72}
+                min={8}
+                max={120}
                 value={textObj.fontSize ?? 24}
                 onChange={(e) => update({ fontSize: Number(e.target.value) })}
-                style={{ width: "100%", accentColor: BRAND_COLOR }}
+                style={{ flex: 1, accentColor: BRAND_COLOR }}
+              />
+              <input
+                type="number"
+                min={8}
+                max={200}
+                value={textObj.fontSize ?? 24}
+                onChange={(e) => { const v = Number(e.target.value); if (v >= 8 && v <= 200) update({ fontSize: v }); }}
+                style={{ width: 50, padding: "4px 6px", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, fontSize: "0.75rem", textAlign: "center" }}
               />
             </div>
           </div>
@@ -297,6 +289,83 @@ export function TextControls({
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---- FontPicker — searchable font selector with categories ---- */
+
+function FontPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<typeof FONT_CATEGORIES[number]>("all");
+
+  const filtered = DESIGN_FONT_OPTIONS.filter((f) => {
+    if (category !== "all" && f.category !== category) return false;
+    if (search && !f.label.toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  });
+
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b" }}>Font</label>
+      <input
+        type="text"
+        placeholder="Search fonts..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        style={{
+          width: "100%", padding: "6px 10px", fontSize: "0.78rem",
+          border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8,
+          background: "rgba(255,255,255,0.6)", boxSizing: "border-box",
+          outline: "none",
+        }}
+        onFocus={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; }}
+        onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
+      />
+      {/* Category tabs */}
+      <div style={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+        {FONT_CATEGORIES.map((cat) => (
+          <button key={cat} type="button" onClick={() => setCategory(cat)}
+            style={{
+              padding: "3px 8px", borderRadius: 6, border: "none",
+              background: category === cat ? BRAND_COLOR : "rgba(0,0,0,0.04)",
+              color: category === cat ? "#fff" : "#64748b",
+              fontSize: "0.65rem", fontWeight: 600, cursor: "pointer",
+              textTransform: "capitalize",
+            }}>
+            {cat}
+          </button>
+        ))}
+      </div>
+      {/* Font list */}
+      <div style={{
+        maxHeight: 160, overflowY: "auto", borderRadius: 8,
+        border: "1px solid rgba(0,0,0,0.06)", background: "#fff",
+      }}>
+        {filtered.map((font) => (
+          <button key={font.cssValue} type="button"
+            onClick={() => onChange(font.cssValue)}
+            style={{
+              display: "block", width: "100%", textAlign: "left",
+              padding: "6px 10px", border: "none", cursor: "pointer",
+              fontFamily: font.cssValue, fontSize: "0.82rem",
+              background: value === font.cssValue ? "rgba(123,44,191,0.08)" : "transparent",
+              color: value === font.cssValue ? BRAND_COLOR : "#1e293b",
+              fontWeight: value === font.cssValue ? 700 : 400,
+              borderBottom: "1px solid rgba(0,0,0,0.03)",
+            }}
+            onMouseEnter={(e) => { if (value !== font.cssValue) e.currentTarget.style.background = "rgba(0,0,0,0.02)"; }}
+            onMouseLeave={(e) => { if (value !== font.cssValue) e.currentTarget.style.background = "transparent"; }}
+          >
+            {font.label}
+          </button>
+        ))}
+        {filtered.length === 0 && (
+          <div style={{ padding: "12px 10px", fontSize: "0.75rem", color: "#94a3b8", textAlign: "center" }}>
+            No fonts match
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE as API } from "../../lib/api";
+import { SkeletonOrders } from "../../components/Skeleton";
 
 type OrderItem = {
   product_id: string;
@@ -54,6 +55,8 @@ export function OrdersPage() {
 
   const statusClass = (status: string) =>
     `badge badge--${({ pending: "pending", paid: "paid", shipped: "shipped", delivered: "delivered", cancelled: "cancelled" }[status]) ?? "draft"}`;
+
+  if (loading) return <SkeletonOrders />;
 
   return (
     <>

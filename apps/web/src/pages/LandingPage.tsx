@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 
 /* ------------------------------------------------------------------ */
 /*  Animation variants                                                 */
@@ -97,9 +97,23 @@ const SHOWCASE = [
 ];
 
 const TESTIMONIALS = [
-  { name: "Thabo M.", role: "Streetwear Brand", text: "I launched my merch store in one evening. Already made R2,400 in my first month!", avatar: "TM", color: "#7c3aed" },
-  { name: "Naledi K.", role: "Content Creator", text: "The design tool is insanely easy. My followers love the quality of the prints.", avatar: "NK", color: "#2563eb" },
-  { name: "Sipho D.", role: "Side Hustler", text: "No inventory risk, no shipping headaches — just pure profit. Zomieks is a game-changer.", avatar: "SD", color: "#059669" },
+  { name: "Thabo M.", role: "Streetwear Brand", text: "I launched my merch store in one evening. Already made R2,400 in my first month!", avatar: "TM", color: "#7c3aed", stars: 5 },
+  { name: "Naledi K.", role: "Content Creator", text: "The design tool is insanely easy. My followers love the quality of the prints.", avatar: "NK", color: "#2563eb", stars: 5 },
+  { name: "Sipho D.", role: "Side Hustler", text: "No inventory risk, no shipping headaches — just pure profit. Zomieks is a game-changer.", avatar: "SD", color: "#059669", stars: 5 },
+  { name: "Ayanda P.", role: "Fashion Designer", text: "Finally a platform built for SA creators. The templates are gorgeous and setup took 10 minutes.", avatar: "AP", color: "#d97706", stars: 5 },
+  { name: "Lerato N.", role: "Artist", text: "I sell my artwork on t-shirts now. The quality is amazing and my customers love it!", avatar: "LN", color: "#dc2626", stars: 5 },
+];
+
+const HERO_STATS = [
+  { label: "Creators", value: 1200, prefix: "", suffix: "+" },
+  { label: "Products Sold", value: 15000, prefix: "", suffix: "+" },
+  { label: "Profit Earned", value: 850000, prefix: "R", suffix: "" },
+];
+
+const SOCIAL_PROOF_ITEMS = [
+  "Streetwear brands", "Content creators", "Artists", "Side hustlers",
+  "Fashion designers", "Graphic designers", "Illustrators", "Entrepreneurs",
+  "Sports teams", "Event organisers", "Schools", "Charities",
 ];
 
 
@@ -131,11 +145,94 @@ const PRICING = [
 /* ================================================================== */
 /*  LANDING PAGE                                                       */
 /* ================================================================== */
+/* ------------------------------------------------------------------ */
+/*  HeroStat component                                                 */
+/* ------------------------------------------------------------------ */
+function HeroStat({ stat, delay }: { stat: typeof HERO_STATS[number]; delay: number }) {
+  const [value, ref] = useCountUp(stat.value, 1500);
+  const formatted = stat.value >= 10000 ? `${stat.prefix}${(value / 1000).toFixed(value >= stat.value ? 0 : 1)}k${stat.suffix}` : `${stat.prefix}${value.toLocaleString()}${stat.suffix}`;
+  return (
+    <motion.div
+      ref={ref}
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ delay, duration: 0.5 }}
+      style={{ textAlign: "center" }}
+    >
+      <div style={{
+        fontSize: "2.5rem", fontWeight: 800, color: "#0f172a", lineHeight: 1,
+        background: "linear-gradient(135deg,#7c3aed,#ec4899)",
+        WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+      }}>{formatted}</div>
+      <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#94a3b8", marginTop: "0.35rem" }}>{stat.label}</div>
+    </motion.div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  useCountUp hook                                                    */
+/* ------------------------------------------------------------------ */
+function useCountUp(target: number, duration = 1200, startOnView = true): [number, React.RefObject<HTMLDivElement>] {
+  const [value, setValue] = useState(0);
+  const ref = useRef<HTMLDivElement>(null!);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!startOnView || !ref.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !started.current) {
+        started.current = true;
+        const start = performance.now();
+        const tick = (now: number) => {
+          const elapsed = now - start;
+          const progress = Math.min(elapsed / duration, 1);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          setValue(Math.round(eased * target));
+          if (progress < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }
+    }, { threshold: 0.3 });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [target, duration, startOnView]);
+
+  return [value, ref];
+}
+
+/* ------------------------------------------------------------------ */
+/*  Feature card tilt hook                                             */
+/* ------------------------------------------------------------------ */
+function useTilt() {
+  const onMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    el.style.transform = `perspective(600px) rotateY(${x * 8}deg) rotateX(${-y * 8}deg) translateY(-4px)`;
+  }, []);
+  const onMouseLeave = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    e.currentTarget.style.transform = "perspective(600px) rotateY(0) rotateX(0) translateY(0)";
+  }, []);
+  return { onMouseMove, onMouseLeave };
+}
+
 export function LandingPage() {
   const { user } = useAuth();
 
   /* Memoize style block to avoid re-creating on re-renders */
   const [showLuluEgg, setShowLuluEgg] = useState(false);
+  const [activeTestimonial, setActiveTestimonial] = useState(0);
+  const tilt = useTilt();
+
+  /* Auto-rotate testimonials */
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveTestimonial((prev) => (prev + 1) % TESTIMONIALS.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const globalStyles = useMemo(() => `
     @keyframes gradientShift {
@@ -158,6 +255,10 @@ export function LandingPage() {
       footer > div > div:first-child {
         grid-template-columns: 1fr !important;
       }
+    }
+    @keyframes marquee {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
     }
     @keyframes luluHeartBeat {
       0%, 100% { transform: scale(1); }
@@ -264,10 +365,37 @@ export function LandingPage() {
         padding: "8rem 1.5rem 4rem", overflow: "hidden",
         background: "radial-gradient(ellipse 80% 60% at 50% -20%, rgba(124,58,237,0.12) 0%, transparent 70%)",
       }}>
-        {/* Animated background orbs */}
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.5 }} style={{ position: "absolute", top: "10%", left: "8%", width: 300, height: 300, borderRadius: "50%", background: "radial-gradient(circle, rgba(124,58,237,0.08), transparent 70%)", filter: "blur(40px)", pointerEvents: "none" }} />
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.5, delay: 0.3 }} style={{ position: "absolute", bottom: "15%", right: "5%", width: 400, height: 400, borderRadius: "50%", background: "radial-gradient(circle, rgba(236,72,153,0.06), transparent 70%)", filter: "blur(50px)", pointerEvents: "none" }} />
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.5, delay: 0.6 }} style={{ position: "absolute", top: "40%", right: "20%", width: 200, height: 200, borderRadius: "50%", background: "radial-gradient(circle, rgba(59,130,246,0.06), transparent 70%)", filter: "blur(30px)", pointerEvents: "none" }} />
+        {/* Animated mesh gradient background */}
+        <div style={{
+          position: "absolute", inset: 0, pointerEvents: "none",
+          background: "radial-gradient(ellipse at 20% 50%, rgba(123, 44, 191, 0.06) 0%, transparent 50%), radial-gradient(ellipse at 80% 20%, rgba(99, 102, 241, 0.05) 0%, transparent 50%), radial-gradient(ellipse at 40% 80%, rgba(249, 112, 102, 0.04) 0%, transparent 50%)",
+        }} />
+        {/* Animated background orbs with floating animation */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, y: [0, -15, 0] }}
+          transition={{ opacity: { duration: 1.5 }, y: { duration: 6, repeat: Infinity, ease: "easeInOut" } }}
+          style={{ position: "absolute", top: "10%", left: "8%", width: 300, height: 300, borderRadius: "50%", background: "radial-gradient(circle, rgba(124,58,237,0.1), transparent 70%)", filter: "blur(40px)", pointerEvents: "none" }}
+        />
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, y: [0, 12, 0] }}
+          transition={{ opacity: { duration: 1.5, delay: 0.3 }, y: { duration: 8, repeat: Infinity, ease: "easeInOut", delay: 1 } }}
+          style={{ position: "absolute", bottom: "15%", right: "5%", width: 400, height: 400, borderRadius: "50%", background: "radial-gradient(circle, rgba(236,72,153,0.07), transparent 70%)", filter: "blur(50px)", pointerEvents: "none" }}
+        />
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, x: [0, 10, 0] }}
+          transition={{ opacity: { duration: 1.5, delay: 0.6 }, x: { duration: 7, repeat: Infinity, ease: "easeInOut", delay: 2 } }}
+          style={{ position: "absolute", top: "40%", right: "20%", width: 200, height: 200, borderRadius: "50%", background: "radial-gradient(circle, rgba(59,130,246,0.07), transparent 70%)", filter: "blur(30px)", pointerEvents: "none" }}
+        />
+        {/* Extra floating accent blob */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, y: [0, -10, 0], x: [0, 8, 0] }}
+          transition={{ opacity: { duration: 2, delay: 0.8 }, y: { duration: 9, repeat: Infinity, ease: "easeInOut" }, x: { duration: 7, repeat: Infinity, ease: "easeInOut" } }}
+          style={{ position: "absolute", top: "60%", left: "15%", width: 250, height: 250, borderRadius: "50%", background: "radial-gradient(circle, rgba(245, 158, 11, 0.05), transparent 70%)", filter: "blur(45px)", pointerEvents: "none" }}
+        />
 
         <motion.div initial="hidden" animate="visible" variants={stagger} style={{ position: "relative", zIndex: 10, maxWidth: 900 }}>
           {/* Badge */}
@@ -395,6 +523,40 @@ export function LandingPage() {
         </motion.div>
       </section>
 
+      {/* ============================================================ */}
+      {/*  HERO STATS BAR                                               */}
+      {/* ============================================================ */}
+      <section style={{ padding: "3rem 1.5rem", background: "#fff", borderBottom: "1px solid rgba(0,0,0,0.04)" }}>
+        <div style={{ maxWidth: 900, margin: "0 auto", display: "flex", justifyContent: "center", gap: "4rem", flexWrap: "wrap" }}>
+          {HERO_STATS.map((stat, i) => (
+            <HeroStat key={stat.label} stat={stat} delay={i * 0.15} />
+          ))}
+        </div>
+      </section>
+
+      {/* ============================================================ */}
+      {/*  SOCIAL PROOF MARQUEE                                         */}
+      {/* ============================================================ */}
+      <section style={{ padding: "2rem 0", background: "#f8fafc", overflow: "hidden", borderBottom: "1px solid rgba(0,0,0,0.04)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.5rem", justifyContent: "center" }}>
+          <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.1em" }}>Trusted by</span>
+        </div>
+        <div style={{ display: "flex", animation: "marquee 30s linear infinite", width: "max-content" }}>
+          {[...SOCIAL_PROOF_ITEMS, ...SOCIAL_PROOF_ITEMS].map((item, i) => (
+            <div key={i} style={{
+              padding: "0.5rem 1.5rem", margin: "0 0.5rem",
+              background: "#fff", borderRadius: 50,
+              border: "1px solid rgba(0,0,0,0.06)",
+              fontSize: "0.85rem", fontWeight: 600, color: "#475569",
+              whiteSpace: "nowrap" as const,
+              boxShadow: "0 2px 8px rgba(0,0,0,0.03)",
+            }}>
+              {item}
+            </div>
+          ))}
+        </div>
+      </section>
+
 
 
       {/* ============================================================ */}
@@ -419,31 +581,35 @@ export function LandingPage() {
                 initial="hidden" whileInView="visible" viewport={{ once: true }}
                 variants={scaleIn}
                 transition={{ delay: i * 0.08 }}
-                onMouseEnter={(e) => {
-                  const el = e.currentTarget;
-                  el.style.border = `1px solid ${feat.color}30`;
-                  el.style.boxShadow = `0 20px 40px ${feat.color}10`;
-                  el.style.transform = "translateY(-4px)";
-                }}
+                onMouseMove={tilt.onMouseMove}
                 onMouseLeave={(e) => {
-                  const el = e.currentTarget;
-                  el.style.border = "1px solid rgba(0,0,0,0.04)";
-                  el.style.boxShadow = "0 4px 20px rgba(0,0,0,0.02)";
-                  el.style.transform = "none";
+                  tilt.onMouseLeave(e);
+                  e.currentTarget.style.border = "1px solid rgba(0,0,0,0.04)";
+                  e.currentTarget.style.boxShadow = "0 4px 20px rgba(0,0,0,0.02)";
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.border = `1px solid ${feat.color}30`;
+                  e.currentTarget.style.boxShadow = `0 20px 40px ${feat.color}12`;
                 }}
                 style={{
                   padding: "2rem", borderRadius: 20, background: "#fff",
                   border: "1px solid rgba(0,0,0,0.04)",
                   boxShadow: "0 4px 20px rgba(0,0,0,0.02)",
-                  transition: "all 0.3s ease", cursor: "default",
-                  transform: "none",
+                  transition: "border 0.3s ease, box-shadow 0.3s ease, transform 0.15s ease",
+                  cursor: "default", willChange: "transform",
                 }}
               >
-                <div style={{
-                  width: 56, height: 56, borderRadius: 16, background: feat.bg,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "1.5rem", marginBottom: "1.25rem",
-                }}>{feat.icon}</div>
+                <motion.div
+                  initial={{ scale: 1 }}
+                  whileInView={{ scale: [1, 1.2, 1] }}
+                  viewport={{ once: true }}
+                  transition={{ delay: 0.3 + i * 0.1, duration: 0.5 }}
+                  style={{
+                    width: 56, height: 56, borderRadius: 16, background: feat.bg,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "1.5rem", marginBottom: "1.25rem",
+                  }}
+                >{feat.icon}</motion.div>
                 <h3 style={{ fontSize: "1.2rem", fontWeight: 700, color: "#0f172a", marginBottom: "0.5rem" }}>{feat.title}</h3>
                 <p style={{ color: "#64748b", lineHeight: 1.65, fontSize: "0.95rem", margin: 0 }}>{feat.text}</p>
               </motion.div>
@@ -534,7 +700,7 @@ export function LandingPage() {
       </section>
 
       {/* ============================================================ */}
-      {/*  TESTIMONIALS                                                 */}
+      {/*  TESTIMONIALS — auto-rotating carousel                        */}
       {/* ============================================================ */}
       <section style={{ padding: "6rem 1.5rem", background: "#fff" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto" }}>
@@ -545,36 +711,108 @@ export function LandingPage() {
             </motion.h2>
           </motion.div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "1.5rem" }}>
-            {TESTIMONIALS.map((t, i) => (
+          {/* Featured testimonial - carousel */}
+          <div style={{ maxWidth: 680, margin: "0 auto 3rem", position: "relative", minHeight: 260 }}>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTestimonial}
+                initial={{ opacity: 0, x: 40 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -40 }}
+                transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  padding: "2.5rem", borderRadius: 24,
+                  background: "linear-gradient(135deg, #f8fafc, #faf5ff)",
+                  border: "1px solid rgba(124,58,237,0.08)",
+                  boxShadow: "0 8px 32px rgba(0,0,0,0.04)",
+                  textAlign: "center",
+                }}
+              >
+                {/* Stars */}
+                <div style={{ marginBottom: "1rem", display: "flex", justifyContent: "center", gap: "0.2rem" }}>
+                  {Array.from({ length: TESTIMONIALS[activeTestimonial].stars }).map((_, si) => (
+                    <motion.span
+                      key={si}
+                      initial={{ opacity: 0, scale: 0 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: si * 0.08, duration: 0.3 }}
+                      style={{ color: "#fbbf24", fontSize: "1.25rem" }}
+                    >★</motion.span>
+                  ))}
+                </div>
+                <p style={{ color: "#334155", lineHeight: 1.8, fontSize: "1.15rem", marginBottom: "2rem", fontStyle: "italic", fontWeight: 500 }}>
+                  "{TESTIMONIALS[activeTestimonial].text}"
+                </p>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.75rem" }}>
+                  <div style={{
+                    width: 52, height: 52, borderRadius: "50%",
+                    background: `linear-gradient(135deg, ${TESTIMONIALS[activeTestimonial].color}, ${TESTIMONIALS[activeTestimonial].color}80)`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: "#fff", fontWeight: 700, fontSize: "0.9rem",
+                    boxShadow: `0 4px 16px ${TESTIMONIALS[activeTestimonial].color}30`,
+                    border: "3px solid #fff",
+                  }}>{TESTIMONIALS[activeTestimonial].avatar}</div>
+                  <div style={{ textAlign: "left" }}>
+                    <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>{TESTIMONIALS[activeTestimonial].name}</div>
+                    <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>{TESTIMONIALS[activeTestimonial].role}</div>
+                  </div>
+                </div>
+              </motion.div>
+            </AnimatePresence>
+
+            {/* Carousel dots */}
+            <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem", marginTop: "1.5rem" }}>
+              {TESTIMONIALS.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setActiveTestimonial(i)}
+                  style={{
+                    width: i === activeTestimonial ? 32 : 10,
+                    height: 10,
+                    borderRadius: 5,
+                    border: "none",
+                    background: i === activeTestimonial ? "linear-gradient(135deg,#7c3aed,#a855f7)" : "#e2e8f0",
+                    cursor: "pointer",
+                    transition: "all 0.3s ease",
+                    padding: 0,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Small testimonial cards */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1.25rem" }}>
+            {TESTIMONIALS.filter((_, i) => i !== activeTestimonial).slice(0, 3).map((t, i) => (
               <motion.div
                 key={t.name}
                 initial="hidden" whileInView="visible" viewport={{ once: true }}
                 variants={fadeUp}
-                transition={{ delay: i * 0.12 }}
+                transition={{ delay: i * 0.1 }}
+                onClick={() => setActiveTestimonial(TESTIMONIALS.indexOf(t))}
                 style={{
-                  padding: "2rem", borderRadius: 20, background: "#fafbfc",
-                  border: "1px solid rgba(0,0,0,0.05)",
-                  transition: "transform 0.3s, box-shadow 0.3s",
+                  padding: "1.25rem 1.5rem", borderRadius: 16, background: "#fafbfc",
+                  border: "1px solid rgba(0,0,0,0.05)", cursor: "pointer",
+                  transition: "transform 0.3s, box-shadow 0.3s, border-color 0.3s",
                 }}
-                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.boxShadow = "0 20px 40px rgba(0,0,0,0.06)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = ""; }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-3px)"; e.currentTarget.style.boxShadow = "0 12px 30px rgba(0,0,0,0.06)"; e.currentTarget.style.borderColor = "rgba(124,58,237,0.15)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = ""; e.currentTarget.style.borderColor = "rgba(0,0,0,0.05)"; }}
               >
-                {/* Stars */}
-                <div style={{ marginBottom: "1rem", color: "#fbbf24", fontSize: "1rem", letterSpacing: "0.1em" }}>★★★★★</div>
-                <p style={{ color: "#334155", lineHeight: 1.7, fontSize: "1rem", marginBottom: "1.5rem", fontStyle: "italic" }}>"{t.text}"</p>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "0.75rem" }}>
                   <div style={{
-                    width: 44, height: 44, borderRadius: "50%",
+                    width: 36, height: 36, borderRadius: "50%",
                     background: `linear-gradient(135deg, ${t.color}, ${t.color}80)`,
                     display: "flex", alignItems: "center", justifyContent: "center",
-                    color: "#fff", fontWeight: 700, fontSize: "0.85rem",
+                    color: "#fff", fontWeight: 700, fontSize: "0.75rem",
                   }}>{t.avatar}</div>
                   <div>
-                    <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "0.95rem" }}>{t.name}</div>
-                    <div style={{ color: "#94a3b8", fontSize: "0.8rem" }}>{t.role}</div>
+                    <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "0.85rem" }}>{t.name}</div>
+                    <div style={{ color: "#94a3b8", fontSize: "0.75rem" }}>{t.role}</div>
                   </div>
+                  <div style={{ marginLeft: "auto", color: "#fbbf24", fontSize: "0.75rem" }}>★★★★★</div>
                 </div>
+                <p style={{ color: "#64748b", lineHeight: 1.5, fontSize: "0.85rem", margin: 0 }}>"{t.text}"</p>
               </motion.div>
             ))}
           </div>
@@ -641,16 +879,23 @@ export function LandingPage() {
                   {plan.cta}
                 </Link>
                 <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-                  {plan.features.map((f) => (
-                    <li key={f} style={{ display: "flex", alignItems: "center", gap: "0.75rem", fontSize: "0.9rem" }}>
+                  {plan.features.map((f, fi) => (
+                    <motion.li
+                      key={f}
+                      initial={{ opacity: 0, x: -12 }}
+                      whileInView={{ opacity: 1, x: 0 }}
+                      viewport={{ once: true }}
+                      transition={{ delay: 0.3 + fi * 0.06, duration: 0.35 }}
+                      style={{ display: "flex", alignItems: "center", gap: "0.75rem", fontSize: "0.9rem" }}
+                    >
                       <span style={{
-                        width: 20, height: 20, borderRadius: "50%",
-                        background: plan.highlight ? "rgba(124,58,237,0.2)" : "rgba(124,58,237,0.08)",
+                        width: 22, height: 22, borderRadius: "50%",
+                        background: plan.highlight ? "linear-gradient(135deg,rgba(124,58,237,0.25),rgba(168,85,247,0.2))" : "rgba(124,58,237,0.08)",
                         display: "flex", alignItems: "center", justifyContent: "center",
                         fontSize: "0.65rem", color: plan.highlight ? "#c084fc" : "#7c3aed", fontWeight: 700, flexShrink: 0,
                       }}>✓</span>
                       <span style={{ opacity: 0.85 }}>{f}</span>
-                    </li>
+                    </motion.li>
                   ))}
                 </ul>
               </motion.div>
@@ -667,30 +912,54 @@ export function LandingPage() {
           initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fadeIn}
           style={{
             maxWidth: 900, margin: "0 auto", borderRadius: 32,
-            background: "linear-gradient(135deg,#7c3aed 0%,#a855f7 50%,#ec4899 100%)",
-            padding: "4rem 3rem", textAlign: "center", position: "relative", overflow: "hidden",
+            background: "linear-gradient(135deg,#7c3aed 0%,#a855f7 30%,#ec4899 70%,#f59e0b 100%)",
+            backgroundSize: "300% 300%",
+            animation: "gradientShift 8s ease infinite",
+            padding: "5rem 3rem", textAlign: "center", position: "relative", overflow: "hidden",
           }}
         >
           {/* Decorative circles */}
           <div style={{ position: "absolute", top: -60, right: -60, width: 200, height: 200, borderRadius: "50%", border: "2px solid rgba(255,255,255,0.15)" }} />
           <div style={{ position: "absolute", bottom: -40, left: -40, width: 150, height: 150, borderRadius: "50%", border: "2px solid rgba(255,255,255,0.1)" }} />
+          <div style={{ position: "absolute", top: "50%", left: "50%", width: 300, height: 300, borderRadius: "50%", border: "1px solid rgba(255,255,255,0.08)", transform: "translate(-50%, -50%)" }} />
+
+          {/* Floating decorative elements */}
+          <motion.div
+            animate={{ y: [0, -12, 0], rotate: [0, 5, 0] }}
+            transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
+            style={{ position: "absolute", top: "15%", left: "8%", fontSize: "2rem", opacity: 0.3, pointerEvents: "none" }}
+          >👕</motion.div>
+          <motion.div
+            animate={{ y: [0, 10, 0], rotate: [0, -5, 0] }}
+            transition={{ duration: 5, repeat: Infinity, ease: "easeInOut", delay: 1 }}
+            style={{ position: "absolute", bottom: "20%", right: "10%", fontSize: "2rem", opacity: 0.3, pointerEvents: "none" }}
+          >🎨</motion.div>
 
           <motion.h2 variants={fadeUp} style={{ fontSize: "clamp(2rem, 4vw, 2.75rem)", fontWeight: 800, color: "#fff", marginBottom: "1rem", letterSpacing: "-0.02em", position: "relative" }}>
             Ready to start your brand?
           </motion.h2>
-          <motion.p variants={fadeUp} style={{ color: "rgba(255,255,255,0.85)", fontSize: "1.15rem", maxWidth: 500, margin: "0 auto 2.5rem", lineHeight: 1.6, position: "relative" }}>
+          <motion.p variants={fadeUp} style={{ color: "rgba(255,255,255,0.9)", fontSize: "1.15rem", maxWidth: 500, margin: "0 auto 2.5rem", lineHeight: 1.6, position: "relative" }}>
             Join hundreds of South African creators already earning with Zomieks. It's 100% free to start — no credit card needed.
           </motion.p>
           <motion.div variants={fadeUp} style={{ position: "relative" }}>
-            <Link to="/register" style={{
-              display: "inline-flex", alignItems: "center", gap: "0.5rem",
-              padding: "1rem 3rem", background: "#fff", color: "#7c3aed",
-              borderRadius: 14, textDecoration: "none", fontWeight: 700, fontSize: "1.1rem",
-              boxShadow: "0 8px 30px rgba(0,0,0,0.2)", transition: "transform 0.2s",
-            }}>
-              Get started for free <span>→</span>
-            </Link>
+            <motion.div
+              whileHover={{ scale: 1.05, y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              style={{ display: "inline-block" }}
+            >
+              <Link to="/register" style={{
+                display: "inline-flex", alignItems: "center", gap: "0.5rem",
+                padding: "1.1rem 3rem", background: "#fff", color: "#7c3aed",
+                borderRadius: 14, textDecoration: "none", fontWeight: 700, fontSize: "1.1rem",
+                boxShadow: "0 8px 30px rgba(0,0,0,0.2)", transition: "box-shadow 0.3s",
+              }}>
+                Get started for free <span style={{ transition: "transform 0.2s", display: "inline-block" }}>→</span>
+              </Link>
+            </motion.div>
           </motion.div>
+          <motion.p variants={fadeUp} style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.85rem", marginTop: "1.5rem", position: "relative" }}>
+            No credit card required · Setup in under 5 minutes
+          </motion.p>
         </motion.div>
       </section>
 

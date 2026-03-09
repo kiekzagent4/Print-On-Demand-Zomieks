@@ -15,11 +15,20 @@ interface DailyStat {
   signups?: number;
 }
 
+interface ReferralStats {
+  totalCommissionsPaid: number;
+  activeReferralRelationships: number;
+  topReferrers: Array<{ name: string; code: string; referral_count: number; total_earned: number }>;
+}
+
 export function AdminDashboardPage() {
   const { user } = useAuth();
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [daily, setDaily] = useState<DailyStat[]>([]);
   const [loading, setLoading] = useState(true);
+  const [referralStats, setReferralStats] = useState<ReferralStats | null>(null);
+  const [releaseMsg, setReleaseMsg] = useState("");
+  const [releasing, setReleasing] = useState(false);
 
   useEffect(() => {
     const headers = getAuthHeaders(user);
@@ -51,7 +60,32 @@ export function AdminDashboardPage() {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
+
+    // Fetch referral stats
+    fetch(`${API}/admin/referrals`, { headers })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data) setReferralStats(data); })
+      .catch(() => {});
   }, [user]);
+
+  const handleReleasePending = async () => {
+    setReleasing(true);
+    setReleaseMsg("");
+    try {
+      const headers = { ...getAuthHeaders(user), "Content-Type": "application/json" };
+      const res = await fetch(`${API}/admin/release-pending`, { method: "POST", headers });
+      const data = await res.json();
+      if (res.ok) {
+        setReleaseMsg(`Released ${data.releasedOrders} orders, R${data.totalAmount.toFixed(2)} moved to available.`);
+      } else {
+        setReleaseMsg(data.error || "Failed.");
+      }
+    } catch {
+      setReleaseMsg("Error releasing balances.");
+    } finally {
+      setReleasing(false);
+    }
+  };
 
   const tooltipStyle = useMemo(() => ({
     contentStyle: {
@@ -186,6 +220,70 @@ export function AdminDashboardPage() {
             </ResponsiveContainer>
           )}
         </div>
+      </div>
+
+      {/* Referral Program Stats */}
+      {referralStats && (
+        <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+            <span style={{ fontSize: "1.2rem" }}>🔗</span>
+            <h3 style={{ margin: 0 }}>Referral Program</h3>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "var(--space-4)", marginBottom: "var(--space-4)" }}>
+            <div>
+              <div style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>Commissions Paid</div>
+              <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "#10b981" }}>R{referralStats.totalCommissionsPaid.toFixed(2)}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>Active Relationships</div>
+              <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "#7c3aed" }}>{referralStats.activeReferralRelationships}</div>
+            </div>
+          </div>
+          {referralStats.topReferrers.length > 0 && (
+            <>
+              <h4 style={{ fontSize: "0.9rem", marginBottom: "var(--space-2)" }}>Top Referrers</h4>
+              <table className="order-table" style={{ fontSize: "0.85rem" }}>
+                <thead>
+                  <tr>
+                    <th>Seller</th>
+                    <th>Code</th>
+                    <th>Referrals</th>
+                    <th>Earned</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {referralStats.topReferrers.map((r) => (
+                    <tr key={r.code}>
+                      <td>{r.name || "—"}</td>
+                      <td style={{ fontFamily: "var(--font-mono)" }}>{r.code}</td>
+                      <td>{r.referral_count}</td>
+                      <td style={{ color: "#10b981", fontWeight: 600 }}>R{Number(r.total_earned).toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Balance Release */}
+      <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+          <span style={{ fontSize: "1.2rem" }}>🔓</span>
+          <h3 style={{ margin: 0 }}>Release Pending Balances</h3>
+        </div>
+        <p style={{ color: "var(--color-text-secondary)", fontSize: "0.85rem", marginBottom: "var(--space-3)" }}>
+          Move seller funds from pending to available for orders past the hold period.
+        </p>
+        <button type="button" className="btn" onClick={handleReleasePending} disabled={releasing}>
+          {releasing ? "Releasing..." : "Release Eligible Balances"}
+        </button>
+        {releaseMsg && (
+          <p style={{ marginTop: "var(--space-2)", fontSize: "0.85rem", color: releaseMsg.includes("Error") || releaseMsg.includes("Failed") ? "var(--color-danger)" : "var(--color-success)" }}>
+            {releaseMsg}
+          </p>
+        )}
       </div>
 
       {/* Quick Links */}

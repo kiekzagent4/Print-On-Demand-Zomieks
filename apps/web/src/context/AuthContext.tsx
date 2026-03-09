@@ -23,7 +23,7 @@ type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, storeSlug: string) => Promise<void>;
+  register: (name: string, email: string, password: string, storeSlug: string, referralCode?: string) => Promise<void>;
   adminLogin: (email: string, passphrase: string) => Promise<void>;
   logout: () => void;
 };
@@ -68,7 +68,7 @@ function storeRefreshToken(refreshToken: string | null) {
   }
 }
 
-function getToken(): string | null {
+export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
@@ -124,11 +124,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (name: string, email: string, password: string, storeSlug: string) => {
+    async (name: string, email: string, password: string, storeSlug: string, referralCode?: string) => {
       const res = await fetch(`${API_BASE}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, storeSlug }),
+        body: JSON.stringify({ name, email, password, storeSlug, referralCode: referralCode || undefined }),
       });
       const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
       if (!res.ok || !data.user) {

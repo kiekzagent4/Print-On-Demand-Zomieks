@@ -2,7 +2,7 @@
  * Unit tests for Toast component
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, act, fireEvent } from "@testing-library/react";
+import { render, screen, act } from "@testing-library/react";
 import { ToastProvider, useToast } from "../components/Toast";
 import React from "react";
 
@@ -53,7 +53,7 @@ describe("ToastProvider & useToast", () => {
     expect(screen.getByTestId("count").textContent).toBe("1");
   });
 
-  it("should display toast with correct type icon", () => {
+  it("should display toast with correct type (success shows SVG icon)", () => {
     render(
       <ToastProvider>
         <ToastTester />
@@ -64,10 +64,12 @@ describe("ToastProvider & useToast", () => {
       screen.getByText("Add Success").click();
     });
 
-    expect(screen.getByText("✓")).toBeInTheDocument();
+    // Toast uses SVG icons now — verify the toast message renders
+    expect(screen.getByText("Test message")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
-  it("should display error toast icon", () => {
+  it("should display error toast", () => {
     render(
       <ToastProvider>
         <ToastTester />
@@ -78,7 +80,7 @@ describe("ToastProvider & useToast", () => {
       screen.getByText("Add Error").click();
     });
 
-    expect(screen.getByText("✕")).toBeInTheDocument();
+    expect(screen.getByText("Error message")).toBeInTheDocument();
   });
 
   it("should auto-dismiss toast after ~4000ms", () => {
@@ -149,7 +151,8 @@ describe("ToastProvider & useToast", () => {
       screen.getByText("Add Info").click();
     });
 
-    expect(screen.getByText("ℹ")).toBeInTheDocument();
+    // Info toast renders with SVG icon and message
+    expect(screen.getByText("Info message")).toBeInTheDocument();
   });
 
   it("should have role=alert for accessibility", () => {

@@ -1,8 +1,9 @@
 import { type FormEvent, useState, useCallback, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
+import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
 
 function getRegErrorFlair(msg: string): { icon: string; title: string; detail: string; color: string; bg: string; border: string } {
   const m = msg.toLowerCase();
@@ -25,14 +26,24 @@ function getRegErrorFlair(msg: string): { icon: string; title: string; detail: s
   return { icon: "⚠️", title: "Something's off", detail: msg, color: "#b91c1c", bg: "rgba(239,68,68,0.07)", border: "#ef4444" };
 }
 
+
+const SOCIAL_PROOF = [
+  { icon: "🚀", text: "Setup in under 5 minutes" },
+  { icon: "💳", text: "No credit card needed" },
+  { icon: "👕", text: "Design & sell instantly" },
+  { icon: "🇿🇦", text: "Built for SA creators" },
+];
+
 export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [storeSlug, setStoreSlug] = useState("");
+  const [referralCode, setReferralCode] = useState(searchParams.get("ref") || "");
   const [slugStatus, setSlugStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -78,7 +89,7 @@ export function RegisterPage() {
     }
     setLoading(true);
     try {
-      await register(name.trim(), email.trim(), password, storeSlug);
+      await register(name.trim(), email.trim(), password, storeSlug, referralCode.trim() || undefined);
       navigate("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed.");
@@ -121,165 +132,295 @@ export function RegisterPage() {
       position: "relative",
       overflow: "hidden",
     }}>
-      {/* Background orbs */}
-      <div style={{ position: "absolute", top: "5%", right: "8%", width: 350, height: 350, borderRadius: "50%", background: "radial-gradient(circle, rgba(124,58,237,0.08), transparent 70%)", filter: "blur(50px)", pointerEvents: "none" }} />
-      <div style={{ position: "absolute", bottom: "10%", left: "5%", width: 400, height: 400, borderRadius: "50%", background: "radial-gradient(circle, rgba(236,72,153,0.06), transparent 70%)", filter: "blur(60px)", pointerEvents: "none" }} />
-      <div style={{ position: "absolute", top: "50%", left: "50%", width: 250, height: 250, borderRadius: "50%", background: "radial-gradient(circle, rgba(59,130,246,0.05), transparent 70%)", filter: "blur(40px)", pointerEvents: "none" }} />
-
+      {/* Animated background orbs */}
       <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        style={{
-          width: "100%",
-          maxWidth: 480,
-          background: "rgba(255,255,255,0.75)",
-          backdropFilter: "blur(20px) saturate(180%)",
-          borderRadius: 28,
-          border: "1px solid rgba(255,255,255,0.6)",
-          boxShadow: "0 25px 60px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04)",
-          padding: "2.5rem 2.5rem 3rem",
-          position: "relative",
-          zIndex: 10,
-        }}
-      >
-        {/* Logo */}
-        <Link to="/" style={{ textDecoration: "none", display: "flex", alignItems: "center", gap: "0.5rem", justifyContent: "center", marginBottom: "0.75rem" }}>
-          <div style={{ width: 36, height: 36, borderRadius: 10, background: "linear-gradient(135deg,#7c3aed,#c084fc)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 18 }}>Z</div>
-          <span style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em" }}>Zomieks</span>
-        </Link>
+        animate={{ y: [0, -18, 0], x: [0, 8, 0] }}
+        transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
+        style={{ position: "absolute", top: "5%", right: "8%", width: 350, height: 350, borderRadius: "50%", background: "radial-gradient(circle, rgba(124,58,237,0.08), transparent 70%)", filter: "blur(50px)", pointerEvents: "none" }}
+      />
+      <motion.div
+        animate={{ y: [0, 14, 0], x: [0, -6, 0] }}
+        transition={{ duration: 11, repeat: Infinity, ease: "easeInOut", delay: 1 }}
+        style={{ position: "absolute", bottom: "10%", left: "5%", width: 400, height: 400, borderRadius: "50%", background: "radial-gradient(circle, rgba(236,72,153,0.06), transparent 70%)", filter: "blur(60px)", pointerEvents: "none" }}
+      />
+      <motion.div
+        animate={{ y: [0, -10, 0] }}
+        transition={{ duration: 7, repeat: Infinity, ease: "easeInOut", delay: 2 }}
+        style={{ position: "absolute", top: "50%", left: "50%", width: 250, height: 250, borderRadius: "50%", background: "radial-gradient(circle, rgba(59,130,246,0.05), transparent 70%)", filter: "blur(40px)", pointerEvents: "none" }}
+      />
 
-        <p style={{ textAlign: "center", color: "#64748b", fontSize: "1rem", marginBottom: "1.75rem" }}>Start selling in minutes</p>
+      {/* Floating decorative elements */}
+      <motion.div
+        animate={{ y: [0, -12, 0], rotate: [0, 8, 0] }}
+        transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+        style={{ position: "absolute", top: "18%", left: "8%", fontSize: "2.5rem", opacity: 0.12, pointerEvents: "none" }}
+      >🎨</motion.div>
+      <motion.div
+        animate={{ y: [0, 10, 0], rotate: [0, -6, 0] }}
+        transition={{ duration: 6, repeat: Infinity, ease: "easeInOut", delay: 1.5 }}
+        style={{ position: "absolute", bottom: "25%", right: "10%", fontSize: "2rem", opacity: 0.1, pointerEvents: "none" }}
+      >💰</motion.div>
+      <motion.div
+        animate={{ y: [0, -8, 0], rotate: [0, 5, 0] }}
+        transition={{ duration: 7, repeat: Infinity, ease: "easeInOut", delay: 0.5 }}
+        style={{ position: "absolute", top: "55%", left: "12%", fontSize: "1.8rem", opacity: 0.1, pointerEvents: "none" }}
+      >🚀</motion.div>
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
-          {error && (() => {
-            const f = getRegErrorFlair(error);
-            return (
+      <div style={{ display: "flex", alignItems: "center", gap: "3rem", maxWidth: 950, width: "100%", justifyContent: "center", position: "relative", zIndex: 10 }}>
+        {/* Social proof sidebar — desktop only */}
+        <motion.div
+          initial={{ opacity: 0, x: -30 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.7, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
+          className="auth-social-proof"
+          style={{
+            display: "none", flexDirection: "column", gap: "1.75rem", maxWidth: 280,
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: "1.6rem", fontWeight: 800, color: "#0f172a", lineHeight: 1.2, letterSpacing: "-0.02em", marginBottom: "0.5rem" }}>
+              Start selling{" "}
+              <span style={{ background: "linear-gradient(135deg,#7c3aed,#ec4899)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+                in minutes
+              </span>
+            </h2>
+            <p style={{ color: "#64748b", fontSize: "0.9rem", lineHeight: 1.6 }}>
+              Design custom t-shirts, launch your store, and start earning — completely free.
+            </p>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            {SOCIAL_PROOF.map((item, i) => (
               <motion.div
-                key={error}
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0, transition: { type: "spring", stiffness: 500, damping: 30 } }}
-                style={{
-                  background: f.bg,
-                  border: `1px solid ${f.border}30`,
-                  borderLeftColor: f.border,
-                  borderLeftWidth: 3,
-                  borderLeftStyle: "solid",
-                  borderRadius: "0 12px 12px 0",
-                  padding: "0.75rem 1rem",
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "0.6rem",
-                }}
+                key={item.text}
+                initial={{ opacity: 0, x: -16 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.5 + i * 0.1, duration: 0.4 }}
+                style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}
               >
-                <span style={{ fontSize: "1.1rem", lineHeight: 1.3, flexShrink: 0 }}>{f.icon}</span>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: "0.85rem", color: f.color, marginBottom: "0.15rem" }}>{f.title}</div>
-                  <div style={{ fontSize: "0.8rem", color: f.color, opacity: 0.85, lineHeight: 1.4 }}>{f.detail}</div>
-                </div>
+                <div style={{
+                  width: 40, height: 40, borderRadius: 12,
+                  background: "linear-gradient(135deg,#f5f3ff,#ede9fe)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "1.1rem", flexShrink: 0,
+                }}>{item.icon}</div>
+                <span style={{ fontSize: "0.9rem", fontWeight: 600, color: "#475569" }}>{item.text}</span>
               </motion.div>
-            );
-          })()}
-
-          <div>
-            <label htmlFor="name" style={labelStyle}>Full Name</label>
-            <input
-              id="name"
-              type="text"
-              placeholder="John Doe"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
-              style={inputStyle}
-              onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
-              onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
-            />
+            ))}
           </div>
+        </motion.div>
 
-          <div>
-            <label htmlFor="reg-email" style={labelStyle}>Email Address</label>
-            <input
-              id="reg-email"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              style={inputStyle}
-              onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
-              onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
-            />
-          </div>
+        {/* Auth card */}
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            width: "100%",
+            maxWidth: 480,
+            background: "rgba(255,255,255,0.75)",
+            backdropFilter: "blur(20px) saturate(180%)",
+            borderRadius: 28,
+            border: "1px solid rgba(255,255,255,0.6)",
+            boxShadow: "0 25px 60px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.6)",
+            padding: "2.5rem 2.5rem 3rem",
+            position: "relative",
+            overflow: "hidden",
+          }}
+        >
+          {/* Animated top border gradient */}
+          <div style={{
+            position: "absolute", top: 0, left: 0, right: 0, height: 3,
+            background: "linear-gradient(90deg,#7c3aed,#ec4899,#f59e0b,#7c3aed)",
+            backgroundSize: "200% 100%",
+            animation: "shimmer-sweep 3s linear infinite",
+          }} />
 
-          <div>
-            <label htmlFor="reg-password" style={labelStyle}>Password</label>
-            <input
-              id="reg-password"
-              type="password"
-              placeholder="Create password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              style={inputStyle}
-              onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
-              onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
-            />
-          </div>
+          {/* Logo */}
+          <Link to="/" style={{ textDecoration: "none", display: "flex", alignItems: "center", gap: "0.5rem", justifyContent: "center", marginBottom: "0.75rem" }}>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: "linear-gradient(135deg,#7c3aed,#c084fc)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 18 }}>Z</div>
+            <span style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em" }}>Zomieks</span>
+          </Link>
 
-          <div>
-            <label htmlFor="store-slug" style={labelStyle}>Your Store URL</label>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
-              <span style={{ color: "#94a3b8", fontSize: "0.85rem", whiteSpace: "nowrap", fontWeight: 500 }}>zomieks.co.za/store/</span>
+          <p style={{ textAlign: "center", color: "#64748b", fontSize: "1rem", marginBottom: "1.75rem" }}>Start selling in minutes</p>
+
+          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
+            {error && (() => {
+              const f = getRegErrorFlair(error);
+              return (
+                <motion.div
+                  key={error}
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0, transition: { type: "spring", stiffness: 500, damping: 30 } }}
+                  style={{
+                    background: f.bg,
+                    border: `1px solid ${f.border}30`,
+                    borderLeftColor: f.border,
+                    borderLeftWidth: 3,
+                    borderLeftStyle: "solid",
+                    borderRadius: "0 12px 12px 0",
+                    padding: "0.75rem 1rem",
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "0.6rem",
+                  }}
+                >
+                  <span style={{ fontSize: "1.1rem", lineHeight: 1.3, flexShrink: 0 }}>{f.icon}</span>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "0.85rem", color: f.color, marginBottom: "0.15rem" }}>{f.title}</div>
+                    <div style={{ fontSize: "0.8rem", color: f.color, opacity: 0.85, lineHeight: 1.4 }}>{f.detail}</div>
+                  </div>
+                </motion.div>
+              );
+            })()}
+
+            <div>
+              <label htmlFor="name" style={labelStyle}>Full Name</label>
               <input
-                id="store-slug"
+                id="name"
                 type="text"
-                placeholder="my-store"
-                value={storeSlug}
-                onChange={(e) => checkSlug(e.target.value)}
-                style={{ ...inputStyle, flex: 1 }}
+                placeholder="John Doe"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+                style={inputStyle}
                 onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
                 onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
               />
             </div>
-            {slugStatus === "checking" && (
-              <small style={{ color: "#94a3b8", fontSize: "0.8rem", marginTop: "0.3rem", display: "block" }}>Checking…</small>
-            )}
-            {slugStatus === "available" && (
-              <small style={{ color: "#059669", fontSize: "0.8rem", fontWeight: 600, marginTop: "0.3rem", display: "block" }}>✓ Available</small>
-            )}
-            {slugStatus === "taken" && (
-              <small style={{ color: "#dc2626", fontSize: "0.8rem", fontWeight: 600, marginTop: "0.3rem", display: "block" }}>✗ Already taken</small>
-            )}
-          </div>
 
-          <motion.button
-            type="submit"
-            disabled={loading}
-            whileHover={{ scale: loading ? 1 : 1.02 }}
-            whileTap={{ scale: loading ? 1 : 0.98 }}
-            style={{
-              width: "100%",
-              padding: "0.9rem",
-              background: loading ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
-              color: "#fff",
-              border: "none",
-              borderRadius: 12,
-              fontWeight: 700,
-              fontSize: "1rem",
-              cursor: loading ? "not-allowed" : "pointer",
-              boxShadow: "0 8px 25px rgba(124,58,237,0.3)",
-              transition: "background 0.2s",
-              fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-              marginTop: "0.25rem",
-            }}
-          >
-            {loading ? "Creating…" : "Create My Store"}
-          </motion.button>
+            <div>
+              <label htmlFor="reg-email" style={labelStyle}>Email Address</label>
+              <input
+                id="reg-email"
+                type="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                style={inputStyle}
+                onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+              />
+            </div>
 
-          <p style={{ textAlign: "center", color: "#64748b", fontSize: "0.9rem", margin: 0 }}>
-            Already have an account?{" "}
-            <Link to="/login" style={{ color: "#7c3aed", fontWeight: 600, textDecoration: "none" }}>Sign in</Link>
-          </p>
-        </form>
-      </motion.div>
+            <div>
+              <label htmlFor="reg-password" style={labelStyle}>Password</label>
+              <input
+                id="reg-password"
+                type="password"
+                placeholder="Create password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                style={inputStyle}
+                onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+              />
+              <PasswordStrengthMeter password={password} />
+            </div>
+
+            <div>
+              <label htmlFor="store-slug" style={labelStyle}>Your Store URL</label>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                <span style={{ color: "#94a3b8", fontSize: "0.85rem", whiteSpace: "nowrap", fontWeight: 500 }}>zomieks.co.za/store/</span>
+                <input
+                  id="store-slug"
+                  type="text"
+                  placeholder="my-store"
+                  value={storeSlug}
+                  onChange={(e) => checkSlug(e.target.value)}
+                  style={{ ...inputStyle, flex: 1 }}
+                  onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+                  onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+                />
+              </div>
+              {slugStatus === "checking" && (
+                <motion.small
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  style={{ color: "#94a3b8", fontSize: "0.8rem", marginTop: "0.3rem", display: "block" }}
+                >Checking…</motion.small>
+              )}
+              {slugStatus === "available" && (
+                <motion.small
+                  initial={{ opacity: 0, x: -4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  style={{ color: "#059669", fontSize: "0.8rem", fontWeight: 600, marginTop: "0.3rem", display: "block" }}
+                >✓ Available</motion.small>
+              )}
+              {slugStatus === "taken" && (
+                <motion.small
+                  initial={{ opacity: 0, x: -4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  style={{ color: "#dc2626", fontSize: "0.8rem", fontWeight: 600, marginTop: "0.3rem", display: "block" }}
+                >✗ Already taken</motion.small>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="referral-code" style={labelStyle}>Referral Code <span style={{ fontWeight: 400, color: "#94a3b8" }}>(optional)</span></label>
+              <input
+                id="referral-code"
+                type="text"
+                placeholder="REF-XXXX-XXXX"
+                value={referralCode}
+                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                style={inputStyle}
+                onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
+              />
+              {referralCode && (
+                <small style={{ color: "#059669", fontSize: "0.8rem", marginTop: "0.3rem", display: "block" }}>
+                  You'll be linked to the referrer's account
+                </small>
+              )}
+            </div>
+
+            <motion.button
+              type="submit"
+              disabled={loading}
+              whileHover={{ scale: loading ? 1 : 1.02, y: loading ? 0 : -1 }}
+              whileTap={{ scale: loading ? 1 : 0.98 }}
+              className="btn-shimmer"
+              style={{
+                width: "100%",
+                padding: "0.9rem",
+                background: loading ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
+                color: "#fff",
+                border: "none",
+                borderRadius: 12,
+                fontWeight: 700,
+                fontSize: "1rem",
+                cursor: loading ? "not-allowed" : "pointer",
+                boxShadow: "0 8px 25px rgba(124,58,237,0.3)",
+                transition: "background 0.2s, box-shadow 0.3s",
+                fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                marginTop: "0.25rem",
+                position: "relative",
+                overflow: "hidden",
+              }}
+            >
+              {loading ? "Creating…" : "Create My Store"}
+            </motion.button>
+
+            <p style={{ textAlign: "center", color: "#64748b", fontSize: "0.9rem", margin: 0 }}>
+              Already have an account?{" "}
+              <Link to="/login" style={{ color: "#7c3aed", fontWeight: 600, textDecoration: "none" }}>Sign in</Link>
+            </p>
+          </form>
+        </motion.div>
+      </div>
+
+      {/* Responsive styles for social proof sidebar */}
+      <style>{`
+        @media (min-width: 768px) {
+          .auth-social-proof {
+            display: flex !important;
+          }
+        }
+        @keyframes shimmer-sweep {
+          0% { background-position: -200% 0; }
+          100% { background-position: 200% 0; }
+        }
+      `}</style>
     </div>
   );
 }

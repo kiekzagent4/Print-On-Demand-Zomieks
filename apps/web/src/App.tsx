@@ -1,11 +1,13 @@
 import React, { Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { DashboardProvider } from "./context/DashboardContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PublicLayout } from "./layouts/PublicLayout";
 import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
+import { CartProvider } from "./context/CartContext";
+import { CartDrawer } from "./components/CartDrawer";
 
 /* ---- P1: Lazy-load all page components for route-based code splitting ---- */
 const LandingPage = React.lazy(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
@@ -31,11 +33,15 @@ const AdminEmailSettingsPage = React.lazy(() => import("./pages/admin/AdminEmail
 const AdminOzowSettingsPage = React.lazy(() => import("./pages/admin/AdminOzowSettingsPage").then(m => ({ default: m.AdminOzowSettingsPage })));
 const AdminPoliciesPage = React.lazy(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
 const AdminProductTemplatesPage = React.lazy(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
+const AdminThemesPage = React.lazy(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
+const AdminUsersPage = React.lazy(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
 const PublicStorefrontPage = React.lazy(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = React.lazy(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = React.lazy(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
 const PolicyPage = React.lazy(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
 const ProductDetailPage = React.lazy(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
+const SettingsPage = React.lazy(() => import("./pages/dashboard/SettingsPage").then(m => ({ default: m.SettingsPage })));
+const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
 function PageFallback() {
@@ -60,7 +66,9 @@ export function App() {
   return (
     <AuthProvider>
       <ToastProvider>
+      <CartProvider>
       <BrowserRouter>
+        <CartDrawer />
         <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* ---- Public routes ------------------------------------ */}
@@ -91,6 +99,7 @@ export function App() {
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
               <Route path="/dashboard/finances" element={<FinancesPage />} />
               <Route path="/dashboard/growth" element={<GrowthPage />} />
+              <Route path="/dashboard/settings" element={<SettingsPage />} />
             </Route>
           </Route>
 
@@ -106,14 +115,17 @@ export function App() {
               <Route path="/admin/settings/email" element={<AdminEmailSettingsPage />} />
               <Route path="/admin/settings/ozow" element={<AdminOzowSettingsPage />} />
               <Route path="/admin/templates" element={<AdminProductTemplatesPage />} />
+              <Route path="/admin/themes" element={<AdminThemesPage />} />
+              <Route path="/admin/users" element={<AdminUsersPage />} />
             </Route>
           </Route>
 
           {/* ---- Catch-all → landing ----------------------------- */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
         </Suspense>
       </BrowserRouter>
+      </CartProvider>
       </ToastProvider>
     </AuthProvider>
   );

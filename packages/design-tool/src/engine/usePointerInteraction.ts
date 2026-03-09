@@ -71,6 +71,7 @@ export function usePointerInteraction(
     activeObjectId.current = result.objectId;
     activeHandle.current = result.handle;
     dragging.current = true;
+    engine.beginInteraction(); // D4: drop to low-res during drag
 
     const obj = engine.getObject(result.objectId);
     if (!obj) return;
@@ -177,6 +178,7 @@ export function usePointerInteraction(
       engine.clearSnapGuides();
       onModified?.();
     }
+    engine.endInteraction(); // D4: upgrade back to full-res
     dragging.current = false;
     activeHandle.current = null;
     activeObjectId.current = null;

@@ -4,6 +4,7 @@ export type { DesignToolProps } from "./DesignToolV2";
 export type {
   DesignElement,
   DesignState,
+  DesignExportPayload,
   TextElement,
   ImageElement,
   DesignObject,

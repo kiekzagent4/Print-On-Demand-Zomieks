@@ -332,6 +332,71 @@ payoutsRouter.post("/payout_requests", async (context) => {
   return context.json({ ok: true, message: "Payout requested successfully." });
 });
 
+/* ------------------------------------------------------------------ */
+/*  POST /admin/release-pending — Release held balances after hold     */
+/* ------------------------------------------------------------------ */
+payoutsRouter.post("/admin/release-pending", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  // Get hold period from platform_settings (default 7 days)
+  const holdSetting = await database
+    .prepare("SELECT value FROM platform_settings WHERE key = 'hold_period_days'")
+    .first<{ value: string }>();
+  const holdPeriodDays = Number(holdSetting?.value || "7");
+
+  // Find eligible orders: paid, not yet released, past hold period
+  const eligible = await database
+    .prepare(`
+      SELECT id, seller_id, seller_amount
+      FROM orders
+      WHERE status = 'paid'
+        AND balance_released = 0
+        AND julianday('now') - julianday(updated_at) >= ?1
+    `)
+    .bind(holdPeriodDays)
+    .all();
+
+  const rows = (eligible.results || []) as Array<{
+    id: string; seller_id: string; seller_amount: number;
+  }>;
+
+  let releasedCount = 0;
+  let totalAmount = 0;
+
+  for (const order of rows) {
+    // Move from pending to available
+    await database
+      .prepare(`
+        UPDATE seller_balances
+        SET available_amount = available_amount + ?1,
+            pending_amount = MAX(pending_amount - ?1, 0),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE seller_id = ?2
+      `)
+      .bind(order.seller_amount, order.seller_id)
+      .run();
+
+    // Mark order as released
+    await database
+      .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
+      .bind(order.id)
+      .run();
+
+    releasedCount++;
+    totalAmount += order.seller_amount;
+  }
+
+  return context.json({
+    releasedOrders: releasedCount,
+    totalAmount: Math.round(totalAmount * 100) / 100,
+    holdPeriodDays,
+  });
+});
+
 payoutsRouter.put("/bank_details", async (context) => {
   const authError = requireRole(context, ["seller"]);
   if (authError) return authError;

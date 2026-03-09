@@ -1,7 +1,11 @@
-import { useState, useEffect, type ReactNode, type SVGProps } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useState, useEffect, useMemo, type ReactNode, type SVGProps } from "react";
+import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
+import { NotificationBell } from "../components/NotificationBell";
+import { toggleTheme, initTheme, getStoredTheme } from "../lib/theme";
+import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
+import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
 
 type NavIconProps = SVGProps<SVGSVGElement>;
 type NavItem = {
@@ -168,6 +172,22 @@ const MenuIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const PlusIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </SidebarGlyph>
+);
+
+const UsersIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </SidebarGlyph>
+);
+
 const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
@@ -175,41 +195,52 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+  { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
 ];
 
 const ADMIN_NAV: NavItem[] = [
   { to: "/admin", icon: ShieldIcon, label: "Admin Home", end: true },
   { to: "/admin/products", icon: TagIcon, label: "Product Pricing" },
   { to: "/admin/kyc", icon: ClipboardIcon, label: "KYC Review" },
+  { to: "/admin/users", icon: UsersIcon, label: "Sellers" },
   { to: "/admin/orders", icon: OrdersIcon, label: "Orders & Print" },
   { to: "/admin/policies", icon: FileIcon, label: "Policies" },
   { to: "/admin/settings", icon: SettingsIcon, label: "Settings" },
   { to: "/admin/settings/email", icon: MailIcon, label: "Email Settings" },
   { to: "/admin/settings/ozow", icon: CardIcon, label: "Ozow Settings" },
   { to: "/admin/templates", icon: ProductIcon, label: "Product Templates" },
+  { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
 ];
 
-function pageTitleFromPath(path: string): string {
-  const map: Record<string, string> = {
-    "/dashboard": "Overview",
-    "/dashboard/products": "Products",
-    "/dashboard/products/design": "Design Tool",
-    "/dashboard/orders": "Orders",
-    "/dashboard/storefront": "Website Builder",
-    "/dashboard/analytics": "Analytics",
-    "/dashboard/finances": "Finances",
-    "/dashboard/growth": "Referral Program",
-    "/admin": "Admin Dashboard",
-    "/admin/products": "Product Pricing",
-    "/admin/kyc": "KYC Review",
-    "/admin/orders": "Orders & Print Files",
-    "/admin/policies": "Policies",
-    "/admin/settings": "Platform Settings",
-    "/admin/settings/email": "Email Settings",
-    "/admin/settings/ozow": "Ozow Settings",
-    "/admin/templates": "Product Templates",
-  };
-  return map[path] ?? "Dashboard";
+const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
+  "/dashboard": { title: "Overview" },
+  "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
+  "/dashboard/products/design": { title: "Design Tool", breadcrumb: ["Dashboard", "Products", "Design"] },
+  "/dashboard/orders": { title: "Orders", breadcrumb: ["Dashboard", "Orders"] },
+  "/dashboard/storefront": { title: "Website Builder", breadcrumb: ["Dashboard", "Website Builder"] },
+  "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
+  "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
+  "/dashboard/growth": { title: "Referral Program", breadcrumb: ["Dashboard", "Growth"] },
+  "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
+  "/admin": { title: "Admin Dashboard" },
+  "/admin/products": { title: "Product Pricing", breadcrumb: ["Admin", "Product Pricing"] },
+  "/admin/kyc": { title: "KYC Review", breadcrumb: ["Admin", "KYC Review"] },
+  "/admin/orders": { title: "Orders & Print Files", breadcrumb: ["Admin", "Orders"] },
+  "/admin/policies": { title: "Policies", breadcrumb: ["Admin", "Policies"] },
+  "/admin/settings": { title: "Platform Settings", breadcrumb: ["Admin", "Settings"] },
+  "/admin/settings/email": { title: "Email Settings", breadcrumb: ["Admin", "Settings", "Email"] },
+  "/admin/settings/ozow": { title: "Ozow Settings", breadcrumb: ["Admin", "Settings", "Ozow"] },
+  "/admin/users": { title: "Seller Management", breadcrumb: ["Admin", "Sellers"] },
+  "/admin/templates": { title: "Product Templates", breadcrumb: ["Admin", "Templates"] },
+  "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
+};
+
+function getGreeting(name: string): string {
+  const h = new Date().getHours();
+  const first = name.split(" ")[0];
+  if (h < 12) return `Good morning, ${first}`;
+  if (h < 17) return `Good afternoon, ${first}`;
+  return `Good evening, ${first}`;
 }
 
 export function DashboardLayout() {
@@ -217,21 +248,73 @@ export function DashboardLayout() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setThemeState] = useState<"light" | "dark">("light");
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const shortcuts = useKeyboardShortcuts(() => setShowShortcuts(true));
+  useEffect(() => { initTheme(); setThemeState(getStoredTheme()); }, []);
 
   // Close mobile sidebar on route change
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
 
+  const greeting = useMemo(() => user ? getGreeting(user.name) : "", [user?.name]);
+
   if (!user) return null;
 
   const isAdmin = user.role === "admin";
   const navItems = isAdmin ? ADMIN_NAV : SELLER_NAV;
-  const pageTitle = pageTitleFromPath(location.pathname);
+
+  const breadcrumbLinks: Record<string, string> = {
+    "Dashboard": "/dashboard",
+    "Admin": "/admin",
+    "Products": isAdmin ? "/admin/products" : "/dashboard/products",
+    "Orders": isAdmin ? "/admin/orders" : "/dashboard/orders",
+    "Website Builder": "/dashboard/storefront",
+    "Analytics": "/dashboard/analytics",
+    "Finances": "/dashboard/finances",
+    "Settings": isAdmin ? "/admin/settings" : "/dashboard/settings",
+    "Growth": "/dashboard/growth",
+    "Product Pricing": "/admin/products",
+    "KYC Review": "/admin/kyc",
+    "Policies": "/admin/policies",
+    "Email": "/admin/settings/email",
+    "Ozow": "/admin/settings/ozow",
+    "Sellers": "/admin/users",
+    "Templates": "/admin/templates",
+    "Themes": "/admin/themes",
+  };
+  const pageMeta = PAGE_META[location.pathname] ?? { title: "Dashboard" };
   const isDesignToolPage = location.pathname === "/dashboard/products/design";
+  const isOverview = location.pathname === "/dashboard" || location.pathname === "/admin";
 
   return (
     <div className="dashboard-layout">
+      {/* Skip to main content link */}
+      <a href="#main-content" className="sr-only" style={{
+        position: "absolute", left: "-9999px", top: "auto", width: "1px", height: "1px", overflow: "hidden",
+        zIndex: 10000,
+      }} onFocus={(e) => {
+        e.currentTarget.style.position = "fixed";
+        e.currentTarget.style.top = "8px";
+        e.currentTarget.style.left = "8px";
+        e.currentTarget.style.width = "auto";
+        e.currentTarget.style.height = "auto";
+        e.currentTarget.style.padding = "12px 24px";
+        e.currentTarget.style.background = "var(--gradient-primary, linear-gradient(135deg, #7b2cbf, #6366f1))";
+        e.currentTarget.style.color = "white";
+        e.currentTarget.style.borderRadius = "8px";
+        e.currentTarget.style.fontWeight = "700";
+        e.currentTarget.style.textDecoration = "none";
+      }} onBlur={(e) => {
+        e.currentTarget.style.position = "absolute";
+        e.currentTarget.style.left = "-9999px";
+        e.currentTarget.style.width = "1px";
+        e.currentTarget.style.height = "1px";
+      }}>
+        Skip to main content
+      </a>
+
       {/* Mobile overlay */}
       {mobileOpen && (
         <div
@@ -241,10 +324,16 @@ export function DashboardLayout() {
       )}
 
       {/* Sidebar */}
-      <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`}>
+      <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`} role="navigation" aria-label="Dashboard navigation">
         <div className="sidebar__header">
           <div className="sidebar__brand">
-            <div className="sidebar__logo">{collapsed ? "Z" : "Zomieks"}</div>
+            <div className="sidebar__logo">
+              {collapsed ? (
+                <span style={{ background: "var(--gradient-primary)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Z</span>
+              ) : (
+                <span style={{ background: "var(--gradient-primary)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Zomieks</span>
+              )}
+            </div>
             {!collapsed && (
               <div className="sidebar__eyebrow">
                 {isAdmin ? "Admin console" : "Creator workspace"}
@@ -284,13 +373,52 @@ export function DashboardLayout() {
                 }
                 title={collapsed ? item.label : undefined}
               >
-                <span className="sidebar__link-icon">
-                  <Icon className="sidebar__link-glyph" />
-                </span>
-                {!collapsed && <span>{item.label}</span>}
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.div
+                        className="sidebar__link-active-pill"
+                        layoutId="sidebar-active"
+                        transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                      />
+                    )}
+                    <span className="sidebar__link-icon">
+                      <Icon className="sidebar__link-glyph" />
+                    </span>
+                    {!collapsed && <span>{item.label}</span>}
+                  </>
+                )}
               </NavLink>
             );
           })}
+
+          {/* Quick create button for sellers */}
+          {!isAdmin && !collapsed && (
+            <Link
+              to="/dashboard/products/design"
+              className="sidebar__quick-create"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "var(--space-2)",
+                margin: "var(--space-3) 0",
+                padding: "10px 14px",
+                borderRadius: "var(--radius-md)",
+                background: "var(--gradient-primary)",
+                color: "white",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                textDecoration: "none",
+                transition: "all 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+                boxShadow: "0 4px 16px rgba(123, 44, 191, 0.2)",
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 8px 24px rgba(123, 44, 191, 0.3)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 4px 16px rgba(123, 44, 191, 0.2)"; }}
+            >
+              <PlusIcon style={{ width: 16, height: 16 }} />
+              <span>Create Design</span>
+            </Link>
+          )}
 
           {/* Store link for sellers */}
           {!isAdmin && user.storeSlug && (
@@ -315,7 +443,11 @@ export function DashboardLayout() {
 
         <div className="sidebar__footer">
           <div className="sidebar__user">
-            <div className="sidebar__avatar">
+            <div className="sidebar__avatar" style={{
+              background: "var(--gradient-primary)",
+              color: "white",
+              fontWeight: 700,
+            }}>
               {user.name.charAt(0).toUpperCase()}
             </div>
             {!collapsed && (
@@ -339,7 +471,7 @@ export function DashboardLayout() {
       </aside>
 
       {/* Main */}
-      <div className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`}>
+      <div className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`} role="main" id="main-content">
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
             <button
@@ -350,10 +482,144 @@ export function DashboardLayout() {
             >
               <MenuIcon className="sidebar__action-icon" />
             </button>
-            <span className="dashboard-topbar__title">{pageTitle}</span>
+            <div>
+              {isOverview ? (
+                <motion.span
+                  className="dashboard-topbar__title"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  key={greeting}
+                  style={{ fontSize: "1.1rem" }}
+                >
+                  {greeting}
+                </motion.span>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {pageMeta.breadcrumb && (
+                    <nav className="breadcrumb" aria-label="Breadcrumb">
+                      {pageMeta.breadcrumb.slice(0, -1).map((crumb, i) => (
+                        <span key={i}>
+                          <Link
+                            to={breadcrumbLinks[crumb] || "/dashboard"}
+                            style={{
+                              opacity: 0.7,
+                              color: "var(--color-text-muted)",
+                              textDecoration: "none",
+                              fontSize: "0.78rem",
+                              transition: "opacity 0.15s, color 0.15s",
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; e.currentTarget.style.color = "var(--color-primary)"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.opacity = "0.7"; e.currentTarget.style.color = "var(--color-text-muted)"; }}
+                          >
+                            {crumb}
+                          </Link>
+                          <span className="breadcrumb__separator" style={{ margin: "0 4px", opacity: 0.4, fontSize: "0.75rem" }}>/</span>
+                        </span>
+                      ))}
+                      <span className="breadcrumb__current" style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--color-text-secondary)" }}>
+                        {pageMeta.breadcrumb[pageMeta.breadcrumb.length - 1]}
+                      </span>
+                    </nav>
+                  )}
+                  <motion.span
+                    className="dashboard-topbar__title"
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    key={pageMeta.title}
+                    transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {pageMeta.title}
+                  </motion.span>
+                </div>
+              )}
+            </div>
           </div>
           <div className="dashboard-topbar__actions">
-            <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+            {/* Quick actions in topbar */}
+            {!isAdmin && (
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+                <Link
+                  to="/dashboard/products/design"
+                  className="tooltip-modern"
+                  data-tooltip="New Design"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 34,
+                    height: 34,
+                    borderRadius: "var(--radius-md)",
+                    background: "rgba(123, 44, 191, 0.08)",
+                    color: "var(--color-primary)",
+                    transition: "all 0.2s ease",
+                    textDecoration: "none",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123, 44, 191, 0.14)"; e.currentTarget.style.transform = "scale(1.05)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(123, 44, 191, 0.08)"; e.currentTarget.style.transform = ""; }}
+                >
+                  <PlusIcon style={{ width: 16, height: 16 }} />
+                </Link>
+                {user.storeSlug && (
+                  <a
+                    href={`/store/${user.storeSlug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="tooltip-modern"
+                    data-tooltip="View Store"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 34,
+                      height: 34,
+                      borderRadius: "var(--radius-md)",
+                      background: "rgba(20, 184, 166, 0.08)",
+                      color: "var(--color-teal)",
+                      transition: "all 0.2s ease",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(20, 184, 166, 0.14)"; e.currentTarget.style.transform = "scale(1.05)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(20, 184, 166, 0.08)"; e.currentTarget.style.transform = ""; }}
+                  >
+                    <StoreIcon style={{ width: 16, height: 16 }} />
+                  </a>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => { const next = toggleTheme(); setThemeState(next); }}
+              className="tooltip-modern"
+              data-tooltip={theme === "dark" ? "Light mode" : "Dark mode"}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              style={{
+                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                width: 34, height: 34, borderRadius: "var(--radius-md)",
+                background: theme === "dark" ? "rgba(251, 191, 36, 0.1)" : "rgba(99, 102, 241, 0.08)",
+                color: theme === "dark" ? "#fbbf24" : "#6366f1",
+                border: "none", cursor: "pointer", transition: "all 0.2s ease",
+              }}
+            >
+              {theme === "dark" ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+              )}
+            </button>
+            <NotificationBell />
+            <span style={{
+              fontSize: "0.82rem",
+              color: "var(--color-text-muted)",
+              padding: "4px 10px",
+              borderRadius: "var(--radius-full)",
+              background: "rgba(0, 0, 0, 0.03)",
+            }}>
               {user.email}
             </span>
             <button type="button" className="btn-ghost btn-sm" onClick={logout}>
@@ -361,14 +627,22 @@ export function DashboardLayout() {
             </button>
           </div>
         </header>
+
+        {/* Animated gradient border under topbar */}
+        <div style={{
+          height: 2,
+          background: "linear-gradient(90deg, transparent, rgba(123, 44, 191, 0.15), rgba(99, 102, 241, 0.12), rgba(20, 184, 166, 0.1), transparent)",
+          marginTop: -1,
+        }} />
+
         <div className={`dashboard-content${isDesignToolPage ? " dashboard-content--full-bleed" : ""}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+              initial={{ opacity: 0, y: 16, scale: 0.995 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.995 }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               style={{ width: "100%", height: "100%" }}
             >
               <Outlet />
@@ -376,6 +650,11 @@ export function DashboardLayout() {
           </AnimatePresence>
         </div>
       </div>
+      <KeyboardShortcutsModal
+        isOpen={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
+        shortcuts={shortcuts}
+      />
     </div>
   );
 }

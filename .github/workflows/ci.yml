@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  lint-typecheck:
+    name: Lint & Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - name: TypeScript Check (API)
+        run: cd apps/api && npx tsc --noEmit
+      - name: TypeScript Check (Web)
+        run: cd apps/web && npx tsc --noEmit
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - name: Run API Tests
+        run: cd apps/api && npx vitest run --reporter=verbose
+      - name: Run Web Tests
+        run: cd apps/web && npx vitest run --reporter=verbose
+      - name: Run Design Tool Tests
+        run: cd packages/design-tool && npx vitest run --reporter=verbose
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: [lint-typecheck, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - name: Build Web
+        run: cd apps/web && npm run build
+      - name: Build API (check)
+        run: cd apps/api && npx tsc --noEmit

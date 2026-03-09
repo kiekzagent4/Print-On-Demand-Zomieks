@@ -371,7 +371,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
           style={{
             width: "100%",
             height: "auto",
-            borderRadius: 16,
+            borderRadius: 0,
             display: "block",
           }}
         />
@@ -385,10 +385,9 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
             left: 0,
             width: "100%",
             height: "auto",
-            borderRadius: 16,
+            borderRadius: 0,
             touchAction: "none",
             cursor: "default",
-            boxShadow: "0 4px 24px rgba(43, 73, 168, 0.10)",
           }}
         />
 

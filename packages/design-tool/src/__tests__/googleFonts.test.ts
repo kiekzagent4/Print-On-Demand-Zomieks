@@ -5,8 +5,8 @@ import { describe, it, expect } from "vitest";
 import { DESIGN_FONT_OPTIONS, ensureGoogleFontsLoaded } from "../fonts/googleFonts";
 
 describe("DESIGN_FONT_OPTIONS", () => {
-  it("should have 11 font options", () => {
-    expect(DESIGN_FONT_OPTIONS.length).toBe(11);
+  it("should have at least 30 font options", () => {
+    expect(DESIGN_FONT_OPTIONS.length).toBeGreaterThanOrEqual(30);
   });
 
   it("each font should have label, family, and cssValue", () => {

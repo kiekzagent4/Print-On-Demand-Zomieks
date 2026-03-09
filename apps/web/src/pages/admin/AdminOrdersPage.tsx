@@ -10,6 +10,9 @@ type AdminOrder = {
   product_id: string;
   product_name: string;
   design_image_url: string | null;
+  design_image_url_back: string | null;
+  mockup_image_url_front: string | null;
+  mockup_image_url_back: string | null;
   quantity: number;
   subtotal: number;
   platform_fee: number;
@@ -22,7 +25,7 @@ type AdminOrder = {
   store_slug: string;
 };
 
-const STATUSES = ["pending", "paid", "processing", "shipped", "delivered", "cancelled"];
+const STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shipped", "delivered", "cancelled", "refunded"];
 
 export function AdminOrdersPage() {
   const { user } = useAuth();
@@ -52,88 +55,44 @@ export function AdminOrdersPage() {
     load();
   };
 
-  const downloadPrintFile = async (order: AdminOrder) => {
-    if (!order.design_image_url) {
-      alert("No design file available for this product.");
-      return;
-    }
+  /** Download a file from URL with a given filename */
+  const downloadFileFromUrl = async (url: string, filename: string) => {
     try {
-      const res = await fetch(order.design_image_url);
+      const res = await fetch(url);
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url;
-      a.download = `print-${order.order_ref}-${(order.product_name || "design").replace(/\s+/g, "-")}.png`;
+      a.href = blobUrl;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(blobUrl);
     } catch {
-      alert("Failed to download print file.");
+      alert("Failed to download file.");
     }
   };
 
-  /** Print-ready A4 download: composites buyer's color + design at 300 DPI */
-  const downloadA4PrintFile = async (order: AdminOrder) => {
-    if (!order.design_image_url) {
-      alert("No design file available for this product.");
+  /** Download HD mockup preview (no safezone overlay) */
+  const downloadMockup = (order: AdminOrder, side: "front" | "back") => {
+    const url = side === "front" ? order.mockup_image_url_front : order.mockup_image_url_back;
+    if (!url) {
+      alert(`No ${side} mockup available for this product.`);
       return;
     }
-    try {
-      // A4 at 300 DPI = 2480 × 3508 px
-      const A4_W = 2480;
-      const A4_H = 3508;
-      const canvas = document.createElement("canvas");
-      canvas.width = A4_W;
-      canvas.height = A4_H;
-      const ctx = canvas.getContext("2d")!;
+    const slug = (order.product_name || "design").replace(/\s+/g, "-");
+    downloadFileFromUrl(url, `mockup-${side}-${order.order_ref}-${slug}.png`);
+  };
 
-      // Fill with buyer's t-shirt color
-      ctx.fillStyle = order.tshirt_color || "#FFFFFF";
-      ctx.fillRect(0, 0, A4_W, A4_H);
-
-      // Load the transparent design image
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = new Image();
-        image.crossOrigin = "anonymous";
-        image.onload = () => resolve(image);
-        image.onerror = reject;
-        image.src = order.design_image_url!;
-      });
-
-      // Draw design centered on A4, maintaining aspect ratio
-      // Use 80% of width for margin
-      const maxW = A4_W * 0.8;
-      const maxH = A4_H * 0.8;
-      const imgRatio = img.naturalWidth / img.naturalHeight;
-      const areaRatio = maxW / maxH;
-      let drawW: number, drawH: number;
-      if (imgRatio > areaRatio) {
-        drawW = maxW;
-        drawH = maxW / imgRatio;
-      } else {
-        drawH = maxH;
-        drawW = maxH * imgRatio;
-      }
-      const dx = (A4_W - drawW) / 2;
-      const dy = (A4_H - drawH) / 2;
-      ctx.drawImage(img, dx, dy, drawW, drawH);
-
-      // Export as PNG
-      canvas.toBlob((blob) => {
-        if (!blob) { alert("Export failed."); return; }
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `A4-print-${order.order_ref}-${(order.product_name || "design").replace(/\s+/g, "-")}.png`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      }, "image/png", 1.0);
-    } catch {
-      alert("Failed to generate A4 print file.");
+  /** Download print-ready A4 file (safezone content only) */
+  const downloadPrintFile = (order: AdminOrder, side: "front" | "back") => {
+    const url = side === "front" ? order.design_image_url : order.design_image_url_back;
+    if (!url) {
+      alert(`No ${side} print file available for this product.`);
+      return;
     }
+    const slug = (order.product_name || "design").replace(/\s+/g, "-");
+    downloadFileFromUrl(url, `print-A4-${side}-${order.order_ref}-${slug}.png`);
   };
 
   const filtered = filter === "all" ? orders : orders.filter((o) => o.status === filter);
@@ -141,7 +100,7 @@ export function AdminOrdersPage() {
   const totalFees = orders.reduce((s, o) => s + (o.platform_fee || 0), 0);
 
   const statusClass = (status: string) =>
-    `badge badge--${({ pending: "pending", paid: "paid", processing: "published", shipped: "shipped", delivered: "delivered", cancelled: "cancelled" }[status]) ?? "draft"}`;
+    `badge badge--${({ pending_payment: "pending", paid: "paid", payment_failed: "cancelled", completed: "published", shipped: "shipped", delivered: "delivered", cancelled: "cancelled", refunded: "pending" }[status]) ?? "draft"}`;
 
   return (
     <>
@@ -192,7 +151,7 @@ export function AdminOrdersPage() {
             onClick={() => setFilter(f)}
             style={{ textTransform: "capitalize", borderRadius: "var(--radius-md)" }}
           >
-            {f}
+            {f.replace(/_/g, " ")}
           </button>
         ))}
       </div>
@@ -255,22 +214,43 @@ export function AdminOrdersPage() {
                       <button
                         type="button"
                         className="btn-sm btn-outline"
-                        onClick={() => downloadPrintFile(o)}
-                        title="Download raw design"
-                        disabled={!o.design_image_url}
+                        onClick={() => downloadMockup(o, "front")}
+                        title="Download HD front mockup (no safezone)"
+                        disabled={!o.mockup_image_url_front}
                       >
-                        ⬇ Raw
+                        🖼 Mockup F
                       </button>
+                      {o.mockup_image_url_back && (
+                        <button
+                          type="button"
+                          className="btn-sm btn-outline"
+                          onClick={() => downloadMockup(o, "back")}
+                          title="Download HD back mockup (no safezone)"
+                        >
+                          🖼 Mockup B
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn-sm btn-outline"
-                        onClick={() => downloadA4PrintFile(o)}
-                        title="Download A4 print-ready file with t-shirt color"
+                        onClick={() => downloadPrintFile(o, "front")}
+                        title="Download front A4 print-ready file (safezone content)"
                         disabled={!o.design_image_url}
                         style={{ background: "var(--color-primary)", color: "#fff", border: "none" }}
                       >
-                        🖨️ A4 Print
+                        🖨️ Print F
                       </button>
+                      {o.design_image_url_back && (
+                        <button
+                          type="button"
+                          className="btn-sm btn-outline"
+                          onClick={() => downloadPrintFile(o, "back")}
+                          title="Download back A4 print-ready file (safezone content)"
+                          style={{ background: "var(--color-primary)", color: "#fff", border: "none" }}
+                        >
+                          🖨️ Print B
+                        </button>
+                      )}
                       <select
                         className="btn-sm btn-outline"
                         value={o.status}
@@ -278,7 +258,7 @@ export function AdminOrdersPage() {
                         style={{ padding: "4px 8px", fontSize: "0.75rem", background: "transparent", color: "inherit", border: "1px solid var(--glass-border)", borderRadius: "var(--radius-sm)", cursor: "pointer" }}
                       >
                         {STATUSES.map((s) => (
-                          <option key={s} value={s}>{s}</option>
+                          <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
                         ))}
                       </select>
                     </div>
