@@ -312,18 +312,43 @@ export function isValidEmail(email: string): boolean {
 /* CSP & Security Headers Middleware                                    */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Generate a per-request nonce for CSP script-src.
+ * Uses crypto.randomUUID() which is available in Workers runtime.
+ */
+function generateNonce(): string {
+  return crypto.randomUUID();
+}
+
 export function securityHeaders() {
   return async (context: Context, next: () => Promise<void>) => {
+    // Generate a per-request nonce and store it for downstream use
+    const nonce = generateNonce();
+    context.set("cspNonce", nonce);
+
     await next();
+
+    // Build CSP directives with per-request nonce
+    const cspDirectives = [
+      "default-src 'self'",
+      `script-src 'self' 'nonce-${nonce}'`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: blob: https://*.r2.dev https://*.cloudflare.com",
+      "connect-src 'self' https://*.cloudflare.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "frame-ancestors 'none'",
+      "report-uri /csp-report",
+    ].join("; ");
+
+    // Use Report-Only mode so violations are logged but not blocked
+    context.res.headers.set("Content-Security-Policy-Report-Only", cspDirectives);
+
+    // Additional security headers
     context.res.headers.set("X-Content-Type-Options", "nosniff");
     context.res.headers.set("X-Frame-Options", "DENY");
     context.res.headers.set("X-XSS-Protection", "1; mode=block");
     context.res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     context.res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
-    context.res.headers.set(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:;",
-    );
     context.res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   };
 }

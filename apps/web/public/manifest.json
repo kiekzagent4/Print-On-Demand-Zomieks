@@ -1,0 +1,29 @@
+{
+  "name": "Zomieks — Print on Demand",
+  "short_name": "Zomieks",
+  "description": "Design, sell, and earn with custom t-shirts. South Africa's print-on-demand platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#7b2cbf",
+  "orientation": "portrait-primary",
+  "categories": ["business", "shopping"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

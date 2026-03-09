@@ -3,6 +3,7 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, isValidEmail } from "./security";
 import { sendEmail, orderConfirmationEmail } from "./email";
+import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -494,19 +495,39 @@ ordersRouter.get("/seller/orders", async (context) => {
   }
 
   const user = getUserContext(context);
-  const result = await database
-    .prepare(
-      `
+  const url = new URL(context.req.url);
+  const params = parsePaginationParams(url);
+
+  const cursorValue = params.cursor ? decodeCursor(params.cursor) : null;
+
+  let query: string;
+  const binds: unknown[] = [user.id];
+
+  if (cursorValue) {
+    query = `
+      SELECT order_ref, product_id, buyer_name, buyer_phone, shipping_address, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
+      FROM orders
+      WHERE seller_id = ?1 AND created_at < ?2
+      ORDER BY created_at DESC
+      LIMIT ?3
+    `;
+    binds.push(cursorValue, params.limit + 1);
+  } else {
+    query = `
       SELECT order_ref, product_id, buyer_name, buyer_phone, shipping_address, quantity, subtotal, platform_fee, seller_amount, status, fulfillment_status, created_at
       FROM orders
       WHERE seller_id = ?1
       ORDER BY created_at DESC
-      `
-    )
-    .bind(user.id)
-    .all();
+      LIMIT ?2
+    `;
+    binds.push(params.limit + 1);
+  }
 
-  return context.json({ orders: result.results || [] });
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = (result.results || []) as Record<string, any>[];
+  const paginated = buildPaginatedResponse(rows, params);
+
+  return context.json({ orders: paginated.data, pagination: paginated.pagination });
 });
 
 /* ------------------------------------------------------------------ */

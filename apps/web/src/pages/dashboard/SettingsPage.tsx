@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE } from "../../lib/api";
+import { PasswordStrengthMeter } from "../../components/PasswordStrengthMeter";
 
 type Tab = "profile" | "security" | "store" | "billing";
 
@@ -153,6 +154,7 @@ export function SettingsPage() {
             <label className="form-label">New Password</label>
             <input type="password" className="form-input" value={newPw} onChange={(e) => setNewPw(e.target.value)}
               placeholder="At least 8 characters" />
+            <PasswordStrengthMeter password={newPw} />
           </div>
           <div className="form-group">
             <label className="form-label">Confirm New Password</label>

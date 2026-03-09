@@ -1,6 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { API_BASE as API } from "../../lib/api";
+import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
+import { FormField } from "../../components/FormField";
+
+const checkoutSchema = {
+  fullName: field(required("Full name is required"), minLength(2, "Name must be at least 2 characters")),
+  email: field(required("Email is required"), emailRule()),
+  phone: field(required("Phone number is required"), phoneRule()),
+  address: field(required("Street address is required")),
+  city: field(required("City is required")),
+  province: field(required("Province is required")),
+  postalCode: field(required("Postal code is required"), postalCodeRule()),
+};
 
 type CheckoutState = "form" | "processing" | "success" | "error";
 
@@ -29,6 +41,14 @@ export function CheckoutPage() {
   const [postalCode, setPostalCode] = useState("");
   const [orderRef, setOrderRef] = useState("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
+
+  const handleBlur = useCallback((fieldName: string, value: string) => {
+    const schema = checkoutSchema[fieldName as keyof typeof checkoutSchema];
+    if (schema) {
+      setFieldErrors((prev) => ({ ...prev, [fieldName]: validateField(schema, value) }));
+    }
+  }, []);
   const [shippingAmount, setShippingAmount] = useState(SHIPPING_FLAT);
   const referralCode = params.get("ref") || params.get("referralCode") || "";
 
@@ -69,8 +89,12 @@ export function CheckoutPage() {
 
   const handleCheckout = async () => {
     if (!item) return;
-    if (!email) { setError("Email is required"); return; }
-    if (!name) { setError("Full name is required"); return; }
+
+    const { valid, errors: newErrors } = validateForm(checkoutSchema, {
+      fullName: name, email, phone, address, city, province, postalCode,
+    });
+    setFieldErrors(newErrors);
+    if (!valid) return;
 
     setState("processing");
     setError("");
@@ -264,31 +288,25 @@ export function CheckoutPage() {
             </div>
           )}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="checkout-name">Full Name *</label>
-            <input type="text" className="form-input" id="checkout-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="John Doe" />
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="checkout-email">Email *</label>
-            <input type="email" className="form-input" id="checkout-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="checkout-phone">Phone</label>
-            <input type="tel" className="form-input" id="checkout-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="082 123 4567" />
-          </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="checkout-address">Street Address</label>
-            <input type="text" className="form-input" id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="123 Main Street" />
-          </div>
+          <FormField label="Full Name *" htmlFor="checkout-name" error={fieldErrors.fullName}>
+            <input type="text" className="form-input" id="checkout-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => handleBlur("fullName", name)} placeholder="John Doe" />
+          </FormField>
+          <FormField label="Email *" htmlFor="checkout-email" error={fieldErrors.email}>
+            <input type="email" className="form-input" id="checkout-email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => handleBlur("email", email)} placeholder="you@example.com" />
+          </FormField>
+          <FormField label="Phone *" htmlFor="checkout-phone" error={fieldErrors.phone}>
+            <input type="tel" className="form-input" id="checkout-phone" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => handleBlur("phone", phone)} placeholder="082 123 4567" />
+          </FormField>
+          <FormField label="Street Address *" htmlFor="checkout-address" error={fieldErrors.address}>
+            <input type="text" className="form-input" id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} onBlur={() => handleBlur("address", address)} placeholder="123 Main Street" />
+          </FormField>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
-            <div className="form-group">
-              <label className="form-label" htmlFor="checkout-city">City</label>
-              <input type="text" className="form-input" id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="checkout-province">Province</label>
-              <select className="form-input" id="checkout-province" value={province} onChange={(e) => setProvince(e.target.value)}>
-                <option value="">Select…</option>
+            <FormField label="City *" htmlFor="checkout-city" error={fieldErrors.city}>
+              <input type="text" className="form-input" id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} onBlur={() => handleBlur("city", city)} />
+            </FormField>
+            <FormField label="Province *" htmlFor="checkout-province" error={fieldErrors.province}>
+              <select className="form-input" id="checkout-province" value={province} onChange={(e) => setProvince(e.target.value)} onBlur={() => handleBlur("province", province)}>
+                <option value="">Select...</option>
                 <option>Eastern Cape</option>
                 <option>Free State</option>
                 <option>Gauteng</option>
@@ -299,12 +317,11 @@ export function CheckoutPage() {
                 <option>Northern Cape</option>
                 <option>Western Cape</option>
               </select>
-            </div>
+            </FormField>
           </div>
-          <div className="form-group">
-            <label className="form-label" htmlFor="checkout-postal">Postal Code</label>
-            <input type="text" className="form-input" id="checkout-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="2000" />
-          </div>
+          <FormField label="Postal Code *" htmlFor="checkout-postal" error={fieldErrors.postalCode}>
+            <input type="text" className="form-input" id="checkout-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} onBlur={() => handleBlur("postalCode", postalCode)} placeholder="2000" />
+          </FormField>
 
           <button
             type="button"

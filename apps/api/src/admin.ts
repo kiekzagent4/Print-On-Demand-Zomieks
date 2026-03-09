@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireRole, getUserContext } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, sanitizeText } from "./security";
+import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
 
 type Variables = {
   user: {
@@ -610,9 +611,10 @@ adminRouter.get("/admin/sellers", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
+  const url = new URL(context.req.url);
+  const params = parsePaginationParams(url, 50, 100);
   const search = context.req.query("q")?.trim();
-  const cursor = context.req.query("cursor");
-  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursorValue = params.cursor ? decodeCursor(params.cursor) : null;
 
   let query = `SELECT s.id, s.name, s.email, s.store_slug, s.kyc_status, s.role, s.created_at,
                       COALESCE(sb.available_amount, 0) AS available_amount,
@@ -631,23 +633,21 @@ adminRouter.get("/admin/sellers", async (context) => {
     binds.push(`%${search}%`);
     bindIdx++;
   }
-  if (cursor) {
+  if (cursorValue) {
     conditions.push(`s.created_at < ?${bindIdx}`);
-    binds.push(cursor);
+    binds.push(cursorValue);
     bindIdx++;
   }
 
   if (conditions.length > 0) query += ` WHERE ${conditions.join(" AND ")}`;
   query += ` ORDER BY s.created_at DESC LIMIT ?${bindIdx}`;
-  binds.push(limit + 1);
+  binds.push(params.limit + 1);
 
   const result = await database.prepare(query).bind(...binds).all();
-  const rows = result.results || [];
-  const hasMore = rows.length > limit;
-  const sellers = hasMore ? rows.slice(0, limit) : rows;
-  const nextCursor = hasMore ? String((sellers[sellers.length - 1] as Record<string, unknown>).created_at) : null;
+  const rows = (result.results || []) as Record<string, any>[];
+  const paginated = buildPaginatedResponse(rows, params);
 
-  return context.json({ sellers, nextCursor });
+  return context.json({ sellers: paginated.data, pagination: paginated.pagination });
 });
 
 /** GET /admin/sellers/:id — seller detail with stats */

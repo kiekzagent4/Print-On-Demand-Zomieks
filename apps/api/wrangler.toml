@@ -18,3 +18,6 @@ database_id = "replace-with-your-d1-database-id"
 [[r2_buckets]]
 binding = "ASSETS"
 bucket_name = "zomieks-pod-assets"
+
+[triggers]
+crons = ["0 2 * * *"]  # Daily at 2am UTC

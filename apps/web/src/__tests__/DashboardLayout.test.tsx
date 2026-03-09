@@ -6,6 +6,8 @@ import type { AuthUser } from "../context/AuthContext";
 
 vi.mock("../context/AuthContext", () => ({
   useAuth: vi.fn(),
+  getToken: vi.fn(() => null),
+  getAuthHeaders: vi.fn(() => ({})),
 }));
 
 vi.mock("framer-motion", () => ({

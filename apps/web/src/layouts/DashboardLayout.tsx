@@ -3,6 +3,9 @@ import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { NotificationBell } from "../components/NotificationBell";
+import { toggleTheme, initTheme, getStoredTheme } from "../lib/theme";
+import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
+import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
 
 type NavIconProps = SVGProps<SVGSVGElement>;
 type NavItem = {
@@ -245,6 +248,10 @@ export function DashboardLayout() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setThemeState] = useState<"light" | "dark">("light");
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const shortcuts = useKeyboardShortcuts(() => setShowShortcuts(true));
+  useEffect(() => { initTheme(); setThemeState(getStoredTheme()); }, []);
 
   // Close mobile sidebar on route change
   useEffect(() => {
@@ -257,6 +264,26 @@ export function DashboardLayout() {
 
   const isAdmin = user.role === "admin";
   const navItems = isAdmin ? ADMIN_NAV : SELLER_NAV;
+
+  const breadcrumbLinks: Record<string, string> = {
+    "Dashboard": "/dashboard",
+    "Admin": "/admin",
+    "Products": isAdmin ? "/admin/products" : "/dashboard/products",
+    "Orders": isAdmin ? "/admin/orders" : "/dashboard/orders",
+    "Website Builder": "/dashboard/storefront",
+    "Analytics": "/dashboard/analytics",
+    "Finances": "/dashboard/finances",
+    "Settings": isAdmin ? "/admin/settings" : "/dashboard/settings",
+    "Growth": "/dashboard/growth",
+    "Product Pricing": "/admin/products",
+    "KYC Review": "/admin/kyc",
+    "Policies": "/admin/policies",
+    "Email": "/admin/settings/email",
+    "Ozow": "/admin/settings/ozow",
+    "Sellers": "/admin/users",
+    "Templates": "/admin/templates",
+    "Themes": "/admin/themes",
+  };
   const pageMeta = PAGE_META[location.pathname] ?? { title: "Dashboard" };
   const isDesignToolPage = location.pathname === "/dashboard/products/design";
   const isOverview = location.pathname === "/dashboard" || location.pathname === "/admin";
@@ -469,17 +496,30 @@ export function DashboardLayout() {
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                   {pageMeta.breadcrumb && (
-                    <div className="breadcrumb">
+                    <nav className="breadcrumb" aria-label="Breadcrumb">
                       {pageMeta.breadcrumb.slice(0, -1).map((crumb, i) => (
                         <span key={i}>
-                          <span style={{ opacity: 0.7 }}>{crumb}</span>
-                          <span className="breadcrumb__separator" style={{ margin: "0 2px" }}>/</span>
+                          <Link
+                            to={breadcrumbLinks[crumb] || "/dashboard"}
+                            style={{
+                              opacity: 0.7,
+                              color: "var(--color-text-muted)",
+                              textDecoration: "none",
+                              fontSize: "0.78rem",
+                              transition: "opacity 0.15s, color 0.15s",
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; e.currentTarget.style.color = "var(--color-primary)"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.opacity = "0.7"; e.currentTarget.style.color = "var(--color-text-muted)"; }}
+                          >
+                            {crumb}
+                          </Link>
+                          <span className="breadcrumb__separator" style={{ margin: "0 4px", opacity: 0.4, fontSize: "0.75rem" }}>/</span>
                         </span>
                       ))}
-                      <span className="breadcrumb__current">
+                      <span className="breadcrumb__current" style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--color-text-secondary)" }}>
                         {pageMeta.breadcrumb[pageMeta.breadcrumb.length - 1]}
                       </span>
-                    </div>
+                    </nav>
                   )}
                   <motion.span
                     className="dashboard-topbar__title"
@@ -545,6 +585,33 @@ export function DashboardLayout() {
                 )}
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => { const next = toggleTheme(); setThemeState(next); }}
+              className="tooltip-modern"
+              data-tooltip={theme === "dark" ? "Light mode" : "Dark mode"}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              style={{
+                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                width: 34, height: 34, borderRadius: "var(--radius-md)",
+                background: theme === "dark" ? "rgba(251, 191, 36, 0.1)" : "rgba(99, 102, 241, 0.08)",
+                color: theme === "dark" ? "#fbbf24" : "#6366f1",
+                border: "none", cursor: "pointer", transition: "all 0.2s ease",
+              }}
+            >
+              {theme === "dark" ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+              )}
+            </button>
             <NotificationBell />
             <span style={{
               fontSize: "0.82rem",
@@ -583,6 +650,11 @@ export function DashboardLayout() {
           </AnimatePresence>
         </div>
       </div>
+      <KeyboardShortcutsModal
+        isOpen={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
+        shortcuts={shortcuts}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE as API } from "../../lib/api";
+import { SkeletonDashboard } from "../../components/Skeleton";
 
 interface DailyStat {
   day: string;
@@ -175,6 +176,8 @@ export function OverviewPage() {
 
     return [...map.values()].sort((a, b) => a.day.localeCompare(b.day));
   }, [dateRange, dailyRaw]);
+
+  if (loading) return <SkeletonDashboard />;
 
   return (
     <>

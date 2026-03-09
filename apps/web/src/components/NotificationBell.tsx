@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../context/AuthContext";
+import { useAuth, getAuthHeaders, getToken } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
+import { useRealtimeEvents } from "../hooks/useRealtimeEvents";
 
 interface Notification {
   id: string;
@@ -12,16 +13,27 @@ interface Notification {
   created_at: string;
 }
 
-const POLL_INTERVAL = 30_000; // 30 seconds
+const FALLBACK_POLL_INTERVAL = 60_000; // 60 seconds (fallback only)
 
 export function NotificationBell() {
   const { user } = useAuth();
+  const token = getToken();
+  const sse = useRealtimeEvents(token);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
+  // Sync SSE state into local state
+  useEffect(() => {
+    if (sse.connected) {
+      setNotifications(sse.notifications as Notification[]);
+      setUnreadCount(sse.unreadCount);
+    }
+  }, [sse.connected, sse.notifications, sse.unreadCount]);
+
+  // Fallback polling in case SSE is not delivering data
   const fetchNotifications = useCallback(async () => {
     if (!user) return;
     try {
@@ -39,10 +51,12 @@ export function NotificationBell() {
   }, [user]);
 
   useEffect(() => {
+    // Only use fallback polling if SSE is not connected
+    if (sse.connected) return;
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, POLL_INTERVAL);
+    const interval = setInterval(fetchNotifications, FALLBACK_POLL_INTERVAL);
     return () => clearInterval(interval);
-  }, [fetchNotifications]);
+  }, [fetchNotifications, sse.connected]);
 
   // Close dropdown on outside click
   useEffect(() => {

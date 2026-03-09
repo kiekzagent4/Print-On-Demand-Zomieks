@@ -15,6 +15,7 @@ import { fulfillmentRouter } from "./fulfillment";
 import { sendEmail, welcomeEmail } from "./email";
 import { themesRouter } from "./themes";
 import { notificationsRouter } from "./notifications";
+import { handleScheduled } from "./scheduled";
 import {
   hashPassword,
   verifyPassword,
@@ -88,6 +89,17 @@ app.use("*", cors({
 
 // Security headers on all responses
 app.use("*", securityHeaders());
+
+// CSP violation reports (logged only, for monitoring during report-only mode)
+app.post("/csp-report", async (context) => {
+  try {
+    const report = await context.req.json();
+    console.log("[CSP Report]", JSON.stringify(report));
+  } catch {
+    console.log("[CSP Report] Could not parse report body");
+  }
+  return new Response(null, { status: 204 });
+});
 
 app.use("*", attachUserContext);
 
@@ -1159,4 +1171,9 @@ app.get("/seller/transactions/export", async (context) => {
   });
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled: async (event: ScheduledEvent, env: Env, ctx: ExecutionContext) => {
+    ctx.waitUntil(handleScheduled(env));
+  },
+};

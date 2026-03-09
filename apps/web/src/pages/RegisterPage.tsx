@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
+import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
 
 function getRegErrorFlair(msg: string): { icon: string; title: string; detail: string; color: string; bg: string; border: string } {
   const m = msg.toLowerCase();
@@ -25,22 +26,6 @@ function getRegErrorFlair(msg: string): { icon: string; title: string; detail: s
   return { icon: "⚠️", title: "Something's off", detail: msg, color: "#b91c1c", bg: "rgba(239,68,68,0.07)", border: "#ef4444" };
 }
 
-const PASSWORD_LEVELS = [
-  { label: "Weak", color: "#ef4444", width: "25%" },
-  { label: "Fair", color: "#f59e0b", width: "50%" },
-  { label: "Good", color: "#3b82f6", width: "75%" },
-  { label: "Strong", color: "#10b981", width: "100%" },
-];
-
-function getPasswordStrength(pw: string): number {
-  if (!pw) return -1;
-  let score = 0;
-  if (pw.length >= 8) score++;
-  if (/[A-Z]/.test(pw)) score++;
-  if (/[0-9]/.test(pw)) score++;
-  if (/[^A-Za-z0-9]/.test(pw)) score++;
-  return Math.min(score - 1, 3);
-}
 
 const SOCIAL_PROOF = [
   { icon: "🚀", text: "Setup in under 5 minutes" },
@@ -63,8 +48,6 @@ export function RegisterPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const slugTimer = useRef<ReturnType<typeof setTimeout>>();
-
-  const pwStrength = getPasswordStrength(password);
 
   // Debounced slug availability check
   const checkSlug = useCallback((raw: string) => {
@@ -331,32 +314,7 @@ export function RegisterPage() {
                 onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
                 onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
               />
-              {/* Password strength indicator */}
-              {password.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  style={{ marginTop: "0.5rem" }}
-                >
-                  <div style={{ display: "flex", gap: "0.25rem", marginBottom: "0.25rem" }}>
-                    {PASSWORD_LEVELS.map((level, li) => (
-                      <div
-                        key={level.label}
-                        style={{
-                          height: 4, flex: 1, borderRadius: 2,
-                          background: li <= pwStrength ? PASSWORD_LEVELS[Math.max(pwStrength, 0)].color : "#e2e8f0",
-                          transition: "background 0.3s ease",
-                        }}
-                      />
-                    ))}
-                  </div>
-                  {pwStrength >= 0 && (
-                    <span style={{ fontSize: "0.75rem", fontWeight: 600, color: PASSWORD_LEVELS[pwStrength].color }}>
-                      {PASSWORD_LEVELS[pwStrength].label}
-                    </span>
-                  )}
-                </motion.div>
-              )}
+              <PasswordStrengthMeter password={password} />
             </div>
 
             <div>

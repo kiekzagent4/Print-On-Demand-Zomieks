@@ -1,7 +1,9 @@
+import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { MockupPreview } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
+import { useToast } from "../../components/Toast";
 
 const cardVariants = {
   hidden: { opacity: 0, y: 20, scale: 0.97 },
@@ -14,6 +16,59 @@ const cardVariants = {
 export function ProductsPage() {
   const vm = useDashboard();
   const navigate = useNavigate();
+  const { addToast } = useToast();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState<string | null>(null);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selectAll = useCallback(() => {
+    if (selected.size === vm.products.length) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(vm.products.map((p) => p.id)));
+    }
+  }, [vm.products, selected.size]);
+
+  const clearSelection = useCallback(() => setSelected(new Set()), []);
+
+  const handleBulkPublish = useCallback(async (publish: boolean) => {
+    const products = vm.products.filter((p) => selected.has(p.id));
+    let count = 0;
+    for (const product of products) {
+      try {
+        await vm.publishProduct(product, publish);
+        count++;
+      } catch { /* continue */ }
+    }
+    addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}`, "success");
+    clearSelection();
+  }, [vm, selected, addToast, clearSelection]);
+
+  const handleBulkDelete = useCallback(async () => {
+    if (!bulkAction) {
+      setBulkAction("delete");
+      return;
+    }
+    const ids = [...selected];
+    let count = 0;
+    for (const id of ids) {
+      try {
+        await vm.removeProduct(id);
+        count++;
+      } catch { /* continue */ }
+    }
+    addToast(`${count} product${count !== 1 ? "s" : ""} deleted`, "success");
+    clearSelection();
+    setBulkAction(null);
+  }, [vm, selected, addToast, clearSelection, bulkAction]);
 
   return (
     <>
@@ -24,15 +79,27 @@ export function ProductsPage() {
             Manage your product designs. Plan: {vm.planCode} · {vm.products.length}/{vm.listingLimit} listings used
           </p>
         </div>
-        <motion.button
-          type="button"
-          className="btn btn-lg btn-shimmer"
-          onClick={() => navigate("/dashboard/products/design")}
-          whileHover={{ scale: 1.02, y: -2 }}
-          whileTap={{ scale: 0.98 }}
-        >
-          + New Design
-        </motion.button>
+        <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
+          {vm.products.length > 1 && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={selectAll}
+              style={{ fontSize: "0.82rem" }}
+            >
+              {selected.size === vm.products.length ? "Deselect All" : "Select All"}
+            </button>
+          )}
+          <motion.button
+            type="button"
+            className="btn btn-lg btn-shimmer"
+            onClick={() => navigate("/dashboard/products/design")}
+            whileHover={{ scale: 1.02, y: -2 }}
+            whileTap={{ scale: 0.98 }}
+          >
+            + New Design
+          </motion.button>
+        </div>
       </div>
 
       {vm.errorMessage && (
@@ -89,6 +156,7 @@ export function ProductsPage() {
           {vm.products.map((product, idx) => {
             const salePrice = product.basePrice + product.markup;
             const insight = vm.productInsights[product.id];
+            const isSelected = selected.has(product.id);
 
             return (
               <motion.article
@@ -98,8 +166,39 @@ export function ProductsPage() {
                 initial="hidden"
                 animate="visible"
                 variants={cardVariants}
+                style={{
+                  outline: isSelected ? "2px solid var(--color-primary)" : "none",
+                  outlineOffset: -2,
+                  transition: "outline 0.15s ease",
+                }}
               >
-                <div className="product-card-enhanced__image-wrap" style={{ padding: "1.5rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div className="product-card-enhanced__image-wrap" style={{ padding: "1.5rem", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+                  {/* Selection checkbox */}
+                  <label
+                    style={{
+                      position: "absolute", top: 12, left: 12, zIndex: 3,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      width: 24, height: 24, borderRadius: 6,
+                      background: isSelected ? "var(--color-primary)" : "rgba(255,255,255,0.9)",
+                      border: isSelected ? "none" : "2px solid var(--color-border)",
+                      cursor: "pointer", transition: "all 0.15s",
+                      boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(product.id)}
+                      style={{ display: "none" }}
+                    />
+                    {isSelected && (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                    )}
+                  </label>
+
                   {product.mockupImageUrlFront ? (
                     <img
                       src={product.mockupImageUrlFront}
@@ -205,6 +304,66 @@ export function ProductsPage() {
           })}
         </div>
       )}
+
+      {/* Bulk Actions Bar */}
+      <AnimatePresence>
+        {selected.size > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 40 }}
+            transition={{ type: "spring", stiffness: 400, damping: 30 }}
+            style={{
+              position: "fixed", bottom: 24, left: "50%", transform: "translateX(-50%)",
+              display: "flex", alignItems: "center", gap: 12,
+              padding: "12px 20px", borderRadius: 16,
+              background: "var(--color-surface, white)",
+              border: "1px solid var(--color-border)",
+              boxShadow: "0 12px 40px rgba(0,0,0,0.12), 0 4px 12px rgba(0,0,0,0.06)",
+              zIndex: 1000,
+              backdropFilter: "blur(16px)",
+            }}
+          >
+            <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--color-text)", whiteSpace: "nowrap" }}>
+              {selected.size} selected
+            </span>
+            <div style={{ width: 1, height: 24, background: "var(--color-border)" }} />
+            <button
+              type="button"
+              className="btn-success btn-sm"
+              onClick={() => handleBulkPublish(true)}
+              style={{ fontSize: "0.82rem" }}
+            >
+              Publish
+            </button>
+            <button
+              type="button"
+              className="btn-outline btn-sm"
+              onClick={() => handleBulkPublish(false)}
+              style={{ fontSize: "0.82rem" }}
+            >
+              Unpublish
+            </button>
+            <button
+              type="button"
+              className={`btn-sm ${bulkAction === "delete" ? "btn--danger" : "btn-outline btn--danger"}`}
+              onClick={handleBulkDelete}
+              style={{ fontSize: "0.82rem" }}
+            >
+              {bulkAction === "delete" ? "Confirm Delete" : "Delete"}
+            </button>
+            <div style={{ width: 1, height: 24, background: "var(--color-border)" }} />
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => { clearSelection(); setBulkAction(null); }}
+              style={{ fontSize: "0.82rem" }}
+            >
+              Cancel
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Potential profit summary */}
       {vm.products.length > 0 && (

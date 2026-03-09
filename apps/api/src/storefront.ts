@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
 
 type Env = {
   DB?: D1Database;
@@ -290,6 +291,11 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     resolvedSellerId = String(bySlug.id);
   }
 
+  // Parse pagination params for products
+  const url = new URL(context.req.url);
+  const paginationParams = parsePaginationParams(url);
+  const productCursorValue = paginationParams.cursor ? decodeCursor(paginationParams.cursor) : null;
+
   // P4: Parallelize the independent queries instead of sequential
   const [sellerInfo, settings, productsResult] = await Promise.all([
     database
@@ -311,30 +317,68 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       .first<Record<string, unknown>>(),
     (async () => {
       const searchQuery = context.req.query("q")?.trim();
+      const fetchLimit = paginationParams.limit + 1;
+      if (searchQuery && productCursorValue) {
+        return database
+          .prepare(
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+             FROM products
+             WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2 AND updated_at < ?3
+             ORDER BY updated_at DESC
+             LIMIT ?4`
+          )
+          .bind(resolvedSellerId, `%${searchQuery}%`, productCursorValue, fetchLimit)
+          .all();
+      }
       if (searchQuery) {
         return database
           .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
              FROM products
              WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2
-             ORDER BY updated_at DESC`
+             ORDER BY updated_at DESC
+             LIMIT ?3`
           )
-          .bind(resolvedSellerId, `%${searchQuery}%`)
+          .bind(resolvedSellerId, `%${searchQuery}%`, fetchLimit)
+          .all();
+      }
+      if (productCursorValue) {
+        return database
+          .prepare(
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+             FROM products
+             WHERE seller_id = ?1 AND status = 'published' AND updated_at < ?2
+             ORDER BY updated_at DESC
+             LIMIT ?3`
+          )
+          .bind(resolvedSellerId, productCursorValue, fetchLimit)
           .all();
       }
       return database
         .prepare(
-          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color
+          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
            FROM products
            WHERE seller_id = ?1 AND status = 'published'
-           ORDER BY updated_at DESC`
+           ORDER BY updated_at DESC
+           LIMIT ?2`
         )
-        .bind(resolvedSellerId)
+        .bind(resolvedSellerId, fetchLimit)
         .all();
     })(),
   ]);
 
-  const products = (productsResult.results || []).map((row) => {
+  const allProductRows = (productsResult.results || []) as Record<string, unknown>[];
+  const hasMoreProducts = allProductRows.length > paginationParams.limit;
+  const productRows = hasMoreProducts ? allProductRows.slice(0, paginationParams.limit) : allProductRows;
+
+  const nextProductCursor = hasMoreProducts && productRows.length > 0
+    ? encodeCursor(String(productRows[productRows.length - 1].updated_at))
+    : null;
+  const prevProductCursor = productRows.length > 0 && paginationParams.cursor
+    ? encodeCursor(String(productRows[0].updated_at))
+    : null;
+
+  const products = productRows.map((row) => {
     const value = row as Record<string, unknown>;
     const basePrice = Number(value.base_price);
     const markup = Number(value.markup);
@@ -411,6 +455,11 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
         }
       : defaultSettings,
     products,
+    pagination: {
+      hasMore: hasMoreProducts,
+      nextCursor: nextProductCursor,
+      prevCursor: prevProductCursor,
+    },
     themeIsFree,
     paidThemeConfig,
   });
