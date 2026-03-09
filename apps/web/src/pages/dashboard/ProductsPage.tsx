@@ -1,9 +1,17 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { MockupPreview } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useToast } from "../../components/Toast";
+import { API_BASE as API } from "../../lib/api";
+
+function getMarkupBand(markup: number) {
+  if (markup < 80) return { label: "Weak", color: "#dc2626" };
+  if (markup < 120) return { label: "Balanced", color: "#d97706" };
+  if (markup < 180) return { label: "Healthy", color: "#059669" };
+  return { label: "Premium", color: "#2563eb" };
+}
 
 const cardVariants = {
   hidden: { opacity: 0, y: 20, scale: 0.97 },
@@ -19,6 +27,18 @@ export function ProductsPage() {
   const { addToast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
+  const [platformFeePercent, setPlatformFeePercent] = useState(15);
+
+  useEffect(() => {
+    fetch(`${API}/pricing-settings`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data?.platformFeePercent !== undefined) {
+          setPlatformFeePercent(Number(data.platformFeePercent) || 15);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -155,6 +175,8 @@ export function ProductsPage() {
         }}>
           {vm.products.map((product, idx) => {
             const salePrice = product.basePrice + product.markup;
+            const sellerPayout = product.markup * (1 - platformFeePercent / 100);
+            const markupBand = getMarkupBand(product.markup);
             const insight = vm.productInsights[product.id];
             const isSelected = selected.has(product.id);
 
@@ -236,8 +258,16 @@ export function ProductsPage() {
                   <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginTop: "var(--space-2)" }}>
                     Base: R{product.basePrice.toFixed(2)} · Markup: R{product.markup.toFixed(2)}
                   </div>
-                  <div style={{ fontSize: "0.85rem", color: "var(--color-success)", fontWeight: 700, marginTop: 2 }}>
-                    Profit: R{product.markup.toFixed(2)}
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: 2 }}>
+                    <div style={{ fontSize: "0.85rem", color: "var(--color-success)", fontWeight: 700 }}>
+                      Est. seller payout: R{sellerPayout.toFixed(2)}
+                    </div>
+                    <span style={{ display: "inline-flex", alignItems: "center", padding: "0.15rem 0.5rem", borderRadius: 999, background: `${markupBand.color}12`, color: markupBand.color, fontSize: "0.72rem", fontWeight: 700 }}>
+                      {markupBand.label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.76rem", color: "var(--color-text-muted)", marginTop: 4 }}>
+                    Sellers keep {Math.max(0, 100 - platformFeePercent).toFixed(0)}% of markup after fees.
                   </div>
 
                   {insight && insight.order_count > 0 && (
@@ -393,12 +423,12 @@ export function ProductsPage() {
               justifyContent: "center",
             }}>💰</div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Total Potential Profit</div>
-              <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>If every product sells exactly 1 unit</div>
+              <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>Potential Seller Payout</div>
+              <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>If every product sells exactly 1 unit at its current markup</div>
             </div>
           </div>
           <div style={{ fontWeight: 800, fontSize: "1.75rem", color: "var(--color-success)" }}>
-            R{vm.totalPotentialProfit.toFixed(2)}
+            R{vm.products.reduce((total, product) => total + (product.markup * (1 - platformFeePercent / 100)), 0).toFixed(2)}
           </div>
         </motion.div>
       )}

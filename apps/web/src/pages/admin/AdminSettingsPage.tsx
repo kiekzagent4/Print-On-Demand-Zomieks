@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE as API } from "../../lib/api";
 
@@ -11,6 +11,22 @@ interface PlatformSettings {
   vat_rate_percent: number;
 }
 
+type SimulatorState = {
+  markup: number;
+  quantity: number;
+  production_cost_zar: number;
+  shipping_cost_zar: number;
+  gateway_percent: number;
+  gateway_fixed_zar: number;
+};
+
+function getMarkupBand(markup: number) {
+  if (markup < 80) return { label: "Weak", color: "#dc2626", note: "Low seller earnings and very little room for promos or support." };
+  if (markup < 120) return { label: "Balanced", color: "#d97706", note: "Sellable, but referrals and discounts need tighter control." };
+  if (markup < 180) return { label: "Healthy", color: "#059669", note: "Good default zone for sustainable seller payouts and platform margin." };
+  return { label: "Premium", color: "#2563eb", note: "Strong margin. Watch price sensitivity on colder traffic." };
+}
+
 export function AdminSettingsPage() {
   const { user } = useAuth();
   const [settings, setSettings] = useState<PlatformSettings>({
@@ -21,9 +37,48 @@ export function AdminSettingsPage() {
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
   });
+  const [simulator, setSimulator] = useState<SimulatorState>({
+    markup: 120,
+    quantity: 1,
+    production_cost_zar: 160,
+    shipping_cost_zar: 75,
+    gateway_percent: 2.9,
+    gateway_fixed_zar: 2,
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+
+  const band = getMarkupBand(simulator.markup);
+  const simulation = useMemo(() => {
+    const unitPrice = settings.base_price_zar + simulator.markup;
+    const subtotal = unitPrice * simulator.quantity;
+    const shippingCharged = settings.shipping_flat_zar;
+    const checkoutTotal = subtotal + shippingCharged;
+    const platformFeeRevenue = simulator.markup * simulator.quantity * (settings.platform_fee_percent / 100);
+    const sellerPayout = simulator.markup * simulator.quantity - platformFeeRevenue;
+    const vatIncluded = checkoutTotal * (settings.vat_rate_percent / (100 + settings.vat_rate_percent));
+    const gatewayFee = checkoutTotal * (simulator.gateway_percent / 100) + simulator.gateway_fixed_zar;
+    const productionTotal = simulator.production_cost_zar * simulator.quantity;
+    const platformNetEstimate = checkoutTotal
+      - sellerPayout
+      - gatewayFee
+      - productionTotal
+      - simulator.shipping_cost_zar;
+
+    return {
+      unitPrice,
+      subtotal,
+      checkoutTotal,
+      platformFeeRevenue,
+      sellerPayout,
+      vatIncluded,
+      gatewayFee,
+      productionTotal,
+      platformNetEstimate,
+      sellerKeepPercentOfMarkup: simulator.markup > 0 ? (sellerPayout / (simulator.markup * simulator.quantity)) * 100 : 0,
+    };
+  }, [settings, simulator]);
 
   const load = useCallback(() => {
     const headers = getAuthHeaders(user);
@@ -129,7 +184,7 @@ export function AdminSettingsPage() {
       <div className="page-header">
         <h1 className="page-header__title">Platform Settings</h1>
         <p className="page-header__subtitle">
-          Configure platform-wide fees, hold periods, and withdrawal rules.
+          Configure one authoritative pricing model for checkout, payouts, and seller guidance.
         </p>
       </div>
 
@@ -181,6 +236,78 @@ export function AdminSettingsPage() {
         </div>
       </div>
 
+      <div className="card" style={{ marginTop: "var(--space-6)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "var(--space-4)", flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Margin Simulator</h3>
+            <p style={{ color: "var(--color-text-muted)", fontSize: "0.88rem", margin: "0.4rem 0 0" }}>
+              Test seller payout, platform fee revenue, VAT extraction, and estimated platform net before changing pricing.
+            </p>
+          </div>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", padding: "0.45rem 0.75rem", borderRadius: 999, background: `${band.color}12`, color: band.color, fontWeight: 700, fontSize: "0.82rem" }}>
+            {band.label} markup band
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "var(--space-3)" }}>
+          <label className="form-label" style={{ margin: 0 }}>
+            Markup (ZAR)
+            <input className="form-input" type="number" min={0} step={5} value={simulator.markup} onChange={(e) => setSimulator({ ...simulator, markup: parseFloat(e.target.value) || 0 })} />
+          </label>
+          <label className="form-label" style={{ margin: 0 }}>
+            Quantity
+            <input className="form-input" type="number" min={1} step={1} value={simulator.quantity} onChange={(e) => setSimulator({ ...simulator, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })} />
+          </label>
+          <label className="form-label" style={{ margin: 0 }}>
+            Production Cost (ZAR)
+            <input className="form-input" type="number" min={0} step={1} value={simulator.production_cost_zar} onChange={(e) => setSimulator({ ...simulator, production_cost_zar: parseFloat(e.target.value) || 0 })} />
+          </label>
+          <label className="form-label" style={{ margin: 0 }}>
+            Shipping Cost to You (ZAR)
+            <input className="form-input" type="number" min={0} step={1} value={simulator.shipping_cost_zar} onChange={(e) => setSimulator({ ...simulator, shipping_cost_zar: parseFloat(e.target.value) || 0 })} />
+          </label>
+          <label className="form-label" style={{ margin: 0 }}>
+            Gateway Fee (%)
+            <input className="form-input" type="number" min={0} step={0.1} value={simulator.gateway_percent} onChange={(e) => setSimulator({ ...simulator, gateway_percent: parseFloat(e.target.value) || 0 })} />
+          </label>
+          <label className="form-label" style={{ margin: 0 }}>
+            Gateway Fixed (ZAR)
+            <input className="form-input" type="number" min={0} step={0.1} value={simulator.gateway_fixed_zar} onChange={(e) => setSimulator({ ...simulator, gateway_fixed_zar: parseFloat(e.target.value) || 0 })} />
+          </label>
+        </div>
+
+        <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", borderRadius: "var(--radius-lg)", background: `${band.color}0d`, border: `1px solid ${band.color}22` }}>
+          <div style={{ fontWeight: 700, color: band.color, marginBottom: "0.35rem" }}>{band.note}</div>
+          <div style={{ color: "var(--color-text-muted)", fontSize: "0.84rem" }}>
+            Rule of thumb: under R80 is weak, R80-R119 is workable, R120-R179 is healthy, R180+ is premium.
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "var(--space-3)", marginTop: "var(--space-4)" }}>
+          {[
+            ["Customer Total", simulation.checkoutTotal],
+            ["Seller Payout", simulation.sellerPayout],
+            ["Platform Fee Revenue", simulation.platformFeeRevenue],
+            ["Gateway Fee", simulation.gatewayFee],
+            ["Estimated Platform Net", simulation.platformNetEstimate],
+          ].map(([label, value]) => (
+            <div key={String(label)} style={{ padding: "var(--space-3)", borderRadius: "var(--radius-md)", background: "var(--color-surface-hover)" }}>
+              <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginBottom: 4 }}>{label}</div>
+              <div style={{ fontWeight: 800, fontSize: "1.15rem", color: label === "Estimated Platform Net" && Number(value) < 0 ? "var(--color-danger)" : "var(--color-text)" }}>
+                R{Number(value).toFixed(2)}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ marginTop: "var(--space-4)", display: "grid", gap: "0.5rem", color: "var(--color-text-secondary)", fontSize: "0.86rem" }}>
+          <div>Unit sale price: <strong>R{simulation.unitPrice.toFixed(2)}</strong></div>
+          <div>VAT included in total: <strong>R{simulation.vatIncluded.toFixed(2)}</strong></div>
+          <div>Seller keeps: <strong>{simulation.sellerKeepPercentOfMarkup.toFixed(1)}%</strong> of markup after platform fee</div>
+          <div>Platform cost base in this simulation: <strong>production + shipping actual + payment gateway</strong></div>
+        </div>
+      </div>
+
       {/* Info card */}
       <div className="card" style={{ marginTop: "var(--space-6)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
@@ -192,6 +319,7 @@ export function AdminSettingsPage() {
           <li><strong>No marketplace</strong> — Each seller has their own storefront URL.</li>
           <li><strong>Print files</strong> — Only admin can download print-ready files per order.</li>
           <li><strong>Currency</strong> — ZAR only. All prices and payouts in South African Rand.</li>
+          <li><strong>Seller payout model</strong> — Sellers keep the markup minus the platform fee on markup, not 85% of the full sale price.</li>
         </ul>
       </div>
     </>

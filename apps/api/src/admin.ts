@@ -17,6 +17,9 @@ export const adminRouter = new Hono<{ Variables: Variables }>();
 const MAX_HOLD_PERIOD_DAYS = 90;
 const MAX_PLATFORM_FEE_PERCENT = 50;
 const MAX_WITHDRAWAL_ZAR = 10_000;
+const MAX_BASE_PRICE_ZAR = 2_000;
+const MAX_SHIPPING_ZAR = 1_000;
+const MAX_VAT_PERCENT = 25;
 
 adminRouter.get("/admin/products", async (context) => {
   const authError = requireRole(context, ["admin"]);
@@ -141,13 +144,16 @@ adminRouter.get("/admin/settings", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const rows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar')`)
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'base_price_zar', 'shipping_flat_zar', 'vat_rate_percent')`)
     .all();
 
   const defaults: Record<string, number> = {
     hold_period_days: 7,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
+    base_price_zar: 231,
+    shipping_flat_zar: 100,
+    vat_rate_percent: 15,
   };
 
   const settings: Record<string, number> = { ...defaults };
@@ -175,6 +181,9 @@ adminRouter.put("/admin/settings", async (context) => {
     hold_period_days?: number;
     platform_fee_percent?: number;
     withdrawal_min_zar?: number;
+    base_price_zar?: number;
+    shipping_flat_zar?: number;
+    vat_rate_percent?: number;
   }>();
 
   // Input validation — enforce safe numeric bounds
@@ -193,11 +202,29 @@ adminRouter.put("/admin/settings", async (context) => {
       return context.json({ error: `withdrawal_min_zar must be between 0 and ${MAX_WITHDRAWAL_ZAR}.` }, 400);
     }
   }
+  if (body.base_price_zar !== undefined) {
+    if (!Number.isFinite(body.base_price_zar) || body.base_price_zar < 0 || body.base_price_zar > MAX_BASE_PRICE_ZAR) {
+      return context.json({ error: `base_price_zar must be between 0 and ${MAX_BASE_PRICE_ZAR}.` }, 400);
+    }
+  }
+  if (body.shipping_flat_zar !== undefined) {
+    if (!Number.isFinite(body.shipping_flat_zar) || body.shipping_flat_zar < 0 || body.shipping_flat_zar > MAX_SHIPPING_ZAR) {
+      return context.json({ error: `shipping_flat_zar must be between 0 and ${MAX_SHIPPING_ZAR}.` }, 400);
+    }
+  }
+  if (body.vat_rate_percent !== undefined) {
+    if (!Number.isFinite(body.vat_rate_percent) || body.vat_rate_percent < 0 || body.vat_rate_percent > MAX_VAT_PERCENT) {
+      return context.json({ error: `vat_rate_percent must be between 0 and ${MAX_VAT_PERCENT}.` }, 400);
+    }
+  }
 
   const updates: { key: string; value: string }[] = [];
   if (body.hold_period_days !== undefined) updates.push({ key: "hold_period_days", value: String(body.hold_period_days) });
   if (body.platform_fee_percent !== undefined) updates.push({ key: "platform_fee_percent", value: String(body.platform_fee_percent) });
   if (body.withdrawal_min_zar !== undefined) updates.push({ key: "withdrawal_min_zar", value: String(body.withdrawal_min_zar) });
+  if (body.base_price_zar !== undefined) updates.push({ key: "base_price_zar", value: String(body.base_price_zar) });
+  if (body.shipping_flat_zar !== undefined) updates.push({ key: "shipping_flat_zar", value: String(body.shipping_flat_zar) });
+  if (body.vat_rate_percent !== undefined) updates.push({ key: "vat_rate_percent", value: String(body.vat_rate_percent) });
 
   for (const u of updates) {
     await database

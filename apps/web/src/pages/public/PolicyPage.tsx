@@ -192,7 +192,7 @@ function getTermsContent(): JSX.Element {
       <h3>4.2 Pricing and Revenue</h3>
       <ul>
         <li>Sellers set their own product markup prices above the base cost set by Zomieks.</li>
-        <li>Sellers retain 85% of the profit margin (the difference between the sale price and the base cost).</li>
+        <li>Sellers retain 85% of their markup after the platform fee is deducted from that markup.</li>
         <li>All prices on the Platform are displayed and transacted in South African Rand (ZAR).</li>
         <li>Zomieks reserves the right to modify base costs with 30 days' written notice to Sellers.</li>
       </ul>

@@ -115,7 +115,6 @@ export function ProductDetailPage() {
   const { storeSlug, productId } = useParams<{ storeSlug: string; productId: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const referralCode = searchParams.get("ref") || "";
   const { addItem } = useCart();
 
   const [store, setStore] = useState<StoreData | null>(null);
@@ -367,7 +366,6 @@ export function ProductDetailPage() {
                 price: product.salePrice.toString(), sellerId: store.sellerId,
                 color: selectedColor, size: selectedSize,
                 ...(product.designImageUrl ? { imageUrl: product.designImageUrl } : {}),
-                ...(referralCode ? { ref: referralCode } : {}),
               });
               navigate(`/checkout?${ckParams.toString()}`);
             }}

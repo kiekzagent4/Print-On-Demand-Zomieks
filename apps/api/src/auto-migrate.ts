@@ -1,0 +1,228 @@
+/**
+ * Auto-migration for local development.
+ * Runs CREATE TABLE IF NOT EXISTS + ALTER TABLE (idempotent) + default seed inserts
+ * so the API self-heals when wrangler creates a fresh D1 database.
+ */
+
+const createStatements: string[] = [
+  // 0001
+  `CREATE TABLE IF NOT EXISTS sellers (id TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'seller', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, base_price REAL NOT NULL, markup REAL NOT NULL, design_text TEXT NOT NULL, design_image_url TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // 0002
+  `CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, order_ref TEXT NOT NULL UNIQUE, product_id TEXT NOT NULL, seller_id TEXT NOT NULL, buyer_email TEXT NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, unit_price REAL NOT NULL, subtotal REAL NOT NULL, platform_fee REAL NOT NULL, seller_amount REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'ZAR', status TEXT NOT NULL DEFAULT 'pending_payment', fulfillment_status TEXT NOT NULL DEFAULT 'awaiting_payment', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (product_id) REFERENCES products(id), FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  `CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, provider TEXT NOT NULL, provider_reference TEXT NOT NULL, amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'initiated', payload_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS seller_balances (seller_id TEXT PRIMARY KEY, available_amount REAL NOT NULL DEFAULT 0, pending_amount REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS kyc_profiles (seller_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'not_started', provider_reference TEXT, reviewed_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS withdrawal_requests (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, amount REAL NOT NULL, bank_account_masked TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'requested', notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // 0003
+  `CREATE TABLE IF NOT EXISTS seller_subscriptions (seller_id TEXT PRIMARY KEY, plan_code TEXT NOT NULL DEFAULT 'free', status TEXT NOT NULL DEFAULT 'active', billing_cycle TEXT NOT NULL DEFAULT 'monthly', amount_zar REAL NOT NULL DEFAULT 0, listing_limit INTEGER NOT NULL DEFAULT 1, current_period_end TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS fulfillment_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, provider TEXT NOT NULL, provider_reference TEXT, event_type TEXT NOT NULL, payload_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
+  // 0004
+  `CREATE TABLE IF NOT EXISTS storefront_settings (seller_id TEXT PRIMARY KEY, menu_json TEXT NOT NULL, banner_json TEXT NOT NULL, products_json TEXT NOT NULL, footer_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS seller_coupons (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, code TEXT NOT NULL UNIQUE, discount_type TEXT NOT NULL DEFAULT 'percent', discount_value REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1, max_uses INTEGER, uses_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS referral_codes (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, code TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, conversions_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS referral_events (id TEXT PRIMARY KEY, referral_code_id TEXT NOT NULL, order_id TEXT, event_type TEXT NOT NULL, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (referral_code_id) REFERENCES referral_codes(id) ON DELETE CASCADE, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL)`,
+  // 0005
+  `CREATE TABLE IF NOT EXISTS product_reviews (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, order_id TEXT, rating INTEGER NOT NULL, comment TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL)`,
+  // 0006
+  `CREATE TABLE IF NOT EXISTS seller_assets (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, r2_key TEXT NOT NULL UNIQUE, file_name TEXT NOT NULL, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS storefront_templates (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, menu_json TEXT NOT NULL, banner_json TEXT NOT NULL, products_json TEXT NOT NULL, footer_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // 0007
+  `CREATE TABLE IF NOT EXISTS admin_users (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), email TEXT NOT NULL UNIQUE, passphrase TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS page_views (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT, path TEXT NOT NULL, session_id TEXT, referrer TEXT, viewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS checkout_events (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), order_id TEXT, seller_id TEXT, event_type TEXT NOT NULL CHECK(event_type IN ('started', 'completed', 'abandoned')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  // 0008
+  `CREATE TABLE IF NOT EXISTS platform_policies (id TEXT PRIMARY KEY DEFAULT 'default', privacy_policy TEXT NOT NULL DEFAULT '', terms_conditions TEXT NOT NULL DEFAULT '', refund_policy TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), admin_id TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT, target_id TEXT, details TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  // 0009
+  `CREATE TABLE IF NOT EXISTS rate_limit_log (key TEXT NOT NULL, ts INTEGER NOT NULL)`,
+  // 0012
+  `CREATE TABLE IF NOT EXISTS storefront_audit_log (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, action TEXT NOT NULL, details TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  // 0016
+  `CREATE TABLE IF NOT EXISTS sys_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  // 0022
+  `CREATE TABLE IF NOT EXISTS theme_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_free INTEGER NOT NULL DEFAULT 1, price_zar REAL NOT NULL DEFAULT 0, preview_gradient TEXT NOT NULL DEFAULT '', features_json TEXT DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS seller_theme_purchases (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, theme_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_provider TEXT DEFAULT 'ozow', payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, theme_id))`,
+  // 0023
+  `CREATE TABLE IF NOT EXISTS referral_commissions (id TEXT PRIMARY KEY, referrer_seller_id TEXT NOT NULL, referred_seller_id TEXT NOT NULL, order_id TEXT NOT NULL, sale_amount REAL NOT NULL, commission_amount REAL NOT NULL, referral_code TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (referrer_seller_id) REFERENCES sellers(id), FOREIGN KEY (referred_seller_id) REFERENCES sellers(id), FOREIGN KEY (order_id) REFERENCES orders(id))`,
+  `CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // 0024
+  `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
+];
+
+const alterStatements: string[] = [
+  // 0007
+  "ALTER TABLE sellers ADD COLUMN store_slug TEXT",
+  "ALTER TABLE sellers ADD COLUMN name TEXT DEFAULT ''",
+  // 0007 storefront theme columns
+  "ALTER TABLE storefront_settings ADD COLUMN logo_url TEXT",
+  "ALTER TABLE storefront_settings ADD COLUMN primary_color TEXT DEFAULT '#4f46e5'",
+  "ALTER TABLE storefront_settings ADD COLUMN secondary_color TEXT DEFAULT '#7c3aed'",
+  "ALTER TABLE storefront_settings ADD COLUMN font_family TEXT DEFAULT 'Inter'",
+  "ALTER TABLE storefront_settings ADD COLUMN template_id TEXT DEFAULT 'starter'",
+  // 0008 seller theme columns
+  "ALTER TABLE sellers ADD COLUMN logo_url TEXT",
+  "ALTER TABLE sellers ADD COLUMN primary_color TEXT DEFAULT '#4f46e5'",
+  "ALTER TABLE sellers ADD COLUMN secondary_color TEXT DEFAULT '#7c3aed'",
+  "ALTER TABLE sellers ADD COLUMN font_family TEXT DEFAULT 'Inter'",
+  "ALTER TABLE sellers ADD COLUMN template_id TEXT DEFAULT 'starter'",
+  "ALTER TABLE sellers ADD COLUMN gradient_enabled INTEGER DEFAULT 1",
+  "ALTER TABLE sellers ADD COLUMN background_pattern TEXT DEFAULT ''",
+  "ALTER TABLE sellers ADD COLUMN hero_subtitle TEXT DEFAULT ''",
+  "ALTER TABLE sellers ADD COLUMN hero_cta_text TEXT DEFAULT 'Shop Now'",
+  "ALTER TABLE sellers ADD COLUMN products_title TEXT DEFAULT 'Products'",
+  "ALTER TABLE sellers ADD COLUMN favicon_url TEXT",
+  "ALTER TABLE sellers ADD COLUMN seo_description TEXT DEFAULT ''",
+  "ALTER TABLE sellers ADD COLUMN og_image_url TEXT",
+  // 0009
+  "ALTER TABLE sellers ADD COLUMN password_hash TEXT",
+  "ALTER TABLE admin_users ADD COLUMN passphrase_hash TEXT",
+  // 0010
+  "ALTER TABLE products ADD COLUMN tshirt_color TEXT NOT NULL DEFAULT 'White'",
+  // 0011
+  "ALTER TABLE sellers ADD COLUMN menu_style TEXT NOT NULL DEFAULT 'default'",
+  "ALTER TABLE sellers ADD COLUMN footer_style TEXT NOT NULL DEFAULT 'classic'",
+  "ALTER TABLE sellers ADD COLUMN footer_tagline TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE sellers ADD COLUMN card_style TEXT NOT NULL DEFAULT 'rounded'",
+  "ALTER TABLE sellers ADD COLUMN card_shadow TEXT NOT NULL DEFAULT 'medium'",
+  "ALTER TABLE sellers ADD COLUMN banner_overlay REAL NOT NULL DEFAULT 0.0",
+  // 0013
+  "ALTER TABLE seller_assets ADD COLUMN data_base64 TEXT",
+  // 0014
+  "ALTER TABLE products ADD COLUMN sellable_colors TEXT DEFAULT '[\"#FFFFFF\",\"#1A1A1A\"]'",
+  "ALTER TABLE products ADD COLUMN preview_color TEXT DEFAULT '#1A1A1A'",
+  "ALTER TABLE orders ADD COLUMN tshirt_color TEXT DEFAULT '#FFFFFF'",
+  // 0015
+  "ALTER TABLE products ADD COLUMN design_json TEXT DEFAULT NULL",
+  // 0016 + 0018
+  "ALTER TABLE sellers ADD COLUMN reset_token TEXT DEFAULT NULL",
+  "ALTER TABLE sellers ADD COLUMN reset_token_expires DATETIME DEFAULT NULL",
+  "ALTER TABLE sellers ADD COLUMN is_email_verified BOOLEAN DEFAULT FALSE",
+  "ALTER TABLE sellers ADD COLUMN email_verification_token TEXT DEFAULT NULL",
+  "ALTER TABLE sellers ADD COLUMN kyc_status TEXT DEFAULT 'pending'",
+  "ALTER TABLE sellers ADD COLUMN bank_details TEXT",
+  // 0020
+  "ALTER TABLE orders ADD COLUMN buyer_name TEXT",
+  "ALTER TABLE orders ADD COLUMN buyer_phone TEXT",
+  "ALTER TABLE orders ADD COLUMN shipping_address TEXT",
+  // 0021
+  "ALTER TABLE products ADD COLUMN design_json_back TEXT DEFAULT NULL",
+  "ALTER TABLE products ADD COLUMN design_image_url_back TEXT DEFAULT NULL",
+  "ALTER TABLE products ADD COLUMN mockup_image_url_front TEXT DEFAULT NULL",
+  "ALTER TABLE products ADD COLUMN mockup_image_url_back TEXT DEFAULT NULL",
+  // 0022
+  "ALTER TABLE sellers ADD COLUMN paid_theme_config TEXT DEFAULT '{}'",
+  // 0023
+  "ALTER TABLE orders ADD COLUMN vat_amount REAL NOT NULL DEFAULT 0",
+  "ALTER TABLE orders ADD COLUMN shipping_amount REAL NOT NULL DEFAULT 0",
+  "ALTER TABLE orders ADD COLUMN balance_released INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE sellers ADD COLUMN referred_by_code TEXT DEFAULT NULL",
+  // 0024/0025
+  "ALTER TABLE orders ADD COLUMN tshirt_size TEXT DEFAULT 'M'",
+  // additional from /dev/migrate handler
+  "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+];
+
+const indexStatements: string[] = [
+  "CREATE INDEX IF NOT EXISTS idx_products_seller_id ON products (seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_ref ON orders(order_ref)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_seller ON orders(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_payments_order ON payments(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_withdrawals_seller ON withdrawal_requests(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_fulfillment_order_id ON fulfillment_events(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_storefront_seller_id ON storefront_settings(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_seller_id ON seller_coupons(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_referral_seller_id ON referral_codes(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_referral_events_code ON referral_events(referral_code_id)",
+  "CREATE INDEX IF NOT EXISTS idx_product_reviews_product_id ON product_reviews(product_id)",
+  "CREATE INDEX IF NOT EXISTS idx_seller_assets_seller_id ON seller_assets(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_storefront_templates_seller_id ON storefront_templates(seller_id)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_store_slug ON sellers(store_slug)",
+  "CREATE INDEX IF NOT EXISTS idx_page_views_seller ON page_views(seller_id, viewed_at)",
+  "CREATE INDEX IF NOT EXISTS idx_page_views_date ON page_views(viewed_at)",
+  "CREATE INDEX IF NOT EXISTS idx_checkout_events_seller ON checkout_events(seller_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_checkout_events_type ON checkout_events(event_type, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_audit_log_date ON audit_log(created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_rate_limit ON rate_limit_log(key, ts)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_seller_date_status ON orders(seller_id, created_at, status)",
+  "CREATE INDEX IF NOT EXISTS idx_checkout_events_seller_date ON checkout_events(seller_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_audit_log_admin ON audit_log(admin_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_product_id ON orders(product_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_products_updated_at ON products(updated_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_products_seller_updated ON products(seller_id, updated_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_storefront_audit_seller ON storefront_audit_log(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_storefront_audit_created ON storefront_audit_log(created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_stp_seller ON seller_theme_purchases(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_stp_theme ON seller_theme_purchases(theme_id)",
+  "CREATE INDEX IF NOT EXISTS idx_ref_comm_referrer ON referral_commissions(referrer_seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_ref_comm_referred ON referral_commissions(referred_seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_notifications_seller ON notifications(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(seller_id, read)",
+  "CREATE INDEX IF NOT EXISTS idx_webhook_processed_endpoint ON webhook_processed(endpoint)",
+  "CREATE INDEX IF NOT EXISTS idx_webhook_processed_at ON webhook_processed(processed_at)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_seller_status ON orders(seller_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_seller_created ON orders(seller_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_status_created ON orders(status, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_products_seller_created ON products(seller_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_page_views_seller_date ON page_views(seller_id, viewed_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_notifications_seller_read ON notifications(seller_id, read, created_at DESC)",
+];
+
+const seedInserts: string[] = [
+  "INSERT OR IGNORE INTO admin_users (id, email, passphrase) VALUES ('admin-root', 'admin@zomieks.co.za', 'zomieks-admin-2026')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '7')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_colors', 'White,Black')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_garments', 'Unisex Crew Neck Tee')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('shipping_flat_zar', '100')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('vat_rate_percent', '15')",
+  "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('base_price_zar', '231')",
+  "INSERT OR IGNORE INTO platform_policies (id) VALUES ('default')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_host', 'smtp.secureserver.net')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_port', '465')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_user', 'info@zomieks.com')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_pass', '')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_site_code', '')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_private_key', '')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_api_key', '')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_is_test', 'true')",
+  // Free themes
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('starter', 'Starter', 'Clean and simple', 1, 0, 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', '[]', 1)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('bold', 'Bold', 'High contrast layout', 1, 0, 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)', '[]', 2)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('minimal', 'Minimal', 'Elegant whitespace design', 1, 0, 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)', '[]', 3)",
+];
+
+export async function runAutoMigrations(db: D1Database): Promise<void> {
+  // 1. Create all tables
+  for (const sql of createStatements) {
+    try { await db.prepare(sql).run(); } catch (e) {
+      console.log("[auto-migrate] create:", (e as Error).message.slice(0, 80));
+    }
+  }
+
+  // 2. Apply ALTER TABLE (idempotent — skip "duplicate column" errors)
+  for (const sql of alterStatements) {
+    try { await db.prepare(sql).run(); } catch (e) {
+      const msg = (e as Error).message;
+      if (!msg.includes("duplicate column") && !msg.includes("already exists")) {
+        console.log("[auto-migrate] alter:", msg.slice(0, 80));
+      }
+    }
+  }
+
+  // 3. Create indexes
+  for (const sql of indexStatements) {
+    try { await db.prepare(sql).run(); } catch (e) {
+      console.log("[auto-migrate] index:", (e as Error).message.slice(0, 80));
+    }
+  }
+
+  // 4. Seed default platform data
+  for (const sql of seedInserts) {
+    try { await db.prepare(sql).run(); } catch (e) {
+      console.log("[auto-migrate] seed:", (e as Error).message.slice(0, 80));
+    }
+  }
+}

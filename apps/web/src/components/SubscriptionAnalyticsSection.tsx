@@ -18,7 +18,7 @@ export function SubscriptionAnalyticsSection({ analytics }: SubscriptionAnalytic
         ✅ Free Plan — Unlimited Products
       </p>
       <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "1rem" }}>
-        15% platform fee on each sale. No monthly charges.
+        15% platform fee on seller markup. No monthly charges.
       </p>
       <p>Total orders: {analytics.totalOrders}</p>
       <p>Gross sales: R{analytics.grossSales.toFixed(2)}</p>

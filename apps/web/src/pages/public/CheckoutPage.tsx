@@ -27,6 +27,7 @@ interface CartItem {
 }
 
 const SHIPPING_FLAT = 100;
+const VAT_RATE = 15;
 
 export function CheckoutPage() {
   const [params] = useSearchParams();
@@ -50,13 +51,16 @@ export function CheckoutPage() {
     }
   }, []);
   const [shippingAmount, setShippingAmount] = useState(SHIPPING_FLAT);
-  const referralCode = params.get("ref") || params.get("referralCode") || "";
+  const [vatRatePercent, setVatRatePercent] = useState(VAT_RATE);
 
   // Fetch shipping amount from platform settings
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
       .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data?.shippingFlat) setShippingAmount(data.shippingFlat); })
+      .then((data) => {
+        if (data?.shippingFlat !== undefined) setShippingAmount(data.shippingFlat);
+        if (data?.vatRatePercent !== undefined) setVatRatePercent(data.vatRatePercent);
+      })
       .catch(() => { /* use default */ });
   }, []);
 
@@ -85,7 +89,7 @@ export function CheckoutPage() {
 
   const subtotal = item ? item.price * item.quantity : 0;
   const checkoutTotal = subtotal + shippingAmount;
-  const vatAmount = checkoutTotal * (15 / 115); // VAT-inclusive extraction
+  const vatAmount = checkoutTotal * (vatRatePercent / (100 + vatRatePercent));
 
   const handleCheckout = async () => {
     if (!item) return;
@@ -112,7 +116,6 @@ export function CheckoutPage() {
           shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
           tshirtColor: item.tshirtColor,
           tshirtSize: params.get("size") || "M",
-          referralCode: referralCode || undefined,
         }),
       });
 
@@ -260,16 +263,10 @@ export function CheckoutPage() {
               <span>R{checkoutTotal.toFixed(2)}</span>
             </div>
             <div className="checkout-totals__row" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
-              <span>Includes VAT (15%)</span>
+              <span>Includes VAT ({vatRatePercent.toFixed(0)}%)</span>
               <span>R{vatAmount.toFixed(2)}</span>
             </div>
           </div>
-
-          {referralCode && (
-            <div style={{ marginTop: "var(--space-3)", padding: "var(--space-2) var(--space-3)", background: "rgba(34, 197, 94, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(34, 197, 94, 0.2)", fontSize: "0.82rem", color: "#4ade80" }}>
-              Referral code applied: <strong>{referralCode}</strong>
-            </div>
-          )}
 
           <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(248, 113, 113, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
             <p style={{ fontSize: "0.8rem", color: "#fca5a5", margin: 0 }}>

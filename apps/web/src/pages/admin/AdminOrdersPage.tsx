@@ -301,7 +301,8 @@ export function AdminOrdersPage() {
           <div className="stat-card__value" style={{ color: "#8b5cf6" }}>R{totalRevenue.toFixed(2)}</div>
         </div>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
-          <div className="stat-card__label">Platform Fees</div>
+          <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(6,182,212,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>🏦</div>
+          <div className="stat-card__label">Platform Fee Revenue</div>
           <div className="stat-card__value" style={{ color: "#06b6d4" }}>R{totalFees.toFixed(2)}</div>
         </div>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>

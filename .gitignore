@@ -10,6 +10,8 @@ dist
 .playwright-mcp
 CREDENTIALS.md
 /tmp
+.venv/
+.vscode/settings.json
 
 # TypeScript compilation output (tsc emitted .js alongside .tsx/.ts sources)
 apps/web/src/**/*.js

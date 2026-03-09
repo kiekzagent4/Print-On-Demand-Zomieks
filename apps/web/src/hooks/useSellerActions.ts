@@ -6,7 +6,6 @@ import { readErrorMessage } from "../lib/apiClient";
 import {
   SELLER_KYC_SUBMIT_FAILED_ERROR,
   SELLER_KYC_VERIFY_FAILED_ERROR,
-  SELLER_REFERRAL_CREATION_FAILED_ERROR,
   SELLER_UPGRADE_FAILED_ERROR,
   SELLER_WITHDRAWAL_FAILED_ERROR
 } from "./actionErrors.constants";
@@ -65,19 +64,6 @@ export function useSellerActions({
     });
   };
 
-  const createReferralCode = async () => {
-    await runMutation({
-      request: () =>
-        fetch(sellerEndpointUrl(SELLER_ENDPOINTS.referrals), {
-          method: "POST",
-          headers: withJsonContentType(sessionHeaders),
-          body: JSON.stringify({})
-        }),
-      errorMessage: SELLER_REFERRAL_CREATION_FAILED_ERROR,
-      onError,
-      onSuccess: refreshGrowth
-    });
-  };
 
   const submitKyc = async () => {
     await runMutation({
@@ -112,7 +98,6 @@ export function useSellerActions({
 
   return {
     upgradePlan,
-    createReferralCode,
     submitKyc,
     requestWithdrawal
   };

@@ -2,7 +2,6 @@ import { joinApiUrl } from "./urlBuilders";
 
 export const SELLER_ENDPOINTS = {
   subscriptionUpgrade: "/seller/subscription/upgrade",
-  referrals: "/seller/referrals",
   withdrawals: "/seller/withdrawals",
   kycSubmit: "/kyc/submit",
   kycReview: "/kyc/review"

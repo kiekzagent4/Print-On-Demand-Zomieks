@@ -23,7 +23,7 @@ type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, storeSlug: string, referralCode?: string) => Promise<void>;
+  register: (name: string, email: string, password: string, storeSlug: string) => Promise<void>;
   adminLogin: (email: string, passphrase: string) => Promise<void>;
   logout: () => void;
 };
@@ -124,13 +124,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (name: string, email: string, password: string, storeSlug: string, referralCode?: string) => {
+    async (name: string, email: string, password: string, storeSlug: string) => {
       const res = await fetch(`${API_BASE}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, storeSlug, referralCode: referralCode || undefined }),
+        body: JSON.stringify({ name, email, password, storeSlug }),
       });
-      const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+      let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error("An internal error occurred. Please try again later.");
+      }
       if (!res.ok || !data.user) {
         throw new Error(data.error || "Registration failed");
       }

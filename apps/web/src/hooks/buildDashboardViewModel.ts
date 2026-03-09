@@ -95,7 +95,6 @@ export function buildDashboardViewModel({
 
   const sellerActionFields = {
     upgradePlan: sellerActions.upgradePlan,
-    createReferralCode: sellerActions.createReferralCode,
     submitKyc: sellerActions.submitKyc
   };
 

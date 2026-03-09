@@ -300,7 +300,7 @@ export function OverviewPage() {
               fontSize: "0.85rem",
               border: "1px solid rgba(16, 185, 129, 0.12)",
             }}>
-              Unlimited product listings. We only charge a 15% platform fee per sale.
+              Unlimited product listings. We only charge a 15% platform fee on seller markup.
             </div>
           </motion.div>
 

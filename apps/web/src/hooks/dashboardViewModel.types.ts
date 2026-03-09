@@ -84,7 +84,6 @@ export type DashboardViewModel = {
   checkoutProductForCurrentBuyer: (productId: string) => Promise<void>;
   trackOrder: () => Promise<void>;
   upgradePlan: (billingCycle: BillingCycle) => Promise<void>;
-  createReferralCode: () => Promise<void>;
   submitKyc: () => Promise<void>;
   requestWithdrawalFromInputs: () => Promise<void>;
 };

@@ -202,17 +202,3 @@ export function orderRefundedEmail(orderRef: string, productName: string, buyerN
     `),
   };
 }
-
-export function referralEarningEmail(name: string, commission: number, orderId: string): EmailPayload {
-  return {
-    to: "",
-    subject: "Referral Commission Earned!",
-    html: baseTemplate(`
-      <h2 style="margin:0 0 16px;color:#1a1a2e;">Referral Earnings!</h2>
-      <p style="color:#4b5563;">Hi ${name},</p>
-      <p style="color:#4b5563;">Great news! You earned <strong style="color:#22c55e;">R${commission.toFixed(2)}</strong> in referral commission from a referred sale.</p>
-      <p style="color:#9ca3af;font-size:0.85rem;">The earnings will be added to your pending balance and become available after the hold period.</p>
-      <a href="https://zomieks.co.za/dashboard/finances" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View Earnings</a>
-    `),
-  };
-}

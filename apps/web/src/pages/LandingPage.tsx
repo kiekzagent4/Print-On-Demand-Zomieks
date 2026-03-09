@@ -59,8 +59,8 @@ const FEATURES = [
   },
   {
     icon: "💰",
-    title: "You Keep 85%",
-    text: "Set your own markup. Keep 85% of every sale. Withdraw profits anytime over R100 straight to your bank.",
+    title: "You Keep 85% Of Markup",
+    text: "Set your own markup. Keep 85% of that markup after platform fees. Withdraw profits anytime over R100 straight to your bank.",
     color: "#d97706",
     bg: "linear-gradient(135deg,#fef3c7,#fde68a)",
   },
@@ -131,7 +131,7 @@ const PRICING = [
       "Full analytics dashboard",
       "OZOW instant payments",
       "SEO & meta tag controls",
-      "15% platform fee per sale only",
+      "15% platform fee on markup only",
     ],
     cta: "Start Selling Free",
     highlight: true,
@@ -515,7 +515,7 @@ export function LandingPage() {
                 <div style={{ fontSize: "3rem", marginBottom: "0.75rem" }}>{card.emoji}</div>
                 <div style={{ fontWeight: 700, fontSize: "1.1rem", color: "#0f172a" }}>{card.title}</div>
                 <div style={{ color: "#64748b", fontSize: "0.85rem", marginTop: "0.5rem" }}>
-                  {i === 0 ? "Canvas editor" : i === 1 ? "10 pro templates" : "85% margin"}
+                  {i === 0 ? "Canvas editor" : i === 1 ? "10 pro templates" : "85% of markup"}
                 </div>
               </motion.div>
             ))}

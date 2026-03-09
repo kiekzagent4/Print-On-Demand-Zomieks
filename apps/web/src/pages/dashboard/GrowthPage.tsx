@@ -63,6 +63,7 @@ const GRADIENT_PAIRS = [
 export function GrowthPage() {
   const vm = useDashboard();
   const [details, setDetails] = useState<ReferralDetails | null>(null);
+  const [referralSharePercent, setReferralSharePercent] = useState(40);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -82,6 +83,17 @@ export function GrowthPage() {
   }, []);
 
   useEffect(() => { fetchDetails(); }, [fetchDetails]);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/pricing-settings`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data?.referralSharePercent !== undefined) {
+          setReferralSharePercent(Number(data.referralSharePercent) || 40);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const referralLink = details?.referralCode
     ? `${window.location.origin}/register?ref=${details.referralCode}`
@@ -109,7 +121,7 @@ export function GrowthPage() {
   const handleGenerate = async () => {
     setGenerating(true);
     try {
-      await vm.createReferralCode();
+      // Referral system removed
       await fetchDetails();
     } catch { /* silent */ }
     finally { setGenerating(false); }
@@ -128,7 +140,7 @@ export function GrowthPage() {
       <div className="page-header">
         <h1 className="page-header__title">Referral Program</h1>
         <p className="page-header__subtitle">
-          Earn 5% of every sale your referred sellers make for 2 months after they join.
+          Earn {referralSharePercent}% of platform fee on referred seller orders for 2 months after they join.
         </p>
       </div>
 
@@ -230,7 +242,7 @@ export function GrowthPage() {
             </div>
 
             <p style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", margin: 0 }}>
-              Earn <strong>5% of every sale</strong> for <strong>2 months</strong> when someone registers with your link.
+              Earn <strong>{referralSharePercent}% of platform fee</strong> for <strong>2 months</strong> when someone registers with your link.
             </p>
 
             {storeRefLink && (
@@ -272,7 +284,7 @@ export function GrowthPage() {
             <div style={{ fontSize: "3rem", marginBottom: "var(--space-3)" }}>👥</div>
             <h4 style={{ marginBottom: "var(--space-2)" }}>No referrals yet</h4>
             <p style={{ color: "var(--color-text-secondary)", maxWidth: 400, margin: "0 auto", fontSize: "0.9rem" }}>
-              Share your referral link and earn 5% on every sale your referred sellers make for 2 months!
+              Share your referral link and earn {referralSharePercent}% of platform fee on referred seller orders for 2 months.
             </p>
           </div>
         ) : (

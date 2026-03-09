@@ -72,7 +72,7 @@ ordersRouter.post("/checkout", async (context) => {
 
   // Fetch platform settings for shipping, VAT
   const settingsRows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'vat_rate_percent')`)
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'vat_rate_percent', 'platform_fee_percent')`)
     .all();
   const settings: Record<string, string> = {};
   for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
@@ -90,7 +90,7 @@ ordersRouter.post("/checkout", async (context) => {
   const checkoutTotal = subtotal + shippingAmount;
 
   // Platform fee: 15% of seller's MARKUP only (not total sale price)
-  const feePercent = Number(context.env.PLATFORM_FEE_PERCENT || "15");
+  const feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
   const platformFee = (markupPerUnit * quantity) * (feePercent / 100);
   const sellerAmount = (markupPerUnit * quantity) - platformFee;
 
@@ -133,23 +133,6 @@ ordersRouter.post("/checkout", async (context) => {
       .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)
       .bind(paymentId, orderId, providerReference, checkoutTotal),
   ];
-
-  // Conditional: look up referral code and add event insert to batch
-  if (payload.referralCode) {
-    const referralCode = payload.referralCode.toUpperCase();
-    const referral = await database
-      .prepare(`SELECT id FROM referral_codes WHERE code = ?1 AND active = 1`)
-      .bind(referralCode)
-      .first<Record<string, unknown>>();
-
-    if (referral) {
-      batchStatements.push(
-        database
-          .prepare(`INSERT INTO referral_events (id, referral_code_id, order_id, event_type, metadata_json) VALUES (?1, ?2, ?3, 'checkout_started', ?4)`)
-          .bind(crypto.randomUUID(), String(referral.id), orderId, JSON.stringify({ referralCode }))
-      );
-    }
-  }
 
   await database.batch(batchStatements);
 
@@ -313,103 +296,6 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
     )
     .bind(Number(order.seller_amount), String(order.seller_id))
     .run();
-
-  const referralEvents = await database
-    .prepare(
-      `
-      SELECT re.referral_code_id, rc.seller_id AS referrer_seller_id, rc.created_at AS referral_created_at
-      FROM referral_events re
-      INNER JOIN referral_codes rc ON rc.id = re.referral_code_id
-      WHERE re.order_id = ?1 AND re.event_type = 'checkout_started'
-      `
-    )
-    .bind(orderId)
-    .all();
-
-  const referralCommissionRate = 0.05; // 5% of sale price
-  const rewardWindowMonths = 2; // 2 months reward window
-
-  const referralStatements: D1PreparedStatement[] = [];
-  for (const event of referralEvents.results || []) {
-    const row = event as Record<string, unknown>;
-    const referralCodeId = String(row.referral_code_id);
-    const referrerSellerId = String(row.referrer_seller_id || "");
-    const referralCreatedAt = new Date(String(row.referral_created_at || ""));
-    const rewardWindowEndsAt = new Date(referralCreatedAt);
-    rewardWindowEndsAt.setMonth(rewardWindowEndsAt.getMonth() + rewardWindowMonths);
-
-    if (!referrerSellerId || referrerSellerId === String(order.seller_id)) {
-      continue;
-    }
-
-    if (Number.isNaN(rewardWindowEndsAt.getTime()) || Date.now() > rewardWindowEndsAt.getTime()) {
-      continue;
-    }
-
-    // Commission = 5% of sale price (subtotal), paid from platform's share
-    const saleAmount = Number(order.subtotal || order.seller_amount);
-    const referralCommission = saleAmount * referralCommissionRate;
-    referralStatements.push(
-      database
-        .prepare(
-          `INSERT INTO referral_events (id, referral_code_id, order_id, event_type, metadata_json)
-           VALUES (?1, ?2, ?3, 'conversion_paid', ?4)`
-        )
-        .bind(
-          crypto.randomUUID(),
-          referralCodeId,
-          orderId,
-          JSON.stringify({
-            providerReference: payload.providerReference,
-            referralCommission,
-            commissionRate: referralCommissionRate,
-            rewardWindowMonths,
-          })
-        ),
-      database
-        .prepare(
-          `UPDATE referral_codes
-           SET conversions_count = conversions_count + 1, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?1`
-        )
-        .bind(referralCodeId),
-      // Insert into referral_commissions ledger
-      database
-        .prepare(
-          `INSERT INTO referral_commissions (id, referrer_seller_id, referred_seller_id, order_id, sale_amount, commission_amount, referral_code)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
-        )
-        .bind(crypto.randomUUID(), referrerSellerId, String(order.seller_id), orderId, saleAmount, referralCommission, referralCodeId),
-      // Credit referrer's balance
-      database
-        .prepare(`INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`)
-        .bind(referrerSellerId),
-      database
-        .prepare(
-          `UPDATE seller_balances
-           SET pending_amount = pending_amount + ?1,
-               updated_at = CURRENT_TIMESTAMP
-           WHERE seller_id = ?2`
-        )
-        .bind(referralCommission, referrerSellerId),
-      // Create notification for referrer
-      database
-        .prepare(
-          `INSERT INTO notifications (id, seller_id, type, title, body, metadata_json)
-           VALUES (?1, ?2, 'referral_earning', ?3, ?4, ?5)`
-        )
-        .bind(
-          crypto.randomUUID().replace(/-/g, "").slice(0, 32),
-          referrerSellerId,
-          "Referral Commission Earned!",
-          `You earned R${referralCommission.toFixed(2)} from a referred sale.`,
-          JSON.stringify({ orderId, saleAmount, commission: referralCommission })
-        ),
-    );
-  }
-  if (referralStatements.length > 0) {
-    await database.batch(referralStatements);
-  }
 
   await database
     .prepare(

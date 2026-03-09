@@ -1,9 +1,13 @@
 import { type FormEvent, useState, useCallback, useEffect, useRef } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
 import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
+
+function normalizeStoreSlug(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9-]/g, "");
+}
 
 function getRegErrorFlair(msg: string): { icon: string; title: string; detail: string; color: string; bg: string; border: string } {
   const m = msg.toLowerCase();
@@ -37,59 +41,92 @@ const SOCIAL_PROOF = [
 export function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [storeSlug, setStoreSlug] = useState("");
-  const [referralCode, setReferralCode] = useState(searchParams.get("ref") || "");
   const [slugStatus, setSlugStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const slugTimer = useRef<ReturnType<typeof setTimeout>>();
+  const latestSlugRef = useRef("");
+  const slugRequestIdRef = useRef(0);
+
+  const fetchSlugAvailability = useCallback(async (slug: string) => {
+    const res = await fetch(`${API_BASE}/auth/check-slug/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache" },
+    });
+
+    if (!res.ok) {
+      throw new Error("Slug availability check failed.");
+    }
+
+    return await res.json() as { available: boolean };
+  }, []);
 
   // Debounced slug availability check
   const checkSlug = useCallback((raw: string) => {
-    const slug = raw.toLowerCase().replace(/[^a-z0-9-]/g, "");
+    const slug = normalizeStoreSlug(raw);
     setStoreSlug(slug);
+    latestSlugRef.current = slug;
+
+    if (slugTimer.current) clearTimeout(slugTimer.current);
+
     if (slug.length < 3) {
       setSlugStatus("idle");
       return;
     }
+
     setSlugStatus("checking");
-    if (slugTimer.current) clearTimeout(slugTimer.current);
+
     slugTimer.current = setTimeout(async () => {
+      const requestId = ++slugRequestIdRef.current;
       try {
-        const res = await fetch(`${API_BASE}/auth/check-slug/${slug}`);
-        const data = await res.json() as { available: boolean };
+        const data = await fetchSlugAvailability(slug);
+        if (requestId !== slugRequestIdRef.current || latestSlugRef.current !== slug) return;
         setSlugStatus(data.available ? "available" : "taken");
       } catch {
+        if (requestId !== slugRequestIdRef.current || latestSlugRef.current !== slug) return;
         setSlugStatus("idle");
       }
     }, 400);
-  }, []);
+  }, [fetchSlugAvailability]);
 
   useEffect(() => () => { if (slugTimer.current) clearTimeout(slugTimer.current); }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!name.trim() || !email.trim() || !storeSlug.trim()) {
+    const normalizedSlug = normalizeStoreSlug(storeSlug);
+    setStoreSlug(normalizedSlug);
+    latestSlugRef.current = normalizedSlug;
+
+    if (!name.trim() || !email.trim() || !normalizedSlug.trim()) {
       setError("All fields are required.");
       return;
     }
-    if (storeSlug.length < 3) {
+    if (normalizedSlug.length < 3) {
       setError("Store URL must be at least 3 characters.");
       return;
     }
-    if (slugStatus === "taken") {
-      setError("That store URL is already taken. Pick another.");
-      return;
-    }
+
     setLoading(true);
     try {
-      await register(name.trim(), email.trim(), password, storeSlug, referralCode.trim() || undefined);
+      // Best-effort slug pre-check; server register endpoint enforces uniqueness regardless
+      try {
+        const slugCheck = await fetchSlugAvailability(normalizedSlug);
+        setSlugStatus(slugCheck.available ? "available" : "taken");
+        if (!slugCheck.available) {
+          setError("That store URL is already taken. Pick another.");
+          return;
+        }
+      } catch {
+        // Slug check unreachable — proceed; server will reject if truly taken
+      }
+
+      await register(name.trim(), email.trim(), password, normalizedSlug);
       navigate("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed.");
@@ -352,25 +389,6 @@ export function RegisterPage() {
                   animate={{ opacity: 1, x: 0 }}
                   style={{ color: "#dc2626", fontSize: "0.8rem", fontWeight: 600, marginTop: "0.3rem", display: "block" }}
                 >✗ Already taken</motion.small>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="referral-code" style={labelStyle}>Referral Code <span style={{ fontWeight: 400, color: "#94a3b8" }}>(optional)</span></label>
-              <input
-                id="referral-code"
-                type="text"
-                placeholder="REF-XXXX-XXXX"
-                value={referralCode}
-                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                style={inputStyle}
-                onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(124,58,237,0.1)"; }}
-                onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.1)"; e.currentTarget.style.boxShadow = "none"; }}
-              />
-              {referralCode && (
-                <small style={{ color: "#059669", fontSize: "0.8rem", marginTop: "0.3rem", display: "block" }}>
-                  You'll be linked to the referrer's account
-                </small>
               )}
             </div>
 

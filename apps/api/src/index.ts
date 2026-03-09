@@ -5,7 +5,7 @@ import { mapProduct, requireDatabase } from "./db";
 import { ordersRouter } from "./orders";
 import { payoutsRouter } from "./payouts";
 import { billingRouter } from "./billing";
-import { growthRouter } from "./growth";
+// Growth/referral router removed
 import { storefrontRouter } from "./storefront";
 import { insightsRouter } from "./insights";
 import { adminRouter } from "./admin";
@@ -16,6 +16,7 @@ import { sendEmail, welcomeEmail } from "./email";
 import { themesRouter } from "./themes";
 import { notificationsRouter } from "./notifications";
 import { handleScheduled } from "./scheduled";
+import { runAutoMigrations } from "./auto-migrate";
 import {
   hashPassword,
   verifyPassword,
@@ -181,6 +182,28 @@ app.get("/sitemap.xml", async (context) => {
   return new Response(xml, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, s-maxage=3600" } });
 });
 
+// Auto-migration: runs once on first request if tables are missing
+let autoMigrationDone = false;
+app.use("*", async (context, next) => {
+  if (autoMigrationDone) return next();
+  autoMigrationDone = true;
+  const database = context.env.DB as D1Database | undefined;
+  if (!database) return next();
+  try {
+    await database.prepare("SELECT 1 FROM sellers LIMIT 1").first();
+  } catch {
+    console.log("[auto-migrate] Tables missing, applying migrations...");
+    try {
+      await runAutoMigrations(database);
+      console.log("[auto-migrate] Done.");
+    } catch (e) {
+      console.error("[auto-migrate] Failed:", e);
+      autoMigrationDone = false; // retry next request
+    }
+  }
+  return next();
+});
+
 app.get("/health", (context) => {
   return context.json({
     ok: true,
@@ -313,6 +336,10 @@ app.post("/dev/seed", async (context) => {
     `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')`,
     `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_colors', 'White,Black')`,
     `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_garments', 'Unisex Crew Neck Tee')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('shipping_flat_zar', '100')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('vat_rate_percent', '15')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('base_price_zar', '231')`,
+
   ];
 
   const results: string[] = [];
@@ -368,7 +395,7 @@ app.post("/pricing/calculate", async (context) => {
 app.route("/", ordersRouter);
 app.route("/", payoutsRouter);
 app.route("/", billingRouter);
-app.route("/", growthRouter);
+// growthRouter removed (referral system disabled)
 app.route("/", storefrontRouter);
 app.route("/", insightsRouter);
 app.route("/", adminRouter);
@@ -422,7 +449,6 @@ app.post("/auth/register", async (context) => {
     email: string;
     password: string;
     storeSlug: string;
-    referralCode?: string;
     turnstileToken?: string;
   };
 
@@ -478,23 +504,12 @@ app.post("/auth/register", async (context) => {
 
   const id = crypto.randomUUID();
 
-  // Validate referral code if provided
-  let validReferralCode: string | null = null;
-  if (body.referralCode?.trim()) {
-    const refCode = body.referralCode.trim().toUpperCase();
-    const refRow = await database
-      .prepare("SELECT id, code FROM referral_codes WHERE code = ?1 AND active = 1")
-      .bind(refCode)
-      .first<Record<string, unknown>>();
-    if (refRow) validReferralCode = String(refRow.code);
-  }
-
   await database
     .prepare(
-      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash, referred_by_code)
-       VALUES (?1, ?2, 'seller', ?3, ?4, ?5, ?6)`
+      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash)
+       VALUES (?1, ?2, 'seller', ?3, ?4, ?5)`
     )
-    .bind(id, email, name, slug, passwordHash, validReferralCode)
+    .bind(id, email, name, slug, passwordHash)
     .run();
 
   // Auto-create free subscription

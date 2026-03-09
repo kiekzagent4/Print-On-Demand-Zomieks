@@ -45,7 +45,7 @@ export function ProductsSection({
   return (
     <section className="card products">
       <h2>My Products</h2>
-      <p>Editable products with markup and estimated seller profit (85% after fees).</p>
+      <p>Editable products with markup and estimated seller payout after platform fee on markup.</p>
       <p>
         Signed in as: {sessionId} ({sessionRole})
       </p>
@@ -74,7 +74,7 @@ export function ProductsSection({
         {loadingProducts && <p>Loading products...</p>}
         {products.map((product) => {
           const salePrice = product.basePrice + product.markup;
-          const sellerShare = salePrice * 0.85;
+          const sellerShare = product.markup * 0.85;
           return (
             <article key={product.id} className="product-card">
               {/* Mockup thumbnail */}
@@ -104,7 +104,7 @@ export function ProductsSection({
                 onChange={(event) => onUpdateProductMarkup(product.id, Number(event.target.value))}
               />
               <p>Sale price: R{salePrice.toFixed(2)}</p>
-              <p>Seller gets: R{sellerShare.toFixed(2)}</p>
+              <p>Est. seller payout: R{sellerShare.toFixed(2)}</p>
               <p>Orders: {productInsights[product.id]?.order_count || 0}</p>
               <p>Gross sales: R{Number(productInsights[product.id]?.gross_sales || 0).toFixed(2)}</p>
               <p>Earnings: R{Number(productInsights[product.id]?.seller_earnings || 0).toFixed(2)}</p>
