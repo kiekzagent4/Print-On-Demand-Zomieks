@@ -19,5 +19,14 @@ database_id = "replace-with-your-d1-database-id"
 binding = "ASSETS"
 bucket_name = "zomieks-pod-assets"
 
+# KV namespace for caching config, pricing, and frequently-read data
+[[kv_namespaces]]
+binding = "CONFIG_CACHE"
+id = "replace-with-your-kv-namespace-id"
+
+# Smart Placement: run Workers closer to D1 database to reduce latency
+[placement]
+mode = "smart"
+
 [triggers]
 crons = ["0 2 * * *"]  # Daily at 2am UTC

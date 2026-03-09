@@ -28,7 +28,9 @@ import {
   isValidEmail,
   sanitizeText,
   auditLog,
+  verifyTurnstile,
 } from "./security";
+import { edgeCacheMiddleware } from "./cache";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -38,8 +40,10 @@ type Env = {
   JWT_SECRET?: string;
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
+  TURNSTILE_SECRET_KEY?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
+  CONFIG_CACHE?: KVNamespace;
 };
 
 type Variables = {
@@ -57,6 +61,17 @@ function ensureDevHttpRoutesEnabled(context: { env: Env }) {
   }
   return new Response("Not Found", { status: 404 });
 }
+
+// Request timing middleware — logs duration for performance monitoring
+app.use("*", async (context, next) => {
+  const start = Date.now();
+  await next();
+  const duration = Date.now() - start;
+  context.res.headers.set("Server-Timing", `total;dur=${duration}`);
+  if (duration > 1000) {
+    console.log(`[SLOW] ${context.req.method} ${context.req.path} took ${duration}ms`);
+  }
+});
 
 // CORS — restrict to known origins (auto-allows dev containers)
 app.use("*", cors({
@@ -89,6 +104,9 @@ app.use("*", cors({
 
 // Security headers on all responses
 app.use("*", securityHeaders());
+
+// Edge cache for public GET routes (Cloudflare Workers Cache API)
+app.use("*", edgeCacheMiddleware());
 
 // CSP violation reports (logged only, for monitoring during report-only mode)
 app.post("/csp-report", async (context) => {
@@ -405,7 +423,18 @@ app.post("/auth/register", async (context) => {
     password: string;
     storeSlug: string;
     referralCode?: string;
+    turnstileToken?: string;
   };
+
+  // Verify Cloudflare Turnstile token (skipped if secret key not configured)
+  const turnstileValid = await verifyTurnstile(
+    body.turnstileToken,
+    context.env.TURNSTILE_SECRET_KEY,
+    context.req.header("cf-connecting-ip") || undefined,
+  );
+  if (!turnstileValid) {
+    return context.json({ error: "Bot verification failed. Please try again." }, 403);
+  }
 
   if (!body.name?.trim() || !body.email?.trim() || !body.storeSlug?.trim()) {
     return context.json({ error: "Name, email and store URL are required." }, 400);
@@ -525,7 +554,18 @@ app.post("/auth/login", async (context) => {
     return context.json({ error: "Too many login attempts. Please wait a moment." }, 429);
   }
 
-  const body = (await context.req.json()) as { email: string; password: string };
+  const body = (await context.req.json()) as { email: string; password: string; turnstileToken?: string };
+
+  // Verify Cloudflare Turnstile token (skipped if secret key not configured)
+  const turnstileValid = await verifyTurnstile(
+    body.turnstileToken,
+    context.env.TURNSTILE_SECRET_KEY,
+    context.req.header("cf-connecting-ip") || undefined,
+  );
+  if (!turnstileValid) {
+    return context.json({ error: "Bot verification failed. Please try again." }, 403);
+  }
+
   if (!body.email?.trim()) {
     return context.json({ error: "Email is required." }, 400);
   }

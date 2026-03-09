@@ -3,6 +3,9 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit } from "./security";
 
+// Cloudflare Workers extends CacheStorage with a `default` property
+declare const caches: CacheStorage & { default: Cache };
+
 type Env = {
   DB?: D1Database;
   ASSETS?: R2Bucket;
@@ -214,6 +217,14 @@ assetsRouter.get("/assets/:id", async (context) => {
 
   const bucket = context.env.ASSETS;
 
+  // Check Cloudflare edge cache first
+  const cache = caches.default;
+  const cacheKey = new Request(context.req.url, { method: "GET" });
+  const cachedResponse = await cache.match(cacheKey);
+  if (cachedResponse) {
+    return cachedResponse;
+  }
+
   const id = context.req.param("id");
   const asset = await database
     .prepare(
@@ -230,17 +241,28 @@ assetsRouter.get("/assets/:id", async (context) => {
     return context.json({ error: "Asset not found." }, 404);
   }
 
+  const contentType = String(asset.content_type || "application/octet-stream");
+  const cacheHeaders = {
+    "content-type": contentType,
+    "cache-control": "public, max-age=31536000, immutable",
+    "access-control-allow-origin": "*",
+    "etag": `"${id}"`,
+  };
+
+  // Support conditional requests (304 Not Modified)
+  const ifNoneMatch = context.req.header("If-None-Match");
+  if (ifNoneMatch === `"${id}"`) {
+    return new Response(null, { status: 304, headers: cacheHeaders });
+  }
+
   // Try R2 first
   if (bucket) {
     const object = await bucket.get(String(asset.r2_key));
     if (object?.body) {
-      return new Response(object.body, {
-        headers: {
-          "content-type": String(asset.content_type || "application/octet-stream"),
-          "cache-control": "public, max-age=31536000, immutable",
-          "access-control-allow-origin": "*"
-        }
-      });
+      const response = new Response(object.body, { headers: cacheHeaders });
+      // Store in edge cache (non-blocking)
+      context.executionCtx.waitUntil(cache.put(cacheKey, response.clone()));
+      return response;
     }
   }
 
@@ -248,13 +270,9 @@ assetsRouter.get("/assets/:id", async (context) => {
   const base64 = asset.data_base64 ? String(asset.data_base64) : null;
   if (base64) {
     const binary = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-    return new Response(binary, {
-      headers: {
-        "content-type": String(asset.content_type || "application/octet-stream"),
-        "cache-control": "public, max-age=31536000, immutable",
-        "access-control-allow-origin": "*"
-      }
-    });
+    const response = new Response(binary, { headers: cacheHeaders });
+    context.executionCtx.waitUntil(cache.put(cacheKey, response.clone()));
+    return response;
   }
 
   return context.json({ error: "Asset content not found." }, 404);
