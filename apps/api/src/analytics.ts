@@ -2,8 +2,14 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit } from "./security";
+import { kvCacheGet } from "./kv-cache";
 
-export const analyticsRouter = new Hono();
+type Env = {
+  DB?: D1Database;
+  CONFIG_CACHE?: KVNamespace;
+};
+
+export const analyticsRouter = new Hono<{ Bindings: Env }>();
 
 /* ------------------------------------------------------------------ */
 /*  SELLER: Dashboard Analytics Data                                  */
@@ -19,52 +25,33 @@ analyticsRouter.get("/seller/analytics", async (c) => {
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
   const timeMod = `-${days} days`;
 
-  // 1. KPI cards
-  const kpis = await db
-    .prepare(
+  // Run all 4 analytics queries in parallel to reduce latency
+  const [kpis, statusCounts, revTime, topProds] = await Promise.all([
+    // 1. KPI cards
+    db.prepare(
       `SELECT
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)) AS totalRevenue,
          (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)) AS totalOrders,
          (SELECT COUNT(*) FROM products WHERE seller_id = ?1) AS totalProducts,
          (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)) AS totalViews
       `
-    )
-    .bind(user.id, timeMod)
-    .first<Record<string, number>>();
-
-  const totalRevenue = Number(kpis?.totalRevenue || 0);
-  const totalOrders = Number(kpis?.totalOrders || 0);
-  const totalProducts = Number(kpis?.totalProducts || 0);
-  const totalViews = Number(kpis?.totalViews || 0);
-  
-  const averageOrderValue = totalOrders > 0 ? (totalRevenue / totalOrders) : 0;
-  const conversionRate = totalViews > 0 ? (totalOrders / totalViews) * 100 : 0;
-
-  // 2. Orders by Status
-  const statusCounts = await db
-    .prepare(
-      `SELECT status, COUNT(*) as count 
-       FROM orders 
+    ).bind(user.id, timeMod).first<Record<string, number>>(),
+    // 2. Orders by Status
+    db.prepare(
+      `SELECT status, COUNT(*) as count
+       FROM orders
        WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
        GROUP BY status`
-    )
-    .bind(user.id, timeMod)
-    .all();
-
-  // 3. Revenue Over Time
-  const revTime = await db
-    .prepare(
+    ).bind(user.id, timeMod).all(),
+    // 3. Revenue Over Time
+    db.prepare(
       `SELECT DATE(created_at) AS date, COALESCE(SUM(subtotal), 0) AS revenue, COUNT(*) AS orders
        FROM orders
        WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)
        GROUP BY date ORDER BY date`
-    )
-    .bind(user.id, timeMod)
-    .all();
-
-  // 4. Top Products
-  const topProds = await db
-    .prepare(
+    ).bind(user.id, timeMod).all(),
+    // 4. Top Products
+    db.prepare(
       `SELECT p.name, SUM(o.quantity) AS sales, SUM(o.subtotal) AS revenue
        FROM orders o
        JOIN products p ON p.id = o.product_id
@@ -72,9 +59,16 @@ analyticsRouter.get("/seller/analytics", async (c) => {
        GROUP BY o.product_id
        ORDER BY sales DESC
        LIMIT 5`
-    )
-    .bind(user.id, timeMod)
-    .all();
+    ).bind(user.id, timeMod).all(),
+  ]);
+
+  const totalRevenue = Number(kpis?.totalRevenue || 0);
+  const totalOrders = Number(kpis?.totalOrders || 0);
+  const totalProducts = Number(kpis?.totalProducts || 0);
+  const totalViews = Number(kpis?.totalViews || 0);
+
+  const averageOrderValue = totalOrders > 0 ? (totalRevenue / totalOrders) : 0;
+  const conversionRate = totalViews > 0 ? (totalOrders / totalViews) * 100 : 0;
 
   return c.json({
     totalRevenue,
@@ -100,46 +94,32 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   const days = parseInt(c.req.query("days") || "30", 10);
   const timeMod = `-${days} days`;
 
-  // Page views per day
-  const views = await db
-    .prepare(
+  // Run all 3 daily queries in parallel
+  const [views, orders, checkouts] = await Promise.all([
+    db.prepare(
       `SELECT DATE(viewed_at) AS day, COUNT(*) AS views
        FROM page_views
-       WHERE seller_id = ?1
-         AND viewed_at >= DATE('now', ?2)
+       WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)
        GROUP BY day ORDER BY day`
-    )
-    .bind(user.id, timeMod)
-    .all();
-
-  // Orders per day
-  const orders = await db
-    .prepare(
+    ).bind(user.id, timeMod).all(),
+    db.prepare(
       `SELECT DATE(created_at) AS day,
               COUNT(*) AS orders,
               SUM(subtotal) AS revenue,
               SUM(seller_amount) AS earnings
        FROM orders
-       WHERE seller_id = ?1
-         AND created_at >= DATE('now', ?2)
+       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
        GROUP BY day ORDER BY day`
-    )
-    .bind(user.id, timeMod)
-    .all();
-
-  // Checkout events (for conversion funnel)
-  const checkouts = await db
-    .prepare(
+    ).bind(user.id, timeMod).all(),
+    db.prepare(
       `SELECT DATE(created_at) AS day,
               event_type,
               COUNT(*) AS cnt
        FROM checkout_events
-       WHERE seller_id = ?1
-         AND created_at >= DATE('now', ?2)
+       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
        GROUP BY day, event_type ORDER BY day`
-    )
-    .bind(user.id, timeMod)
-    .all();
+    ).bind(user.id, timeMod).all(),
+  ]);
 
   return c.json({
     views: views.results || [],
@@ -275,18 +255,14 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
   const days = parseInt(c.req.query("days") || "30", 10);
   const timeMod = `-${days} days`;
 
-  const views = await db
-    .prepare(
+  const [views, orders, signups] = await Promise.all([
+    db.prepare(
       `SELECT DATE(viewed_at) AS day, COUNT(*) AS views
        FROM page_views
        WHERE viewed_at >= DATE('now', ?1)
        GROUP BY day ORDER BY day`
-    )
-    .bind(timeMod)
-    .all();
-
-  const orders = await db
-    .prepare(
+    ).bind(timeMod).all(),
+    db.prepare(
       `SELECT DATE(created_at) AS day,
               COUNT(*) AS orders,
               SUM(subtotal) AS revenue,
@@ -294,19 +270,14 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
        FROM orders
        WHERE created_at >= DATE('now', ?1)
        GROUP BY day ORDER BY day`
-    )
-    .bind(timeMod)
-    .all();
-
-  const signups = await db
-    .prepare(
+    ).bind(timeMod).all(),
+    db.prepare(
       `SELECT DATE(created_at) AS day, COUNT(*) AS signups
        FROM sellers
        WHERE created_at >= DATE('now', ?1)
        GROUP BY day ORDER BY day`
-    )
-    .bind(timeMod)
-    .all();
+    ).bind(timeMod).all(),
+  ]);
 
   const dailyRes = c.json({
     views: views.results || [],
@@ -324,20 +295,25 @@ analyticsRouter.get("/public/stats", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ creators: 0, productsSold: 0, profitEarned: 0 });
 
-  const row = await db
-    .prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM sellers) AS creators,
-         (SELECT COALESCE(SUM(quantity), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS products_sold,
-         (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS profit_earned`
-    )
-    .first<{ creators: number; products_sold: number; profit_earned: number }>();
+  const kv = c.env.CONFIG_CACHE as KVNamespace | undefined;
+  const stats = await kvCacheGet(kv, "public-stats", 300, async () => {
+    const row = await db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM sellers) AS creators,
+           (SELECT COALESCE(SUM(quantity), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS products_sold,
+           (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS profit_earned`
+      )
+      .first<{ creators: number; products_sold: number; profit_earned: number }>();
 
-  const res = c.json({
-    creators: Number(row?.creators || 0),
-    productsSold: Number(row?.products_sold || 0),
-    profitEarned: Number(row?.profit_earned || 0),
+    return {
+      creators: Number(row?.creators || 0),
+      productsSold: Number(row?.products_sold || 0),
+      profitEarned: Number(row?.profit_earned || 0),
+    };
   });
+
+  const res = c.json(stats);
   res.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
   return res;
 });

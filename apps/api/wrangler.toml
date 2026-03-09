@@ -1,6 +1,7 @@
 name = "zomieks-api"
 main = "src/index.ts"
 compatibility_date = "2026-03-01"
+account_id = "1842cd01813277b018d4172a14a00f17"
 
 [vars]
 PLATFORM_FEE_PERCENT = "15"
@@ -8,12 +9,12 @@ DEFAULT_CURRENCY = "ZAR"
 WITHDRAWAL_MIN_ZAR = "100"
 OZOW_CALLBACK_SECRET = "replace-me"
 JWT_SECRET = "dev-only-change-in-production-32chars!"
-ENABLE_DEV_HTTP_ROUTES = "true"
+ENABLE_DEV_HTTP_ROUTES = "false"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "zomieks-pod"
-database_id = "replace-with-your-d1-database-id"
+database_id = "2da020e9-3899-4315-8300-856ce479acee"
 
 [[r2_buckets]]
 binding = "ASSETS"
@@ -22,7 +23,7 @@ bucket_name = "zomieks-pod-assets"
 # KV namespace for caching config, pricing, and frequently-read data
 [[kv_namespaces]]
 binding = "CONFIG_CACHE"
-id = "replace-with-your-kv-namespace-id"
+id = "922f0fbf6a704298b20fe5ccb9cbc880"
 
 # Smart Placement: run Workers closer to D1 database to reduce latency
 [placement]

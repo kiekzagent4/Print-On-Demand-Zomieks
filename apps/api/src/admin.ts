@@ -3,6 +3,7 @@ import { requireRole, getUserContext } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, sanitizeText } from "./security";
 import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
+import { kvCacheInvalidate } from "./kv-cache";
 
 type Variables = {
   user: {
@@ -226,11 +227,18 @@ adminRouter.put("/admin/settings", async (context) => {
   if (body.shipping_flat_zar !== undefined) updates.push({ key: "shipping_flat_zar", value: String(body.shipping_flat_zar) });
   if (body.vat_rate_percent !== undefined) updates.push({ key: "vat_rate_percent", value: String(body.vat_rate_percent) });
 
-  for (const u of updates) {
-    await database
-      .prepare(`INSERT INTO platform_settings (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP`)
-      .bind(u.key, u.value)
-      .run();
+  if (updates.length > 0) {
+    // Batch all settings updates in a single D1 round-trip
+    await database.batch(
+      updates.map((u) =>
+        database
+          .prepare(`INSERT INTO platform_settings (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP`)
+          .bind(u.key, u.value)
+      )
+    );
+    // Invalidate KV caches that depend on platform settings
+    const kv = (context.env as Record<string, unknown>).CONFIG_CACHE as KVNamespace | undefined;
+    await kvCacheInvalidate(kv, "pricing-settings");
   }
 
   return context.json({ ok: true });
@@ -467,17 +475,15 @@ adminRouter.get("/admin/templates", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  const templates = (await database
-    .prepare(`SELECT id, name, description, created_at FROM product_templates ORDER BY created_at DESC`)
-    .all()).results || [];
+  const [templatesRes, viewsRes, colorsRes] = await Promise.all([
+    database.prepare(`SELECT id, name, description, created_at FROM product_templates ORDER BY created_at DESC`).all(),
+    database.prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json, created_at FROM product_views ORDER BY created_at ASC`).all(),
+    database.prepare(`SELECT id, template_id, color_name, hex_code, created_at FROM fabric_palettes ORDER BY created_at ASC`).all(),
+  ]);
 
-  const views = (await database
-    .prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json, created_at FROM product_views ORDER BY created_at ASC`)
-    .all()).results || [];
-
-  const colors = (await database
-    .prepare(`SELECT id, template_id, color_name, hex_code, created_at FROM fabric_palettes ORDER BY created_at ASC`)
-    .all()).results || [];
+  const templates = templatesRes.results || [];
+  const views = viewsRes.results || [];
+  const colors = colorsRes.results || [];
 
   const viewsByTemplate: Record<string, unknown[]> = {};
   for (const v of views) {
