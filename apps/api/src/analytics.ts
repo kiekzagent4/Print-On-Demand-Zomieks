@@ -316,3 +316,28 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
   dailyRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
   return dailyRes;
 });
+
+/* ------------------------------------------------------------------ */
+/*  PUBLIC: Platform stats for homepage (no auth required)             */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/public/stats", async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ creators: 0, productsSold: 0, profitEarned: 0 });
+
+  const row = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM sellers) AS creators,
+         (SELECT COALESCE(SUM(quantity), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS products_sold,
+         (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS profit_earned`
+    )
+    .first<{ creators: number; products_sold: number; profit_earned: number }>();
+
+  const res = c.json({
+    creators: Number(row?.creators || 0),
+    productsSold: Number(row?.products_sold || 0),
+    profitEarned: Number(row?.profit_earned || 0),
+  });
+  res.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+  return res;
+});
