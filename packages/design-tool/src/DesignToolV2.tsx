@@ -24,6 +24,8 @@ import { ClipartBrowser } from "./controls/ClipartBrowser";
 import { HistoryPanel, type HistorySnapshot } from "./controls/HistoryPanel";
 import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from "./templates/designTemplates";
 import type { ClipartItem } from "./clipart/clipartLibrary";
+import { validateDesign } from "./engine/printValidation";
+import { exportAsPDF } from "./export/exportPDF";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -1154,6 +1156,37 @@ export function DesignTool({
               }}
                 style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff", border: "none", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxShadow: "0 4px 12px rgba(124,58,237,0.18)" }}>
                 🎨 Download HD Mockup
+              </button>
+
+              {/* F18: PDF Export */}
+              <button type="button" onClick={async () => {
+                if (!canvasHandle.current) return;
+                try {
+                  const pngBlob = await canvasHandle.current.exportPrintArea(300);
+                  const pdfBlob = await exportAsPDF(pngBlob, { dpi: 300, cropMarks: true, title: "Zomieks Design" });
+                  const url = URL.createObjectURL(pdfBlob);
+                  const a = document.createElement("a"); a.href = url; a.download = "design-print-ready.pdf"; a.click();
+                  URL.revokeObjectURL(url);
+                } catch (err) { console.error("PDF export failed:", err); }
+              }}
+                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#dc2626", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                📄 Export PDF (Print-Ready)
+              </button>
+
+              {/* F23: Print Validation */}
+              <button type="button" onClick={() => {
+                const engine = canvasHandle.current?.getEngine();
+                if (!engine) return;
+                const results = validateDesign(engine.getObjects(), currentView, tshirtColor);
+                if (results.length === 0) {
+                  alert("Design passes all print checks!");
+                } else {
+                  const msg = results.map((r) => `[${r.severity.toUpperCase()}] ${r.message}`).join("\n");
+                  alert(`Print Validation Results:\n\n${msg}`);
+                }
+              }}
+                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#d97706", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                ✓ Validate for Print
               </button>
 
               <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", background: "rgba(22,163,74,0.05)", borderRadius: 10, fontSize: "0.7rem", color: "#166534" }}>

@@ -278,12 +278,45 @@ export function usePointerInteraction(
     const preventCtx = (e: Event) => e.preventDefault();
     canvas.addEventListener("contextmenu", preventCtx);
 
+    // F16: Pinch-to-zoom (touch)
+    let lastTouchDist = 0;
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        lastTouchDist = Math.hypot(dx, dy);
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && engine) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (lastTouchDist > 0) {
+          const scale = dist / lastTouchDist;
+          const currentZoom = engine.getZoom();
+          engine.setZoom(Math.max(0.2, Math.min(5, currentZoom * scale)));
+        }
+        lastTouchDist = dist;
+      }
+    };
+    const handleTouchEnd = () => { lastTouchDist = 0; };
+
+    canvas.addEventListener("touchstart", handleTouchStart, { passive: false });
+    canvas.addEventListener("touchmove", handleTouchMove, { passive: false });
+    canvas.addEventListener("touchend", handleTouchEnd);
+
     return () => {
       canvas.removeEventListener("pointerdown", handlePointerDown);
       canvas.removeEventListener("pointermove", handlePointerMove);
       canvas.removeEventListener("pointerup", handlePointerUp);
       canvas.removeEventListener("pointercancel", handlePointerUp);
       canvas.removeEventListener("contextmenu", preventCtx);
+      canvas.removeEventListener("touchstart", handleTouchStart);
+      canvas.removeEventListener("touchmove", handleTouchMove);
+      canvas.removeEventListener("touchend", handleTouchEnd);
     };
   }, [canvasRef, engine, handlePointerDown, handlePointerMove, handlePointerUp]);
 }

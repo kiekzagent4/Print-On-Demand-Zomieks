@@ -52,5 +52,12 @@ export type { DesignTemplate, TemplateCategory } from "./templates/designTemplat
 export { CLIPART_LIBRARY, CLIPART_CATEGORIES } from "./clipart/clipartLibrary";
 export type { ClipartItem, ClipartCategory } from "./clipart/clipartLibrary";
 
+export { QuadTree } from "./engine/SpatialIndex";
+export { validateDesign } from "./engine/printValidation";
+export type { ValidationResult, ValidationSeverity } from "./engine/printValidation";
+export { ImageEditor } from "./controls/ImageEditor";
+export { RulerOverlay } from "./controls/RulerOverlay";
+export { exportAsPDF } from "./export/exportPDF";
+
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 
