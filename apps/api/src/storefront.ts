@@ -702,3 +702,20 @@ storefrontRouter.get("/pricing-settings", async (context) => {
     vatRatePercent: Number(defaults.vat_rate_percent),
   });
 });
+
+/** GET /available-colors — returns all fabric palette colors (for the design tool) */
+storefrontRouter.get("/available-colors", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "Database not configured" }, 503);
+
+  const rows = (await database
+    .prepare(`SELECT fp.color_name, fp.hex_code FROM fabric_palettes fp ORDER BY fp.created_at ASC`)
+    .all()).results || [];
+
+  const colors = (rows as { color_name: string; hex_code: string }[]).map((r) => ({
+    name: r.color_name,
+    hex: r.hex_code,
+  }));
+
+  return context.json({ colors });
+});

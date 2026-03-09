@@ -16,12 +16,21 @@ type ProductView = {
   created_at: string;
 };
 
+type PaletteColor = {
+  id: string;
+  template_id: string;
+  color_name: string;
+  hex_code: string;
+  created_at: string;
+};
+
 type ProductTemplate = {
   id: string;
   name: string;
   description: string | null;
   created_at: string;
   views: ProductView[];
+  colors: PaletteColor[];
 };
 
 /* ------------------------------------------------------------------ *
@@ -251,6 +260,139 @@ function AddViewModal({
 }
 
 /* ------------------------------------------------------------------ *
+ *  Color Palette Section (per template)                               *
+ * ------------------------------------------------------------------ */
+
+function ColorPaletteSection({
+  colors,
+  onAdd,
+  onDelete,
+}: {
+  colors: PaletteColor[];
+  onAdd: (name: string, hex: string) => void;
+  onDelete: (colorId: string) => void;
+}) {
+  const [newColorName, setNewColorName] = useState("");
+  const [newColorHex, setNewColorHex] = useState("#1A1A1A");
+  const [adding, setAdding] = useState(false);
+
+  const handleAdd = async () => {
+    if (!newColorName.trim() || !/^#[0-9a-fA-F]{6}$/.test(newColorHex)) return;
+    setAdding(true);
+    await onAdd(newColorName.trim(), newColorHex);
+    setNewColorName("");
+    setNewColorHex("#1A1A1A");
+    setAdding(false);
+  };
+
+  const isLight = (hex: string) => {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 > 160;
+  };
+
+  return (
+    <div style={{ marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+      <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.9rem" }}>🎨 Available Colors</h4>
+      <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
+        These are the t-shirt colors available for sellers to design and sell. Only colors you add here will appear in the design tool.
+      </p>
+
+      {/* Existing colors */}
+      {colors.length > 0 ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+          {colors.map((c) => (
+            <div
+              key={c.id}
+              style={{
+                display: "flex", alignItems: "center", gap: 6,
+                padding: "4px 10px 4px 6px",
+                borderRadius: "var(--radius-full)",
+                border: "1px solid var(--color-border)",
+                background: "var(--color-surface)",
+                fontSize: "0.8rem",
+              }}
+            >
+              <span
+                style={{
+                  width: 20, height: 20, borderRadius: "50%",
+                  background: c.hex_code,
+                  border: isLight(c.hex_code) ? "1px solid #d1d5db" : "1px solid rgba(0,0,0,0.15)",
+                  flexShrink: 0,
+                }}
+              />
+              <span style={{ fontWeight: 500 }}>{c.color_name}</span>
+              <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
+                {c.hex_code}
+              </span>
+              <button
+                type="button"
+                onClick={() => onDelete(c.id)}
+                style={{
+                  background: "none", border: "none", cursor: "pointer",
+                  color: "var(--color-danger)", fontSize: "0.75rem", padding: "0 2px",
+                  lineHeight: 1, marginLeft: 2,
+                }}
+                title="Remove color"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div style={{
+          padding: "var(--space-3)",
+          background: "var(--color-warning-light)",
+          borderRadius: "var(--radius-sm)",
+          fontSize: "0.8rem",
+          color: "var(--color-text-secondary)",
+          marginBottom: "var(--space-3)",
+        }}>
+          No colors added yet. Sellers will see default colors until you add at least one color here.
+        </div>
+      )}
+
+      {/* Add color form */}
+      <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "end" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+          <input
+            type="color"
+            value={newColorHex}
+            onChange={(e) => setNewColorHex(e.target.value)}
+            style={{ width: 36, height: 36, padding: 2, border: "1px solid var(--color-border)", borderRadius: 6, cursor: "pointer" }}
+          />
+          <input
+            className="form-input"
+            value={newColorName}
+            onChange={(e) => setNewColorName(e.target.value)}
+            placeholder="Color name (e.g. Black)"
+            style={{ width: 160 }}
+          />
+          <input
+            className="form-input"
+            value={newColorHex}
+            onChange={(e) => setNewColorHex(e.target.value)}
+            placeholder="#1A1A1A"
+            style={{ width: 100, fontFamily: "var(--font-mono)", fontSize: "0.82rem" }}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={handleAdd}
+          disabled={adding || !newColorName.trim() || !/^#[0-9a-fA-F]{6}$/.test(newColorHex)}
+          style={{ whiteSpace: "nowrap" }}
+        >
+          {adding ? "Adding…" : "+ Add Color"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  *  Main Page                                                          *
  * ------------------------------------------------------------------ */
 
@@ -322,6 +464,29 @@ export function AdminProductTemplatesPage() {
     if (!confirm("Delete this view?")) return;
     const token = localStorage.getItem("zomieks_token");
     await fetch(`${API_BASE}/admin/templates/${templateId}/views/${viewId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    fetchTemplates();
+  };
+
+  const handleAddColor = async (templateId: string, colorName: string, hexCode: string) => {
+    const token = localStorage.getItem("zomieks_token");
+    const res = await fetch(`${API_BASE}/admin/templates/${templateId}/colors`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ colorName, hexCode }),
+    });
+    if (res.ok) fetchTemplates();
+    else {
+      const data = await res.json().catch(() => ({}));
+      setError((data as { error?: string }).error || "Failed to add color.");
+    }
+  };
+
+  const handleDeleteColor = async (templateId: string, colorId: string) => {
+    const token = localStorage.getItem("zomieks_token");
+    await fetch(`${API_BASE}/admin/templates/${templateId}/colors/${colorId}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -482,6 +647,13 @@ export function AdminProductTemplatesPage() {
                 })}
               </div>
             )}
+
+            {/* Color Palette */}
+            <ColorPaletteSection
+              colors={tpl.colors}
+              onAdd={(name, hex) => handleAddColor(tpl.id, name, hex)}
+              onDelete={(colorId) => handleDeleteColor(tpl.id, colorId)}
+            />
           </div>
         ))
       )}

@@ -6,7 +6,7 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TSHIRT_COLORS } from "./templates/tshirt";
+import { TSHIRT_COLORS, FRONT_SAFEZONE } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
 import type { DesignObject, TextObject, ImageObject, ShapeObject, ShapeType, ImageFilters, DesignState, DesignExportPayload } from "./engine/types";
 import { isGradientFill } from "./engine/types";
@@ -54,6 +54,8 @@ export type DesignToolProps = {
   onBack?: () => void;
   /** Whether editing an existing product. */
   editMode?: boolean;
+  /** Admin-configured available t-shirt colours. */
+  availableColors?: Array<{ name: string; hex: string }>;
 };
 
 /* ------------------------------------------------------------------ *
@@ -80,6 +82,7 @@ export function DesignTool({
   initialState,
   onBack,
   editMode,
+  availableColors,
 }: DesignToolProps) {
   /* ---- Refs ------------------------------------------------------- */
 
@@ -126,10 +129,12 @@ export function DesignTool({
   }, []);
 
   /* ---- Sellable / preview color state ----------------------------- */
-  const BUYER_COLORS = [
-    { name: "White", hex: "#FFFFFF" },
-    { name: "Black", hex: "#1A1A1A" },
-  ] as const;
+  const BUYER_COLORS = (availableColors && availableColors.length > 0)
+    ? availableColors
+    : [
+        { name: "White", hex: "#FFFFFF" },
+        { name: "Black", hex: "#1A1A1A" },
+      ];
 
   const [sellableColors, setSellableColors] = useState<string[]>(
     initialState?.sellableColors ?? ["#FFFFFF", "#1A1A1A"],
@@ -908,7 +913,7 @@ export function DesignTool({
           {/* COLORS PANEL */}
           {activeTab === "colors" && (
             <>
-              <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} />
+              <ColorPicker selectedColor={tshirtColor} onColorChange={handleColorChange} availableColors={availableColors} />
               <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "4px 0" }} />
               <div style={{ display: "grid", gap: 6 }}>
                 <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
@@ -1018,8 +1023,7 @@ export function DesignTool({
             <ClipartBrowser onInsert={(item: ClipartItem) => {
               const engine = canvasHandle.current?.getEngine();
               if (!engine) return;
-              // Insert clipart as a shape with the SVG path stored in the id for identification
-              engine.addShape("badge", { fill: "#475569", width: 100, height: 100 });
+              engine.addShape("badge", { fill: "#475569", width: 100, height: 100, svgPath: item.svgPath });
               handleCanvasModified();
             }} />
           )}
@@ -1046,9 +1050,38 @@ export function DesignTool({
                   .filter((t) => templateCategory === "all" || t.category === templateCategory)
                   .map((template) => (
                     <button key={template.id} type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (!canvasHandle.current) return;
-                        canvasHandle.current.loadFromJSON({ objects: template.objects });
+                        // Compute bounding box of template objects (x,y = center)
+                        const objs = template.objects;
+                        if (objs.length === 0) return;
+                        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                        for (const o of objs) {
+                          const hw = (o.width * (o.scaleX ?? 1)) / 2;
+                          const hh = (o.height * (o.scaleY ?? 1)) / 2;
+                          minX = Math.min(minX, o.x - hw);
+                          minY = Math.min(minY, o.y - hh);
+                          maxX = Math.max(maxX, o.x + hw);
+                          maxY = Math.max(maxY, o.y + hh);
+                        }
+                        const bw = maxX - minX;
+                        const bh = maxY - minY;
+                        const sz = FRONT_SAFEZONE;
+                        const pad = 6;
+                        const scale = Math.min((sz.width - pad * 2) / bw, (sz.height - pad * 2) / bh, 1);
+                        const szCx = sz.x + sz.width / 2;
+                        const szCy = sz.y + sz.height / 2;
+                        const bCx = (minX + maxX) / 2;
+                        const bCy = (minY + maxY) / 2;
+                        const fitted = objs.map((o) => ({
+                          ...o,
+                          x: szCx + (o.x - bCx) * scale,
+                          y: szCy + (o.y - bCy) * scale,
+                          width: o.width * scale,
+                          height: o.height * scale,
+                          ...(o.type === "text" ? { fontSize: ((o as any).fontSize ?? 24) * scale } : {}),
+                        }));
+                        await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: fitted }));
                         setTshirtColor(template.tshirtColor);
                         handleCanvasModified();
                       }}

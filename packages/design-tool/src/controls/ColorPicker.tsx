@@ -4,12 +4,29 @@
 
 import { TSHIRT_COLORS } from "../templates/tshirt";
 
+export type AvailableColor = { name: string; hex: string };
+
 type ColorPickerProps = {
   selectedColor: string;
   onColorChange: (hex: string) => void;
+  /** Dynamic colour list from admin. Falls back to TSHIRT_COLORS. */
+  availableColors?: AvailableColor[];
 };
 
-export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) {
+/** Returns true for light hex colours (needs a visible border). */
+function isLightHex(hex: string): boolean {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 180;
+}
+
+export function ColorPicker({ selectedColor, onColorChange, availableColors }: ColorPickerProps) {
+  const colors = (availableColors && availableColors.length > 0)
+    ? availableColors
+    : TSHIRT_COLORS;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <span style={{
@@ -25,9 +42,9 @@ export function ColorPicker({ selectedColor, onColorChange }: ColorPickerProps) 
         <span style={{ fontSize: "1rem" }}>🎨</span> Shirt Colour
       </span>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {TSHIRT_COLORS.map((c) => {
+        {colors.map((c) => {
           const active = c.hex === selectedColor;
-          const isLight = c.hex === "#FFFFFF" || c.hex === "#D4C5A9" || c.hex === "#9CAF88" || c.hex === "#E8A0BF";
+          const isLight = isLightHex(c.hex);
           return (
             <button
               key={c.hex}

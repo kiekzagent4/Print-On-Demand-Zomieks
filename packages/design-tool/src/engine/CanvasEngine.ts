@@ -1223,7 +1223,7 @@ export class CanvasEngine {
 
   /* ---- Add shape ------------------------------------------------- */
 
-  addShape(shapeType: ShapeType, options?: Partial<Pick<ShapeObject, "fill" | "stroke" | "strokeWidth" | "cornerRadius" | "width" | "height">>): ShapeObject {
+  addShape(shapeType: ShapeType, options?: Partial<Pick<ShapeObject, "fill" | "stroke" | "strokeWidth" | "cornerRadius" | "width" | "height" | "svgPath">>): ShapeObject {
     const sz = this.getActiveSafezone();
     const defaultSize = shapeType === "line" || shapeType === "arrow" ? { w: 150, h: 4 } : { w: 100, h: 100 };
     const obj: ShapeObject = {
@@ -1247,6 +1247,7 @@ export class CanvasEngine {
       cornerRadius: options?.cornerRadius ?? 0,
       points: 5,
       arrowHead: shapeType === "arrow" ? "end" : "none",
+      svgPath: options?.svgPath,
     };
     this.objects.push(obj);
     this.selectObject(obj.id);
@@ -1285,6 +1286,24 @@ export class CanvasEngine {
   private renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): void {
     const hw = obj.width / 2;
     const hh = obj.height / 2;
+
+    // SVG path clipart: scale path from viewBox 0 0 100 100 into object bounds
+    if (obj.svgPath) {
+      ctx.save();
+      ctx.translate(-hw, -hh);
+      ctx.scale(obj.width / 100, obj.height / 100);
+      const path = new Path2D(obj.svgPath);
+      const fillStyle = this.createFillStyle(ctx, obj.fill, 100, 100);
+      ctx.fillStyle = fillStyle as string;
+      ctx.fill(path);
+      if (obj.stroke && obj.strokeWidth > 0) {
+        ctx.strokeStyle = obj.stroke;
+        ctx.lineWidth = obj.strokeWidth * (100 / Math.max(obj.width, obj.height));
+        ctx.stroke(path);
+      }
+      ctx.restore();
+      return;
+    }
 
     ctx.beginPath();
     switch (obj.shapeType) {
@@ -2148,6 +2167,7 @@ export class CanvasEngine {
           cornerRadius: shape.cornerRadius,
           points: shape.points,
           arrowHead: shape.arrowHead,
+          svgPath: shape.svgPath,
         } satisfies SerializedShapeObject;
       }
     });

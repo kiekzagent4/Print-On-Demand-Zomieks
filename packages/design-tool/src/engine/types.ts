@@ -153,6 +153,8 @@ export interface ShapeObject extends BaseObject {
   points: number;
   /** Arrow head style for arrow/line shapes. */
   arrowHead: "none" | "start" | "end" | "both";
+  /** SVG path data (d attribute) for clipart shapes. viewBox 0 0 100 100. */
+  svgPath?: string;
 }
 
 /* ---- Union ------------------------------------------------------- */
@@ -234,6 +236,7 @@ export interface SerializedShapeObject {
   cornerRadius: number;
   points: number;
   arrowHead: "none" | "start" | "end" | "both";
+  svgPath?: string;
 }
 
 export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;

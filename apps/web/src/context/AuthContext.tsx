@@ -108,12 +108,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch {
+      throw new Error("Unable to reach the server. Please check your connection and try again.");
+    }
+    let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error("An unexpected error occurred. Please try again later.");
+    }
     if (!res.ok || !data.user) {
       throw new Error(data.error || "Login failed");
     }
@@ -148,12 +158,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const adminLogin = useCallback(async (email: string, passphrase: string) => {
-    const res = await fetch(`${API_BASE}/admin/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, passphrase }),
-    });
-    const data = await res.json() as { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/admin/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, passphrase }),
+      });
+    } catch {
+      throw new Error("Unable to reach the server. Please check your connection and try again.");
+    }
+    let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error("An unexpected error occurred. Please try again later.");
+    }
     if (!res.ok || !data.user) {
       throw new Error(data.error || "Admin login failed");
     }

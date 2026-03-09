@@ -459,7 +459,7 @@ adminRouter.post("/admin/settings/ozow", async (context) => {
 /*  Product Templates (admin-managed mockups + safezones)             */
 /* ------------------------------------------------------------------ */
 
-/** GET /admin/templates — list all templates with their views */
+/** GET /admin/templates — list all templates with their views and colors */
 adminRouter.get("/admin/templates", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
@@ -475,6 +475,10 @@ adminRouter.get("/admin/templates", async (context) => {
     .prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json, created_at FROM product_views ORDER BY created_at ASC`)
     .all()).results || [];
 
+  const colors = (await database
+    .prepare(`SELECT id, template_id, color_name, hex_code, created_at FROM fabric_palettes ORDER BY created_at ASC`)
+    .all()).results || [];
+
   const viewsByTemplate: Record<string, unknown[]> = {};
   for (const v of views) {
     const tid = (v as Record<string, unknown>).template_id as string;
@@ -482,9 +486,16 @@ adminRouter.get("/admin/templates", async (context) => {
     viewsByTemplate[tid].push(v);
   }
 
+  const colorsByTemplate: Record<string, unknown[]> = {};
+  for (const c of colors) {
+    const tid = (c as Record<string, unknown>).template_id as string;
+    if (!colorsByTemplate[tid]) colorsByTemplate[tid] = [];
+    colorsByTemplate[tid].push(c);
+  }
+
   const result = templates.map((t) => {
     const tid = (t as Record<string, unknown>).id as string;
-    return { ...(t as object), views: viewsByTemplate[tid] || [] };
+    return { ...(t as object), views: viewsByTemplate[tid] || [], colors: colorsByTemplate[tid] || [] };
   });
 
   return context.json({ templates: result });
@@ -623,6 +634,72 @@ adminRouter.delete("/admin/templates/:id/views/:viewId", async (context) => {
   if (!existing) return context.json({ error: "View not found." }, 404);
 
   await database.prepare(`DELETE FROM product_views WHERE id = ?1`).bind(viewId).run();
+
+  return context.json({ ok: true });
+});
+
+/** POST /admin/templates/:id/colors — add a color to a template's fabric palette */
+adminRouter.post("/admin/templates/:id/colors", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const usr = getUserContext(context);
+  if (!checkRateLimit(`admin-template-colors:${usr.id}`, 60)) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const template = await database
+    .prepare(`SELECT id FROM product_templates WHERE id = ?1`)
+    .bind(templateId)
+    .first();
+  if (!template) return context.json({ error: "Template not found." }, 404);
+
+  const body = await context.req.json<{ colorName?: string; hexCode?: string }>();
+
+  const colorName = sanitizeText(body.colorName || "").trim();
+  if (!colorName || colorName.length < 1) {
+    return context.json({ error: "Color name is required." }, 400);
+  }
+  if (colorName.length > 60) {
+    return context.json({ error: "Color name must be under 60 characters." }, 400);
+  }
+
+  const hexCode = sanitizeText(body.hexCode || "").trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(hexCode)) {
+    return context.json({ error: "hexCode must be a valid 6-digit hex color (e.g. #FF0000)." }, 400);
+  }
+
+  const colorId = crypto.randomUUID();
+  await database
+    .prepare(`INSERT INTO fabric_palettes (id, template_id, color_name, hex_code) VALUES (?1, ?2, ?3, ?4)`)
+    .bind(colorId, templateId, colorName, hexCode)
+    .run();
+
+  return context.json({ ok: true, id: colorId, template_id: templateId, color_name: colorName, hex_code: hexCode }, 201);
+});
+
+/** DELETE /admin/templates/:id/colors/:colorId — remove a color from palette */
+adminRouter.delete("/admin/templates/:id/colors/:colorId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const colorId = sanitizeText(context.req.param("colorId"));
+
+  const existing = await database
+    .prepare(`SELECT id FROM fabric_palettes WHERE id = ?1 AND template_id = ?2`)
+    .bind(colorId, templateId)
+    .first();
+  if (!existing) return context.json({ error: "Color not found." }, 404);
+
+  await database.prepare(`DELETE FROM fabric_palettes WHERE id = ?1`).bind(colorId).run();
 
   return context.json({ ok: true });
 });

@@ -87,10 +87,25 @@ function normalizeShellSettings(raw: any): ShellSettings {
   };
 }
 
-const ALL_BUYER_COLORS: Record<string, { name: string; border: string }> = {
-  "#FFFFFF": { name: "White", border: "#ddd" },
-  "#1A1A1A": { name: "Black", border: "#1A1A1A" },
-};
+/** Returns true for light hex colours that need a visible border. */
+function isLightHex(hex: string): boolean {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 180;
+}
+
+/** Best-effort colour name from hex. */
+function colorName(hex: string): string {
+  const map: Record<string, string> = {
+    "#FFFFFF": "White", "#1A1A1A": "Black", "#1B2A4A": "Navy",
+    "#C0392B": "Red",   "#7F8C8D": "Grey",  "#2C3E50": "Charcoal",
+    "#556B2F": "Olive",  "#6B1C23": "Maroon", "#2E5DB3": "Royal",
+    "#D4C5A9": "Sand",  "#9CAF88": "Sage",   "#E8A0BF": "Pink",
+  };
+  return map[hex.toUpperCase()] ?? hex;
+}
 
 const TRUST_BADGES = [
   { icon: "🚚", text: "Free shipping on orders over R500" },
@@ -293,19 +308,20 @@ export function ProductDetailPage() {
           {/* Color selector */}
           <motion.div custom={3} initial="hidden" animate="visible" variants={fadeUp}>
             <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#4b5563", marginBottom: "0.6rem" }}>
-              Color: <strong>{ALL_BUYER_COLORS[selectedColor]?.name || "Custom"}</strong>
+              Color: <strong>{colorName(selectedColor)}</strong>
             </div>
             {(product.sellableColors?.length ?? 0) > 1 && (
-              <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 {(product.sellableColors ?? ["#FFFFFF", "#1A1A1A"]).map((hex) => {
-                  const info = ALL_BUYER_COLORS[hex] || { name: hex, border: "#ccc" };
+                  const name = colorName(hex);
+                  const light = isLightHex(hex);
                   const isActive = selectedColor === hex;
                   return (
-                    <motion.button key={hex} type="button" onClick={() => setSelectedColor(hex)} title={info.name}
+                    <motion.button key={hex} type="button" onClick={() => setSelectedColor(hex)} title={name}
                       whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }}
                       style={{
                         width: 44, height: 44, borderRadius: "50%",
-                        border: isActive ? `3px solid ${primary}` : `2px solid ${info.border}`,
+                        border: isActive ? `3px solid ${primary}` : `2px solid ${light ? "#ddd" : hex}`,
                         background: hex, cursor: "pointer",
                         outline: isActive ? `3px solid ${primary}25` : "none", outlineOffset: 3,
                         transition: "border-color 0.2s, outline 0.2s",
