@@ -17,7 +17,7 @@ import {
 import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE } from "../templates/tshirt";
 import { CanvasEngine } from "../engine/CanvasEngine";
 import { usePointerInteraction } from "../engine/usePointerInteraction";
-import type { DesignObject, TextObject } from "../engine/types";
+import type { DesignObject, TextObject, ShapeType } from "../engine/types";
 import { exportToSVG } from "../engine/exportSVG";
 import { DESIGN_FONT_OPTIONS, ensureGoogleFontsLoaded } from "../fonts/googleFonts";
 import { getViewportTransform, type EditorViewportMode } from "../viewModes";
@@ -32,6 +32,7 @@ export type CanvasHandle = {
   loadFromJSON: (json: string) => Promise<void>;
   addText: () => void;
   addImage: (url: string, fileName: string) => Promise<void>;
+  addShape: (shapeType: ShapeType) => void;
   deleteSelected: () => void;
   bringForward: () => void;
   sendBackward: () => void;
@@ -54,6 +55,8 @@ export type CanvasHandle = {
   getShowGrid: () => boolean;
   /** Export design as SVG string. */
   exportSVG: () => string;
+  /** F3: Select all visible objects. */
+  selectAll: () => void;
 };
 
 /* ----------- Compat alias (matches old Fabric handle name) -------- */
@@ -285,6 +288,11 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
         await engineRef.current.addImage(url, fileName);
       },
 
+      addShape: (shapeType: ShapeType) => {
+        if (!engineRef.current) return;
+        engineRef.current.addShape(shapeType);
+      },
+
       deleteSelected: () => {
         if (!engineRef.current) return;
         engineRef.current.deleteSelected();
@@ -348,6 +356,12 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
         if (!engineRef.current) return "<svg></svg>";
         const objects = engineRef.current.getObjects();
         return exportToSVG(objects);
+      },
+
+      // F3: Select all
+      selectAll: () => {
+        if (!engineRef.current) return;
+        engineRef.current.selectAll();
       },
     }));
 

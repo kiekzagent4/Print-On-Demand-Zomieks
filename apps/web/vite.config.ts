@@ -27,6 +27,8 @@ export default defineConfig({
   },
   /* P3: Split heavy vendor libraries into separate cached chunks */
   build: {
+    sourcemap: false, // Reduce deploy size for production
+    cssCodeSplit: true, // Only load CSS needed per route
     rollupOptions: {
       output: {
         manualChunks: {

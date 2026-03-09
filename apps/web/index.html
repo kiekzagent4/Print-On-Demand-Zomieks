@@ -17,15 +17,25 @@
     <meta name="twitter:card" content="summary" />
     <title>Zomieks — Print-on-Demand for South African Creators</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <!-- P13: Inter self-hosted from /fonts/ for zero render-blocking; theme fonts deferred from Google -->
+    <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <!-- P13: Load primary font (Inter) immediately, defer other storefront theme fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&family=Bitter:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Nunito:wght@400;500;600;700;800&family=Raleway:wght@400;500;600;700;800&family=Lato:wght@400;700;900&family=Roboto+Slab:wght@400;500;600;700&family=Merriweather:wght@400;700;900&family=Oswald:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
     <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&family=Bitter:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Nunito:wght@400;500;600;700;800&family=Raleway:wght@400;500;600;700;800&family=Lato:wght@400;700;900&family=Roboto+Slab:wght@400;500;600;700&family=Merriweather:wght@400;700;900&family=Oswald:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   </head>
   <body>
+    <!-- Critical CSS: inline loading shell to prevent white flash (improves LCP/CLS) -->
+    <style>
+      body{margin:0;background:#0f1117;color:#e2e5ea;font-family:'Inter',system-ui,-apple-system,sans-serif}
+      #root:empty{display:flex;align-items:center;justify-content:center;min-height:100vh}
+      #root:empty::after{content:'';width:36px;height:36px;border:3px solid rgba(123,44,191,.2);border-top-color:#7b2cbf;border-radius:50%;animation:spin .6s linear infinite}
+      @keyframes spin{to{transform:rotate(360deg)}}
+    </style>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- Cloudflare Web Analytics — privacy-friendly, no cookies, tracks Core Web Vitals -->
+    <!-- Replace data-cf-beacon token with your Cloudflare Web Analytics site token -->
+    <script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "REPLACE_WITH_CF_ANALYTICS_TOKEN"}'></script>
   </body>
 </html>

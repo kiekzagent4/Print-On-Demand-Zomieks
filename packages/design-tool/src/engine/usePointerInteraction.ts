@@ -40,6 +40,12 @@ export function usePointerInteraction(
   const lastPointer = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastClickTime = useRef(0);
   const lastClickId = useRef<string | null>(null);
+  /** Whether we're in marquee mode (dragging on empty space). */
+  const marqueeMode = useRef(false);
+  const marqueeStart = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  /** Whether we're dragging a multi-selected group. */
+  const multiDrag = useRef(false);
+  const multiDragStart = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const handlePointerDown = useCallback((e: PointerEvent) => {
     if (!engine) return;
@@ -63,7 +69,35 @@ export function usePointerInteraction(
     lastClickId.current = result.objectId;
 
     if (!result.objectId) {
-      engine.clearSelection();
+      if (!e.shiftKey) {
+        engine.clearSelection();
+      }
+      // Start marquee selection
+      marqueeMode.current = true;
+      marqueeStart.current = { x: cx, y: cy };
+      dragging.current = true;
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+
+    // Shift+Click: toggle multi-selection
+    if (e.shiftKey) {
+      engine.toggleSelection(result.objectId);
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+
+    // If clicking on an already multi-selected object, start group drag
+    const selectedIds = engine.getSelectedIds();
+    if (selectedIds.size > 1 && selectedIds.has(result.objectId) && result.handle === "body") {
+      multiDrag.current = true;
+      multiDragStart.current = { x: cx, y: cy };
+      dragging.current = true;
+      engine.beginInteraction();
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
       return;
     }
 
@@ -93,15 +127,35 @@ export function usePointerInteraction(
 
   const processMove = useCallback(() => {
     rafPending.current = false;
-    if (!engine || !dragging.current || !activeObjectId.current) return;
+    if (!engine || !dragging.current) return;
 
+    const { x: cx, y: cy } = lastPointer.current;
+
+    // Marquee selection mode
+    if (marqueeMode.current) {
+      engine.setMarquee(marqueeStart.current.x, marqueeStart.current.y, cx, cy);
+      return;
+    }
+
+    // Multi-drag mode
+    if (multiDrag.current) {
+      const dx = cx - multiDragStart.current.x;
+      const dy = cy - multiDragStart.current.y;
+      engine.moveSelectedObjects(dx, dy);
+      multiDragStart.current = { x: cx, y: cy };
+      engine.markDirty();
+      return;
+    }
+
+    if (!activeObjectId.current) return;
     const obj = engine.getObject(activeObjectId.current);
     if (!obj) return;
 
-    const { x: cx, y: cy } = lastPointer.current;
     const handle = activeHandle.current;
 
     if (handle === "body" || handle === null) {
+      // F12: Skip drag if position locked
+      if (obj.locked || obj.lockPosition) return;
       // Drag
       let newX = dragStart.current.objX + (cx - dragStart.current.x);
       let newY = dragStart.current.objY + (cy - dragStart.current.y);
@@ -122,6 +176,8 @@ export function usePointerInteraction(
       engine.moveObject(obj.id, newX, newY);
       engine.clampToSafezone(obj);
     } else if (handle === "rotate") {
+      // F12: Skip rotation if locked
+      if (obj.locked || obj.lockRotation) return;
       const angle = Math.atan2(cy - obj.y, cx - obj.x);
       let newRotation = rotateStart.current.objRotation + (angle - rotateStart.current.startAngle);
 
@@ -147,6 +203,8 @@ export function usePointerInteraction(
 
       engine.rotateObject(obj.id, newRotation);
     } else {
+      // F12: Skip resize if locked
+      if (obj.locked || obj.lockSize) return;
       // Corner resize (proportional)
       const dist = Math.hypot(cx - obj.x, cy - obj.y);
       const ratio = dist / scaleStart.current.dist;
@@ -174,6 +232,27 @@ export function usePointerInteraction(
 
   const handlePointerUp = useCallback((e: PointerEvent) => {
     if (!engine) return;
+
+    // Commit marquee selection
+    if (marqueeMode.current) {
+      engine.commitMarquee();
+      marqueeMode.current = false;
+      dragging.current = false;
+      canvasRef.current?.releasePointerCapture(e.pointerId);
+      return;
+    }
+
+    // End multi-drag
+    if (multiDrag.current) {
+      multiDrag.current = false;
+      engine.clearSnapGuides();
+      onModified?.();
+      engine.endInteraction();
+      dragging.current = false;
+      canvasRef.current?.releasePointerCapture(e.pointerId);
+      return;
+    }
+
     if (dragging.current && activeObjectId.current) {
       engine.clearSnapGuides();
       onModified?.();
@@ -199,12 +278,45 @@ export function usePointerInteraction(
     const preventCtx = (e: Event) => e.preventDefault();
     canvas.addEventListener("contextmenu", preventCtx);
 
+    // F16: Pinch-to-zoom (touch)
+    let lastTouchDist = 0;
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        lastTouchDist = Math.hypot(dx, dy);
+      }
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && engine) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (lastTouchDist > 0) {
+          const scale = dist / lastTouchDist;
+          const currentZoom = engine.getZoom();
+          engine.setZoom(Math.max(0.2, Math.min(5, currentZoom * scale)));
+        }
+        lastTouchDist = dist;
+      }
+    };
+    const handleTouchEnd = () => { lastTouchDist = 0; };
+
+    canvas.addEventListener("touchstart", handleTouchStart, { passive: false });
+    canvas.addEventListener("touchmove", handleTouchMove, { passive: false });
+    canvas.addEventListener("touchend", handleTouchEnd);
+
     return () => {
       canvas.removeEventListener("pointerdown", handlePointerDown);
       canvas.removeEventListener("pointermove", handlePointerMove);
       canvas.removeEventListener("pointerup", handlePointerUp);
       canvas.removeEventListener("pointercancel", handlePointerUp);
       canvas.removeEventListener("contextmenu", preventCtx);
+      canvas.removeEventListener("touchstart", handleTouchStart);
+      canvas.removeEventListener("touchmove", handleTouchMove);
+      canvas.removeEventListener("touchend", handleTouchEnd);
     };
   }, [canvasRef, engine, handlePointerDown, handlePointerMove, handlePointerUp]);
 }

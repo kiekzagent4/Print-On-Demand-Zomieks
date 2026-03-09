@@ -331,17 +331,21 @@ export function securityHeaders() {
     // Build CSP directives with per-request nonce
     const cspDirectives = [
       "default-src 'self'",
-      `script-src 'self' 'nonce-${nonce}'`,
+      `script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com https://static.cloudflareinsights.com`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: blob: https://*.r2.dev https://*.cloudflare.com",
-      "connect-src 'self' https://*.cloudflare.com",
+      "connect-src 'self' https://*.cloudflare.com https://cloudflareinsights.com",
       "font-src 'self' https://fonts.gstatic.com",
+      `frame-src https://challenges.cloudflare.com`,
       "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "upgrade-insecure-requests",
       "report-uri /csp-report",
     ].join("; ");
 
-    // Use Report-Only mode so violations are logged but not blocked
-    context.res.headers.set("Content-Security-Policy-Report-Only", cspDirectives);
+    // Enforce CSP (violations are blocked and reported)
+    context.res.headers.set("Content-Security-Policy", cspDirectives);
 
     // Additional security headers
     context.res.headers.set("X-Content-Type-Options", "nosniff");
@@ -351,6 +355,46 @@ export function securityHeaders() {
     context.res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
     context.res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Cloudflare Turnstile verification                                   */
+/* ------------------------------------------------------------------ */
+
+const TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+/**
+ * Verify a Cloudflare Turnstile token server-side.
+ * Returns true if the token is valid, false otherwise.
+ * If TURNSTILE_SECRET_KEY is not set, verification is skipped (dev mode).
+ */
+export async function verifyTurnstile(
+  token: string | null | undefined,
+  secretKey: string | undefined,
+  remoteIp?: string,
+): Promise<boolean> {
+  // Skip verification in dev mode (no secret key configured)
+  if (!secretKey) return true;
+  if (!token) return false;
+
+  try {
+    const formData = new URLSearchParams();
+    formData.append("secret", secretKey);
+    formData.append("response", token);
+    if (remoteIp) formData.append("remoteip", remoteIp);
+
+    const response = await fetch(TURNSTILE_VERIFY_URL, {
+      method: "POST",
+      body: formData,
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    });
+
+    const result = (await response.json()) as { success: boolean };
+    return result.success === true;
+  } catch (err) {
+    console.error("[Turnstile] Verification failed:", err);
+    return false;
+  }
 }
 
 /* ------------------------------------------------------------------ */

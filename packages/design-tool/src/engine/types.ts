@@ -10,11 +10,33 @@ export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
+/* ---- Gradient fill ---------------------------------------------- */
+
+export interface GradientStop {
+  offset: number; // 0-1
+  color: string;
+}
+
+export interface GradientFill {
+  type: "linear" | "radial";
+  stops: GradientStop[];
+  /** Angle in degrees (for linear gradients). */
+  angle: number;
+}
+
+/** A fill can be a solid color string or a gradient. */
+export type Fill = string | GradientFill;
+
+/** Type guard for gradient fills. */
+export function isGradientFill(fill: Fill): fill is GradientFill {
+  return typeof fill === "object" && fill !== null && "type" in fill;
+}
+
 /* ---- Base object ------------------------------------------------- */
 
 export interface BaseObject {
   id: ObjectId;
-  type: "text" | "image";
+  type: "text" | "image" | "shape";
   /** Centre-x in canvas coordinates. */
   x: number;
   /** Centre-y in canvas coordinates. */
@@ -33,9 +55,19 @@ export interface BaseObject {
   visible: boolean;
   /** Lock object from user interaction. */
   locked: boolean;
+  /** F12: Lock individual properties. */
+  lockPosition?: boolean;
+  lockSize?: boolean;
+  lockRotation?: boolean;
   /** Object opacity (0-1). Default 1. */
   opacity: number;
+  /** Blend mode for compositing. */
+  blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
 }
+
+/* ---- Text warp types -------------------------------------------- */
+
+export type WarpType = "none" | "arc" | "wave" | "flag" | "inflate" | "bridge" | "valley";
 
 /* ---- Text object ------------------------------------------------- */
 
@@ -57,6 +89,22 @@ export interface TextObject extends BaseObject {
   textAlign: "left" | "center" | "right";
   /** Arc radius for curved text. 0 = straight. Positive = curve up, negative = curve down. */
   arcRadius: number;
+  /** F5: Text warp effect type. */
+  warpType?: WarpType;
+  /** F5: Warp intensity 0-100. Default 50. */
+  warpIntensity?: number;
+  /** F6: Auto-fit mode — scale text to fill bounding box width. */
+  autoFit?: boolean;
+}
+
+/* ---- Image filters ----------------------------------------------- */
+
+export interface ImageFilters {
+  brightness: number;  // 0-200, default 100
+  contrast: number;    // 0-200, default 100
+  saturation: number;  // 0-200, default 100
+  blur: number;        // 0-20, default 0
+  hueRotate: number;   // 0-360, default 0
 }
 
 /* ---- Image object ------------------------------------------------ */
@@ -72,11 +120,44 @@ export interface ImageObject extends BaseObject {
   /** Original natural dimensions (before any scaling). */
   naturalWidth: number;
   naturalHeight: number;
+  /** F8: Image filters (non-destructive). */
+  filters?: ImageFilters;
+}
+
+/* ---- Shape object ------------------------------------------------ */
+
+export type ShapeType =
+  | "rectangle"
+  | "circle"
+  | "triangle"
+  | "star"
+  | "line"
+  | "arrow"
+  | "badge"
+  | "diamond"
+  | "hexagon"
+  | "heart";
+
+export interface ShapeObject extends BaseObject {
+  type: "shape";
+  shapeType: ShapeType;
+  /** Fill color or gradient. */
+  fill: Fill;
+  /** Stroke color. Empty string = no stroke. */
+  stroke: string;
+  /** Stroke width in pixels. */
+  strokeWidth: number;
+  /** Corner radius for rectangles. 0 = sharp corners. */
+  cornerRadius: number;
+  /** Number of points for star shapes. Default 5. */
+  points: number;
+  /** Arrow head style for arrow/line shapes. */
+  arrowHead: "none" | "start" | "end" | "both";
 }
 
 /* ---- Union ------------------------------------------------------- */
 
-export type DesignObject = TextObject | ImageObject;
+export type DesignObject = TextObject | ImageObject | ShapeObject;
 
 /* ---- Selection & interaction ------------------------------------- */
 
@@ -119,6 +200,9 @@ export interface SerializedTextObject {
   shadow: TextObject["shadow"];
   outline: TextObject["outline"];
   arcRadius: number;
+  warpType?: WarpType;
+  warpIntensity?: number;
+  autoFit?: boolean;
 }
 
 export interface SerializedImageObject {
@@ -131,9 +215,28 @@ export interface SerializedImageObject {
   opacity?: number;
   src: string;
   naturalWidth: number; naturalHeight: number;
+  filters?: ImageFilters;
 }
 
-export type SerializedObject = SerializedTextObject | SerializedImageObject;
+export interface SerializedShapeObject {
+  type: "shape";
+  id: string;
+  x: number; y: number;
+  width: number; height: number;
+  scaleX: number; scaleY: number;
+  rotation: number; zIndex: number;
+  opacity?: number;
+  blendMode?: BaseObject["blendMode"];
+  shapeType: ShapeType;
+  fill: Fill;
+  stroke: string;
+  strokeWidth: number;
+  cornerRadius: number;
+  points: number;
+  arrowHead: "none" | "start" | "end" | "both";
+}
+
+export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;
 
 export interface DesignState {
   objects: SerializedObject[];
@@ -159,6 +262,6 @@ export interface DesignExportPayload {
 
 /* ---- Legacy compat re-exports ------------------------------------ */
 
-export type DesignElement = { type: "text" | "image"; id: string };
+export type DesignElement = { type: "text" | "image" | "shape"; id: string };
 export type TextElement = DesignElement & { type: "text" };
 export type ImageElement = DesignElement & { type: "image" };

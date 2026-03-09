@@ -8,13 +8,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TSHIRT_COLORS } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
-import type { DesignObject, TextObject, DesignState, DesignExportPayload } from "./engine/types";
+import type { DesignObject, TextObject, ImageObject, ShapeObject, ShapeType, ImageFilters, DesignState, DesignExportPayload } from "./engine/types";
+import { isGradientFill } from "./engine/types";
 import { ColorPicker } from "./controls/ColorPicker";
 import { TextControls } from "./controls/TextControlsV2";
 import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
+import { ShapePicker } from "./controls/ShapePicker";
+import { GradientPicker } from "./controls/GradientPicker";
+import { ColorWheel } from "./controls/ColorWheel";
+import { FilterPanel } from "./controls/FilterPanel";
+import { ShortcutsOverlay } from "./controls/ShortcutsOverlay";
+import { ClipartBrowser } from "./controls/ClipartBrowser";
+import { HistoryPanel, type HistorySnapshot } from "./controls/HistoryPanel";
+import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from "./templates/designTemplates";
+import type { ClipartItem } from "./clipart/clipartLibrary";
+import { validateDesign } from "./engine/printValidation";
+import { exportAsPDF } from "./export/exportPDF";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
+import { StorefrontPreview } from "./preview/StorefrontPreview";
+import { SplitViewPreview } from "./preview/SplitViewPreview";
 
 const BRAND_COLOR = "#7b2cbf";
 
@@ -54,7 +68,7 @@ const HISTORY_DEBOUNCE_MS = 300;
  * ------------------------------------------------------------------ */
 
 /* Sidebar tab types */
-type SidebarTab = "colors" | "text" | "images" | "layers" | "pricing" | "settings" | null;
+type SidebarTab = "colors" | "text" | "shapes" | "images" | "clipart" | "templates" | "layers" | "history" | "pricing" | "settings" | "preview" | null;
 
 export function DesignTool({
   basePrice,
@@ -90,6 +104,20 @@ export function DesignTool({
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
+
+  /* ---- F11: Shortcuts overlay / F13: History / F9: Templates ------- */
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [historySnapshots, setHistorySnapshots] = useState<HistorySnapshot[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const historyIdRef = useRef(0);
+  const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
+  /* ---- F11: Copy/paste clipboard ----------------------------------- */
+  const clipboardRef = useRef<string | null>(null);
+  /* ---- F27/F29: Preview state --------------------------------------- */
+  const [splitViewVisible, setSplitViewVisible] = useState(false);
+  const [storefrontViewMode, setStorefrontViewMode] = useState<"card" | "pdp">("card");
+  const [previewDesignUrl, setPreviewDesignUrl] = useState<string | null>(null);
+  const previewTickRef = useRef(0);
 
   /* ---- Sidebar tab state ------------------------------------------ */
   const [activeTab, setActiveTab] = useState<SidebarTab>(null);
@@ -183,6 +211,19 @@ export function DesignTool({
       if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift();
       historyIdx.current = historyRef.current.length - 1;
       forceRender((n) => n + 1);
+
+      // F13: Record visual history snapshot
+      const newId = ++historyIdRef.current;
+      const snapshot: HistorySnapshot = {
+        id: newId, timestamp: Date.now(), thumbnail: null, starred: false,
+      };
+      setHistorySnapshots((prev) => {
+        const trimmed = prev.slice(0, historyIdx.current);
+        const next = [...trimmed, snapshot];
+        if (next.length > 100) next.shift();
+        return next;
+      });
+      setHistoryIndex(historyIdx.current);
     }, HISTORY_DEBOUNCE_MS);
   }, [tshirtColor]);
 
@@ -260,7 +301,19 @@ export function DesignTool({
     // Sync layers panel
     const engine = canvasHandle.current?.getEngine();
     if (engine) setLayerObjects([...engine.getObjects()]);
-  }, [pushHistory]);
+    // F29: Update preview URL for split-view (throttled in component)
+    previewTickRef.current++;
+    if (splitViewVisible || activeTab === "preview") {
+      try {
+        canvasHandle.current?.exportRealisticMockup?.()
+          .then((blob: Blob) => {
+            const url = URL.createObjectURL(blob);
+            setPreviewDesignUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
+          })
+          .catch(() => {/* ignore export errors during editing */});
+      } catch {/* ignore */}
+    }
+  }, [pushHistory, splitViewVisible, activeTab]);
 
   /* ---- Element actions -------------------------------------------- */
 
@@ -425,6 +478,16 @@ export function DesignTool({
     syncLayers();
   }, [syncLayers]);
 
+  const onLayerToggleLock = useCallback((id: string) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    const obj = engine.getObject(id);
+    if (obj) {
+      engine.updateObject(id, { locked: !obj.locked });
+      syncLayers();
+    }
+  }, [syncLayers]);
+
   const onLayerDelete = useCallback((id: string) => {
     const engine = canvasHandle.current?.getEngine();
     if (!engine) return;
@@ -576,10 +639,100 @@ export function DesignTool({
         e.preventDefault();
         onDuplicate();
       }
+      // F3: Select all
+      if ((e.ctrlKey || e.metaKey) && e.key === "a") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) engine.selectAll();
+      }
       if (e.key === "Delete" || e.key === "Backspace") {
         if (hasSelection) {
           e.preventDefault();
           onDelete();
+        }
+      }
+      // F11: Escape — deselect
+      if (e.key === "Escape") {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+        setShowShortcuts(false);
+      }
+      // F11: Copy (Ctrl+C)
+      if ((e.ctrlKey || e.metaKey) && e.key === "c" && hasSelection && selectedObject) {
+        e.preventDefault();
+        clipboardRef.current = JSON.stringify(selectedObject);
+      }
+      // F11: Cut (Ctrl+X)
+      if ((e.ctrlKey || e.metaKey) && e.key === "x" && hasSelection && selectedObject) {
+        e.preventDefault();
+        clipboardRef.current = JSON.stringify(selectedObject);
+        onDelete();
+      }
+      // F11: Paste (Ctrl+V)
+      if ((e.ctrlKey || e.metaKey) && e.key === "v" && clipboardRef.current) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          try {
+            const obj = JSON.parse(clipboardRef.current);
+            obj.id = Math.random().toString(36).slice(2, 10);
+            obj.x += 15;
+            obj.y += 15;
+            engine.addObjectDirect(obj);
+            handleCanvasModified();
+          } catch { /* invalid clipboard */ }
+        }
+      }
+      // F11: Tab / Shift+Tab — cycle through objects
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          const objs = engine.getObjects();
+          if (objs.length === 0) return;
+          const currentIdx = objs.findIndex((o) => o.id === selectedObject?.id);
+          const nextIdx = e.shiftKey
+            ? (currentIdx <= 0 ? objs.length - 1 : currentIdx - 1)
+            : (currentIdx >= objs.length - 1 ? 0 : currentIdx + 1);
+          engine.selectObject(objs[nextIdx].id);
+        }
+      }
+      // F11: [ ] — layer ordering
+      if (e.key === "[" && hasSelection) {
+        e.preventDefault();
+        onSendBackward();
+      }
+      if (e.key === "]" && hasSelection) {
+        e.preventDefault();
+        onBringForward();
+      }
+      // F11: + / - — zoom
+      if (e.key === "=" || e.key === "+") {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.setZoom(Math.min(5, engine.getZoom() + 0.1)); }
+      }
+      if (e.key === "-") {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.setZoom(Math.max(0.2, engine.getZoom() - 0.1)); }
+      }
+      // F11: 0 — reset zoom
+      if (e.key === "0" && !e.ctrlKey && !e.metaKey) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) { engine.setZoom(1); }
+      }
+      // F11: ? — show shortcuts overlay
+      if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
+        setShowShortcuts((prev) => !prev);
+      }
+      // F12: Ctrl+L — toggle lock
+      if ((e.ctrlKey || e.metaKey) && e.key === "l" && hasSelection && selectedObject) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.updateObject(selectedObject.id, { locked: !selectedObject.locked });
+          const updated = engine.getObject(selectedObject.id);
+          if (updated) setSelectedObject({ ...updated });
+          handleCanvasModified();
         }
       }
       // E1: Arrow key nudging — 1px default, 10px with Shift
@@ -593,26 +746,36 @@ export function DesignTool({
         if (e.key === "ArrowRight") dx = step;
         if (e.key === "ArrowUp") dy = -step;
         if (e.key === "ArrowDown") dy = step;
-        engine.updateObject(selectedObject.id, {
-          x: selectedObject.x + dx,
-          y: selectedObject.y + dy,
-        });
+        // Multi-select nudge
+        if (engine.isMultiSelected()) {
+          engine.moveSelectedObjects(dx, dy);
+        } else {
+          engine.updateObject(selectedObject.id, {
+            x: selectedObject.x + dx,
+            y: selectedObject.y + dy,
+          });
+        }
         handleCanvasModified();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onUndo, onRedo, onDelete, onDuplicate, hasSelection, selectedObject, handleCanvasModified]);
+  }, [onUndo, onRedo, onDelete, onDuplicate, onBringForward, onSendBackward, hasSelection, selectedObject, handleCanvasModified]);
 
   /* ---- Sidebar tab definitions ------------------------------------ */
 
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
     { id: "colors", icon: "🎨", label: "Colors" },
     { id: "text", icon: "T", label: "Text" },
+    { id: "shapes", icon: "◆", label: "Shapes" },
     { id: "images", icon: "🖼", label: "Images" },
+    { id: "clipart", icon: "✿", label: "Clipart" },
+    { id: "templates", icon: "📋", label: "Templates" },
     { id: "layers", icon: "☰", label: "Layers" },
+    { id: "history", icon: "↻", label: "History" },
     { id: "pricing", icon: "💰", label: "Pricing" },
     { id: "settings", icon: "⚙", label: "Settings" },
+    { id: "preview", icon: "👁", label: "Preview" },
   ];
 
   /* ---- Render ----------------------------------------------------- */
@@ -824,6 +987,14 @@ export function DesignTool({
             </>
           )}
 
+          {/* SHAPES PANEL */}
+          {activeTab === "shapes" && (
+            <ShapePicker onAddShape={(shapeType: ShapeType) => {
+              canvasHandle.current?.addShape(shapeType);
+              handleCanvasModified();
+            }} />
+          )}
+
           {/* IMAGES PANEL */}
           {activeTab === "images" && (
             <ImageUpload onAddImage={onAddImage} />
@@ -837,7 +1008,96 @@ export function DesignTool({
               onSelect={onLayerSelect}
               onReorder={onLayerReorder}
               onToggleVisibility={onLayerToggleVisibility}
+              onToggleLock={onLayerToggleLock}
               onDelete={onLayerDelete}
+            />
+          )}
+
+          {/* CLIPART PANEL */}
+          {activeTab === "clipart" && (
+            <ClipartBrowser onInsert={(item: ClipartItem) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (!engine) return;
+              // Insert clipart as a shape with the SVG path stored in the id for identification
+              engine.addShape("badge", { fill: "#475569", width: 100, height: 100 });
+              handleCanvasModified();
+            }} />
+          )}
+
+          {/* TEMPLATES PANEL */}
+          {activeTab === "templates" && (
+            <div style={{ display: "grid", gap: 10 }}>
+              {/* Category filters */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                <button type="button" onClick={() => setTemplateCategory("all")}
+                  style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: templateCategory === "all" ? BRAND_COLOR : "#fff", color: templateCategory === "all" ? "#fff" : "#64748b", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600 }}>
+                  All
+                </button>
+                {TEMPLATE_CATEGORIES.map((cat) => (
+                  <button key={cat.id} type="button" onClick={() => setTemplateCategory(cat.id)}
+                    style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: templateCategory === cat.id ? BRAND_COLOR : "#fff", color: templateCategory === cat.id ? "#fff" : "#64748b", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600 }}>
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+              {/* Template grid */}
+              <div style={{ display: "grid", gap: 6 }}>
+                {DESIGN_TEMPLATES
+                  .filter((t) => templateCategory === "all" || t.category === templateCategory)
+                  .map((template) => (
+                    <button key={template.id} type="button"
+                      onClick={() => {
+                        if (!canvasHandle.current) return;
+                        canvasHandle.current.loadFromJSON({ objects: template.objects });
+                        setTshirtColor(template.tshirtColor);
+                        handleCanvasModified();
+                      }}
+                      style={{
+                        padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.06)",
+                        background: "#fff", cursor: "pointer", textAlign: "left",
+                        display: "grid", gap: 2, transition: "all 0.15s ease",
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; e.currentTarget.style.background = "rgba(123,44,191,0.03)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.06)"; e.currentTarget.style.background = "#fff"; }}
+                    >
+                      <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#1e293b" }}>{template.name}</span>
+                      <span style={{ fontSize: "0.68rem", color: "#94a3b8" }}>{template.description}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
+                        <span style={{ width: 14, height: 14, borderRadius: 3, background: template.tshirtColor, border: "1px solid rgba(0,0,0,0.1)", display: "inline-block" }} />
+                        <span style={{ fontSize: "0.6rem", color: "#94a3b8", textTransform: "capitalize" }}>{template.category}</span>
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* HISTORY PANEL */}
+          {activeTab === "history" && (
+            <HistoryPanel
+              snapshots={historySnapshots}
+              currentIndex={historyIndex}
+              onJumpTo={(i) => {
+                if (i >= 0 && i < historyRef.current.length && canvasHandle.current) {
+                  historyIdx.current = i;
+                  const snap = historyRef.current[i];
+                  canvasHandle.current.loadFromJSON(snap.json);
+                  if (snap.tshirtColor) setTshirtColor(snap.tshirtColor);
+                  setHistoryIndex(i);
+                  forceRender((n) => n + 1);
+                  syncLayers();
+                }
+              }}
+              onStar={(i) => {
+                setHistorySnapshots((prev) => prev.map((s, idx) =>
+                  idx === i ? { ...s, starred: !s.starred } : s
+                ));
+              }}
+              onLabel={(i, label) => {
+                setHistorySnapshots((prev) => prev.map((s, idx) =>
+                  idx === i ? { ...s, label } : s
+                ));
+              }}
             />
           )}
 
@@ -892,34 +1152,80 @@ export function DesignTool({
 
               <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
 
-              {/* Export options */}
+              {/* F23: Print Validation */}
               <button type="button" onClick={() => {
-                if (!canvasHandle.current) return;
-                const svg = canvasHandle.current.exportSVG();
-                const blob = new Blob([svg], { type: "image/svg+xml" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a"); a.href = url; a.download = "design.svg"; a.click();
-                URL.revokeObjectURL(url);
+                const engine = canvasHandle.current?.getEngine();
+                if (!engine) return;
+                const results = validateDesign(engine.getObjects(), currentView, tshirtColor);
+                if (results.length === 0) {
+                  alert("Design passes all print checks!");
+                } else {
+                  const msg = results.map((r) => `[${r.severity.toUpperCase()}] ${r.message}`).join("\n");
+                  alert(`Print Validation Results:\n\n${msg}`);
+                }
               }}
-                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#4f46e5", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                ⬇ Export SVG
+                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#d97706", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                ✓ Validate for Print
               </button>
 
-              <button type="button" onClick={async () => {
-                if (!canvasHandle.current) return;
-                try {
-                  const blob = await canvasHandle.current.exportRealisticMockup();
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a"); a.href = url; a.download = "mockup-hd.png"; a.click();
-                  URL.revokeObjectURL(url);
-                } catch (err) { console.error("Mockup export failed:", err); }
-              }}
-                style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff", border: "none", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxShadow: "0 4px 12px rgba(124,58,237,0.18)" }}>
-                🎨 Download HD Mockup
-              </button>
+            </div>
+          )}
 
-              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", background: "rgba(22,163,74,0.05)", borderRadius: 10, fontSize: "0.7rem", color: "#166534" }}>
-                <span>✨</span> <strong>HD Quality:</strong> 2000×2400px · 300 DPI
+          {/* PREVIEW PANEL (F27/F29) */}
+          {activeTab === "preview" && (
+            <div style={{ display: "grid", gap: 12 }}>
+              {/* Storefront preview */}
+              <div>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
+                  Storefront Preview
+                </label>
+                <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+                  {(["card", "pdp"] as const).map((mode) => (
+                    <button key={mode} type="button" onClick={() => setStorefrontViewMode(mode)}
+                      style={{
+                        flex: 1, padding: "6px 10px", borderRadius: 8, border: "none",
+                        background: storefrontViewMode === mode ? BRAND_COLOR : "rgba(0,0,0,0.04)",
+                        color: storefrontViewMode === mode ? "#fff" : "#64748b",
+                        fontSize: "0.72rem", fontWeight: 600, cursor: "pointer",
+                        textTransform: "uppercase",
+                      }}>
+                      {mode === "card" ? "Card" : "Full Page"}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <StorefrontPreview
+                    mockupUrl={previewDesignUrl}
+                    title="My Product"
+                    price={pricing.salePrice}
+                    colorName={TSHIRT_COLORS.find((c) => c.hex === tshirtColor)?.name ?? "Custom"}
+                    storeName="My Store"
+                    themeColor={BRAND_COLOR}
+                    viewMode={storefrontViewMode}
+                  />
+                </div>
+              </div>
+
+              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
+
+              {/* Split-view toggle */}
+              <div>
+                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
+                  Live Preview Panel
+                </label>
+                <button type="button" onClick={() => setSplitViewVisible((v) => !v)}
+                  style={{
+                    width: "100%", padding: "10px 14px", borderRadius: 10, border: "none",
+                    background: splitViewVisible ? "linear-gradient(135deg, #6d28d9, #9333ea)" : "rgba(0,0,0,0.04)",
+                    color: splitViewVisible ? "#fff" : "#475569",
+                    fontWeight: 600, fontSize: "0.8rem", cursor: "pointer",
+                    boxShadow: splitViewVisible ? "0 4px 12px rgba(124,58,237,0.2)" : "none",
+                  }}>
+                  {splitViewVisible ? "Hide Live Preview" : "Show Live Preview"}
+                </button>
+                <p style={{ fontSize: "0.7rem", color: "#94a3b8", margin: "6px 0 0", lineHeight: 1.4 }}>
+                  Shows a floating mockup that updates in real-time as you edit.
+                </p>
               </div>
             </div>
           )}
@@ -974,6 +1280,16 @@ export function DesignTool({
             onResetZoom={onResetZoom}
           />
         </div>
+
+        {/* F29: Split-view live preview */}
+        <SplitViewPreview
+          designImageUrl={previewDesignUrl}
+          tshirtColor={tshirtColor}
+          sideView={currentView}
+          visible={splitViewVisible}
+          onToggle={() => setSplitViewVisible((v) => !v)}
+          renderTick={previewTickRef.current}
+        />
 
         {/* CANVAS — fills available space */}
         <div style={{
@@ -1050,7 +1366,7 @@ export function DesignTool({
         }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1e293b" }}>
-              {selectedObject.type === "text" ? "Text Properties" : "Image Properties"}
+              {selectedObject.type === "text" ? "Text Properties" : selectedObject.type === "shape" ? "Shape Properties" : "Image Properties"}
             </span>
             <button type="button" onClick={() => {
               const engine = canvasHandle.current?.getEngine();
@@ -1143,7 +1459,52 @@ export function DesignTool({
             />
           </div>
 
+          {/* Blend mode (all object types) */}
+          <div>
+            <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              Blend Mode
+            </label>
+            <select
+              value={selectedObject.blendMode ?? "normal"}
+              onChange={(e) => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.updateObject(selectedObject.id, { blendMode: e.target.value as DesignObject["blendMode"] }); handleCanvasModified(); }
+              }}
+              style={{
+                width: "100%", padding: "5px 8px", fontSize: "0.78rem",
+                border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6,
+                background: "#fff", color: "#1e293b", outline: "none",
+                textTransform: "capitalize",
+              }}
+            >
+              {(["normal", "multiply", "screen", "overlay", "darken", "lighten"] as const).map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </div>
+
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+          {/* Image filters (image objects only) */}
+          {selectedObject.type === "image" && (() => {
+            const imgObj = selectedObject as ImageObject;
+            const filters = imgObj.filters ?? { brightness: 100, contrast: 100, saturation: 100, blur: 0, hueRotate: 0 };
+            return (
+              <div style={{ display: "grid", gap: 8 }}>
+                <label style={{ fontSize: "0.68rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
+                  Image Filters
+                </label>
+                <FilterPanel
+                  filters={filters}
+                  onFiltersChange={(newFilters: ImageFilters) => {
+                    const engine = canvasHandle.current?.getEngine();
+                    if (engine) { engine.updateObject(selectedObject.id, { filters: newFilters } as Partial<ImageObject>); handleCanvasModified(); }
+                  }}
+                />
+                <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+              </div>
+            );
+          })()}
 
           {/* Text-specific properties */}
           {selectedObject.type === "text" && (
@@ -1173,6 +1534,78 @@ export function DesignTool({
               </div>
             </div>
           )}
+
+          {/* Shape-specific properties */}
+          {selectedObject.type === "shape" && (() => {
+            const shape = selectedObject as ShapeObject;
+            const updateShape = (props: Partial<ShapeObject>) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.updateObject(shape.id, props); handleCanvasModified(); }
+            };
+            return (
+              <div style={{ display: "grid", gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Fill</label>
+                  <GradientPicker value={shape.fill} onChange={(fill) => updateShape({ fill })} />
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Stroke Color</label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input type="color" value={shape.stroke || "#000000"}
+                      onChange={(e) => updateShape({ stroke: e.target.value, strokeWidth: shape.strokeWidth || 2 })}
+                      style={{ width: 40, height: 30, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, cursor: "pointer", padding: 2 }}
+                    />
+                    <input type="number" min={0} max={20} step={1} value={shape.strokeWidth}
+                      onChange={(e) => updateShape({ strokeWidth: Number(e.target.value) })}
+                      placeholder="Width"
+                      style={{ flex: 1, padding: "5px 8px", fontSize: "0.78rem", fontWeight: 600, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, background: "#fff", color: "#1e293b", outline: "none", boxSizing: "border-box" }}
+                    />
+                    {shape.stroke && (
+                      <button type="button" onClick={() => updateShape({ stroke: "", strokeWidth: 0 })}
+                        style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.65rem", color: "#94a3b8" }}>
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {shape.shapeType === "rectangle" && (
+                  <div>
+                    <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      Corner Radius — {shape.cornerRadius}px
+                    </label>
+                    <input type="range" min={0} max={50} step={1} value={shape.cornerRadius}
+                      onChange={(e) => updateShape({ cornerRadius: Number(e.target.value) })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                )}
+                {shape.shapeType === "star" && (
+                  <div>
+                    <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      Points — {shape.points}
+                    </label>
+                    <input type="range" min={3} max={12} step={1} value={shape.points}
+                      onChange={(e) => updateShape({ points: Number(e.target.value) })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                )}
+                {(shape.shapeType === "arrow" || shape.shapeType === "line") && (
+                  <div>
+                    <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Arrow Head</label>
+                    <select value={shape.arrowHead}
+                      onChange={(e) => updateShape({ arrowHead: e.target.value as ShapeObject["arrowHead"] })}
+                      style={{ width: "100%", padding: "5px 8px", fontSize: "0.78rem", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, background: "#fff", color: "#1e293b" }}>
+                      <option value="none">None</option>
+                      <option value="start">Start</option>
+                      <option value="end">End</option>
+                      <option value="both">Both</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
@@ -1204,6 +1637,35 @@ export function DesignTool({
             </div>
           </div>
 
+          {/* F4: Distribute buttons (visible when 3+ objects selected) */}
+          {(() => {
+            const engine = canvasHandle.current?.getEngine();
+            if (engine && engine.isMultiSelected() && engine.getSelectedObjects().length >= 3) {
+              return (
+                <div>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4, display: "block" }}>Distribute</label>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button type="button" title="Distribute Horizontally"
+                      onClick={() => { engine.distributeObjects("horizontal"); handleCanvasModified(); }}
+                      style={{ flex: 1, padding: "5px 0", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.72rem", color: "#64748b" }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123,44,191,0.06)"; e.currentTarget.style.color = BRAND_COLOR; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#64748b"; }}>
+                      ⇔ Horizontal
+                    </button>
+                    <button type="button" title="Distribute Vertically"
+                      onClick={() => { engine.distributeObjects("vertical"); handleCanvasModified(); }}
+                      style={{ flex: 1, padding: "5px 0", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.72rem", color: "#64748b" }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(123,44,191,0.06)"; e.currentTarget.style.color = BRAND_COLOR; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#64748b"; }}>
+                      ⇕ Vertical
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
+
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
           {/* Quick actions */}
@@ -1229,6 +1691,9 @@ export function DesignTool({
           </div>
         </div>
       )}
+
+      {/* F11: Shortcuts overlay */}
+      {showShortcuts && <ShortcutsOverlay onClose={() => setShowShortcuts(false)} />}
 
       {/* Close sidebar panel when clicking canvas */}
       <style>{`

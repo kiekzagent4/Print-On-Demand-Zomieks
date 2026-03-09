@@ -464,6 +464,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     paidThemeConfig,
   });
   response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+  response.headers.set("Vary", "Accept-Encoding");
   return response;
 });
 

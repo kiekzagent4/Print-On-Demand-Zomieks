@@ -10,6 +10,13 @@ export type {
   DesignObject,
   TextObject,
   ImageObject,
+  ShapeObject,
+  ShapeType,
+  GradientFill,
+  GradientStop,
+  Fill,
+  WarpType,
+  ImageFilters,
 } from "./engine/types";
 
 export type { CanvasHandle, FabricCanvasHandle } from "./canvas/DesignCanvasV2";
@@ -31,5 +38,47 @@ export type { TshirtColor, Rect, TshirtSide } from "./templates/tshirt";
 
 export { MockupPreview } from "./preview/MockupPreview";
 
+export { ColorWheel } from "./controls/ColorWheel";
+export { FilterPanel } from "./controls/FilterPanel";
+export { FONT_PAIRINGS } from "./fonts/fontPairings";
+export type { FontPairing } from "./fonts/fontPairings";
+
+export { ShortcutsOverlay } from "./controls/ShortcutsOverlay";
+export { ClipartBrowser } from "./controls/ClipartBrowser";
+export { HistoryPanel } from "./controls/HistoryPanel";
+export type { HistorySnapshot } from "./controls/HistoryPanel";
+export { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES } from "./templates/designTemplates";
+export type { DesignTemplate, TemplateCategory } from "./templates/designTemplates";
+export { CLIPART_LIBRARY, CLIPART_CATEGORIES } from "./clipart/clipartLibrary";
+export type { ClipartItem, ClipartCategory } from "./clipart/clipartLibrary";
+
+export { QuadTree } from "./engine/SpatialIndex";
+export { validateDesign } from "./engine/printValidation";
+export type { ValidationResult, ValidationSeverity } from "./engine/printValidation";
+export { ImageEditor } from "./controls/ImageEditor";
+export { RulerOverlay } from "./controls/RulerOverlay";
+export { exportAsPDF } from "./export/exportPDF";
+
+export { PRODUCT_TEMPLATES } from "./templates/products";
+export type { ProductTemplate } from "./templates/products";
+export { BulkCreatePanel } from "./controls/BulkCreatePanel";
+export type { BulkCreateOptions } from "./controls/BulkCreatePanel";
+export {
+  createVersionHistory,
+  addVersion,
+  renameVersion,
+  restoreVersion,
+  deleteVersion,
+  serializeVersionHistory,
+  deserializeVersionHistory,
+  statesEqual,
+} from "./engine/versionHistory";
+export type { DesignVersion, VersionHistory } from "./engine/versionHistory";
+
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
+
+export { StorefrontPreview } from "./preview/StorefrontPreview";
+export { SplitViewPreview } from "./preview/SplitViewPreview";
+export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";
+export type { PrintJob } from "./controls/PrintQueuePanel";
 
