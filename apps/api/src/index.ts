@@ -43,6 +43,12 @@ type Env = {
   DEFAULT_CURRENCY: string;
   WITHDRAWAL_MIN_ZAR?: string;
   OZOW_CALLBACK_SECRET?: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
   JWT_SECRET?: string;
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
@@ -90,6 +96,8 @@ app.use("*", cors({
       "http://127.0.0.1:4173",
       "https://zomieks.com",
       "https://www.zomieks.com",
+      "https://zomieks.co.za",
+      "https://www.zomieks.co.za",
       "https://zomieks-pod.pages.dev",
     ];
     if (allowed.includes(origin)) return origin;
