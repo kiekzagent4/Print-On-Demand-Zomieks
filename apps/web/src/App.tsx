@@ -8,6 +8,7 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 /* ---- P1: Lazy-load all page components for route-based code splitting ---- */
 const LandingPage = React.lazy(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
@@ -88,7 +89,7 @@ export function App() {
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
-            <Route element={<DashboardRoutes />}>
+            <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />
@@ -101,7 +102,7 @@ export function App() {
 
           {/* ---- Admin (protected, admin only) -------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
-            <Route element={<DashboardRoutes />}>
+            <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/admin" element={<AdminDashboardPage />} />
               <Route path="/admin/products" element={<AdminProductsPage />} />
               <Route path="/admin/kyc" element={<AdminKycPage />} />

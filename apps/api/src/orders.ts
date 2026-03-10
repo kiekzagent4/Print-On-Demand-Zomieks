@@ -55,7 +55,11 @@ ordersRouter.post("/checkout", async (context) => {
     return context.json({ error: "A valid email address is required." }, 400);
   }
 
-  const quantity = payload.quantity && payload.quantity > 0 ? payload.quantity : 1;
+  const rawQty = payload.quantity && payload.quantity > 0 ? Math.floor(payload.quantity) : 1;
+  if (rawQty > 50) {
+    return context.json({ error: "Maximum 50 items per order." }, 400);
+  }
+  const quantity = Math.min(rawQty, 50);
   const productResult = await database
     .prepare(
       `

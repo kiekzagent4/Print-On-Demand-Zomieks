@@ -169,6 +169,16 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     return context.json({ error: `Minimum withdrawal is R${minimum}.` }, 400);
   }
 
+  // Check email verification
+  const seller = await database
+    .prepare("SELECT is_email_verified FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!seller || !seller.is_email_verified) {
+    return context.json({ error: "Email must be verified before withdrawal." }, 400);
+  }
+
   const kyc = await database
     .prepare(
       `

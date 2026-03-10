@@ -2,7 +2,10 @@ import { useState, useEffect, useMemo, type ReactNode, type SVGProps } from "rea
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
+import { useDashboard } from "../context/DashboardContext";
 import { NotificationBell } from "../components/NotificationBell";
+import { SubscriptionBanner } from "../components/SubscriptionBanner";
+import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
 import { initTheme } from "../lib/theme";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
@@ -602,6 +605,9 @@ export function DashboardLayout() {
           background: "linear-gradient(90deg, transparent, rgba(123, 44, 191, 0.15), rgba(99, 102, 241, 0.12), rgba(20, 184, 166, 0.1), transparent)",
           marginTop: -1,
         }} />
+
+        <EmailVerifyBanner />
+        <SubscriptionBanner />
 
         <div className={`dashboard-content${isDesignToolPage ? " dashboard-content--full-bleed" : ""}`}>
           <AnimatePresence mode="wait">

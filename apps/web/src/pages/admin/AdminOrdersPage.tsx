@@ -457,23 +457,23 @@ export function AdminOrdersPage() {
                   <td>
                     <input type="checkbox" checked={selectedIds.has(o.id)} onChange={() => toggleSelect(o.id)} />
                   </td>
-                  <td style={{ fontWeight: 600, fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>
+                  <td data-label="Ref" style={{ fontWeight: 600, fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>
                     {o.order_ref}
                   </td>
-                  <td style={{ fontSize: "0.85rem" }}>{o.seller_name || o.store_slug || "—"}</td>
-                  <td style={{ fontSize: "0.85rem" }}>{o.product_name || "—"}</td>
-                  <td>
+                  <td data-label="Seller" style={{ fontSize: "0.85rem" }}>{o.seller_name || o.store_slug || "—"}</td>
+                  <td data-label="Product" style={{ fontSize: "0.85rem" }}>{o.product_name || "—"}</td>
+                  <td data-label="Color">
                     <span style={{
                       display: "inline-block", width: 20, height: 20, borderRadius: 4,
                       background: o.tshirt_color || "#fff",
                       border: "1px solid #ccc", verticalAlign: "middle",
                     }} title={o.tshirt_color} />
                   </td>
-                  <td style={{ fontSize: "0.85rem" }}>{o.buyer_email}</td>
-                  <td style={{ fontWeight: 600 }}>R{(o.subtotal || 0).toFixed(2)}</td>
-                  <td><span className={statusClass(o.status)}>{o.status.replace(/_/g, " ")}</span></td>
-                  <td><span className={fulfillmentClass(o.fulfillment_status)}>{o.fulfillment_status.replace(/_/g, " ")}</span></td>
-                  <td style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+                  <td data-label="Customer" style={{ fontSize: "0.85rem" }}>{o.buyer_email}</td>
+                  <td data-label="Total" style={{ fontWeight: 600 }}>R{(o.subtotal || 0).toFixed(2)}</td>
+                  <td data-label="Status"><span className={statusClass(o.status)}>{o.status.replace(/_/g, " ")}</span></td>
+                  <td data-label="Fulfillment"><span className={fulfillmentClass(o.fulfillment_status)}>{o.fulfillment_status.replace(/_/g, " ")}</span></td>
+                  <td data-label="Date" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
                     {new Date(o.created_at).toLocaleDateString("en-ZA")}
                   </td>
                   <td>

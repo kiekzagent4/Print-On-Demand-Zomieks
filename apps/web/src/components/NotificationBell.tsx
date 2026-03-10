@@ -122,6 +122,9 @@ export function NotificationBell() {
       case "referral_earning": return "R";
       case "order": return "O";
       case "payout": return "P";
+      case "subscription_warning":
+      case "subscription_urgent":
+      case "subscription_expired": return "S";
       default: return "N";
     }
   };
@@ -131,6 +134,9 @@ export function NotificationBell() {
       case "referral_earning": return "#10b981";
       case "order": return "#6366f1";
       case "payout": return "#f59e0b";
+      case "subscription_warning": return "#d97706";
+      case "subscription_urgent": return "#dc2626";
+      case "subscription_expired": return "#dc2626";
       default: return "#7b2cbf";
     }
   };

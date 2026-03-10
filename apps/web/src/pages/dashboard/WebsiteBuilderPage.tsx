@@ -253,7 +253,9 @@ const PreviewProductCard = memo(function PreviewProductCard({
 
 export function WebsiteBuilderPage() {
   const { user } = useAuth();
-  const { planCode } = useDashboard();
+  const { planCode: rawPlanCode, subscriptionStatus } = useDashboard();
+  // Treat expired Pro as free
+  const planCode = rawPlanCode === "pro" && subscriptionStatus === "expired" ? "free" : rawPlanCode;
   const headers = getAuthHeaders(user);
 
   const [theme, setTheme] = useState<ThemeData>({

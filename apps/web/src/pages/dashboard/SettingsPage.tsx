@@ -8,7 +8,7 @@ type Tab = "profile" | "security" | "store" | "billing";
 
 export function SettingsPage() {
   const { user } = useAuth();
-  const { planCode } = useDashboard();
+  const { planCode, currentPeriodEnd, subscriptionStatus } = useDashboard();
   const [activeTab, setActiveTab] = useState<Tab>("profile");
   const [name, setName] = useState(user?.name || "");
   const [saving, setSaving] = useState(false);
@@ -301,14 +301,76 @@ export function SettingsPage() {
         <div className="card">
           <h3 style={{ marginBottom: "var(--space-4)" }}>Billing & Subscription</h3>
           {planCode === "pro" ? (
-            <div style={{
-              padding: "1.5rem", borderRadius: "var(--radius-md)",
-              background: "linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(59, 130, 246, 0.08))",
-              border: "1px solid rgba(16, 185, 129, 0.2)", marginBottom: "var(--space-4)",
-            }}>
-              <div style={{ fontWeight: 700, fontSize: "1.1rem", marginBottom: "0.25rem", color: "#10b981" }}>Pro Plan</div>
-              <div style={{ color: "var(--color-text-muted)", fontSize: "0.88rem" }}>
-                You're on the Pro plan with all premium features unlocked.
+            <div style={{ marginBottom: "var(--space-4)" }}>
+              <div style={{
+                padding: "1.5rem", borderRadius: "var(--radius-md)",
+                background: subscriptionStatus === "expired"
+                  ? "linear-gradient(135deg, rgba(220, 38, 38, 0.08), rgba(239, 68, 68, 0.08))"
+                  : "linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(59, 130, 246, 0.08))",
+                border: subscriptionStatus === "expired"
+                  ? "1px solid rgba(220, 38, 38, 0.2)"
+                  : "1px solid rgba(16, 185, 129, 0.2)",
+                marginBottom: "var(--space-3)",
+              }}>
+                <div style={{ fontWeight: 700, fontSize: "1.1rem", marginBottom: "0.25rem", color: subscriptionStatus === "expired" ? "#dc2626" : "#10b981" }}>
+                  Pro Plan {subscriptionStatus === "expired" ? "(Expired)" : ""}
+                </div>
+                {currentPeriodEnd && (
+                  <div style={{ color: "var(--color-text-muted)", fontSize: "0.88rem", marginBottom: "0.5rem" }}>
+                    {subscriptionStatus === "expired"
+                      ? `Expired on: ${new Date(currentPeriodEnd).toLocaleDateString()}`
+                      : `Renews: ${new Date(currentPeriodEnd).toLocaleDateString()}`}
+                    {subscriptionStatus !== "expired" && (() => {
+                      const days = Math.ceil((new Date(currentPeriodEnd).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+                      return days <= 7 ? ` (${days} day${days !== 1 ? "s" : ""} remaining)` : "";
+                    })()}
+                  </div>
+                )}
+                <div style={{ color: "var(--color-text-muted)", fontSize: "0.88rem" }}>
+                  {subscriptionStatus === "expired"
+                    ? "Your Pro features have been limited. Renew to restore them."
+                    : "All premium features unlocked."}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: "0.75rem" }}>
+                <button type="button" className="btn" style={{ background: "#7c3aed", color: "#fff", fontWeight: 700 }}
+                  onClick={async () => {
+                    if (!user) return;
+                    setSaving(true); setMessage("");
+                    try {
+                      const res = await fetch(`${API_BASE}/seller/subscription/renew`, {
+                        method: "POST",
+                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+                        body: JSON.stringify({ billingCycle: "monthly" }),
+                      });
+                      if (res.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
+                      else { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Renewal failed."); }
+                    } catch { setMessage("Network error."); }
+                    finally { setSaving(false); }
+                  }}
+                  disabled={saving}
+                >
+                  Renew Monthly (R200)
+                </button>
+                <button type="button" className="btn-outline" style={{ fontWeight: 600 }}
+                  onClick={async () => {
+                    if (!user) return;
+                    setSaving(true); setMessage("");
+                    try {
+                      const res = await fetch(`${API_BASE}/seller/subscription/renew`, {
+                        method: "POST",
+                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+                        body: JSON.stringify({ billingCycle: "yearly" }),
+                      });
+                      if (res.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
+                      else { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Renewal failed."); }
+                    } catch { setMessage("Network error."); }
+                    finally { setSaving(false); }
+                  }}
+                  disabled={saving}
+                >
+                  Renew Yearly (R2000)
+                </button>
               </div>
             </div>
           ) : (

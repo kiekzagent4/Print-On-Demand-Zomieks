@@ -955,6 +955,35 @@ button:disabled {
   background: rgba(99, 102, 241, 0.06);
 }
 
+/* Mobile card layout for admin order tables */
+@media (max-width: 768px) {
+  .order-table thead { display: none; }
+  .order-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-border-light);
+    align-items: center;
+  }
+  .order-table td {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 0;
+    border-bottom: none;
+    font-size: 0.82rem;
+  }
+  .order-table td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-right: 6px;
+    opacity: 0.6;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /*  Badges                                                            */
 /* ------------------------------------------------------------------ */

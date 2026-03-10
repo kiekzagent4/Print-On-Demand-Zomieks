@@ -17,6 +17,8 @@ export type BalanceResponse = {
 export type SubscriptionResponse = {
   planCode: string;
   listingLimit: number;
+  currentPeriodEnd: string | null;
+  subscriptionStatus: string;
 };
 
 export type GrowthResponse = {

@@ -2,6 +2,11 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
+import { sendEmail, subscriptionRenewedEmail } from "./email";
+
+type BillingEnv = {
+  RESEND_API_KEY?: string;
+};
 
 type Variables = {
   user: {
@@ -10,7 +15,7 @@ type Variables = {
   };
 };
 
-export const billingRouter = new Hono<{ Variables: Variables }>();
+export const billingRouter = new Hono<{ Bindings: BillingEnv; Variables: Variables }>();
 
 billingRouter.get("/seller/subscription", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
@@ -111,6 +116,76 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   });
 
   return context.json({ ok: true, planCode: "pro", listingLimit: 200 });
+});
+
+billingRouter.post("/seller/subscription/renew", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    billingCycle: "monthly" | "yearly";
+  };
+
+  if (payload.billingCycle !== "monthly" && payload.billingCycle !== "yearly") {
+    return context.json({ error: "Invalid billing cycle." }, 400);
+  }
+
+  // Check existing subscription
+  const existing = await database
+    .prepare("SELECT plan_code, status, billing_cycle FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!existing || String(existing.plan_code) !== "pro") {
+    return context.json({ error: "No Pro subscription to renew. Use upgrade instead." }, 400);
+  }
+
+  const amount = payload.billingCycle === "yearly" ? 2000 : 200;
+  const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
+
+  // Extend from NOW (not from old end date) since Ozow is manual payment
+  await database
+    .prepare(
+      `UPDATE seller_subscriptions
+       SET status = 'active',
+           billing_cycle = ?1,
+           amount_zar = ?2,
+           listing_limit = 200,
+           current_period_end = datetime('now', ?3),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE seller_id = ?4`
+    )
+    .bind(payload.billingCycle, amount, periodEnd, user.id)
+    .run();
+
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "subscription_payment",
+    amount: -amount,
+    referenceType: "subscription",
+    referenceId: user.id,
+    description: `Pro plan renewal (${payload.billingCycle}): R${amount} — paid via Ozow`,
+  });
+
+  // Send confirmation email
+  const seller = await database
+    .prepare("SELECT name, email FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (seller?.email) {
+    const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount);
+    email.to = String(seller.email);
+    await sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
+  }
+
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle });
 });
 
 billingRouter.get("/seller/analytics/summary", async (context) => {

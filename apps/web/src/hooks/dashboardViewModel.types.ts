@@ -35,6 +35,8 @@ export type DashboardViewModel = {
   pendingBalance: number;
   planCode: string;
   listingLimit: number;
+  currentPeriodEnd: string | null;
+  subscriptionStatus: string;
   analytics: AnalyticsSummary;
   referrals: ReferralSummary[];
   productInsights: Record<string, ProductInsight>;

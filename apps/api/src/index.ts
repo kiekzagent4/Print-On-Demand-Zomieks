@@ -410,21 +410,23 @@ app.get("/auth/session", async (context) => {
   const user = getUserContext(context);
 
   // Validate the seller still exists in DB (catches stale sessions after DB reset)
+  let isEmailVerified = false;
   if (user.role === "seller" && user.id !== "guest-user") {
     const database = requireDatabase(context);
     if (database) {
-      const exists = await database
-        .prepare("SELECT id FROM sellers WHERE id = ?1")
+      const sellerRow = await database
+        .prepare("SELECT id, is_email_verified FROM sellers WHERE id = ?1")
         .bind(user.id)
-        .first();
-      if (!exists) {
+        .first<Record<string, unknown>>();
+      if (!sellerRow) {
         return context.json({ error: "Account no longer exists. Please log out and register again.", valid: false }, 404);
       }
+      isEmailVerified = !!sellerRow.is_email_verified;
     }
   }
 
   return context.json({
-    user,
+    user: { ...user, isEmailVerified },
     valid: true,
     saOnly: true
   });
@@ -439,9 +441,9 @@ app.post("/auth/register", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Rate limit: 5 registrations per IP per minute
+  // Rate limit: 3 registrations per IP per hour
   const ip = context.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`register:${ip}`, 5)) {
+  if (!checkRateLimit(`register:${ip}`, 3, 60 * 60 * 1000)) {
     return context.json({ error: "Too many requests. Please try again later." }, 429);
   }
 
@@ -469,6 +471,12 @@ app.post("/auth/register", async (context) => {
 
   if (!body.password || body.password.length < 8) {
     return context.json({ error: "Password must be at least 8 characters." }, 400);
+  }
+  if (!/[A-Z]/.test(body.password)) {
+    return context.json({ error: "Password must contain at least one uppercase letter." }, 400);
+  }
+  if (!/[0-9]/.test(body.password)) {
+    return context.json({ error: "Password must contain at least one number." }, 400);
   }
 
   const email = body.email.trim().toLowerCase();
@@ -564,10 +572,10 @@ app.post("/auth/login", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Rate limit: 10 login attempts per IP per minute
+  // Rate limit: 5 login attempts per IP per 15 minutes
   const ip = context.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`login:${ip}`, 10)) {
-    return context.json({ error: "Too many login attempts. Please wait a moment." }, 429);
+  if (!checkRateLimit(`login:${ip}`, 5, 15 * 60 * 1000)) {
+    return context.json({ error: "Too many login attempts. Please wait 15 minutes." }, 429);
   }
 
   const body = (await context.req.json()) as { email: string; password: string; turnstileToken?: string };
@@ -678,6 +686,12 @@ app.post("/auth/reset-password", async (context) => {
   const body = (await context.req.json()) as { token?: string; newPassword?: string };
   if (!body.token || !body.newPassword || body.newPassword.length < 8) {
     return context.json({ error: "Invalid token or password too short (min 8 chars)." }, 400);
+  }
+  if (!/[A-Z]/.test(body.newPassword)) {
+    return context.json({ error: "Password must contain at least one uppercase letter." }, 400);
+  }
+  if (!/[0-9]/.test(body.newPassword)) {
+    return context.json({ error: "Password must contain at least one number." }, 400);
   }
 
   const seller = await database
