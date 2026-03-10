@@ -29,11 +29,13 @@ type ThemeData = {
   cardStyle: string;
   cardShadow: string;
   bannerOverlay: number;
+  heroCtaText2?: string;
+  heroCtaLink2?: string;
 };
 
 type SectionSettings = {
   menu: { title: string; links: string[] };
-  banner: { heading: string; imageUrl: string | null };
+  banner: { heading: string; imageUrl: string | null; heroType?: string; videoUrl?: string; slideshowImages?: string[] };
   products: { layout: string; showReviews: boolean };
   footer: { trackOrderEnabled: boolean; socialLinks: string[]; layoutBgColor?: string; layoutTextColor?: string; bgColor?: string; textColor?: string };
 };
@@ -145,7 +147,7 @@ const CARD_SHADOWS = [
 
 const DEFAULT_SECTIONS: SectionSettings = {
   menu: { title: "My Store", links: ["Home", "Products", "Track Order"] },
-  banner: { heading: "Welcome to my store!", imageUrl: null },
+  banner: { heading: "Welcome to my store!", imageUrl: null, heroType: "banner" },
   products: { layout: "grid", showReviews: false },
   footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff" },
 };
@@ -699,14 +701,19 @@ export function WebsiteBuilderPage() {
   };
 
   /* Computed values (WB-2: memoized to avoid recomputing on every render) */
-  const heroBg = useMemo(() =>
-    sections.banner.imageUrl
+  const heroBg = useMemo(() => {
+    const heroType = sections.banner.heroType || "banner";
+    if (heroType === "gradient" || heroType === "video") {
+      return theme.gradientEnabled
+        ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
+        : theme.primaryColor;
+    }
+    return sections.banner.imageUrl
       ? `url(${sections.banner.imageUrl}) center/cover`
       : theme.gradientEnabled
         ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
-        : theme.primaryColor,
-    [sections.banner.imageUrl, theme.gradientEnabled, theme.primaryColor, theme.secondaryColor],
-  );
+        : theme.primaryColor;
+  }, [sections.banner.imageUrl, sections.banner.heroType, theme.gradientEnabled, theme.primaryColor, theme.secondaryColor]);
 
   const patternCss = useMemo(
     () => BG_PATTERNS.find((p) => p.id === theme.backgroundPattern)?.css || "none",
@@ -902,9 +909,37 @@ export function WebsiteBuilderPage() {
             )}
 
             {/* HERO PANEL */}
-            {activePanel === "hero" && (
+            {activePanel === "hero" && (() => {
+              const heroType = sections.banner.heroType || "banner";
+              const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+              const themeIsPaid = activeTmpl ? !activeTmpl.isFree : false;
+              return (
               <div className="wb-panel">
                 <h3 className="wb-panel__title">Hero Banner</h3>
+
+                <div className="wb-panel__group">
+                  <label>Hero Type</label>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.4rem" }}>
+                    {([
+                      { id: "banner", label: "Banner", desc: "Image or gradient", paid: false },
+                      { id: "video", label: "Video", desc: "Video background", paid: true },
+                      { id: "gradient", label: "Gradient", desc: "Gradient only", paid: false },
+                      { id: "slideshow", label: "Slideshow", desc: "Image slideshow", paid: true },
+                    ] as const).map((ht) => (
+                      <button key={ht.id} type="button" className={`wb-palette-btn ${heroType === ht.id ? "wb-palette-btn--active" : ""}`} onClick={() => updateSection("banner", { heroType: ht.id })} style={{ flexDirection: "column", alignItems: "flex-start", padding: "0.5rem", position: "relative" }}>
+                        <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>{ht.label}</span>
+                        <span style={{ fontSize: "0.6rem", color: "var(--color-text-muted)" }}>{ht.desc}</span>
+                        {ht.paid && <span style={{ position: "absolute", top: 4, right: 4, background: "#f59e0b", color: "#fff", fontSize: "0.5rem", fontWeight: 700, padding: "1px 4px", borderRadius: 6 }}>PRO</span>}
+                      </button>
+                    ))}
+                  </div>
+                  {(heroType === "video" || heroType === "slideshow") && !themeIsPaid && (
+                    <div style={{ marginTop: "0.5rem", padding: "0.75rem", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 8, fontSize: "0.8rem", color: "#92400e" }}>
+                      Paid theme required for {heroType} hero. Select a premium theme to use this feature.
+                    </div>
+                  )}
+                </div>
+
                 <div className="wb-panel__group">
                   <label>Heading</label>
                   <input type="text" value={sections.banner.heading} onChange={(e) => updateSection("banner", { heading: e.target.value })} placeholder="Welcome to our store!" />
@@ -917,19 +952,42 @@ export function WebsiteBuilderPage() {
                   <label>CTA Button Text</label>
                   <input type="text" value={theme.heroCtaText} onChange={(e) => updateTheme("heroCtaText", e.target.value)} placeholder="Shop Now" />
                 </div>
+
+                <div style={{ height: '1px', background: 'var(--color-border)', margin: '0.75rem 0' }} />
                 <div className="wb-panel__group">
-                  <label>Banner Image</label>
-                  <input ref={bannerRef} type="file" accept="image/*" hidden onChange={handleBannerUpload} />
-                  <button type="button" className="btn-outline btn-sm" onClick={() => bannerRef.current?.click()} disabled={uploadingBanner}>
-                    {uploadingBanner ? "Uploading…" : sections.banner.imageUrl ? "Change Image" : "Upload Banner"}
-                  </button>
-                  {sections.banner.imageUrl && (
-                    <>
-                      <img src={sections.banner.imageUrl} alt="Banner" style={{ width: "100%", borderRadius: 8, maxHeight: 120, objectFit: "cover", marginTop: "0.5rem" }} />
-                      <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateSection("banner", { imageUrl: null })}>Remove Image</button>
-                    </>
-                  )}
+                  <label>Secondary CTA Button</label>
+                  <input type="text" value={theme.heroCtaText2 || ""} onChange={(e) => updateTheme("heroCtaText2", e.target.value)} placeholder="Learn More" />
                 </div>
+                <div className="wb-panel__group">
+                  <label>Secondary CTA Link</label>
+                  <input type="text" value={theme.heroCtaLink2 || ""} onChange={(e) => updateTheme("heroCtaLink2", e.target.value)} placeholder="/about or #products-section" />
+                </div>
+                <div style={{ height: '1px', background: 'var(--color-border)', margin: '0.75rem 0' }} />
+
+                {heroType === "video" && (
+                  <div className="wb-panel__group">
+                    <label>Video URL</label>
+                    <input type="text" value={sections.banner.videoUrl || ""} onChange={(e) => updateSection("banner", { videoUrl: e.target.value })} placeholder="https://youtube.com/watch?v=... or .mp4 URL" />
+                    <small style={{ color: "var(--color-text-muted)", fontSize: "0.7rem" }}>YouTube or direct video URL. Autoplay, muted, loop.</small>
+                  </div>
+                )}
+
+                {heroType !== "gradient" && heroType !== "video" && (
+                  <div className="wb-panel__group">
+                    <label>Banner Image</label>
+                    <input ref={bannerRef} type="file" accept="image/*" hidden onChange={handleBannerUpload} />
+                    <button type="button" className="btn-outline btn-sm" onClick={() => bannerRef.current?.click()} disabled={uploadingBanner}>
+                      {uploadingBanner ? "Uploading…" : sections.banner.imageUrl ? "Change Image" : "Upload Banner"}
+                    </button>
+                    {sections.banner.imageUrl && (
+                      <>
+                        <img src={sections.banner.imageUrl} alt="Banner" style={{ width: "100%", borderRadius: 8, maxHeight: 120, objectFit: "cover", marginTop: "0.5rem" }} />
+                        <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateSection("banner", { imageUrl: null })}>Remove Image</button>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <div className="wb-panel__group">
                   <label>Banner Overlay</label>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -959,7 +1017,8 @@ export function WebsiteBuilderPage() {
                   ))}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* PRODUCTS PANEL */}
             {activePanel === "products" && (

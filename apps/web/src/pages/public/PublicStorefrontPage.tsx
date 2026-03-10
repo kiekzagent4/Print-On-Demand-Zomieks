@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
 import { SearchBar } from "../../components/SearchBar";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
+import { useCart } from "../../context/CartContext";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
 import {
   CountdownTimer,
@@ -193,6 +195,13 @@ export function PublicStorefrontPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<string>("newest");
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [quickViewProduct, setQuickViewProduct] = useState<StoreProduct | null>(null);
+  const [quickViewColor, setQuickViewColor] = useState<string>("");
+  const [quickViewSize, setQuickViewSize] = useState<string>("M");
+  const { addItem } = useCart();
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -238,6 +247,37 @@ export function PublicStorefrontPage() {
       link.href = store.theme.faviconUrl;
     }
   }, [store]);
+
+  /* Back to Top scroll listener */
+  useEffect(() => {
+    const handleScroll = () => setShowBackToTop(window.scrollY > 300);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  /* Load favorites from localStorage */
+  useEffect(() => {
+    if (!storeSlug) return;
+    try {
+      const stored = localStorage.getItem(`favorites_${storeSlug}`);
+      if (stored) setFavorites(new Set(JSON.parse(stored)));
+    } catch { /* silent */ }
+  }, [storeSlug]);
+
+  const toggleFavorite = useCallback((productId: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId); else next.add(productId);
+      if (storeSlug) {
+        try { localStorage.setItem(`favorites_${storeSlug}`, JSON.stringify([...next])); } catch { /* silent */ }
+      }
+      return next;
+    });
+  }, [storeSlug]);
+
+  const scrollToTop = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
 
   if (loading) {
     return (
@@ -424,6 +464,34 @@ export function PublicStorefrontPage() {
             </div>
           )}
 
+          {/* Sort dropdown */}
+          {store.products.length > 1 && (
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1.5rem", maxWidth: 1200 }}>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: 8,
+                  border: `1px solid ${theme.primaryColor}40`,
+                  background: "#fff",
+                  color: "#1a1a1a",
+                  fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
+                  fontSize: "0.85rem",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  outline: "none",
+                  appearance: "auto" as React.CSSProperties["appearance"],
+                }}
+              >
+                <option value="newest">Newest</option>
+                <option value="price-low">Price: Low to High</option>
+                <option value="price-high">Price: High to Low</option>
+                <option value="name">Name A-Z</option>
+              </select>
+            </div>
+          )}
+
           {store.products.length === 0 ? (
             <div style={{ textAlign: "center", padding: "4rem 2rem" }}>
               <div style={{ fontSize: "4rem", marginBottom: "1rem" }}>🛒</div>
@@ -446,7 +514,18 @@ export function PublicStorefrontPage() {
                 gap: "2rem",
               }}
             >
-              {store.products.filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())).map((p, idx) => {
+              {store.products
+                .filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                .slice()
+                .sort((a, b) => {
+                  switch (sortBy) {
+                    case "price-low": return a.salePrice - b.salePrice;
+                    case "price-high": return b.salePrice - a.salePrice;
+                    case "name": return a.name.localeCompare(b.name);
+                    default: return 0; // newest = original order
+                  }
+                })
+                .map((p, idx) => {
                 const useScrollAnim = hasFeature(templateId, "scroll-animations");
                 const card = (
                   <article
