@@ -37,7 +37,8 @@ type SectionSettings = {
   menu: { title: string; links: string[] };
   banner: { heading: string; imageUrl: string | null; heroType?: string; videoUrl?: string; slideshowImages?: string[] };
   products: { layout: string; showReviews: boolean };
-  footer: { trackOrderEnabled: boolean; socialLinks: string[]; layoutBgColor?: string; layoutTextColor?: string; bgColor?: string; textColor?: string };
+  footer: { trackOrderEnabled: boolean; socialLinks: string[]; layoutBgColor?: string; layoutTextColor?: string; bgColor?: string; textColor?: string; newsletterEnabled?: boolean; socialMediaLinks?: { instagram?: string; tiktok?: string; twitter?: string; facebook?: string }; footerColumns?: { title: string; links: { label: string; url: string }[] }[] };
+  announcement?: { enabled: boolean; text: string; link: string };
 };
 
 /* ------------------------------------------------------------------ */
@@ -149,7 +150,8 @@ const DEFAULT_SECTIONS: SectionSettings = {
   menu: { title: "My Store", links: ["Home", "Products", "Track Order"] },
   banner: { heading: "Welcome to my store!", imageUrl: null, heroType: "banner" },
   products: { layout: "grid", showReviews: false },
-  footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff" },
+  footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff", newsletterEnabled: false, socialMediaLinks: {}, footerColumns: [] },
+  announcement: { enabled: false, text: "", link: "" },
 };
 
 const FIXED_NAV_LINKS = ["Home", "Products", "Track Order"];
@@ -941,6 +943,20 @@ export function WebsiteBuilderPage() {
               <div className="wb-panel">
                 <h3 className="wb-panel__title">Hero Banner</h3>
 
+                {/* Announcement Bar */}
+                <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                  <label className="wb-checkbox-label">
+                    <input type="checkbox" checked={sections.announcement?.enabled || false} onChange={(e) => setSections((prev) => ({ ...prev, announcement: { ...prev.announcement || { text: "", link: "" }, enabled: e.target.checked } }))} />
+                    Announcement Bar
+                  </label>
+                  {sections.announcement?.enabled && (
+                    <>
+                      <input type="text" value={sections.announcement?.text || ""} onChange={(e) => setSections((prev) => ({ ...prev, announcement: { ...prev.announcement || { enabled: true, link: "" }, text: e.target.value } }))} placeholder="Free shipping on orders over R500!" style={{ marginTop: "0.5rem" }} />
+                      <input type="text" value={sections.announcement?.link || ""} onChange={(e) => setSections((prev) => ({ ...prev, announcement: { ...prev.announcement || { enabled: true, text: "" }, link: e.target.value } }))} placeholder="Link URL (optional)" style={{ marginTop: "0.25rem" }} />
+                    </>
+                  )}
+                </div>
+
                 <div className="wb-panel__group">
                   <label>Hero Type</label>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.4rem" }}>
@@ -1112,6 +1128,89 @@ export function WebsiteBuilderPage() {
                 <div className="wb-panel__group">
                   <label>Footer Tagline</label>
                   <input type="text" value={theme.footerTagline} onChange={(e) => updateTheme("footerTagline", e.target.value)} placeholder="Quality custom apparel designed with passion." />
+                </div>
+
+                <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
+
+                {/* Newsletter toggle */}
+                <div className="wb-panel__group">
+                  <label className="wb-checkbox-label">
+                    <input type="checkbox" checked={sections.footer.newsletterEnabled || false} onChange={(e) => updateSection("footer", { newsletterEnabled: e.target.checked })} />
+                    Newsletter Signup
+                  </label>
+                  <small style={{ color: "var(--color-text-muted)" }}>Show email subscription form in footer</small>
+                </div>
+
+                <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
+
+                {/* Social Media Links */}
+                <div className="wb-panel__group">
+                  <label style={{ fontWeight: 600, marginBottom: "0.5rem", display: "block" }}>Social Media Links</label>
+                  {(["instagram", "tiktok", "twitter", "facebook"] as const).map((platform) => (
+                    <div key={platform} style={{ marginBottom: "0.35rem" }}>
+                      <input
+                        type="url"
+                        value={sections.footer.socialMediaLinks?.[platform] || ""}
+                        onChange={(e) => updateSection("footer", { socialMediaLinks: { ...sections.footer.socialMediaLinks, [platform]: e.target.value } })}
+                        placeholder={`${platform.charAt(0).toUpperCase() + platform.slice(1)} URL`}
+                        style={{ width: "100%" }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
+
+                {/* Custom Footer Columns */}
+                <div className="wb-panel__group">
+                  <label style={{ fontWeight: 600, marginBottom: "0.5rem", display: "block" }}>Custom Footer Columns</label>
+                  {(sections.footer.footerColumns || []).map((col, ci) => (
+                    <div key={ci} style={{ border: "1px solid var(--color-border)", borderRadius: 8, padding: "0.5rem", marginBottom: "0.5rem" }}>
+                      <div style={{ display: "flex", gap: "0.25rem", alignItems: "center", marginBottom: "0.35rem" }}>
+                        <input type="text" value={col.title} onChange={(e) => {
+                          const cols = [...(sections.footer.footerColumns || [])];
+                          cols[ci] = { ...cols[ci], title: e.target.value };
+                          updateSection("footer", { footerColumns: cols });
+                        }} placeholder="Column title" style={{ flex: 1, fontWeight: 600 }} />
+                        <button type="button" className="btn-ghost btn-sm" onClick={() => {
+                          const cols = (sections.footer.footerColumns || []).filter((_, i) => i !== ci);
+                          updateSection("footer", { footerColumns: cols });
+                        }} style={{ fontSize: "0.8rem", padding: "2px 6px" }}>✕</button>
+                      </div>
+                      {col.links.map((link, li) => (
+                        <div key={li} style={{ display: "flex", gap: "0.25rem", marginBottom: "0.2rem" }}>
+                          <input type="text" value={link.label} onChange={(e) => {
+                            const cols = [...(sections.footer.footerColumns || [])];
+                            const links = [...cols[ci].links];
+                            links[li] = { ...links[li], label: e.target.value };
+                            cols[ci] = { ...cols[ci], links };
+                            updateSection("footer", { footerColumns: cols });
+                          }} placeholder="Label" style={{ flex: 1, fontSize: "0.8rem" }} />
+                          <input type="text" value={link.url} onChange={(e) => {
+                            const cols = [...(sections.footer.footerColumns || [])];
+                            const links = [...cols[ci].links];
+                            links[li] = { ...links[li], url: e.target.value };
+                            cols[ci] = { ...cols[ci], links };
+                            updateSection("footer", { footerColumns: cols });
+                          }} placeholder="URL" style={{ flex: 1, fontSize: "0.8rem" }} />
+                          <button type="button" className="btn-ghost btn-sm" onClick={() => {
+                            const cols = [...(sections.footer.footerColumns || [])];
+                            cols[ci] = { ...cols[ci], links: cols[ci].links.filter((_, i) => i !== li) };
+                            updateSection("footer", { footerColumns: cols });
+                          }} style={{ fontSize: "0.7rem", padding: "2px 4px" }}>✕</button>
+                        </div>
+                      ))}
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => {
+                        const cols = [...(sections.footer.footerColumns || [])];
+                        cols[ci] = { ...cols[ci], links: [...cols[ci].links, { label: "", url: "" }] };
+                        updateSection("footer", { footerColumns: cols });
+                      }} style={{ fontSize: "0.75rem" }}>+ Add Link</button>
+                    </div>
+                  ))}
+                  <button type="button" className="btn-outline btn-sm" onClick={() => {
+                    const cols = [...(sections.footer.footerColumns || []), { title: "Links", links: [{ label: "", url: "" }] }];
+                    updateSection("footer", { footerColumns: cols });
+                  }}>+ Add Column</button>
                 </div>
               </div>
             )}
@@ -1417,8 +1516,15 @@ export function WebsiteBuilderPage() {
             flexShrink: 0
           }}
         >
+          {/* Announcement Bar Preview */}
+          {sections.announcement?.enabled && sections.announcement.text && (
+            <div style={{ background: theme.primaryColor, color: '#fff', padding: '0.35rem 1rem', fontSize: '0.7rem', fontWeight: 500, textAlign: 'center' }}>
+              {sections.announcement.text}
+            </div>
+          )}
+
           {/* Nav */}
-          <nav className="wb-preview__nav" style={{ 
+          <nav className="wb-preview__nav" style={{
             background: theme.menuStyle === 'transparent' ? 'rgba(0,0,0,0.2)' : theme.menuStyle === 'minimal' ? 'transparent' : (sections.footer.layoutBgColor || theme.primaryColor),
             backdropFilter: theme.menuStyle === 'transparent' ? 'blur(12px)' : undefined,
             padding: theme.menuStyle === 'centered' ? '1rem 2rem 0.5rem' : '1rem 2rem',

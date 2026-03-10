@@ -133,11 +133,20 @@ function normalizeSettings(raw: any): NormalizedSettings {
   const videoUrl = raw.banner?.videoUrl || undefined;
   const slideshowImages = Array.isArray(raw.banner?.slideshowImages) ? raw.banner.slideshowImages : undefined;
 
+  const newsletterEnabled = raw.footer?.newsletterEnabled ?? false;
+  const socialMediaLinks = raw.footer?.socialMediaLinks || {};
+  const footerColumns = Array.isArray(raw.footer?.footerColumns) ? raw.footer.footerColumns : [];
+
+  const announcement = raw.announcement?.enabled
+    ? { enabled: true, text: raw.announcement.text || "", link: raw.announcement.link || "" }
+    : undefined;
+
   return {
     menu: { title: menuTitle, links: menuLinks },
     banner: { heading: bannerHeading, imageUrl: bannerImage, heroType, videoUrl, slideshowImages },
     products: { layout: productsLayout, showReviews },
-    footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor },
+    footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor, newsletterEnabled, socialMediaLinks, footerColumns },
+    announcement,
   };
 }
 

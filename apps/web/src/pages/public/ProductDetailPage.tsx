@@ -85,9 +85,17 @@ function normalizeShellSettings(raw: any): ShellSettings {
     if (raw.footer.layoutTextColor) layoutTextColor = raw.footer.layoutTextColor;
     else if (raw.footer.textColor) layoutTextColor = raw.footer.textColor;
   }
+  const newsletterEnabled = raw.footer?.newsletterEnabled ?? false;
+  const socialMediaLinks = raw.footer?.socialMediaLinks || {};
+  const footerColumns = Array.isArray(raw.footer?.footerColumns) ? raw.footer.footerColumns : [];
+  const announcement = raw.announcement?.enabled
+    ? { enabled: true, text: raw.announcement.text || "", link: raw.announcement.link || "" }
+    : undefined;
+
   return {
     menu: { title: menuTitle, links: menuLinks },
-    footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor, layoutTextColor },
+    footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor, layoutTextColor, newsletterEnabled, socialMediaLinks, footerColumns },
+    announcement,
   };
 }
 
@@ -155,6 +163,7 @@ export function ProductDetailPage() {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
   const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -259,7 +268,7 @@ export function ProductDetailPage() {
         storeName={store.storeName}
       />
 
-      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "2rem 1.5rem", fontFamily }}>
+      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "2rem 1.5rem", fontFamily, background: "inherit", color: "inherit" }}>
         {/* Breadcrumb */}
         <motion.div
           initial={{ opacity: 0, x: -12 }}
@@ -453,8 +462,12 @@ export function ProductDetailPage() {
 
             {/* Size selector */}
             <motion.div custom={3.5} initial="hidden" animate="visible" variants={fadeUp}>
-              <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#4b5563", marginBottom: "0.6rem" }}>
-                Size: <strong>{selectedSize}</strong>
+              <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#4b5563", marginBottom: "0.6rem", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span>Size: <strong>{selectedSize}</strong></span>
+                <button type="button" onClick={() => setSizeGuideOpen(true)}
+                  style={{ background: "none", border: "none", color: primary, fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", textDecoration: "underline", padding: 0 }}>
+                  Size Guide
+                </button>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {sizes.map((size) => (
@@ -655,6 +668,77 @@ export function ProductDetailPage() {
           </motion.div>
         )}
       </div>
+
+      {/* ---- Size Guide Modal ---- */}
+      <AnimatePresence>
+        {sizeGuideOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setSizeGuideOpen(false)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 9998,
+              background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              padding: "1rem",
+            }}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "#fff", borderRadius: 16, padding: "2rem",
+                maxWidth: 520, width: "100%", position: "relative",
+                boxShadow: "0 20px 60px rgba(0,0,0,0.2)",
+              }}
+            >
+              <button type="button" onClick={() => setSizeGuideOpen(false)}
+                style={{
+                  position: "absolute", top: 12, right: 12,
+                  background: "none", border: "none", fontSize: "1.2rem",
+                  cursor: "pointer", color: "#6b7280", padding: "4px 8px",
+                }}>
+                ✕
+              </button>
+              <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a", margin: "0 0 0.5rem" }}>Size Guide</h3>
+              <p style={{ fontSize: "0.8rem", color: "#6b7280", marginBottom: "1rem" }}>Measurements in centimeters (cm). Unisex regular fit.</p>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                <thead>
+                  <tr style={{ borderBottom: `2px solid ${primary}` }}>
+                    <th style={{ padding: "8px 12px", textAlign: "left", fontWeight: 700, color: "#1a1a1a" }}>Size</th>
+                    <th style={{ padding: "8px 12px", textAlign: "center", fontWeight: 700, color: "#1a1a1a" }}>Chest</th>
+                    <th style={{ padding: "8px 12px", textAlign: "center", fontWeight: 700, color: "#1a1a1a" }}>Length</th>
+                    <th style={{ padding: "8px 12px", textAlign: "center", fontWeight: 700, color: "#1a1a1a" }}>Shoulder</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { size: "S", chest: "46", length: "69", shoulder: "42" },
+                    { size: "M", chest: "51", length: "72", shoulder: "45" },
+                    { size: "L", chest: "56", length: "74", shoulder: "48" },
+                    { size: "XL", chest: "61", length: "76", shoulder: "51" },
+                    { size: "2XL", chest: "66", length: "78", shoulder: "54" },
+                    { size: "3XL", chest: "71", length: "80", shoulder: "57" },
+                  ].map((row, i) => (
+                    <tr key={row.size} style={{ background: i % 2 === 0 ? "#f9fafb" : "#fff", borderBottom: "1px solid #e5e7eb" }}>
+                      <td style={{ padding: "8px 12px", fontWeight: 600, color: selectedSize === row.size ? primary : "#374151" }}>{row.size}</td>
+                      <td style={{ padding: "8px 12px", textAlign: "center", color: "#4b5563" }}>{row.chest}</td>
+                      <td style={{ padding: "8px 12px", textAlign: "center", color: "#4b5563" }}>{row.length}</td>
+                      <td style={{ padding: "8px 12px", textAlign: "center", color: "#4b5563" }}>{row.shoulder}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p style={{ fontSize: "0.75rem", color: "#9ca3af", marginTop: "0.75rem" }}>Tip: If between sizes, we recommend sizing up for a relaxed fit.</p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ---- HD Lightbox ---- */}
       <AnimatePresence>
