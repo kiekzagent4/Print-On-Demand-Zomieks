@@ -69,6 +69,10 @@ export function DesignPage() {
   const [designMarkup, setDesignMarkup] = useState(editProduct?.markup ?? 60);
   const [saving, setSaving] = useState(false);
 
+  /* ---- Product name/description (declared before auto-save useEffect) ---- */
+  const [productName, setProductName] = useState(editProduct?.name ?? "");
+  const [productDescription, setProductDescription] = useState(editProduct?.description ?? "");
+
   /* ---- Auto-save to localStorage ---------------------------------- */
   const AUTO_SAVE_KEY = `zomieks_autosave_${editProductId || "new"}`;
   const [autoSaveStatus, setAutoSaveStatus] = useState<"saved" | "unsaved" | "restored" | null>(null);
@@ -133,8 +137,6 @@ export function DesignPage() {
   /* ---- Listing dialog state --------------------------------------- */
   const pendingPayload = useRef<DesignExportPayload | null>(null);
   const [showListingDialog, setShowListingDialog] = useState(false);
-  const [productName, setProductName] = useState(editProduct?.name ?? "");
-  const [productDescription, setProductDescription] = useState(editProduct?.description ?? "");
   const [listingStatus, setListingStatus] = useState<"draft" | "published">(editProduct?.status ?? "draft");
 
   // Colors from selected template override global colors

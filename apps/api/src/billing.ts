@@ -262,13 +262,12 @@ billingRouter.get("/seller/analytics/enhanced", async (context) => {
   // Top-selling products
   const topProducts = await database
     .prepare(
-      `SELECT p.name, COUNT(oi.id) AS order_count, SUM(oi.quantity) AS total_quantity,
-              SUM(oi.line_total) AS total_revenue
-       FROM order_items oi
-       JOIN orders o ON o.id = oi.order_id
-       JOIN products p ON p.id = oi.product_id
+      `SELECT p.name, COUNT(o.id) AS order_count, SUM(o.quantity) AS total_quantity,
+              SUM(o.subtotal) AS total_revenue
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
        WHERE o.seller_id = ?1 AND (o.status = 'paid' OR o.status = 'completed')
-       GROUP BY oi.product_id
+       GROUP BY o.product_id
        ORDER BY total_quantity DESC
        LIMIT 5`
     )
