@@ -339,7 +339,7 @@ export function securityHeaders() {
       `frame-src https://challenges.cloudflare.com`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      "form-action 'self' https://pay.ozow.com",
       "upgrade-insecure-requests",
       "report-uri /csp-report",
     ].join("; ");
