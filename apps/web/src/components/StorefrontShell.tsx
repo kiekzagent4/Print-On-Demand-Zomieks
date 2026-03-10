@@ -2,6 +2,7 @@
  *  StorefrontShell — Shared nav + footer wrapper for public pages     *
  *  Used by PublicStorefrontPage and ProductDetailPage                  *
  * ------------------------------------------------------------------ */
+import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 
@@ -69,8 +70,31 @@ export function StorefrontShell({
   const patternBg = BG_PATTERNS[theme.backgroundPattern] || "";
   const patternSize = theme.backgroundPattern === "dots" ? "12px 12px" : theme.backgroundPattern === "grid" ? "20px 20px" : undefined;
 
-  const handleNavClick = (link: string) => {
+  /* Scroll shadow state for sticky nav */
+  const [scrolled, setScrolled] = useState(false);
+
+  /* Mobile menu state */
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  /* Search state */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 10);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  /* Close mobile menu on route change */
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setSearchOpen(false);
+  }, [storeSlug]);
+
+  const handleNavClick = useCallback((link: string) => {
     const lower = link.toLowerCase();
+    setMobileMenuOpen(false);
     if (lower === "home") {
       if (storeSlug) navigate(`/store/${storeSlug}`);
       else window.scrollTo({ top: 0, behavior: "smooth" });
@@ -79,7 +103,19 @@ export function StorefrontShell({
     } else if (lower.includes("track")) {
       navigate("/track-order");
     }
-  };
+  }, [storeSlug, navigate]);
+
+  const handleSearch = useCallback((e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchQuery.trim() && storeSlug) {
+      navigate(`/store/${storeSlug}?search=${encodeURIComponent(searchQuery.trim())}`);
+      setSearchOpen(false);
+      setSearchQuery("");
+      setMobileMenuOpen(false);
+    }
+  }, [searchQuery, storeSlug, navigate]);
+
+  const navTextColor = menuStyle === "minimal" ? "#374151" : (settings.footer.layoutTextColor || "#fff");
 
   /* Legal links always shown in footer */
   const legalLinks = [
@@ -113,9 +149,12 @@ export function StorefrontShell({
           gap: menuStyle === "centered" ? "0.5rem" : undefined,
           position: "sticky",
           top: 0,
-          zIndex: 50,
-          boxShadow: menuStyle === "minimal" ? "none" : "0 4px 12px rgba(0,0,0,0.05)",
+          zIndex: 100,
+          boxShadow: scrolled
+            ? "0 4px 20px rgba(0,0,0,0.15)"
+            : (menuStyle === "minimal" ? "none" : "0 4px 12px rgba(0,0,0,0.05)"),
           borderBottom: menuStyle === "minimal" ? "1px solid rgba(0,0,0,0.1)" : undefined,
+          transition: "box-shadow 0.3s ease",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}
@@ -126,11 +165,14 @@ export function StorefrontShell({
             <span style={{ color: menuStyle === "minimal" ? "#1a1a1a" : (settings.footer.layoutTextColor || "#fff"), fontWeight: 800, fontSize: "1.5rem", letterSpacing: "-0.5px" }}>{storeName}</span>
           )}
         </div>
+
+        {/* Desktop nav links */}
         <div style={{ display: "flex", gap: "2rem", alignItems: "center" }}>
           {settings.menu.links.map((link, i) => (
             <span
               key={i}
-              style={{ color: menuStyle === "minimal" ? "#374151" : (settings.footer.layoutTextColor || "rgba(255,255,255,0.9)"), fontSize: "1rem", fontWeight: 500, cursor: "pointer", transition: "opacity 0.2s" }}
+              className="shell-nav-link"
+              style={{ color: navTextColor, fontSize: "1rem", fontWeight: 500, cursor: "pointer", transition: "opacity 0.2s" }}
               onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
               onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.85")}
               onClick={() => handleNavClick(link)}
@@ -138,8 +180,143 @@ export function StorefrontShell({
               {link}
             </span>
           ))}
+
+          {/* Search icon (desktop) */}
+          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+            {searchOpen ? (
+              <form onSubmit={handleSearch} style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search products..."
+                  autoFocus
+                  style={{
+                    padding: "0.4rem 0.75rem",
+                    borderRadius: 20,
+                    border: `1px solid ${navTextColor}40`,
+                    background: "rgba(255,255,255,0.15)",
+                    color: navTextColor,
+                    fontSize: "0.85rem",
+                    outline: "none",
+                    width: 160,
+                    transition: "width 0.3s ease",
+                  }}
+                  onBlur={() => { if (!searchQuery) setSearchOpen(false); }}
+                />
+                <button type="button" onClick={() => { setSearchOpen(false); setSearchQuery(""); }} style={{ background: "none", border: "none", color: navTextColor, cursor: "pointer", fontSize: "1rem", padding: "0 4px" }}>
+                  ✕
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                style={{ background: "none", border: "none", color: navTextColor, cursor: "pointer", fontSize: "1.1rem", padding: "4px", display: "flex", alignItems: "center", opacity: 0.85, transition: "opacity 0.2s" }}
+                onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
+                onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.85")}
+                title="Search products"
+              >
+                &#128269;
+              </button>
+            )}
+          </div>
+
+          {/* Mobile hamburger */}
+          <button
+            type="button"
+            className="shell-mobile-toggle"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            style={{
+              display: "none",
+              background: "none",
+              border: "none",
+              color: navTextColor,
+              fontSize: "1.5rem",
+              cursor: "pointer",
+              padding: "4px",
+              lineHeight: 1,
+            }}
+          >
+            {mobileMenuOpen ? "\u2715" : "\u2630"}
+          </button>
         </div>
       </nav>
+
+      {/* ---- Mobile Menu Overlay ---- */}
+      <div
+        className="shell-mobile-backdrop"
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0,0,0,0.5)",
+          zIndex: 98,
+          opacity: mobileMenuOpen ? 1 : 0,
+          pointerEvents: mobileMenuOpen ? "auto" : "none",
+          transition: "opacity 0.3s ease",
+        }}
+        onClick={() => setMobileMenuOpen(false)}
+      />
+      <div
+        className="shell-mobile-menu"
+        style={{
+          position: "fixed",
+          top: 0,
+          right: 0,
+          width: "280px",
+          maxWidth: "80vw",
+          height: "100vh",
+          background: settings.footer.layoutBgColor || theme.primaryColor,
+          zIndex: 99,
+          transform: mobileMenuOpen ? "translateX(0)" : "translateX(100%)",
+          transition: "transform 0.3s ease",
+          display: "flex",
+          flexDirection: "column",
+          padding: "4rem 1.5rem 2rem",
+          gap: "0.5rem",
+          overflowY: "auto",
+        }}
+      >
+        {/* Mobile search bar */}
+        <form onSubmit={handleSearch} style={{ marginBottom: "1rem" }}>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search products..."
+            style={{
+              width: "100%",
+              padding: "0.6rem 1rem",
+              borderRadius: 20,
+              border: `1px solid ${navTextColor}40`,
+              background: "rgba(255,255,255,0.1)",
+              color: navTextColor,
+              fontSize: "0.9rem",
+              outline: "none",
+              boxSizing: "border-box",
+            }}
+          />
+        </form>
+        {settings.menu.links.map((link, i) => (
+          <span
+            key={i}
+            style={{
+              color: settings.footer.layoutTextColor || "#fff",
+              fontSize: "1.1rem",
+              fontWeight: 500,
+              cursor: "pointer",
+              padding: "0.75rem 0.5rem",
+              borderRadius: 8,
+              transition: "background 0.2s",
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.1)")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            onClick={() => handleNavClick(link)}
+          >
+            {link}
+          </span>
+        ))}
+      </div>
 
       {/* ---- Main Content ---- */}
       {children}
@@ -233,6 +410,14 @@ export function StorefrontShell({
           </>
         )}
       </footer>
+
+      {/* Mobile responsive styles */}
+      <style>{`
+        @media (max-width: 768px) {
+          .shell-nav-link { display: none !important; }
+          .shell-mobile-toggle { display: flex !important; }
+        }
+      `}</style>
     </div>
   );
 }

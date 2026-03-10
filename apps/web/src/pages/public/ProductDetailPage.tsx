@@ -153,6 +153,8 @@ export function ProductDetailPage() {
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -274,16 +276,35 @@ export function ProductDetailPage() {
         </motion.div>
 
         <div className="pdp-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "3rem", alignItems: "start" }}>
-          {/* LEFT: Mockup preview with download protection */}
+          {/* LEFT: Mockup preview with download protection + image zoom */}
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
               background: "linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)",
               borderRadius: 24, padding: "2.5rem",
               display: "flex", justifyContent: "center", alignItems: "center",
-              minHeight: 420, position: "relative", overflow: "hidden", cursor: "zoom-in",
+              minHeight: 420, position: "relative", overflow: "hidden",
+              cursor: isZoomed ? "zoom-out" : "zoom-in",
             }}
-            onClick={() => setLightboxOpen(true)}
+            onClick={() => {
+              // On mobile: tap toggles zoom
+              if ("ontouchstart" in window) {
+                setIsZoomed((z) => !z);
+              } else {
+                setLightboxOpen(true);
+              }
+            }}
+            onMouseMove={(e) => {
+              if ("ontouchstart" in window) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = ((e.clientX - rect.left) / rect.width) * 100;
+              const y = ((e.clientY - rect.top) / rect.height) * 100;
+              setZoomPos({ x, y });
+              if (!isZoomed) setIsZoomed(true);
+            }}
+            onMouseLeave={() => {
+              if (!("ontouchstart" in window)) setIsZoomed(false);
+            }}
           >
             <div style={{
               position: "absolute", top: "-20%", right: "-15%", width: "60%", height: "60%",
@@ -301,7 +322,12 @@ export function ProductDetailPage() {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                style={{ position: "relative", zIndex: 1 }}
+                style={{
+                  position: "relative", zIndex: 1,
+                  transform: isZoomed ? `scale(2)` : "scale(1)",
+                  transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
+                  transition: isZoomed ? "transform 0.1s ease-out" : "transform 0.3s ease",
+                }}
               >
                 {viewSide === "front" && currentMockupFront ? (
                   <img src={currentMockupFront} alt={`${product.name} - Front`} loading="lazy" decoding="async"
@@ -330,6 +356,20 @@ export function ProductDetailPage() {
                 fontWeight: 700, letterSpacing: "0.05em", backdropFilter: "blur(4px)",
               }}>
                 HD
+              </div>
+            )}
+
+            {/* Zoom hint badge */}
+            {!isZoomed && (
+              <div style={{
+                position: "absolute", top: 16, right: 16, zIndex: 3,
+                background: "rgba(0,0,0,0.5)", color: "#fff",
+                padding: "4px 10px", borderRadius: 8, fontSize: "0.7rem",
+                fontWeight: 600, backdropFilter: "blur(4px)",
+                display: "flex", alignItems: "center", gap: 4,
+                opacity: 0.8, transition: "opacity 0.3s",
+              }}>
+                <span style={{ fontSize: "0.85rem" }}>🔍</span> Hover to zoom
               </div>
             )}
 
@@ -724,6 +764,7 @@ export function ProductDetailPage() {
             storeSlug: storeSlug || "",
             imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
             tshirtColor: selectedColor,
+            size: selectedSize,
           })}
           style={{
             background: `linear-gradient(135deg, ${primary}, ${secondary})`,

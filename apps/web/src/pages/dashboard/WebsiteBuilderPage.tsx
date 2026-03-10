@@ -225,6 +225,7 @@ const PreviewProductCard = memo(function PreviewProductCard({
 }) {
   const radius = getCardRadius(cardStyle);
   const shadow = getCardShadowCSS(cardShadow);
+  const isNew = i < 2; // First 2 products get "New" badge
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -250,11 +251,34 @@ const PreviewProductCard = memo(function PreviewProductCard({
         fontSize: "4rem", position: "relative",
       }}>
         {n % 2 === 0 ? "👕" : "👚"}
-        <div style={{ position: "absolute", top: "12px", right: "12px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: primaryColor }}>New</div>
+        {/* "New" pill badge — top-left */}
+        {isNew && (
+          <div style={{ position: "absolute", top: "12px", left: "12px", background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
+            NEW
+          </div>
+        )}
+        {/* Wishlist heart — top-right */}
+        <div style={{
+          position: "absolute", top: "12px", right: "12px",
+          width: 28, height: 28, borderRadius: "50%",
+          background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: "0.85rem", color: "#9ca3af",
+        }}>
+          &#9825;
+        </div>
+        {/* Shop Now badge — bottom-right */}
+        <div style={{ position: "absolute", bottom: "12px", right: "12px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: primaryColor }}>
+          Shop Now
+        </div>
       </div>
       <div style={{ padding: "1.25rem" }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.25rem" }}>Premium Product {n}</div>
-        <div style={{ fontSize: "0.9rem", color: "var(--color-text-muted)", marginBottom: "1rem" }}>Classic Fit</div>
+        <div style={{ display: "flex", gap: 4, marginTop: "0.3rem", marginBottom: "0.75rem" }}>
+          {["#1A1A1A", "#FFFFFF", "#C0392B", "#1B2A4A"].slice(0, 3).map((hex) => (
+            <div key={hex} style={{ width: 12, height: 12, borderRadius: "50%", background: hex, border: `1px solid ${hex === "#FFFFFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}` }} />
+          ))}
+        </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ fontSize: "1.25rem", color: primaryColor, fontWeight: 800 }}>R299.00</div>
           <div style={{ background: primaryColor, color: "#fff", width: "32px", height: "32px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}>+</div>
@@ -1469,10 +1493,25 @@ export function WebsiteBuilderPage() {
           {/* Products */}
           <div className="wb-preview__products" style={{ padding: viewport === 'mobile' ? '2rem 1rem' : '4rem 2rem', background: '#f8f9fa' }}>
             <h3 style={{ textAlign: "center", marginBottom: "2.5rem", color: '#1a1a1a', fontSize: '2rem', fontWeight: 800 }}>{theme.productsTitle || "Featured Collection"}</h3>
-            <div style={{ 
-              display: sections.products.layout === "list" ? "flex" : "grid", 
-              gridTemplateColumns: sections.products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))"), 
-              flexDirection: "column", 
+            {/* Sort dropdown preview */}
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1.25rem", maxWidth: "1200px", margin: "0 auto 1.25rem" }}>
+              <select
+                disabled
+                style={{
+                  padding: "6px 14px", borderRadius: 8,
+                  border: `1px solid ${theme.primaryColor}40`,
+                  background: "#fff", color: "#1a1a1a",
+                  fontSize: "0.8rem", fontWeight: 500,
+                  cursor: "default", opacity: 0.85,
+                }}
+              >
+                <option>Newest</option>
+              </select>
+            </div>
+            <div style={{
+              display: sections.products.layout === "list" ? "flex" : "grid",
+              gridTemplateColumns: sections.products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))"),
+              flexDirection: "column",
               gap: "2rem",
               maxWidth: '1200px',
               margin: '0 auto'
