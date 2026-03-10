@@ -199,6 +199,13 @@ const UsersIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const SparklesIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3Z" />
+    <path d="M19 14l.75 2.25L22 17l-2.25.75L19 20l-.75-2.25L16 17l2.25-.75L19 14Z" />
+  </SidebarGlyph>
+);
+
 const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
@@ -223,6 +230,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
   { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
   { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
+  { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -246,6 +254,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/templates": { title: "Product Templates", breadcrumb: ["Admin", "Templates"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
   "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] },
+  "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] },
 };
 
 function getGreeting(name: string): string {

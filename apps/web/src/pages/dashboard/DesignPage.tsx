@@ -445,6 +445,8 @@ export function DesignPage() {
           onBack={() => navigate("/dashboard/products")}
           editMode={!!editProduct}
           availableColors={templateColors}
+          aiApiBase={API}
+          aiAuthToken={localStorage.getItem("token") || ""}
         />
       </Suspense>
 

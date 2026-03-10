@@ -136,7 +136,17 @@ export type ShapeType =
   | "badge"
   | "diamond"
   | "hexagon"
-  | "heart";
+  | "heart"
+  | "pentagon"
+  | "octagon"
+  | "cross"
+  | "crescent"
+  | "lightning"
+  | "cloud"
+  | "speech-bubble"
+  | "ribbon"
+  | "burst"
+  | "spiral";
 
 export interface ShapeObject extends BaseObject {
   type: "shape";

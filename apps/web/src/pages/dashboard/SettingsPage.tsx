@@ -350,7 +350,7 @@ export function SettingsPage() {
                   }}
                   disabled={saving}
                 >
-                  Renew Monthly (R200)
+                  Renew Monthly (R299)
                 </button>
                 <button type="button" className="btn-outline" style={{ fontWeight: 600 }}
                   onClick={async () => {
@@ -369,7 +369,7 @@ export function SettingsPage() {
                   }}
                   disabled={saving}
                 >
-                  Renew Yearly (R2000)
+                  Renew Yearly (R2990)
                 </button>
               </div>
             </div>
@@ -398,6 +398,7 @@ export function SettingsPage() {
                   <li>Enhanced analytics dashboard</li>
                   <li>Email notifications for new orders</li>
                   <li>Custom domain support</li>
+                  <li>200 free AI image generation credits/month</li>
                 </ul>
                 <div style={{ display: "flex", gap: "0.75rem" }}>
                   <button type="button" className="btn" style={{ background: "#fff", color: "#7c3aed", fontWeight: 700 }}
@@ -418,7 +419,7 @@ export function SettingsPage() {
                     }}
                     disabled={saving}
                   >
-                    R200/month
+                    R299/month
                   </button>
                   <button type="button" className="btn" style={{ background: "rgba(255,255,255,0.15)", color: "#fff", border: "1px solid rgba(255,255,255,0.3)", fontWeight: 600 }}
                     onClick={async () => {
@@ -438,7 +439,7 @@ export function SettingsPage() {
                     }}
                     disabled={saving}
                   >
-                    R2000/year (save 17%)
+                    R2990/year (save 17%)
                   </button>
                 </div>
               </div>

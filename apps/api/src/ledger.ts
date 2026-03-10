@@ -10,7 +10,7 @@
  */
 
 /** Types that represent direct payments (seller → platform), not balance changes */
-const DIRECT_PAYMENT_TYPES = new Set(["theme_purchase", "subscription_payment"]);
+const DIRECT_PAYMENT_TYPES = new Set(["theme_purchase", "subscription_payment", "credit_purchase"]);
 
 export interface LedgerEntry {
   sellerId: string;

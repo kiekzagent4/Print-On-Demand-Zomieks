@@ -46,6 +46,7 @@ const PartnerContractPage = React.lazy(() => import("./pages/partner/PartnerCont
 const PartnerDashboardPage = React.lazy(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
 const AdminPartnersPage = React.lazy(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
 const AdminPartnerAnalyticsPage = React.lazy(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
+const AdminAiSettingsPage = React.lazy(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -126,6 +127,7 @@ export function App() {
               <Route path="/admin/users" element={<AdminUsersPage />} />
               <Route path="/admin/partners" element={<AdminPartnersPage />} />
               <Route path="/admin/partner-analytics" element={<AdminPartnerAnalyticsPage />} />
+              <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} />
             </Route>
           </Route>
 

@@ -503,7 +503,7 @@ function ProAnalyticsSection({ planCode }: { planCode: string }) {
           Upgrade to Pro to unlock top-selling products, daily revenue trends, and order status breakdowns.
         </p>
         <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
-          Upgrade to Pro — R200/mo
+          Upgrade to Pro — R299/mo
         </a>
       </motion.div>
     );

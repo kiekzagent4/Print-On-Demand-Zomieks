@@ -78,7 +78,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     return context.json({ error: "Unsupported plan." }, 400);
   }
 
-  const amount = payload.billingCycle === "yearly" ? 2000 : 200;
+  const amount = payload.billingCycle === "yearly" ? 2990 : 299;
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
   // In production, payment would go through Ozow first before activating.
@@ -146,7 +146,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     return context.json({ error: "No Pro subscription to renew. Use upgrade instead." }, 400);
   }
 
-  const amount = payload.billingCycle === "yearly" ? 2000 : 200;
+  const amount = payload.billingCycle === "yearly" ? 2990 : 299;
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
   // Extend from NOW (not from old end date) since Ozow is manual payment

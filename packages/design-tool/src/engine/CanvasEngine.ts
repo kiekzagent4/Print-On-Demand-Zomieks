@@ -1379,6 +1379,140 @@ export class CanvasEngine {
         break;
       }
 
+      case "pentagon": {
+        const sides5 = 5;
+        for (let i = 0; i < sides5; i++) {
+          const angle = (Math.PI * 2 * i) / sides5 - Math.PI / 2;
+          const px = Math.cos(angle) * hw;
+          const py = Math.sin(angle) * hh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+
+      case "octagon": {
+        const sides8 = 8;
+        for (let i = 0; i < sides8; i++) {
+          const angle = (Math.PI * 2 * i) / sides8 - Math.PI / 2;
+          const px = Math.cos(angle) * hw;
+          const py = Math.sin(angle) * hh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+
+      case "cross": {
+        const arm = 0.3;
+        ctx.moveTo(-hw * arm, -hh);
+        ctx.lineTo(hw * arm, -hh);
+        ctx.lineTo(hw * arm, -hh * arm);
+        ctx.lineTo(hw, -hh * arm);
+        ctx.lineTo(hw, hh * arm);
+        ctx.lineTo(hw * arm, hh * arm);
+        ctx.lineTo(hw * arm, hh);
+        ctx.lineTo(-hw * arm, hh);
+        ctx.lineTo(-hw * arm, hh * arm);
+        ctx.lineTo(-hw, hh * arm);
+        ctx.lineTo(-hw, -hh * arm);
+        ctx.lineTo(-hw * arm, -hh * arm);
+        ctx.closePath();
+        break;
+      }
+
+      case "crescent": {
+        ctx.arc(0, 0, Math.min(hw, hh), 0, Math.PI * 2);
+        ctx.moveTo(hw * 0.5, 0);
+        ctx.arc(hw * 0.3, -hh * 0.15, Math.min(hw, hh) * 0.78, 0, Math.PI * 2, true);
+        break;
+      }
+
+      case "lightning": {
+        ctx.moveTo(-hw * 0.1, -hh);
+        ctx.lineTo(hw * 0.5, -hh);
+        ctx.lineTo(hw * 0.05, -hh * 0.05);
+        ctx.lineTo(hw * 0.5, -hh * 0.05);
+        ctx.lineTo(-hw * 0.3, hh);
+        ctx.lineTo(-hw * 0.05, hh * 0.15);
+        ctx.lineTo(-hw * 0.5, hh * 0.15);
+        ctx.closePath();
+        break;
+      }
+
+      case "cloud": {
+        ctx.moveTo(-hw * 0.4, hh * 0.3);
+        ctx.bezierCurveTo(-hw, hh * 0.3, -hw, -hh * 0.3, -hw * 0.4, -hh * 0.3);
+        ctx.bezierCurveTo(-hw * 0.4, -hh, hw * 0.1, -hh, hw * 0.1, -hh * 0.3);
+        ctx.bezierCurveTo(hw * 0.1, -hh * 0.8, hw * 0.8, -hh * 0.8, hw * 0.7, -hh * 0.15);
+        ctx.bezierCurveTo(hw, -hh * 0.1, hw, hh * 0.3, hw * 0.5, hh * 0.3);
+        ctx.closePath();
+        break;
+      }
+
+      case "speech-bubble": {
+        const bw = hw * 0.95;
+        const bh = hh * 0.7;
+        const cr = Math.min(bw, bh) * 0.25;
+        this.roundRect(ctx, -bw, -hh, bw * 2, bh * 2, cr);
+        // Tail
+        ctx.moveTo(-bw * 0.1, bh);
+        ctx.lineTo(-bw * 0.3, hh);
+        ctx.lineTo(bw * 0.2, bh);
+        break;
+      }
+
+      case "ribbon": {
+        const rh = hh * 0.6;
+        ctx.moveTo(-hw, -rh);
+        ctx.lineTo(hw, -rh);
+        ctx.lineTo(hw, rh);
+        ctx.lineTo(hw * 0.8, rh * 0.6);
+        ctx.lineTo(hw, rh * 0.2);
+        ctx.lineTo(hw, -rh);
+        // right notch
+        ctx.moveTo(-hw, -rh);
+        ctx.lineTo(hw, -rh);
+        ctx.lineTo(hw, rh);
+        ctx.lineTo(0, rh * 0.7);
+        ctx.lineTo(-hw, rh);
+        ctx.closePath();
+        break;
+      }
+
+      case "burst": {
+        const burstPts = 12;
+        const outerBurst = Math.min(hw, hh);
+        const innerBurst = outerBurst * 0.55;
+        for (let i = 0; i < burstPts * 2; i++) {
+          const angle = (Math.PI * i) / burstPts - Math.PI / 2;
+          const br = i % 2 === 0 ? outerBurst : innerBurst;
+          const px = Math.cos(angle) * br;
+          const py = Math.sin(angle) * br;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+
+      case "spiral": {
+        const maxR = Math.min(hw, hh) * 0.9;
+        const turns = 3;
+        const steps = turns * 60;
+        for (let i = 0; i <= steps; i++) {
+          const angle = (i / steps) * turns * Math.PI * 2;
+          const sr = (i / steps) * maxR;
+          const sx = Math.cos(angle) * sr;
+          const sy = Math.sin(angle) * sr;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        break;
+      }
+
       case "line":
         ctx.moveTo(-hw, 0);
         ctx.lineTo(hw, 0);
@@ -1390,8 +1524,8 @@ export class CanvasEngine {
         break;
     }
 
-    // Fill (skip for line/arrow)
-    if (obj.shapeType !== "line" && obj.shapeType !== "arrow") {
+    // Fill (skip for line/arrow/spiral)
+    if (obj.shapeType !== "line" && obj.shapeType !== "arrow" && obj.shapeType !== "spiral") {
       const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
       ctx.fillStyle = fillStyle as string;
       ctx.fill();
@@ -1402,8 +1536,8 @@ export class CanvasEngine {
       ctx.strokeStyle = obj.stroke;
       ctx.lineWidth = obj.strokeWidth;
       ctx.stroke();
-    } else if (obj.shapeType === "line" || obj.shapeType === "arrow") {
-      // Lines always have a stroke
+    } else if (obj.shapeType === "line" || obj.shapeType === "arrow" || obj.shapeType === "spiral") {
+      // Lines/spirals always have a stroke
       const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
       ctx.strokeStyle = fillStyle as string;
       ctx.lineWidth = obj.strokeWidth || 3;
