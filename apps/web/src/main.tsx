@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 import { registerServiceWorker } from "./lib/sw-register";
+import { ClaudeSelector } from "./dev/ClaudeSelector";
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -112,6 +113,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <App />
+      {import.meta.env.DEV && <ClaudeSelector />}
     </ErrorBoundary>
   </React.StrictMode>
 );
