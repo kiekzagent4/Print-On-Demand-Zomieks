@@ -66,6 +66,9 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_generation_log (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, prompt TEXT NOT NULL, credits_used INTEGER NOT NULL, cost_usd REAL NOT NULL, cost_zar REAL NOT NULL, image_width INTEGER, image_height INTEGER, quality TEXT, status TEXT NOT NULL DEFAULT 'completed', error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS ai_credit_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pack_name TEXT NOT NULL, credits INTEGER NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS seller_template_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, template_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'paid', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES product_templates(id), UNIQUE(seller_id, template_id))`,
+  // 0032 - Competitions
+  `CREATE TABLE IF NOT EXISTS competitions (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), title TEXT NOT NULL, description TEXT, prize_1st REAL NOT NULL, prize_2nd REAL DEFAULT 0, prize_3rd REAL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'ZAR', start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', winner_1st_id TEXT, winner_2nd_id TEXT, winner_3rd_id TEXT, winner_1st_quote TEXT, winner_2nd_quote TEXT, winner_3rd_quote TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS competition_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, task_signup INTEGER NOT NULL DEFAULT 1, task_design INTEGER NOT NULL DEFAULT 0, task_website INTEGER NOT NULL DEFAULT 0, task_share_store INTEGER NOT NULL DEFAULT 0, task_referrals INTEGER NOT NULL DEFAULT 0, task_list_product INTEGER NOT NULL DEFAULT 0, bonus_social_share INTEGER NOT NULL DEFAULT 0, bonus_sale INTEGER NOT NULL DEFAULT 0, bonus_kyc INTEGER NOT NULL DEFAULT 0, total_referrals INTEGER NOT NULL DEFAULT 0, is_qualified INTEGER NOT NULL DEFAULT 0, entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(competition_id, seller_id), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
 ];
 
 const alterStatements: string[] = [
@@ -219,6 +222,10 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_ai_credit_purchases_seller ON ai_credit_purchases(seller_id)",
   "CREATE INDEX IF NOT EXISTS idx_seller_template_purchases_seller ON seller_template_purchases(seller_id)",
   "CREATE INDEX IF NOT EXISTS idx_seller_template_purchases_template ON seller_template_purchases(template_id)",
+  // Competition indexes
+  "CREATE INDEX IF NOT EXISTS idx_comp_entries_comp ON competition_entries(competition_id)",
+  "CREATE INDEX IF NOT EXISTS idx_comp_entries_seller ON competition_entries(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_competitions_status ON competitions(status)",
 ];
 
 const seedInserts: string[] = [

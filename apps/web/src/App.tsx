@@ -47,6 +47,8 @@ const PartnerDashboardPage = React.lazy(() => import("./pages/partner/PartnerDas
 const AdminPartnersPage = React.lazy(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
 const AdminPartnerAnalyticsPage = React.lazy(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
 const AdminAiSettingsPage = React.lazy(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
+const CompetitionsPage = React.lazy(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
+const AdminCompetitionsPage = React.lazy(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -107,6 +109,7 @@ export function App() {
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
               <Route path="/dashboard/finances" element={<FinancesPage />} />
               <Route path="/dashboard/settings" element={<SettingsPage />} />
+              <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
               <Route path="/dashboard/kyc" element={<KycPage />} />
             </Route>
           </Route>
@@ -128,6 +131,7 @@ export function App() {
               <Route path="/admin/partners" element={<AdminPartnersPage />} />
               <Route path="/admin/partner-analytics" element={<AdminPartnerAnalyticsPage />} />
               <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} />
+              <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
             </Route>
           </Route>
 

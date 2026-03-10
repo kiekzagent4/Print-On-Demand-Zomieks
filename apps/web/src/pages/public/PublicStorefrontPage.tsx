@@ -216,6 +216,7 @@ export function PublicStorefrontPage() {
   const [quickViewProduct, setQuickViewProduct] = useState<StoreProduct | null>(null);
   const [quickViewColor, setQuickViewColor] = useState<string>("");
   const [quickViewSize, setQuickViewSize] = useState<string>("M");
+  const [hasCompBadge, setHasCompBadge] = useState(false);
   const { addItem } = useCart();
 
   useEffect(() => {
@@ -229,7 +230,14 @@ export function PublicStorefrontPage() {
         const res = await fetch(`${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`);
         if (!res.ok) throw new Error("Store not found");
         const data = await res.json() as StoreData;
-        if (!cancelled) setStore(data);
+        if (!cancelled) {
+          setStore(data);
+          // Check competition badge
+          fetch(`${API_BASE}/competitions/badge/${data.sellerId}`)
+            .then(r => r.json())
+            .then(d => { if (!cancelled && d.hasBadge) setHasCompBadge(true); })
+            .catch(() => {});
+        }
       } catch (err: unknown) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load store");
       } finally {
@@ -476,6 +484,26 @@ export function PublicStorefrontPage() {
         url={typeof window !== "undefined" ? window.location.href : undefined}
         storeName={store.storeName}
       />
+
+      {/* Competition Entrant Badge */}
+      {hasCompBadge && (
+        <div style={{
+          display: "flex", justifyContent: "center", padding: "8px 0",
+          background: "linear-gradient(90deg, rgba(255,215,0,0.1), rgba(168,85,247,0.1), rgba(255,215,0,0.1))",
+          backgroundSize: "200% 100%",
+          animation: "competitionTextShift 4s ease-in-out infinite",
+        }}>
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 6,
+            padding: "4px 14px", borderRadius: 20,
+            background: "linear-gradient(135deg, #FFD700, #FFA500)",
+            color: "#1a0533", fontSize: "0.78rem", fontWeight: 700,
+            boxShadow: "0 2px 8px rgba(255,215,0,0.3)",
+          }}>
+            <span>🏆</span> Competition Entrant
+          </span>
+        </div>
+      )}
 
       {/* Conversion Bar (convert-pro) */}
       {hasFeature(templateId, "conversion-bar") && config.conversionBarEnabled && (

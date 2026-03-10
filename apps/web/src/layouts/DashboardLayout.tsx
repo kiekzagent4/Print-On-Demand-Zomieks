@@ -206,8 +206,19 @@ const SparklesIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const TrophyIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M8 21h8" />
+    <path d="M12 17v4" />
+    <path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+    <path d="M7 7H4a1 1 0 0 0-1 1v1a3 3 0 0 0 3 3h1" />
+    <path d="M17 7h3a1 1 0 0 1 1 1v1a3 3 0 0 1-3 3h-1" />
+  </SidebarGlyph>
+);
+
 const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
+  { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
@@ -231,6 +242,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
   { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
   { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
+  { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -255,6 +267,8 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
   "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] },
   "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] },
+  "/dashboard/competitions": { title: "Competitions", breadcrumb: ["Dashboard", "Competitions"] },
+  "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
 };
 
 function getGreeting(name: string): string {
@@ -384,15 +398,20 @@ export function DashboardLayout() {
           )}
           {navItems.map((item) => {
             const Icon = item.icon;
+            const isCompetition = item.label === "Competitions";
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `sidebar__link${isActive ? " sidebar__link--active" : ""}`
+                  `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
                 }
                 title={collapsed ? item.label : undefined}
+                style={isCompetition ? {
+                  animation: "competitionGlow 3s ease-in-out infinite",
+                  fontWeight: 700,
+                } : undefined}
               >
                 {({ isActive }) => (
                   <>
@@ -403,10 +422,20 @@ export function DashboardLayout() {
                         transition={{ type: "spring", stiffness: 380, damping: 30 }}
                       />
                     )}
-                    <span className="sidebar__link-icon">
+                    <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
                       <Icon className="sidebar__link-glyph" />
                     </span>
-                    {!collapsed && <span>{item.label}</span>}
+                    {!collapsed && (
+                      <span style={isCompetition ? {
+                        background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
+                        backgroundSize: "200% 100%",
+                        WebkitBackgroundClip: "text",
+                        WebkitTextFillColor: "transparent",
+                        animation: "competitionTextShift 3s ease-in-out infinite",
+                      } : undefined}>
+                        {item.label}
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>
