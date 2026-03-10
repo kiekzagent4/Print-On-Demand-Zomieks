@@ -2,7 +2,10 @@ import { useState, useEffect, useMemo, type ReactNode, type SVGProps } from "rea
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
+import { useDashboard } from "../context/DashboardContext";
 import { NotificationBell } from "../components/NotificationBell";
+import { SubscriptionBanner } from "../components/SubscriptionBanner";
+import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
 import { initTheme } from "../lib/theme";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
@@ -144,6 +147,14 @@ const LinkIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const PrinterIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M6 9V2h12v7" />
+    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+    <rect x="6" y="14" width="12" height="8" />
+  </SidebarGlyph>
+);
+
 const LogoutIcon = (props: NavIconProps) => (
   <SidebarGlyph {...props}>
     <path d="M14 7V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2v-2" />
@@ -188,12 +199,31 @@ const UsersIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const SparklesIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3Z" />
+    <path d="M19 14l.75 2.25L22 17l-2.25.75L19 20l-.75-2.25L16 17l2.25-.75L19 14Z" />
+  </SidebarGlyph>
+);
+
+const TrophyIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M8 21h8" />
+    <path d="M12 17v4" />
+    <path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+    <path d="M7 7H4a1 1 0 0 0-1 1v1a3 3 0 0 0 3 3h1" />
+    <path d="M17 7h3a1 1 0 0 1 1 1v1a3 3 0 0 1-3 3h-1" />
+  </SidebarGlyph>
+);
+
 const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
+  { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+  { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
   { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
 ];
 
@@ -209,6 +239,10 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/settings/ozow", icon: CardIcon, label: "Ozow Settings" },
   { to: "/admin/templates", icon: ProductIcon, label: "Product Templates" },
   { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
+  { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
+  { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
+  { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
+  { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -219,6 +253,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
   "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
+  "/dashboard/kyc": { title: "Verification", breadcrumb: ["Dashboard", "Verification"] },
   "/admin": { title: "Admin Dashboard" },
   "/admin/products": { title: "Product Pricing", breadcrumb: ["Admin", "Product Pricing"] },
   "/admin/kyc": { title: "KYC Review", breadcrumb: ["Admin", "KYC Review"] },
@@ -230,6 +265,10 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/users": { title: "Seller Management", breadcrumb: ["Admin", "Sellers"] },
   "/admin/templates": { title: "Product Templates", breadcrumb: ["Admin", "Templates"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
+  "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] },
+  "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] },
+  "/dashboard/competitions": { title: "Competitions", breadcrumb: ["Dashboard", "Competitions"] },
+  "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
 };
 
 function getGreeting(name: string): string {
@@ -278,6 +317,7 @@ export function DashboardLayout() {
     "Sellers": "/admin/users",
     "Templates": "/admin/templates",
     "Themes": "/admin/themes",
+    "Print Partners": "/admin/partners",
   };
   const pageMeta = PAGE_META[location.pathname] ?? { title: "Dashboard" };
   const isDesignToolPage = location.pathname === "/dashboard/products/design";
@@ -358,15 +398,20 @@ export function DashboardLayout() {
           )}
           {navItems.map((item) => {
             const Icon = item.icon;
+            const isCompetition = item.label === "Competitions";
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `sidebar__link${isActive ? " sidebar__link--active" : ""}`
+                  `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
                 }
                 title={collapsed ? item.label : undefined}
+                style={isCompetition ? {
+                  animation: "competitionGlow 3s ease-in-out infinite",
+                  fontWeight: 700,
+                } : undefined}
               >
                 {({ isActive }) => (
                   <>
@@ -377,10 +422,20 @@ export function DashboardLayout() {
                         transition={{ type: "spring", stiffness: 380, damping: 30 }}
                       />
                     )}
-                    <span className="sidebar__link-icon">
+                    <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
                       <Icon className="sidebar__link-glyph" />
                     </span>
-                    {!collapsed && <span>{item.label}</span>}
+                    {!collapsed && (
+                      <span style={isCompetition ? {
+                        background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
+                        backgroundSize: "200% 100%",
+                        WebkitBackgroundClip: "text",
+                        WebkitTextFillColor: "transparent",
+                        animation: "competitionTextShift 3s ease-in-out infinite",
+                      } : undefined}>
+                        {item.label}
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>
@@ -602,6 +657,9 @@ export function DashboardLayout() {
           background: "linear-gradient(90deg, transparent, rgba(123, 44, 191, 0.15), rgba(99, 102, 241, 0.12), rgba(20, 184, 166, 0.1), transparent)",
           marginTop: -1,
         }} />
+
+        <EmailVerifyBanner />
+        <SubscriptionBanner />
 
         <div className={`dashboard-content${isDesignToolPage ? " dashboard-content--full-bleed" : ""}`}>
           <AnimatePresence mode="wait">

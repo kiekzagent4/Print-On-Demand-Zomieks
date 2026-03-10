@@ -590,6 +590,30 @@ button:disabled {
   background: var(--gradient-primary);
 }
 
+.sidebar__link--competition {
+  position: relative;
+}
+.sidebar__link--competition::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(255,215,0,0.08), rgba(168,85,247,0.06));
+  pointer-events: none;
+  z-index: -1;
+}
+
+@keyframes competitionGlow {
+  0%, 100% { box-shadow: 0 0 4px rgba(255,215,0,0.2); }
+  50% { box-shadow: 0 0 12px rgba(255,215,0,0.35), 0 0 4px rgba(168,85,247,0.2); }
+}
+
+@keyframes competitionTextShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
 .sidebar__link-icon {
   width: 2rem;
   height: 2rem;
@@ -953,6 +977,35 @@ button:disabled {
 
 .order-table tbody tr:hover {
   background: rgba(99, 102, 241, 0.06);
+}
+
+/* Mobile card layout for admin order tables */
+@media (max-width: 768px) {
+  .order-table thead { display: none; }
+  .order-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-border-light);
+    align-items: center;
+  }
+  .order-table td {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 0;
+    border-bottom: none;
+    font-size: 0.82rem;
+  }
+  .order-table td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-right: 6px;
+    opacity: 0.6;
+  }
 }
 
 /* ------------------------------------------------------------------ */

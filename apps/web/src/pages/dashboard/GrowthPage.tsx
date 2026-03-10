@@ -448,6 +448,9 @@ export function GrowthPage() {
         )}
       </motion.div>
 
+      {/* ---- Pro Analytics Section ---- */}
+      <ProAnalyticsSection planCode={vm.planCode} />
+
       <style>{`
         @keyframes pulse-glow {
           0%, 100% { opacity: 1; }
@@ -455,5 +458,155 @@ export function GrowthPage() {
         }
       `}</style>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Pro Analytics — gated behind Pro subscription                      */
+/* ------------------------------------------------------------------ */
+
+type TopProduct = { name: string; orderCount: number; totalQuantity: number; totalRevenue: number };
+type RevenueDay = { day: string; revenue: number; orders: number };
+type StatusEntry = { status: string; count: number };
+type EnhancedAnalytics = {
+  topProducts: TopProduct[];
+  revenueByDay: RevenueDay[];
+  statusBreakdown: StatusEntry[];
+};
+
+function ProAnalyticsSection({ planCode }: { planCode: string }) {
+  const [data, setData] = useState<EnhancedAnalytics | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (planCode !== "pro") return;
+    setLoading(true);
+    fetch(`${API_BASE}/seller/analytics/enhanced`, { headers: getAuthHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setData(d as EnhancedAnalytics); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [planCode]);
+
+  if (planCode !== "pro") {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.2 }}
+        className="card"
+        style={{ padding: "2.5rem", textAlign: "center", marginTop: "var(--space-6)" }}
+      >
+        <div style={{ fontSize: "2.5rem", marginBottom: "1rem" }}>📊</div>
+        <h3 style={{ margin: "0 0 0.5rem", fontWeight: 700, fontSize: "1.25rem" }}>Pro Analytics</h3>
+        <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginBottom: "1.5rem", maxWidth: "400px", marginLeft: "auto", marginRight: "auto", lineHeight: 1.6 }}>
+          Upgrade to Pro to unlock top-selling products, daily revenue trends, and order status breakdowns.
+        </p>
+        <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
+          Upgrade to Pro — R299/mo
+        </a>
+      </motion.div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: "2rem", marginTop: "var(--space-6)" }}>
+        <div className="spinner" />
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  const maxRevenue = Math.max(...data.revenueByDay.map((d) => d.revenue), 1);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.2 }}
+      style={{ marginTop: "var(--space-6)" }}
+    >
+      <div className="page-header" style={{ marginBottom: "var(--space-4)" }}>
+        <h2 className="page-header__title" style={{ fontSize: "1.25rem" }}>Pro Analytics</h2>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "var(--space-4)" }}>
+        {/* Top Products */}
+        <div className="card" style={{ padding: "var(--space-5)" }}>
+          <h4 style={{ marginBottom: "var(--space-4)", fontWeight: 700 }}>Top Selling Products</h4>
+          {data.topProducts.length === 0 ? (
+            <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>No sales data yet.</p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              {data.topProducts.map((p, i) => (
+                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.5rem 0", borderBottom: "1px solid var(--color-border)" }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>{p.name}</div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{p.totalQuantity} units sold</div>
+                  </div>
+                  <div style={{ fontWeight: 700, color: "#10b981" }}>R{p.totalRevenue.toFixed(0)}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Revenue Chart (simple bar chart) */}
+        <div className="card" style={{ padding: "var(--space-5)" }}>
+          <h4 style={{ marginBottom: "var(--space-4)", fontWeight: 700 }}>Revenue (Last 30 Days)</h4>
+          {data.revenueByDay.length === 0 ? (
+            <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>No revenue data yet.</p>
+          ) : (
+            <div style={{ display: "flex", alignItems: "flex-end", gap: "2px", height: "120px" }}>
+              {data.revenueByDay.map((d, i) => (
+                <div
+                  key={i}
+                  title={`${d.day}: R${d.revenue.toFixed(0)} (${d.orders} orders)`}
+                  style={{
+                    flex: 1,
+                    height: `${Math.max((d.revenue / maxRevenue) * 100, 4)}%`,
+                    background: "linear-gradient(to top, #7c3aed, #a78bfa)",
+                    borderRadius: "2px 2px 0 0",
+                    cursor: "pointer",
+                    transition: "opacity 0.2s",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.7")}
+                  onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
+                />
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.5rem", fontSize: "0.7rem", color: "var(--color-text-muted)" }}>
+            <span>{data.revenueByDay[0]?.day || ""}</span>
+            <span>{data.revenueByDay[data.revenueByDay.length - 1]?.day || ""}</span>
+          </div>
+        </div>
+
+        {/* Order Status Breakdown */}
+        <div className="card" style={{ padding: "var(--space-5)" }}>
+          <h4 style={{ marginBottom: "var(--space-4)", fontWeight: 700 }}>Order Status</h4>
+          {data.statusBreakdown.length === 0 ? (
+            <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem" }}>No orders yet.</p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              {data.statusBreakdown.map((s, i) => {
+                const colors: Record<string, string> = { paid: "#10b981", completed: "#3b82f6", pending: "#f59e0b", cancelled: "#ef4444", refunded: "#8b5cf6" };
+                return (
+                  <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: colors[s.status] || "#94a3b8" }} />
+                      <span style={{ fontSize: "0.85rem", textTransform: "capitalize" }}>{s.status}</span>
+                    </div>
+                    <span style={{ fontWeight: 700, fontSize: "0.9rem" }}>{s.count}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.div>
   );
 }

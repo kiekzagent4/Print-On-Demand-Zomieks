@@ -1,6 +1,12 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { addLedgerEntry } from "./ledger";
+import { sendEmail, subscriptionRenewedEmail } from "./email";
+
+type BillingEnv = {
+  RESEND_API_KEY?: string;
+};
 
 type Variables = {
   user: {
@@ -9,7 +15,7 @@ type Variables = {
   };
 };
 
-export const billingRouter = new Hono<{ Variables: Variables }>();
+export const billingRouter = new Hono<{ Bindings: BillingEnv; Variables: Variables }>();
 
 billingRouter.get("/seller/subscription", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
@@ -38,7 +44,7 @@ billingRouter.get("/seller/subscription", async (context) => {
       status: "active",
       billingCycle: "monthly",
       amountZar: 0,
-      listingLimit: 9999,
+      listingLimit: 5,
       currentPeriodEnd: null
     });
   }
@@ -72,9 +78,11 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     return context.json({ error: "Unsupported plan." }, 400);
   }
 
-  const amount = payload.billingCycle === "yearly" ? 2000 : 200;
+  const amount = payload.billingCycle === "yearly" ? 2990 : 299;
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
+  // In production, payment would go through Ozow first before activating.
+  // For now, simulate immediate activation after direct payment.
   await database
     .prepare(
       `
@@ -87,7 +95,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
         'active',
         ?2,
         ?3,
-        100,
+        200,
         datetime('now', ?4),
         COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
         CURRENT_TIMESTAMP
@@ -97,7 +105,87 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     .bind(user.id, payload.billingCycle, amount, periodEnd)
     .run();
 
-  return context.json({ ok: true, planCode: "pro", listingLimit: 100 });
+  // Record in ledger as a direct payment (seller → platform, not from balance)
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "subscription_payment",
+    amount: -amount,
+    referenceType: "subscription",
+    referenceId: user.id,
+    description: `Pro plan subscription (${payload.billingCycle}): R${amount} — paid via Ozow`,
+  });
+
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200 });
+});
+
+billingRouter.post("/seller/subscription/renew", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    billingCycle: "monthly" | "yearly";
+  };
+
+  if (payload.billingCycle !== "monthly" && payload.billingCycle !== "yearly") {
+    return context.json({ error: "Invalid billing cycle." }, 400);
+  }
+
+  // Check existing subscription
+  const existing = await database
+    .prepare("SELECT plan_code, status, billing_cycle FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!existing || String(existing.plan_code) !== "pro") {
+    return context.json({ error: "No Pro subscription to renew. Use upgrade instead." }, 400);
+  }
+
+  const amount = payload.billingCycle === "yearly" ? 2990 : 299;
+  const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
+
+  // Extend from NOW (not from old end date) since Ozow is manual payment
+  await database
+    .prepare(
+      `UPDATE seller_subscriptions
+       SET status = 'active',
+           billing_cycle = ?1,
+           amount_zar = ?2,
+           listing_limit = 200,
+           current_period_end = datetime('now', ?3),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE seller_id = ?4`
+    )
+    .bind(payload.billingCycle, amount, periodEnd, user.id)
+    .run();
+
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "subscription_payment",
+    amount: -amount,
+    referenceType: "subscription",
+    referenceId: user.id,
+    description: `Pro plan renewal (${payload.billingCycle}): R${amount} — paid via Ozow`,
+  });
+
+  // Send confirmation email
+  const seller = await database
+    .prepare("SELECT name, email FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (seller?.email) {
+    const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount);
+    email.to = String(seller.email);
+    await sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
+  }
+
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle });
 });
 
 billingRouter.get("/seller/analytics/summary", async (context) => {
@@ -146,5 +234,94 @@ billingRouter.get("/seller/analytics/summary", async (context) => {
     sellerEarnings: Number(orderMetrics?.seller_earnings || 0),
     totalProducts: Number(productMetrics?.total_products || 0),
     avgOrdersPerProduct: Number(conversion.toFixed(2))
+  });
+});
+
+/* Enhanced analytics — Pro plan only */
+billingRouter.get("/seller/analytics/enhanced", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+
+  // Check subscription
+  const sub = await database
+    .prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub || String(sub.plan_code) !== "pro") {
+    return context.json({ error: "Pro plan required for enhanced analytics." }, 403);
+  }
+
+  // Top-selling products
+  const topProducts = await database
+    .prepare(
+      `SELECT p.name, COUNT(o.id) AS order_count, SUM(o.quantity) AS total_quantity,
+              SUM(o.subtotal) AS total_revenue
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       WHERE o.seller_id = ?1 AND (o.status = 'paid' OR o.status = 'completed')
+       GROUP BY o.product_id
+       ORDER BY total_quantity DESC
+       LIMIT 5`
+    )
+    .bind(user.id)
+    .all();
+
+  // Revenue over last 30 days (daily)
+  const revenueByDay = await database
+    .prepare(
+      `SELECT DATE(created_at) AS day, SUM(seller_amount) AS revenue, COUNT(*) AS orders
+       FROM orders
+       WHERE seller_id = ?1 AND (status = 'paid' OR status = 'completed')
+         AND created_at >= datetime('now', '-30 days')
+       GROUP BY DATE(created_at)
+       ORDER BY day ASC`
+    )
+    .bind(user.id)
+    .all();
+
+  // Order status breakdown
+  const statusBreakdown = await database
+    .prepare(
+      `SELECT status, COUNT(*) AS count
+       FROM orders
+       WHERE seller_id = ?1
+       GROUP BY status`
+    )
+    .bind(user.id)
+    .all();
+
+  return context.json({
+    topProducts: (topProducts.results || []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        name: String(row.name),
+        orderCount: Number(row.order_count || 0),
+        totalQuantity: Number(row.total_quantity || 0),
+        totalRevenue: Number(row.total_revenue || 0),
+      };
+    }),
+    revenueByDay: (revenueByDay.results || []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        day: String(row.day),
+        revenue: Number(row.revenue || 0),
+        orders: Number(row.orders || 0),
+      };
+    }),
+    statusBreakdown: (statusBreakdown.results || []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        status: String(row.status),
+        count: Number(row.count || 0),
+      };
+    }),
   });
 });

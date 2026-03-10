@@ -16,6 +16,7 @@ import { ImageUpload } from "./controls/ImageUpload";
 import { ToolBar } from "./controls/ToolBar";
 import { LayersPanel } from "./controls/LayersPanel";
 import { ShapePicker } from "./controls/ShapePicker";
+import { AiGeneratePanel } from "./controls/AiGeneratePanel";
 import { GradientPicker } from "./controls/GradientPicker";
 import { ColorWheel } from "./controls/ColorWheel";
 import { FilterPanel } from "./controls/FilterPanel";
@@ -56,6 +57,10 @@ export type DesignToolProps = {
   editMode?: boolean;
   /** Admin-configured available t-shirt colours. */
   availableColors?: Array<{ name: string; hex: string }>;
+  /** AI generation: API base URL for AI endpoints */
+  aiApiBase?: string;
+  /** AI generation: auth token for API calls */
+  aiAuthToken?: string;
 };
 
 /* ------------------------------------------------------------------ *
@@ -70,7 +75,7 @@ const HISTORY_DEBOUNCE_MS = 300;
  * ------------------------------------------------------------------ */
 
 /* Sidebar tab types */
-type SidebarTab = "colors" | "text" | "shapes" | "images" | "clipart" | "templates" | "layers" | "history" | "pricing" | "settings" | "preview" | null;
+type SidebarTab = "colors" | "text" | "shapes" | "images" | "clipart" | "templates" | "layers" | "history" | "pricing" | "settings" | "preview" | "ai" | null;
 
 export function DesignTool({
   basePrice,
@@ -83,6 +88,8 @@ export function DesignTool({
   onBack,
   editMode,
   availableColors,
+  aiApiBase,
+  aiAuthToken,
 }: DesignToolProps) {
   /* ---- Refs ------------------------------------------------------- */
 
@@ -781,6 +788,7 @@ export function DesignTool({
     { id: "pricing", icon: "💰", label: "Pricing" },
     { id: "settings", icon: "⚙", label: "Settings" },
     { id: "preview", icon: "👁", label: "Preview" },
+    ...(aiApiBase ? [{ id: "ai" as SidebarTab, icon: "✦", label: "AI Generate" }] : []),
   ];
 
   /* ---- Render ----------------------------------------------------- */
@@ -1261,6 +1269,21 @@ export function DesignTool({
                 </p>
               </div>
             </div>
+          )}
+
+          {/* AI GENERATE PANEL */}
+          {activeTab === "ai" && aiApiBase && (
+            <AiGeneratePanel
+              apiBase={aiApiBase}
+              authToken={aiAuthToken || ""}
+              onImageGenerated={(dataUrl: string) => {
+                const engine = canvasHandle.current;
+                if (engine) {
+                  engine.addImage(dataUrl, "ai-generated.png");
+                  handleCanvasModified();
+                }
+              }}
+            />
           )}
         </div>
       )}

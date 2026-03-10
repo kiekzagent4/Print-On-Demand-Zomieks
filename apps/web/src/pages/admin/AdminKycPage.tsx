@@ -9,12 +9,21 @@ type KycSubmission = {
   store_slug: string;
   kyc_status: string;
   created_at: string;
+  full_name: string | null;
+  id_number: string | null;
+  id_document_key: string | null;
+  selfie_key: string | null;
+  rejection_reason: string | null;
+  kyc_profile_status: string | null;
+  reviewed_at: string | null;
 };
 
 export function AdminKycPage() {
   const { user } = useAuth();
   const [submissions, setSubmissions] = useState<KycSubmission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [expandedSeller, setExpandedSeller] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
 
   useEffect(() => {
     fetch(`${API}/admin/kyc`, { headers: getAuthHeaders(user) })
@@ -24,19 +33,22 @@ export function AdminKycPage() {
       .finally(() => setLoading(false));
   }, [user]);
 
-  const updateStatus = async (sellerId: string, status: string) => {
+  const updateStatus = async (sellerId: string, status: string, reason?: string) => {
     await fetch(`${API}/admin/kyc/${sellerId}`, {
       method: "PUT",
       headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
-      body: JSON.stringify({ status })
+      body: JSON.stringify({ status, rejectionReason: reason })
     });
     setSubmissions((prev) =>
-      prev.map((s) => (s.seller_id === sellerId ? { ...s, kyc_status: status } : s))
+      prev.map((s) => (s.seller_id === sellerId ? { ...s, kyc_status: status, rejection_reason: reason || null } : s))
     );
+    setExpandedSeller(null);
+    setRejectionReason("");
   };
 
-  const pendingCount = submissions.filter((s) => s.kyc_status === "pending").length;
+  const pendingCount = submissions.filter((s) => s.kyc_status === "pending" || s.kyc_profile_status === "pending").length;
   const verifiedCount = submissions.filter((s) => s.kyc_status === "verified").length;
+  const withDocsCount = submissions.filter((s) => s.id_document_key).length;
 
   return (
     <>
@@ -58,6 +70,11 @@ export function AdminKycPage() {
           <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(16,185,129,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>✓</div>
           <div className="stat-card__label">Verified</div>
           <div className="stat-card__value" style={{ color: "#10b981" }}>{verifiedCount}</div>
+        </div>
+        <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(59,130,246,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>📄</div>
+          <div className="stat-card__label">With Documents</div>
+          <div className="stat-card__value" style={{ color: "#3b82f6" }}>{withDocsCount}</div>
         </div>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
           <div style={{ position: "absolute", top: -6, right: -6, fontSize: "1.3rem", opacity: 0.5, width: 40, height: 40, borderRadius: "50%", background: "rgba(123,44,191,0.1)", display: "flex", alignItems: "center", justifyContent: "center" }}>👥</div>
@@ -85,53 +102,140 @@ export function AdminKycPage() {
                   <th>Seller</th>
                   <th>Email</th>
                   <th>Store</th>
+                  <th>Documents</th>
                   <th>Status</th>
-                  <th>Submitted</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {submissions.map((s) => (
-                  <tr key={s.seller_id}>
-                    <td style={{ fontWeight: 600 }}>{s.name}</td>
-                    <td style={{ fontSize: "0.85rem" }}>{s.email}</td>
-                    <td>
-                      <span style={{
-                        fontFamily: "var(--font-mono)", fontSize: "0.8rem",
-                        padding: "2px 8px", borderRadius: "var(--radius-sm)",
-                        background: "var(--color-primary-light)", color: "var(--color-primary)",
-                      }}>
-                        {s.store_slug}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`badge badge--${s.kyc_status === "verified" ? "published" : s.kyc_status === "pending" ? "pending" : "draft"}`}>
-                        {s.kyc_status === "verified" ? "✓ Verified" : s.kyc_status === "pending" ? "⏳ Pending" : "✗ Rejected"}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
-                      {new Date(s.created_at).toLocaleDateString("en-ZA")}
-                    </td>
-                    <td>
-                      {s.kyc_status === "pending" && (
-                        <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                          <button type="button" className="btn-success" style={{ fontSize: "0.78rem", padding: "5px 14px", borderRadius: "var(--radius-md)" }} onClick={() => updateStatus(s.seller_id, "verified")}>
-                            ✓ Approve
-                          </button>
-                          <button type="button" className="btn-outline" style={{ fontSize: "0.78rem", padding: "5px 14px", borderRadius: "var(--radius-md)" }} onClick={() => updateStatus(s.seller_id, "rejected")}>
-                            ✗ Reject
-                          </button>
-                        </div>
+                {submissions.map((s) => {
+                  const hasDocs = !!s.id_document_key;
+                  const isExpanded = expandedSeller === s.seller_id;
+                  return (
+                    <>
+                      <tr key={s.seller_id}>
+                        <td style={{ fontWeight: 600 }}>
+                          {s.full_name || s.name}
+                          {s.id_number && (
+                            <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+                              ID: {s.id_number}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ fontSize: "0.85rem" }}>{s.email}</td>
+                        <td>
+                          <span style={{
+                            fontFamily: "var(--font-mono)", fontSize: "0.8rem",
+                            padding: "2px 8px", borderRadius: "var(--radius-sm)",
+                            background: "var(--color-primary-light)", color: "var(--color-primary)",
+                          }}>
+                            {s.store_slug}
+                          </span>
+                        </td>
+                        <td>
+                          {hasDocs ? (
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              style={{ fontSize: "0.75rem", padding: "3px 10px" }}
+                              onClick={() => setExpandedSeller(isExpanded ? null : s.seller_id)}
+                            >
+                              {isExpanded ? "Hide" : "View"} Documents
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>No docs</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`badge badge--${s.kyc_status === "verified" ? "published" : s.kyc_status === "pending" ? "pending" : "draft"}`}>
+                            {s.kyc_status === "verified" ? "✓ Verified" : s.kyc_status === "pending" ? "⏳ Pending" : "✗ Rejected"}
+                          </span>
+                        </td>
+                        <td>
+                          {(s.kyc_status === "pending" || s.kyc_profile_status === "pending") && hasDocs && (
+                            <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                              <button type="button" className="btn-success" style={{ fontSize: "0.78rem", padding: "5px 14px", borderRadius: "var(--radius-md)" }} onClick={() => updateStatus(s.seller_id, "verified")}>
+                                ✓ Approve
+                              </button>
+                              <button type="button" className="btn-outline" style={{ fontSize: "0.78rem", padding: "5px 14px", borderRadius: "var(--radius-md)" }} onClick={() => setExpandedSeller(s.seller_id)}>
+                                ✗ Reject
+                              </button>
+                            </div>
+                          )}
+                          {s.kyc_status === "verified" && (
+                            <span style={{ color: "var(--color-success)", fontSize: "0.82rem", fontWeight: 600 }}>✓ Verified</span>
+                          )}
+                          {s.kyc_status === "rejected" && (
+                            <div>
+                              <span style={{ color: "var(--color-danger)", fontSize: "0.82rem", fontWeight: 600 }}>✗ Rejected</span>
+                              {s.rejection_reason && (
+                                <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: 2 }}>
+                                  {s.rejection_reason}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                      {isExpanded && hasDocs && (
+                        <tr key={`${s.seller_id}-docs`}>
+                          <td colSpan={6} style={{ background: "var(--color-bg-secondary)", padding: "var(--space-4)" }}>
+                            <div style={{ display: "flex", gap: "var(--space-6)", flexWrap: "wrap", alignItems: "flex-start" }}>
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: "0.82rem", marginBottom: "var(--space-2)" }}>ID Document</div>
+                                <img
+                                  src={`${API}/admin/kyc/${s.seller_id}/document/id_document`}
+                                  alt="ID Document"
+                                  style={{ maxWidth: 300, maxHeight: 200, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}
+                                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                                />
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: "0.82rem", marginBottom: "var(--space-2)" }}>Selfie</div>
+                                <img
+                                  src={`${API}/admin/kyc/${s.seller_id}/document/selfie`}
+                                  alt="Selfie"
+                                  style={{ maxWidth: 300, maxHeight: 200, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}
+                                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                                />
+                              </div>
+                              <div style={{ flex: 1, minWidth: 200 }}>
+                                <div style={{ fontWeight: 600, fontSize: "0.82rem", marginBottom: "var(--space-2)" }}>Details</div>
+                                <div style={{ fontSize: "0.85rem" }}>
+                                  <div><strong>Name:</strong> {s.full_name}</div>
+                                  <div><strong>ID:</strong> {s.id_number}</div>
+                                  {s.reviewed_at && <div><strong>Last reviewed:</strong> {new Date(s.reviewed_at).toLocaleString("en-ZA")}</div>}
+                                </div>
+
+                                {s.kyc_status !== "verified" && (
+                                  <div style={{ marginTop: "var(--space-4)" }}>
+                                    <label className="form-label" style={{ fontSize: "0.82rem" }}>Rejection Reason (optional)</label>
+                                    <textarea
+                                      className="form-input"
+                                      rows={2}
+                                      value={rejectionReason}
+                                      onChange={(e) => setRejectionReason(e.target.value)}
+                                      placeholder="e.g. ID photo is blurry, please re-upload"
+                                      style={{ fontSize: "0.85rem" }}
+                                    />
+                                    <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-3)" }}>
+                                      <button type="button" className="btn-success" style={{ fontSize: "0.78rem", padding: "5px 14px" }} onClick={() => updateStatus(s.seller_id, "verified")}>
+                                        ✓ Approve
+                                      </button>
+                                      <button type="button" className="btn" style={{ fontSize: "0.78rem", padding: "5px 14px", background: "var(--color-danger)" }} onClick={() => updateStatus(s.seller_id, "rejected", rejectionReason)}>
+                                        ✗ Reject
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                      {s.kyc_status === "verified" && (
-                        <span style={{ color: "var(--color-success)", fontSize: "0.82rem", fontWeight: 600 }}>✓ Verified</span>
-                      )}
-                      {s.kyc_status === "rejected" && (
-                        <span style={{ color: "var(--color-danger)", fontSize: "0.82rem", fontWeight: 600 }}>✗ Rejected</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                    </>
+                  );
+                })}
               </tbody>
             </table>
           </div>

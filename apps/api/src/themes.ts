@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { addLedgerEntry } from "./ledger";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -125,11 +126,21 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
     .run();
 
   // For now, simulate Ozow payment by auto-marking as paid
-  // In production, this would redirect to Ozow and the webhook would confirm
+  // In production, this would redirect to Ozow and the webhook would confirm payment
   await db
     .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE seller_id = ?1 AND theme_id = ?2")
     .bind(user.id, themeId)
     .run();
+
+  // Record in ledger as a direct payment (seller → platform, not from balance)
+  await addLedgerEntry(db, {
+    sellerId: user.id,
+    type: "theme_purchase",
+    amount: -amount,
+    referenceType: "theme_purchase",
+    referenceId: purchaseId,
+    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)}) — paid via Ozow`,
+  });
 
   return c.json({
     ok: true,

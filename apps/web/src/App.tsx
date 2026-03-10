@@ -8,6 +8,7 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 /* ---- P1: Lazy-load all page components for route-based code splitting ---- */
 const LandingPage = React.lazy(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
@@ -39,6 +40,15 @@ const CheckoutPage = React.lazy(() => import("./pages/public/CheckoutPage").then
 const PolicyPage = React.lazy(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
 const ProductDetailPage = React.lazy(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
 const SettingsPage = React.lazy(() => import("./pages/dashboard/SettingsPage").then(m => ({ default: m.SettingsPage })));
+const KycPage = React.lazy(() => import("./pages/dashboard/KycPage").then(m => ({ default: m.KycPage })));
+const PartnerLoginPage = React.lazy(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
+const PartnerContractPage = React.lazy(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
+const PartnerDashboardPage = React.lazy(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
+const AdminPartnersPage = React.lazy(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
+const AdminPartnerAnalyticsPage = React.lazy(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
+const AdminAiSettingsPage = React.lazy(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
+const CompetitionsPage = React.lazy(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
+const AdminCompetitionsPage = React.lazy(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -85,10 +95,13 @@ export function App() {
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
+          <Route path="/partner/login" element={<PartnerLoginPage />} />
+          <Route path="/partner/contract" element={<PartnerContractPage />} />
+          <Route path="/partner/dashboard" element={<PartnerDashboardPage />} />
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
-            <Route element={<DashboardRoutes />}>
+            <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />
@@ -96,12 +109,14 @@ export function App() {
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
               <Route path="/dashboard/finances" element={<FinancesPage />} />
               <Route path="/dashboard/settings" element={<SettingsPage />} />
+              <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
+              <Route path="/dashboard/kyc" element={<KycPage />} />
             </Route>
           </Route>
 
           {/* ---- Admin (protected, admin only) -------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
-            <Route element={<DashboardRoutes />}>
+            <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/admin" element={<AdminDashboardPage />} />
               <Route path="/admin/products" element={<AdminProductsPage />} />
               <Route path="/admin/kyc" element={<AdminKycPage />} />
@@ -113,6 +128,10 @@ export function App() {
               <Route path="/admin/templates" element={<AdminProductTemplatesPage />} />
               <Route path="/admin/themes" element={<AdminThemesPage />} />
               <Route path="/admin/users" element={<AdminUsersPage />} />
+              <Route path="/admin/partners" element={<AdminPartnersPage />} />
+              <Route path="/admin/partner-analytics" element={<AdminPartnerAnalyticsPage />} />
+              <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} />
+              <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
             </Route>
           </Route>
 

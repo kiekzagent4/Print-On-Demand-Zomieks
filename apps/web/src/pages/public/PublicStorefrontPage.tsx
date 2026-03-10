@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
 import { SearchBar } from "../../components/SearchBar";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
+import { useCart } from "../../context/CartContext";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
 import {
   CountdownTimer,
@@ -24,6 +26,8 @@ import {
 type StoreTheme = ShellTheme & {
   heroSubtitle: string;
   heroCtaText: string;
+  heroCtaText2?: string;
+  heroCtaLink2?: string;
   productsTitle: string;
   faviconUrl: string | null;
   seoDescription: string;
@@ -31,7 +35,7 @@ type StoreTheme = ShellTheme & {
 };
 
 type NormalizedSettings = ShellSettings & {
-  banner: { heading: string; imageUrl: string | null };
+  banner: { heading: string; imageUrl: string | null; heroType?: string; videoUrl?: string; slideshowImages?: string[] };
   products: { layout: string; showReviews: boolean };
 };
 
@@ -76,6 +80,7 @@ type StoreData = {
   products: StoreProduct[];
   themeIsFree: boolean;
   paidThemeConfig: PaidThemeConfig;
+  sellerPlanCode?: string;
 };
 
 /* ------------------------------------------------------------------ */
@@ -124,11 +129,24 @@ function normalizeSettings(raw: any): NormalizedSettings {
     if (typeof raw.footer.trackOrderEnabled === "boolean") trackOrderEnabled = raw.footer.trackOrderEnabled;
   }
 
+  const heroType = raw.banner?.heroType || "banner";
+  const videoUrl = raw.banner?.videoUrl || undefined;
+  const slideshowImages = Array.isArray(raw.banner?.slideshowImages) ? raw.banner.slideshowImages : undefined;
+
+  const newsletterEnabled = raw.footer?.newsletterEnabled ?? false;
+  const socialMediaLinks = raw.footer?.socialMediaLinks || {};
+  const footerColumns = Array.isArray(raw.footer?.footerColumns) ? raw.footer.footerColumns : [];
+
+  const announcement = raw.announcement?.enabled
+    ? { enabled: true, text: raw.announcement.text || "", link: raw.announcement.link || "" }
+    : undefined;
+
   return {
     menu: { title: menuTitle, links: menuLinks },
-    banner: { heading: bannerHeading, imageUrl: bannerImage },
+    banner: { heading: bannerHeading, imageUrl: bannerImage, heroType, videoUrl, slideshowImages },
     products: { layout: productsLayout, showReviews },
-    footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor },
+    footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor, newsletterEnabled, socialMediaLinks, footerColumns },
+    announcement,
   };
 }
 
@@ -163,6 +181,17 @@ const THEME_FEATURES: Record<string, string[]> = {
   "editorial": ["magazine-layout", "drop-caps"],
   "streetwear": ["marquee", "hover-invert", "drop-badges"],
   "seasonal": ["particles", "seasonal-badge"],
+  // Wave 2
+  "aurora": ["animated-bg", "scroll-animations"],
+  "brutalist": ["hover-invert", "scroll-animations"],
+  "tokyo-night": ["marquee", "animated-bg", "scroll-animations"],
+  "art-deco": ["scroll-animations", "hover-zoom"],
+  "tropical": ["particles", "scroll-animations"],
+  "dark-mode-pro": ["glass-cards", "scroll-animations", "hover-zoom"],
+  "magazine": ["featured-product", "magazine-layout", "drop-caps"],
+  "gradient-mesh": ["animated-bg", "glass-cards", "scroll-animations"],
+  "pop-art": ["hover-invert", "scroll-animations", "stagger"],
+  "zen": ["scroll-animations", "particles"],
 };
 
 function hasFeature(templateId: string, feature: string): boolean {
@@ -181,6 +210,14 @@ export function PublicStorefrontPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<string>("newest");
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [quickViewProduct, setQuickViewProduct] = useState<StoreProduct | null>(null);
+  const [quickViewColor, setQuickViewColor] = useState<string>("");
+  const [quickViewSize, setQuickViewSize] = useState<string>("M");
+  const [hasCompBadge, setHasCompBadge] = useState(false);
+  const { addItem } = useCart();
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -193,7 +230,14 @@ export function PublicStorefrontPage() {
         const res = await fetch(`${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`);
         if (!res.ok) throw new Error("Store not found");
         const data = await res.json() as StoreData;
-        if (!cancelled) setStore(data);
+        if (!cancelled) {
+          setStore(data);
+          // Check competition badge
+          fetch(`${API_BASE}/competitions/badge/${data.sellerId}`)
+            .then(r => r.json())
+            .then(d => { if (!cancelled && d.hasBadge) setHasCompBadge(true); })
+            .catch(() => {});
+        }
       } catch (err: unknown) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load store");
       } finally {
@@ -226,6 +270,37 @@ export function PublicStorefrontPage() {
       link.href = store.theme.faviconUrl;
     }
   }, [store]);
+
+  /* Back to Top scroll listener */
+  useEffect(() => {
+    const handleScroll = () => setShowBackToTop(window.scrollY > 300);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  /* Load favorites from localStorage */
+  useEffect(() => {
+    if (!storeSlug) return;
+    try {
+      const stored = localStorage.getItem(`favorites_${storeSlug}`);
+      if (stored) setFavorites(new Set(JSON.parse(stored)));
+    } catch { /* silent */ }
+  }, [storeSlug]);
+
+  const toggleFavorite = useCallback((productId: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId); else next.add(productId);
+      if (storeSlug) {
+        try { localStorage.setItem(`favorites_${storeSlug}`, JSON.stringify([...next])); } catch { /* silent */ }
+      }
+      return next;
+    });
+  }, [storeSlug]);
+
+  const scrollToTop = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
 
   if (loading) {
     return (
@@ -266,9 +341,12 @@ export function PublicStorefrontPage() {
     ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
     : theme.primaryColor;
 
-  const heroBg = settings.banner.imageUrl
-    ? `url(${settings.banner.imageUrl}) center/cover`
-    : gradientBg;
+  const heroType = settings.banner.heroType || "banner";
+  const heroBg = (heroType === "gradient" || (heroType === "video" && settings.banner.videoUrl))
+    ? gradientBg
+    : settings.banner.imageUrl
+      ? `url(${settings.banner.imageUrl}) center/cover`
+      : gradientBg;
 
   // Find featured product for spotlight theme
   const featuredProduct = config.featuredProductId
@@ -284,7 +362,7 @@ export function PublicStorefrontPage() {
   const heroContent = (
     <div
       style={{
-        background: hasFeature(templateId, "parallax") ? undefined : heroBg,
+        background: hasFeature(templateId, "parallax") ? undefined : ((heroType === "video" && settings.banner.videoUrl && !themeIsFree) ? gradientBg : heroBg),
         padding: "6rem 2rem",
         display: "flex",
         flexDirection: "column",
@@ -296,6 +374,15 @@ export function PublicStorefrontPage() {
         overflow: "hidden",
       }}
     >
+      {/* Video background (paid themes only) */}
+      {heroType === "video" && settings.banner.videoUrl && !themeIsFree && (() => {
+        const url = settings.banner.videoUrl!;
+        const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]+)/);
+        if (ytMatch) {
+          return <iframe src={`https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&mute=1&loop=1&playlist=${ytMatch[1]}&controls=0&showinfo=0`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", zIndex: 0, border: "none", pointerEvents: "none" }} allow="autoplay; encrypted-media" title="Hero video" />;
+        }
+        return <video src={url} autoPlay muted loop playsInline style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", zIndex: 0 }} />;
+      })()}
       {bannerOverlay > 0 && <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${bannerOverlay})`, zIndex: 0 }} />}
       <div style={{ position: "relative", zIndex: 1 }}>
         {/* Countdown Timer (flash-drop, convert-pro) */}
@@ -313,30 +400,68 @@ export function PublicStorefrontPage() {
           />
         ) : (
           <>
-            <h1 style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: "3.5rem", margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
+            <motion.h1
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6 }}
+              style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: "3.5rem", margin: 0, fontWeight: 800, lineHeight: 1.1 }}
+            >
               {settings.banner.heading || "Welcome!"}
-            </h1>
+            </motion.h1>
             {theme.heroSubtitle && (
-              <p style={{ color: "rgba(255,255,255,0.9)", fontSize: "1.25rem", marginTop: "1.25rem", maxWidth: 600, fontWeight: 400, marginLeft: "auto", marginRight: "auto" }}>
-                {theme.heroSubtitle}
-              </p>
-            )}
-            {theme.heroCtaText && (
-              <button
-                type="button"
-                style={{
-                  marginTop: "2rem", background: "#fff", border: "none",
-                  boxShadow: "0 8px 24px rgba(0,0,0,0.15)", color: theme.primaryColor,
-                  padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
-                  fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
-                onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
-                onClick={() => document.getElementById("products-section")?.scrollIntoView({ behavior: "smooth" })}
+              <motion.p
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6, delay: 0.15 }}
+                style={{ color: "rgba(255,255,255,0.9)", fontSize: "1.25rem", marginTop: "1.25rem", maxWidth: 600, fontWeight: 400, marginLeft: "auto", marginRight: "auto" }}
               >
-                {theme.heroCtaText}
-              </button>
+                {theme.heroSubtitle}
+              </motion.p>
             )}
+            <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap" }}>
+              {theme.heroCtaText && (
+                <motion.button
+                  initial={{ opacity: 0, y: 30 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.6, delay: 0.3 }}
+                  type="button"
+                  style={{
+                    marginTop: "2rem", background: "#fff", border: "none",
+                    boxShadow: "0 8px 24px rgba(0,0,0,0.15)", color: theme.primaryColor,
+                    padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
+                    fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
+                  onClick={() => document.getElementById("products-section")?.scrollIntoView({ behavior: "smooth" })}
+                >
+                  {theme.heroCtaText}
+                </motion.button>
+              )}
+              {theme.heroCtaText2 && (
+                <motion.button
+                  initial={{ opacity: 0, y: 30 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.6, delay: 0.4 }}
+                  type="button"
+                  style={{
+                    marginTop: "2rem", background: "transparent", border: "2px solid rgba(255,255,255,0.8)",
+                    boxShadow: "0 4px 12px rgba(0,0,0,0.1)", color: "#fff",
+                    padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
+                    fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
+                  onClick={() => {
+                    const link = theme.heroCtaLink2;
+                    if (link?.startsWith("#")) document.getElementById(link.slice(1))?.scrollIntoView({ behavior: "smooth" });
+                    else if (link) navigate(link);
+                  }}
+                >
+                  {theme.heroCtaText2}
+                </motion.button>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -350,6 +475,7 @@ export function PublicStorefrontPage() {
       theme={theme}
       settings={settings}
       themeIsFree={themeIsFree}
+      sellerPlanCode={store.sellerPlanCode}
     >
       <SEOHead
         title={store.storeName}
@@ -358,6 +484,26 @@ export function PublicStorefrontPage() {
         url={typeof window !== "undefined" ? window.location.href : undefined}
         storeName={store.storeName}
       />
+
+      {/* Competition Entrant Badge */}
+      {hasCompBadge && (
+        <div style={{
+          display: "flex", justifyContent: "center", padding: "8px 0",
+          background: "linear-gradient(90deg, rgba(255,215,0,0.1), rgba(168,85,247,0.1), rgba(255,215,0,0.1))",
+          backgroundSize: "200% 100%",
+          animation: "competitionTextShift 4s ease-in-out infinite",
+        }}>
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 6,
+            padding: "4px 14px", borderRadius: 20,
+            background: "linear-gradient(135deg, #FFD700, #FFA500)",
+            color: "#1a0533", fontSize: "0.78rem", fontWeight: 700,
+            boxShadow: "0 2px 8px rgba(255,215,0,0.3)",
+          }}>
+            <span>🏆</span> Competition Entrant
+          </span>
+        </div>
+      )}
 
       {/* Conversion Bar (convert-pro) */}
       {hasFeature(templateId, "conversion-bar") && config.conversionBarEnabled && (
@@ -411,6 +557,34 @@ export function PublicStorefrontPage() {
             </div>
           )}
 
+          {/* Sort dropdown */}
+          {store.products.length > 1 && (
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1.5rem", maxWidth: 1200 }}>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: 8,
+                  border: `1px solid ${theme.primaryColor}40`,
+                  background: "#fff",
+                  color: "#1a1a1a",
+                  fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
+                  fontSize: "0.85rem",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  outline: "none",
+                  appearance: "auto" as React.CSSProperties["appearance"],
+                }}
+              >
+                <option value="newest">Newest</option>
+                <option value="price-low">Price: Low to High</option>
+                <option value="price-high">Price: High to Low</option>
+                <option value="name">Name A-Z</option>
+              </select>
+            </div>
+          )}
+
           {store.products.length === 0 ? (
             <div style={{ textAlign: "center", padding: "4rem 2rem" }}>
               <div style={{ fontSize: "4rem", marginBottom: "1rem" }}>🛒</div>
@@ -433,7 +607,18 @@ export function PublicStorefrontPage() {
                 gap: "2rem",
               }}
             >
-              {store.products.filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())).map((p, idx) => {
+              {store.products
+                .filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                .slice()
+                .sort((a, b) => {
+                  switch (sortBy) {
+                    case "price-low": return a.salePrice - b.salePrice;
+                    case "price-high": return b.salePrice - a.salePrice;
+                    case "name": return a.name.localeCompare(b.name);
+                    default: return 0; // newest = original order
+                  }
+                })
+                .map((p, idx) => {
                 const useScrollAnim = hasFeature(templateId, "scroll-animations");
                 const card = (
                   <article
@@ -465,18 +650,59 @@ export function PublicStorefrontPage() {
                         (e.currentTarget as HTMLElement).style.filter = "";
                       }
                     }}
-                    onClick={() => navigate(`/store/${storeSlug}/product/${p.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ""}`)}
+                    onClick={() => {
+                      setQuickViewProduct(p);
+                      setQuickViewColor(p.previewColor || p.tshirtColor || "#1A1A1A");
+                      setQuickViewSize("M");
+                    }}
                   >
-                    <div style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+                    <div
+                      onContextMenu={(e) => e.preventDefault()}
+                      style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                    >
+                      {/* Transparent overlay to prevent save-as */}
+                      <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {p.mockupImageUrlFront ? (
-                        <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" />
+                        <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />
                       ) : p.designImageUrl ? (
                         <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={280} />
                       ) : (
                         <span style={{ fontSize: "4rem" }}>👕</span>
                       )}
-                      {/* Badges */}
-                      <div style={{ position: "absolute", top: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end" }}>
+                      {/* "New" badge — top-left */}
+                      {(
+                        ((p as any).createdAt && (Date.now() - new Date((p as any).createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
+                        || (!(p as any).createdAt && idx < 2)
+                      ) && (
+                        <div style={{ position: "absolute", top: "12px", left: "12px", zIndex: 3 }}>
+                          <div style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
+                            NEW
+                          </div>
+                        </div>
+                      )}
+                      {/* Wishlist heart — top-right */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleFavorite(p.id);
+                        }}
+                        style={{
+                          position: "absolute", top: "12px", right: "12px", zIndex: 4,
+                          width: 32, height: 32, borderRadius: "50%",
+                          background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
+                          border: "none", cursor: "pointer",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          fontSize: "1rem", transition: "transform 0.2s",
+                          color: favorites.has(p.id) ? "#ef4444" : "#9ca3af",
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.15)")}
+                        onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
+                      >
+                        {favorites.has(p.id) ? "\u2764" : "\u2661"}
+                      </button>
+                      {/* Badges — bottom-right of image */}
+                      <div style={{ position: "absolute", bottom: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end", zIndex: 3 }}>
                         <div style={{ background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: theme.primaryColor }}>
                           Shop Now
                         </div>
@@ -494,7 +720,21 @@ export function PublicStorefrontPage() {
                     </div>
                     <div style={{ padding: "1.25rem" }}>
                       <div style={{ fontWeight: 700, fontSize: isEditorial && idx === 0 ? "1.4rem" : "1.1rem", color: "#1a1a1a", marginBottom: "0.25rem" }}>{p.name}</div>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "1rem" }}>
+                      {/* Color dots */}
+                      {(p.sellableColors?.length ?? 0) > 1 && (
+                        <div style={{ display: "flex", gap: 4, marginTop: "0.4rem", flexWrap: "wrap" }}>
+                          {(p.sellableColors ?? []).slice(0, 6).map((hex) => (
+                            <div key={hex} style={{
+                              width: 14, height: 14, borderRadius: "50%", background: hex,
+                              border: `1px solid ${hex.toUpperCase() === "#FFFFFF" || hex.toUpperCase() === "#FFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}`,
+                            }} />
+                          ))}
+                          {(p.sellableColors?.length ?? 0) > 6 && (
+                            <span style={{ fontSize: "0.65rem", color: "#9ca3af", alignSelf: "center" }}>+{p.sellableColors.length - 6}</span>
+                          )}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "0.75rem" }}>
                         <div style={{ color: theme.primaryColor, fontWeight: 800, fontSize: "1.25rem" }}>R{p.salePrice.toFixed(2)}</div>
                         <button
                           type="button"
@@ -577,6 +817,199 @@ export function PublicStorefrontPage() {
       <style>{`
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
       `}</style>
+
+      {/* ---- Quick-View Modal ---- */}
+      <AnimatePresence>
+        {quickViewProduct && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setQuickViewProduct(null)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 9999,
+              background: "rgba(0,0,0,0.5)", backdropFilter: "blur(6px)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              padding: "1rem",
+            }}
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                background: "#fff", borderRadius: 20, maxWidth: 520, width: "100%",
+                maxHeight: "90vh", overflow: "auto",
+                boxShadow: "0 24px 48px rgba(0,0,0,0.2)",
+                fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
+              }}
+            >
+              {/* Close button */}
+              <div style={{ display: "flex", justifyContent: "flex-end", padding: "12px 16px 0" }}>
+                <button
+                  type="button"
+                  onClick={() => setQuickViewProduct(null)}
+                  style={{
+                    width: 32, height: 32, borderRadius: "50%",
+                    background: "#f3f4f6", border: "none", cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "1rem", fontWeight: 700, color: "#6b7280",
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Product image */}
+              <div style={{
+                width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                margin: "0 auto", maxWidth: 360,
+              }}>
+                {quickViewProduct.mockupImageUrlFront ? (
+                  <img src={quickViewProduct.mockupImageUrlFront} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                ) : quickViewProduct.designImageUrl ? (
+                  <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || quickViewProduct.tshirtColor || "#1A1A1A"} width={320} />
+                ) : (
+                  <span style={{ fontSize: "5rem" }}>👕</span>
+                )}
+              </div>
+
+              {/* Product info */}
+              <div style={{ padding: "1.25rem 1.5rem 1.5rem" }}>
+                <h3 style={{ fontSize: "1.3rem", fontWeight: 700, color: "#1a1a1a", margin: "0 0 0.25rem" }}>
+                  {quickViewProduct.name}
+                </h3>
+                <div style={{ fontSize: "1.4rem", fontWeight: 800, color: theme.primaryColor, marginBottom: "1rem" }}>
+                  R{quickViewProduct.salePrice.toFixed(2)}
+                </div>
+
+                {/* Color selector dots */}
+                {(quickViewProduct.sellableColors?.length ?? 0) > 1 && (
+                  <div style={{ marginBottom: "1rem" }}>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6b7280", marginBottom: "0.4rem" }}>Color</div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {(quickViewProduct.sellableColors ?? []).map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setQuickViewColor(hex)}
+                          style={{
+                            width: 28, height: 28, borderRadius: "50%", background: hex,
+                            border: quickViewColor === hex ? `3px solid ${theme.primaryColor}` : `2px solid ${hex.toUpperCase() === "#FFFFFF" || hex.toUpperCase() === "#FFF" ? "#d1d5db" : "rgba(0,0,0,0.15)"}`,
+                            cursor: "pointer", transition: "border-color 0.2s",
+                            outline: quickViewColor === hex ? `2px solid ${theme.primaryColor}30` : "none",
+                            outlineOffset: 2,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Size selector */}
+                <div style={{ marginBottom: "1.25rem" }}>
+                  <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6b7280", marginBottom: "0.4rem" }}>Size</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {["S", "M", "L", "XL", "2XL", "3XL"].map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setQuickViewSize(size)}
+                        style={{
+                          padding: "6px 14px", borderRadius: 8,
+                          border: quickViewSize === size ? `2px solid ${theme.primaryColor}` : "2px solid #e5e7eb",
+                          background: quickViewSize === size ? `${theme.primaryColor}10` : "#fff",
+                          color: quickViewSize === size ? theme.primaryColor : "#4b5563",
+                          fontWeight: 600, fontSize: "0.8rem", cursor: "pointer",
+                          transition: "all 0.2s",
+                        }}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Add to Cart */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    addItem({
+                      productId: quickViewProduct.id,
+                      productName: quickViewProduct.name,
+                      price: quickViewProduct.salePrice,
+                      sellerId: store.sellerId,
+                      storeSlug: storeSlug || "",
+                      imageUrl: quickViewProduct.mockupImageUrlFront || quickViewProduct.designImageUrl || undefined,
+                      tshirtColor: quickViewColor,
+                      size: quickViewSize,
+                    });
+                    setQuickViewProduct(null);
+                  }}
+                  style={{
+                    width: "100%", padding: "12px 0", borderRadius: 12,
+                    background: theme.primaryColor, color: "#fff", border: "none",
+                    fontWeight: 700, fontSize: "1rem", cursor: "pointer",
+                    transition: "opacity 0.2s", marginBottom: "0.75rem",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.9")}
+                  onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
+                >
+                  Add to Cart
+                </button>
+
+                {/* View Full Details link */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickViewProduct(null);
+                    navigate(`/store/${storeSlug}/product/${quickViewProduct.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ""}`);
+                  }}
+                  style={{
+                    width: "100%", padding: "10px 0", borderRadius: 12,
+                    background: "transparent", color: theme.primaryColor,
+                    border: `2px solid ${theme.primaryColor}`, fontWeight: 600,
+                    fontSize: "0.9rem", cursor: "pointer", transition: "background 0.2s",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = `${theme.primaryColor}08`)}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  View Full Details
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ---- Back to Top Button ---- */}
+      <AnimatePresence>
+        {showBackToTop && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.8 }}
+            transition={{ duration: 0.2 }}
+            onClick={scrollToTop}
+            style={{
+              position: "fixed", bottom: 32, right: 32, zIndex: 9990,
+              width: 48, height: 48, borderRadius: "50%",
+              background: theme.primaryColor, color: "#fff",
+              border: "none", cursor: "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              boxShadow: `0 4px 16px ${theme.primaryColor}40`,
+              fontSize: "1.3rem", fontWeight: 700,
+            }}
+          >
+            ↑
+          </motion.button>
+        )}
+      </AnimatePresence>
     </StorefrontShell>
   );
 }

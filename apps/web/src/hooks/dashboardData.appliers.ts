@@ -55,10 +55,14 @@ export function applyKycStatusPayload(payload: KycStatusResponse, setKycStatus: 
 export function applySubscriptionPayload(
   payload: SubscriptionResponse,
   setPlanCode: Dispatch<SetStateAction<string>>,
-  setListingLimit: Dispatch<SetStateAction<number>>
+  setListingLimit: Dispatch<SetStateAction<number>>,
+  setCurrentPeriodEnd: Dispatch<SetStateAction<string | null>>,
+  setSubscriptionStatus: Dispatch<SetStateAction<string>>
 ) {
   setPlanCode(payload.planCode);
   setListingLimit(payload.listingLimit);
+  setCurrentPeriodEnd(payload.currentPeriodEnd);
+  setSubscriptionStatus(payload.subscriptionStatus);
 }
 
 export function applyAnalyticsPayload(payload: AnalyticsSummary, setAnalytics: Dispatch<SetStateAction<AnalyticsSummary>>) {

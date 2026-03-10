@@ -1,13 +1,16 @@
 /**
- * Scheduled handler for automated database backups.
+ * Scheduled handler for automated database backups and subscription checks.
  * Exports key tables to JSON in R2 for disaster recovery.
  * D1 Time Travel provides 30-day point-in-time recovery natively,
  * so this is an additional safety net.
  */
 
+import { sendEmail, subscriptionExpiringEmail, subscriptionExpiredEmail } from "./email";
+
 interface Env {
   DB?: D1Database;
   ASSETS?: R2Bucket;
+  RESEND_API_KEY?: string;
 }
 
 const BACKUP_TABLES = [
@@ -89,4 +92,105 @@ export async function handleScheduled(env: Env): Promise<void> {
   }
 
   console.log(`[Backup] Completed: ${totalRows} rows across ${BACKUP_TABLES.length} tables → ${key}`);
+
+  // Check subscription expiry
+  await checkSubscriptionExpiry(db, env.RESEND_API_KEY);
+}
+
+async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): Promise<void> {
+  try {
+    const subs = await db
+      .prepare(
+        `SELECT ss.seller_id, ss.plan_code, ss.current_period_end, ss.billing_cycle,
+                s.name, s.email
+         FROM seller_subscriptions ss
+         JOIN sellers s ON s.id = ss.seller_id
+         WHERE ss.plan_code = 'pro' AND ss.status = 'active' AND ss.current_period_end IS NOT NULL`,
+      )
+      .all();
+
+    const rows = (subs.results || []) as Array<{
+      seller_id: string;
+      plan_code: string;
+      current_period_end: string;
+      billing_cycle: string;
+      name: string;
+      email: string;
+    }>;
+
+    const today = new Date().toISOString().slice(0, 10);
+    let warned = 0;
+    let expired = 0;
+
+    for (const row of rows) {
+      const endDate = new Date(row.current_period_end);
+      const now = new Date();
+      const daysLeft = Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+
+      if (daysLeft <= 0) {
+        // Expired — downgrade
+        await db
+          .prepare(
+            `UPDATE seller_subscriptions SET status = 'expired', listing_limit = 5, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1`,
+          )
+          .bind(row.seller_id)
+          .run();
+
+        // Check dedup: don't send multiple expired notifications same day
+        const existing = await db
+          .prepare(
+            `SELECT id FROM notifications WHERE seller_id = ?1 AND type = 'subscription_expired' AND DATE(created_at) = ?2`,
+          )
+          .bind(row.seller_id, today)
+          .first();
+
+        if (!existing) {
+          await db
+            .prepare(
+              `INSERT INTO notifications (seller_id, type, title, body) VALUES (?1, 'subscription_expired', 'Pro Plan Expired', 'Your Pro plan has expired. Renew to restore your features.')`,
+            )
+            .bind(row.seller_id)
+            .run();
+
+          const email = subscriptionExpiredEmail(row.name || "there");
+          email.to = row.email;
+          await sendEmail(email, resendApiKey).catch(() => {});
+        }
+        expired++;
+      } else if (daysLeft <= 7) {
+        // Warning — expiring soon
+        const notifType = daysLeft <= 1 ? "subscription_urgent" : "subscription_warning";
+
+        const existing = await db
+          .prepare(
+            `SELECT id FROM notifications WHERE seller_id = ?1 AND type = ?2 AND DATE(created_at) = ?3`,
+          )
+          .bind(row.seller_id, notifType, today)
+          .first();
+
+        if (!existing) {
+          const title = daysLeft <= 1 ? "Pro Plan Expires Tomorrow!" : `Pro Plan Expires in ${daysLeft} Days`;
+          const body = daysLeft <= 1
+            ? "Your Pro plan expires tomorrow. Renew now to avoid losing features."
+            : `Your Pro plan expires in ${daysLeft} days. Renew to keep your features.`;
+
+          await db
+            .prepare(
+              `INSERT INTO notifications (seller_id, type, title, body) VALUES (?1, ?2, ?3, ?4)`,
+            )
+            .bind(row.seller_id, notifType, title, body)
+            .run();
+
+          const email = subscriptionExpiringEmail(row.name || "there", daysLeft);
+          email.to = row.email;
+          await sendEmail(email, resendApiKey).catch(() => {});
+        }
+        warned++;
+      }
+    }
+
+    console.log(`[Subscriptions] Checked ${rows.length} Pro subs: ${warned} warned, ${expired} expired`);
+  } catch (e) {
+    console.error("[Subscriptions] Error checking expiry:", (e as Error).message);
+  }
 }

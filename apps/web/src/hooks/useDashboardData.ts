@@ -48,6 +48,8 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
   const [pendingBalance, setPendingBalance] = useState(0);
   const [planCode, setPlanCode] = useState(FREE_PLAN_CODE);
   const [listingLimit, setListingLimit] = useState(FREE_LISTING_LIMIT);
+  const [currentPeriodEnd, setCurrentPeriodEnd] = useState<string | null>(null);
+  const [subscriptionStatus, setSubscriptionStatus] = useState("active");
   const [analytics, setAnalytics] = useState<AnalyticsSummary>({
     totalOrders: 0,
     grossSales: 0,
@@ -161,7 +163,7 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
         applyBalancePayload(payload, setAvailableBalance, setPendingBalance)
       );
       await applyBootstrapPayload<SubscriptionResponse>(subscriptionResponse, (payload) =>
-        applySubscriptionPayload(payload, setPlanCode, setListingLimit)
+        applySubscriptionPayload(payload, setPlanCode, setListingLimit, setCurrentPeriodEnd, setSubscriptionStatus)
       );
       await applyBootstrapPayload<AnalyticsSummary>(analyticsResponse, (payload) => applyAnalyticsPayload(payload, setAnalytics));
       await applyBootstrapPayload<GrowthResponse>(growthResponse, (payload) => applyGrowthPayload(payload, setReferrals));
@@ -192,6 +194,8 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     setPlanCode,
     listingLimit,
     setListingLimit,
+    currentPeriodEnd,
+    subscriptionStatus,
     analytics,
     referrals,
     productInsights,

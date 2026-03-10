@@ -5,6 +5,7 @@ export interface CartItem {
   productName: string;
   price: number;
   quantity: number;
+  size: string;
   sellerId: string;
   storeSlug: string;
   imageUrl?: string;
@@ -15,60 +16,111 @@ interface CartContextType {
   items: CartItem[];
   itemCount: number;
   subtotal: number;
+  storeSlug: string | null;
   addItem: (item: Omit<CartItem, "quantity">) => void;
-  removeItem: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  removeItem: (productId: string, tshirtColor: string) => void;
+  updateQuantity: (productId: string, tshirtColor: string, quantity: number) => void;
   clearCart: () => void;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
 }
 
 const CartContext = createContext<CartContextType | null>(null);
-const STORAGE_KEY = "zomieks_cart";
+
+function getStorageKey(slug: string | null): string {
+  return slug ? `zomieks_cart_${slug}` : "zomieks_cart";
+}
+
+function getStoreSlugFromUrl(): string | null {
+  const match = window.location.pathname.match(/^\/store\/([^/]+)/);
+  return match ? match[1] : null;
+}
+
+function loadCart(slug: string | null): CartItem[] {
+  try {
+    const stored = localStorage.getItem(getStorageKey(slug));
+    return stored ? JSON.parse(stored) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [storeSlug, setStoreSlug] = useState<string | null>(getStoreSlugFromUrl);
+  const [items, setItems] = useState<CartItem[]>(() => loadCart(getStoreSlugFromUrl()));
   const [isOpen, setIsOpen] = useState(false);
 
+  // Update store slug when URL changes
+  useEffect(() => {
+    const checkSlug = () => {
+      const newSlug = getStoreSlugFromUrl();
+      setStoreSlug((prev) => {
+        if (prev !== newSlug) {
+          // Load cart for new store
+          setItems(loadCart(newSlug));
+          return newSlug;
+        }
+        return prev;
+      });
+    };
+
+    // Listen for popstate (back/forward) and custom navigation events
+    window.addEventListener("popstate", checkSlug);
+    // Use a MutationObserver-free approach: check on every render cycle
+    const interval = setInterval(checkSlug, 500);
+    return () => {
+      window.removeEventListener("popstate", checkSlug);
+      clearInterval(interval);
+    };
+  }, []);
+
+  // Persist cart to localStorage scoped by store slug
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      const key = getStorageKey(storeSlug);
+      if (items.length > 0) {
+        localStorage.setItem(key, JSON.stringify(items));
+      } else {
+        localStorage.removeItem(key);
+      }
     } catch { /* storage full */ }
-  }, [items]);
+  }, [items, storeSlug]);
 
   const addItem = useCallback((newItem: Omit<CartItem, "quantity">) => {
+    // When adding, enforce single-store cart: if current items are from a different store, clear first
     setItems((prev) => {
-      const existing = prev.find((i) => i.productId === newItem.productId && i.tshirtColor === newItem.tshirtColor);
+      if (prev.length > 0 && prev[0].storeSlug !== newItem.storeSlug) {
+        // Different store — replace cart
+        return [{ ...newItem, quantity: 1 }];
+      }
+      const existing = prev.find(
+        (i) => i.productId === newItem.productId && i.tshirtColor === newItem.tshirtColor && i.size === newItem.size
+      );
       if (existing) {
         return prev.map((i) =>
-          i.productId === newItem.productId && i.tshirtColor === newItem.tshirtColor
+          i.productId === newItem.productId && i.tshirtColor === newItem.tshirtColor && i.size === newItem.size
             ? { ...i, quantity: i.quantity + 1 }
             : i
         );
       }
       return [...prev, { ...newItem, quantity: 1 }];
     });
+    // Update storeSlug context to match the item being added
+    setStoreSlug(newItem.storeSlug);
     setIsOpen(true);
   }, []);
 
-  const removeItem = useCallback((productId: string) => {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
+  const removeItem = useCallback((productId: string, tshirtColor: string) => {
+    setItems((prev) => prev.filter((i) => !(i.productId === productId && i.tshirtColor === tshirtColor)));
   }, []);
 
-  const updateQuantity = useCallback((productId: string, quantity: number) => {
+  const updateQuantity = useCallback((productId: string, tshirtColor: string, quantity: number) => {
     if (quantity <= 0) {
-      setItems((prev) => prev.filter((i) => i.productId !== productId));
+      setItems((prev) => prev.filter((i) => !(i.productId === productId && i.tshirtColor === tshirtColor)));
       return;
     }
     setItems((prev) =>
-      prev.map((i) => (i.productId === productId ? { ...i, quantity } : i))
+      prev.map((i) => (i.productId === productId && i.tshirtColor === tshirtColor ? { ...i, quantity } : i))
     );
   }, []);
 
@@ -81,7 +133,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
   return (
-    <CartContext.Provider value={{ items, itemCount, subtotal, addItem, removeItem, updateQuantity, clearCart, isOpen, setIsOpen }}>
+    <CartContext.Provider value={{ items, itemCount, subtotal, storeSlug, addItem, removeItem, updateQuantity, clearCart, isOpen, setIsOpen }}>
       {children}
     </CartContext.Provider>
   );

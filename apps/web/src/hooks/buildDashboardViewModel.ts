@@ -27,6 +27,8 @@ export function buildDashboardViewModel({
     pendingBalance: dashboard.pendingBalance,
     planCode: dashboard.planCode,
     listingLimit: dashboard.listingLimit,
+    currentPeriodEnd: dashboard.currentPeriodEnd,
+    subscriptionStatus: dashboard.subscriptionStatus,
     analytics: dashboard.analytics,
     referrals: dashboard.referrals,
     productInsights: dashboard.productInsights,

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
 
 /* ------------------------------------------------------------------ */
@@ -28,13 +29,16 @@ type ThemeData = {
   cardStyle: string;
   cardShadow: string;
   bannerOverlay: number;
+  heroCtaText2?: string;
+  heroCtaLink2?: string;
 };
 
 type SectionSettings = {
   menu: { title: string; links: string[] };
-  banner: { heading: string; imageUrl: string | null };
+  banner: { heading: string; imageUrl: string | null; heroType?: string; videoUrl?: string; slideshowImages?: string[] };
   products: { layout: string; showReviews: boolean };
-  footer: { trackOrderEnabled: boolean; socialLinks: string[]; layoutBgColor?: string; layoutTextColor?: string; bgColor?: string; textColor?: string };
+  footer: { trackOrderEnabled: boolean; socialLinks: string[]; layoutBgColor?: string; layoutTextColor?: string; bgColor?: string; textColor?: string; newsletterEnabled?: boolean; socialMediaLinks?: { instagram?: string; tiktok?: string; twitter?: string; facebook?: string }; footerColumns?: { title: string; links: { label: string; url: string }[] }[] };
+  announcement?: { enabled: boolean; text: string; link: string };
 };
 
 /* ------------------------------------------------------------------ */
@@ -62,6 +66,17 @@ const TEMPLATES = [
   { id: "editorial", name: "Editorial", description: "Magazine-style layout with elegant typography", preview: "linear-gradient(135deg, #faf5ff 0%, #e9d5ff 50%, #7c3aed 100%)", defaults: { primary: "#7c3aed", secondary: "#a78bfa", font: "Playfair Display", layoutBg: "#1e1b4b", layoutText: "#e9d5ff", menuStyle: "centered", footerStyle: "centered", cardStyle: "elevated", cardShadow: "small" }, isFree: false, priceZar: 299, features: ["magazine-layout", "drop-caps"] },
   { id: "streetwear", name: "Streetwear", description: "Urban drops with marquee ticker & bold hover", preview: "linear-gradient(135deg, #18181b 0%, #3f3f46 50%, #22d3ee 100%)", defaults: { primary: "#22d3ee", secondary: "#06b6d4", font: "Space Grotesk", layoutBg: "#09090b", layoutText: "#22d3ee", menuStyle: "default", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "large" }, isFree: false, priceZar: 249, features: ["marquee", "hover-invert", "drop-badges"] },
   { id: "seasonal", name: "Seasonal", description: "Animated particles and seasonal decorations", preview: "linear-gradient(135deg, #065f46 0%, #10b981 50%, #fbbf24 100%)", defaults: { primary: "#10b981", secondary: "#fbbf24", font: "Quicksand", layoutBg: "#064e3b", layoutText: "#ecfdf5", menuStyle: "centered", footerStyle: "columns", cardStyle: "pill", cardShadow: "medium" }, isFree: false, priceZar: 349, features: ["particles", "seasonal-badge"] },
+  // ---- Paid Premium Themes (Wave 2) ----
+  { id: "aurora", name: "Aurora Borealis", description: "Ethereal northern lights with gradient shifts", preview: "linear-gradient(135deg, #06b6d4 0%, #a855f7 50%, #0c0a1a 100%)", defaults: { primary: "#06b6d4", secondary: "#a855f7", font: "Quicksand", layoutBg: "#0c0a1a", layoutText: "#e0f2fe", menuStyle: "transparent", footerStyle: "centered", cardStyle: "rounded", cardShadow: "large" }, isFree: false, priceZar: 249, features: ["animated-bg", "scroll-animations"] },
+  { id: "brutalist", name: "Brutalist", description: "Raw anti-design with bold borders and contrast", preview: "linear-gradient(135deg, #f5f5f5 0%, #000000 50%, #ff0000 100%)", defaults: { primary: "#000000", secondary: "#ff0000", font: "Space Grotesk", layoutBg: "#f5f5f5", layoutText: "#000000", menuStyle: "minimal", footerStyle: "minimal", cardStyle: "sharp", cardShadow: "none" }, isFree: false, priceZar: 199, features: ["hover-invert", "scroll-animations"] },
+  { id: "tokyo-night", name: "Tokyo Night", description: "Cyberpunk neon with electric glow effects", preview: "linear-gradient(135deg, #0d0d1a 0%, #ff007f 50%, #00e5ff 100%)", defaults: { primary: "#ff007f", secondary: "#00e5ff", font: "JetBrains Mono", layoutBg: "#0d0d1a", layoutText: "#00e5ff", menuStyle: "transparent", footerStyle: "columns", cardStyle: "sharp", cardShadow: "large" }, isFree: false, priceZar: 349, features: ["marquee", "animated-bg", "scroll-animations"] },
+  { id: "art-deco", name: "Art Deco", description: "1920s geometric elegance with gold accents", preview: "linear-gradient(135deg, #0a0a14 0%, #d4a843 50%, #1a1a2e 100%)", defaults: { primary: "#d4a843", secondary: "#1a1a2e", font: "Playfair Display", layoutBg: "#0a0a14", layoutText: "#d4a843", menuStyle: "centered", footerStyle: "columns", cardStyle: "elevated", cardShadow: "medium" }, isFree: false, priceZar: 299, features: ["scroll-animations", "hover-zoom"] },
+  { id: "tropical", name: "Tropical", description: "Vibrant island vibes with warm lush gradients", preview: "linear-gradient(135deg, #ff6b6b 0%, #48c6ef 50%, #fff8f0 100%)", defaults: { primary: "#ff6b6b", secondary: "#48c6ef", font: "Quicksand", layoutBg: "#fff8f0", layoutText: "#1a1a2e", menuStyle: "default", footerStyle: "classic", cardStyle: "pill", cardShadow: "small" }, isFree: false, priceZar: 249, features: ["particles", "scroll-animations"] },
+  { id: "dark-mode-pro", name: "Dark Mode Pro", description: "Pure OLED-black with electric accent glow", preview: "linear-gradient(135deg, #000000 0%, #7b61ff 50%, #00ff88 100%)", defaults: { primary: "#00ff88", secondary: "#7b61ff", font: "Inter", layoutBg: "#000000", layoutText: "#00ff88", menuStyle: "transparent", footerStyle: "minimal", cardStyle: "rounded", cardShadow: "large" }, isFree: false, priceZar: 299, features: ["glass-cards", "scroll-animations", "hover-zoom"] },
+  { id: "magazine", name: "Magazine", description: "Editorial spreads with featured hero typography", preview: "linear-gradient(135deg, #faf7f2 0%, #1a1a1a 50%, #c41e3a 100%)", defaults: { primary: "#1a1a1a", secondary: "#c41e3a", font: "Playfair Display", layoutBg: "#faf7f2", layoutText: "#1a1a1a", menuStyle: "centered", footerStyle: "columns", cardStyle: "elevated", cardShadow: "small" }, isFree: false, priceZar: 349, features: ["featured-product", "magazine-layout", "drop-caps"] },
+  { id: "gradient-mesh", name: "Gradient Mesh", description: "Flowing mesh gradients with frosted glass UI", preview: "linear-gradient(135deg, #667eea 0%, #f97316 50%, #1a1033 100%)", defaults: { primary: "#667eea", secondary: "#f97316", font: "DM Sans", layoutBg: "#1a1033", layoutText: "#e9d5ff", menuStyle: "transparent", footerStyle: "centered", cardStyle: "rounded", cardShadow: "large" }, isFree: false, priceZar: 349, features: ["animated-bg", "glass-cards", "scroll-animations"] },
+  { id: "pop-art", name: "Pop Art", description: "Bold comic-inspired with halftone pop effects", preview: "linear-gradient(135deg, #ffd700 0%, #ff1493 50%, #fff5e6 100%)", defaults: { primary: "#ffd700", secondary: "#ff1493", font: "Montserrat", layoutBg: "#fff5e6", layoutText: "#1a1a1a", menuStyle: "default", footerStyle: "classic", cardStyle: "sharp", cardShadow: "medium" }, isFree: false, priceZar: 249, features: ["hover-invert", "scroll-animations", "stagger"] },
+  { id: "zen", name: "Zen", description: "Minimalist Japanese zen with whitespace mastery", preview: "linear-gradient(135deg, #faf8f5 0%, #2d5016 50%, #8b7355 100%)", defaults: { primary: "#2d5016", secondary: "#8b7355", font: "Merriweather", layoutBg: "#faf8f5", layoutText: "#2d5016", menuStyle: "minimal", footerStyle: "centered", cardStyle: "minimal", cardShadow: "none" }, isFree: false, priceZar: 199, features: ["scroll-animations", "particles"] },
 ];
 
 const FONTS = [
@@ -133,9 +148,10 @@ const CARD_SHADOWS = [
 
 const DEFAULT_SECTIONS: SectionSettings = {
   menu: { title: "My Store", links: ["Home", "Products", "Track Order"] },
-  banner: { heading: "Welcome to my store!", imageUrl: null },
+  banner: { heading: "Welcome to my store!", imageUrl: null, heroType: "banner" },
   products: { layout: "grid", showReviews: false },
-  footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff" },
+  footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff", newsletterEnabled: false, socialMediaLinks: {}, footerColumns: [] },
+  announcement: { enabled: false, text: "", link: "" },
 };
 
 const FIXED_NAV_LINKS = ["Home", "Products", "Track Order"];
@@ -211,6 +227,7 @@ const PreviewProductCard = memo(function PreviewProductCard({
 }) {
   const radius = getCardRadius(cardStyle);
   const shadow = getCardShadowCSS(cardShadow);
+  const isNew = i < 2; // First 2 products get "New" badge
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -236,11 +253,34 @@ const PreviewProductCard = memo(function PreviewProductCard({
         fontSize: "4rem", position: "relative",
       }}>
         {n % 2 === 0 ? "👕" : "👚"}
-        <div style={{ position: "absolute", top: "12px", right: "12px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: primaryColor }}>New</div>
+        {/* "New" pill badge — top-left */}
+        {isNew && (
+          <div style={{ position: "absolute", top: "12px", left: "12px", background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
+            NEW
+          </div>
+        )}
+        {/* Wishlist heart — top-right */}
+        <div style={{
+          position: "absolute", top: "12px", right: "12px",
+          width: 28, height: 28, borderRadius: "50%",
+          background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: "0.85rem", color: "#9ca3af",
+        }}>
+          &#9825;
+        </div>
+        {/* Shop Now badge — bottom-right */}
+        <div style={{ position: "absolute", bottom: "12px", right: "12px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: primaryColor }}>
+          Shop Now
+        </div>
       </div>
       <div style={{ padding: "1.25rem" }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.25rem" }}>Premium Product {n}</div>
-        <div style={{ fontSize: "0.9rem", color: "var(--color-text-muted)", marginBottom: "1rem" }}>Classic Fit</div>
+        <div style={{ display: "flex", gap: 4, marginTop: "0.3rem", marginBottom: "0.75rem" }}>
+          {["#1A1A1A", "#FFFFFF", "#C0392B", "#1B2A4A"].slice(0, 3).map((hex) => (
+            <div key={hex} style={{ width: 12, height: 12, borderRadius: "50%", background: hex, border: `1px solid ${hex === "#FFFFFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}` }} />
+          ))}
+        </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ fontSize: "1.25rem", color: primaryColor, fontWeight: 800 }}>R299.00</div>
           <div style={{ background: primaryColor, color: "#fff", width: "32px", height: "32px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}>+</div>
@@ -252,6 +292,9 @@ const PreviewProductCard = memo(function PreviewProductCard({
 
 export function WebsiteBuilderPage() {
   const { user } = useAuth();
+  const { planCode: rawPlanCode, subscriptionStatus } = useDashboard();
+  // Treat expired Pro as free
+  const planCode = rawPlanCode === "pro" && subscriptionStatus === "expired" ? "free" : rawPlanCode;
   const headers = getAuthHeaders(user);
 
   const [theme, setTheme] = useState<ThemeData>({
@@ -297,6 +340,10 @@ export function WebsiteBuilderPage() {
   const [showPurchaseModal, setShowPurchaseModal] = useState<string | null>(null);
   const [purchasing, setPurchasing] = useState(false);
   const [paidThemeConfig, setPaidThemeConfig] = useState<PaidThemeConfig>({});
+
+  // Paid theme preview state
+  const [previewingPaidTheme, setPreviewingPaidTheme] = useState<string | null>(null);
+  const [savedThemeBeforePreview, setSavedThemeBeforePreview] = useState<{ theme: ThemeData; sections: SectionSettings } | null>(null);
 
   // Undo/Redo
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -395,6 +442,11 @@ export function WebsiteBuilderPage() {
   }, []);
 
   const save = useCallback(async () => {
+    if (previewingPaidTheme) {
+      setSaveMessage("Purchase this theme to save & publish");
+      setTimeout(() => setSaveMessage(""), 3000);
+      return false;
+    }
     setSaving(true);
     setSaveMessage("");
     try {
@@ -454,12 +506,12 @@ export function WebsiteBuilderPage() {
     } finally {
       setSaving(false);
     }
-  }, [theme, sections, headers, paidThemeConfig]);
+  }, [theme, sections, headers, paidThemeConfig, previewingPaidTheme]);
 
   // WB-5: Auto-save: debounce 30s after changes — with smarter dirty detection
   const prevStateHashRef = useRef<string>("");
   useEffect(() => {
-    if (loading) return;
+    if (loading || previewingPaidTheme) return;
     const currentState = JSON.stringify({ theme, sections });
     // Skip scheduling auto-save if state hasn't actually changed
     if (currentState === lastSavedRef.current || currentState === prevStateHashRef.current) return;
@@ -569,11 +621,21 @@ export function WebsiteBuilderPage() {
   const applyTemplate = (templateId: string) => {
     const tmpl = TEMPLATES.find((t) => t.id === templateId);
     if (!tmpl) return;
-    // If paid and not purchased, show purchase modal instead
-    if (!tmpl.isFree && !purchasedThemes.has(tmpl.id)) {
-      setShowPurchaseModal(tmpl.id);
-      return;
+
+    const isPaidAndUnowned = !tmpl.isFree && !purchasedThemes.has(tmpl.id);
+
+    if (isPaidAndUnowned) {
+      // Save current state so user can cancel the preview
+      if (!previewingPaidTheme) {
+        setSavedThemeBeforePreview({ theme: { ...theme }, sections: { ...sections } });
+      }
+      setPreviewingPaidTheme(tmpl.id);
+    } else {
+      setPreviewingPaidTheme(null);
+      setSavedThemeBeforePreview(null);
     }
+
+    // Apply the theme visually regardless (preview or permanent)
     setTheme((prev) => ({
       ...prev,
       templateId: tmpl.id,
@@ -595,6 +657,15 @@ export function WebsiteBuilderPage() {
     }));
   };
 
+  const cancelPreview = () => {
+    if (savedThemeBeforePreview) {
+      setTheme(savedThemeBeforePreview.theme);
+      setSections(savedThemeBeforePreview.sections);
+    }
+    setPreviewingPaidTheme(null);
+    setSavedThemeBeforePreview(null);
+  };
+
   const handlePurchaseTheme = async (themeId: string) => {
     setPurchasing(true);
     try {
@@ -605,9 +676,12 @@ export function WebsiteBuilderPage() {
       if (res.ok) {
         setPurchasedThemes((prev) => new Set([...prev, themeId]));
         setShowPurchaseModal(null);
-        // Auto-apply the newly purchased theme
+        // Clear preview state — theme is now owned
+        setPreviewingPaidTheme(null);
+        setSavedThemeBeforePreview(null);
+        // Auto-apply the newly purchased theme (if not already previewing it)
         const tmpl = TEMPLATES.find((t) => t.id === themeId);
-        if (tmpl) {
+        if (tmpl && theme.templateId !== tmpl.id) {
           setTheme((prev) => ({
             ...prev,
             templateId: tmpl.id,
@@ -653,14 +727,19 @@ export function WebsiteBuilderPage() {
   };
 
   /* Computed values (WB-2: memoized to avoid recomputing on every render) */
-  const heroBg = useMemo(() =>
-    sections.banner.imageUrl
+  const heroBg = useMemo(() => {
+    const heroType = sections.banner.heroType || "banner";
+    if (heroType === "gradient" || heroType === "video") {
+      return theme.gradientEnabled
+        ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
+        : theme.primaryColor;
+    }
+    return sections.banner.imageUrl
       ? `url(${sections.banner.imageUrl}) center/cover`
       : theme.gradientEnabled
         ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
-        : theme.primaryColor,
-    [sections.banner.imageUrl, theme.gradientEnabled, theme.primaryColor, theme.secondaryColor],
-  );
+        : theme.primaryColor;
+  }, [sections.banner.imageUrl, sections.banner.heroType, theme.gradientEnabled, theme.primaryColor, theme.secondaryColor]);
 
   const patternCss = useMemo(
     () => BG_PATTERNS.find((p) => p.id === theme.backgroundPattern)?.css || "none",
@@ -728,6 +807,7 @@ export function WebsiteBuilderPage() {
                 <div className="wb-templates">
                   {TEMPLATES.map((t) => {
                     const owned = t.isFree || purchasedThemes.has(t.id);
+                    const isPreviewing = previewingPaidTheme === t.id;
                     return (
                       <button
                         key={t.id}
@@ -738,11 +818,11 @@ export function WebsiteBuilderPage() {
                         <div className="wb-template-card__preview" style={{ background: t.preview, position: "relative" }}>
                           <span style={{
                             position: "absolute", top: 4, right: 4,
-                            background: t.isFree ? "#10b981" : owned ? "#3b82f6" : "#f59e0b",
+                            background: isPreviewing ? "#8b5cf6" : t.isFree ? "#10b981" : owned ? "#3b82f6" : "#f59e0b",
                             color: "#fff", fontSize: "0.6rem", fontWeight: 700,
                             padding: "2px 6px", borderRadius: 8,
                           }}>
-                            {t.isFree ? "FREE" : owned ? "OWNED" : `R${t.priceZar}`}
+                            {isPreviewing ? "PREVIEWING" : t.isFree ? "FREE" : owned ? "OWNED" : `R${t.priceZar}`}
                           </span>
                         </div>
                         <div className="wb-template-card__name">{t.name}</div>
@@ -855,9 +935,51 @@ export function WebsiteBuilderPage() {
             )}
 
             {/* HERO PANEL */}
-            {activePanel === "hero" && (
+            {activePanel === "hero" && (() => {
+              const heroType = sections.banner.heroType || "banner";
+              const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+              const themeIsPaid = activeTmpl ? !activeTmpl.isFree : false;
+              return (
               <div className="wb-panel">
                 <h3 className="wb-panel__title">Hero Banner</h3>
+
+                {/* Announcement Bar */}
+                <div className="wb-panel__group" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: "1rem" }}>
+                  <label className="wb-checkbox-label">
+                    <input type="checkbox" checked={sections.announcement?.enabled || false} onChange={(e) => setSections((prev) => ({ ...prev, announcement: { ...prev.announcement || { text: "", link: "" }, enabled: e.target.checked } }))} />
+                    Announcement Bar
+                  </label>
+                  {sections.announcement?.enabled && (
+                    <>
+                      <input type="text" value={sections.announcement?.text || ""} onChange={(e) => setSections((prev) => ({ ...prev, announcement: { ...prev.announcement || { enabled: true, link: "" }, text: e.target.value } }))} placeholder="Free shipping on orders over R500!" style={{ marginTop: "0.5rem" }} />
+                      <input type="text" value={sections.announcement?.link || ""} onChange={(e) => setSections((prev) => ({ ...prev, announcement: { ...prev.announcement || { enabled: true, text: "" }, link: e.target.value } }))} placeholder="Link URL (optional)" style={{ marginTop: "0.25rem" }} />
+                    </>
+                  )}
+                </div>
+
+                <div className="wb-panel__group">
+                  <label>Hero Type</label>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.4rem" }}>
+                    {([
+                      { id: "banner", label: "Banner", desc: "Image or gradient", paid: false },
+                      { id: "video", label: "Video", desc: "Video background", paid: true },
+                      { id: "gradient", label: "Gradient", desc: "Gradient only", paid: false },
+                      { id: "slideshow", label: "Slideshow", desc: "Image slideshow", paid: true },
+                    ] as const).map((ht) => (
+                      <button key={ht.id} type="button" className={`wb-palette-btn ${heroType === ht.id ? "wb-palette-btn--active" : ""}`} onClick={() => updateSection("banner", { heroType: ht.id })} style={{ flexDirection: "column", alignItems: "flex-start", padding: "0.5rem", position: "relative" }}>
+                        <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>{ht.label}</span>
+                        <span style={{ fontSize: "0.6rem", color: "var(--color-text-muted)" }}>{ht.desc}</span>
+                        {ht.paid && <span style={{ position: "absolute", top: 4, right: 4, background: "#f59e0b", color: "#fff", fontSize: "0.5rem", fontWeight: 700, padding: "1px 4px", borderRadius: 6 }}>PRO</span>}
+                      </button>
+                    ))}
+                  </div>
+                  {(heroType === "video" || heroType === "slideshow") && !themeIsPaid && (
+                    <div style={{ marginTop: "0.5rem", padding: "0.75rem", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", borderRadius: 8, fontSize: "0.8rem", color: "#92400e" }}>
+                      Paid theme required for {heroType} hero. Select a premium theme to use this feature.
+                    </div>
+                  )}
+                </div>
+
                 <div className="wb-panel__group">
                   <label>Heading</label>
                   <input type="text" value={sections.banner.heading} onChange={(e) => updateSection("banner", { heading: e.target.value })} placeholder="Welcome to our store!" />
@@ -870,19 +992,42 @@ export function WebsiteBuilderPage() {
                   <label>CTA Button Text</label>
                   <input type="text" value={theme.heroCtaText} onChange={(e) => updateTheme("heroCtaText", e.target.value)} placeholder="Shop Now" />
                 </div>
+
+                <div style={{ height: '1px', background: 'var(--color-border)', margin: '0.75rem 0' }} />
                 <div className="wb-panel__group">
-                  <label>Banner Image</label>
-                  <input ref={bannerRef} type="file" accept="image/*" hidden onChange={handleBannerUpload} />
-                  <button type="button" className="btn-outline btn-sm" onClick={() => bannerRef.current?.click()} disabled={uploadingBanner}>
-                    {uploadingBanner ? "Uploading…" : sections.banner.imageUrl ? "Change Image" : "Upload Banner"}
-                  </button>
-                  {sections.banner.imageUrl && (
-                    <>
-                      <img src={sections.banner.imageUrl} alt="Banner" style={{ width: "100%", borderRadius: 8, maxHeight: 120, objectFit: "cover", marginTop: "0.5rem" }} />
-                      <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateSection("banner", { imageUrl: null })}>Remove Image</button>
-                    </>
-                  )}
+                  <label>Secondary CTA Button</label>
+                  <input type="text" value={theme.heroCtaText2 || ""} onChange={(e) => updateTheme("heroCtaText2", e.target.value)} placeholder="Learn More" />
                 </div>
+                <div className="wb-panel__group">
+                  <label>Secondary CTA Link</label>
+                  <input type="text" value={theme.heroCtaLink2 || ""} onChange={(e) => updateTheme("heroCtaLink2", e.target.value)} placeholder="/about or #products-section" />
+                </div>
+                <div style={{ height: '1px', background: 'var(--color-border)', margin: '0.75rem 0' }} />
+
+                {heroType === "video" && (
+                  <div className="wb-panel__group">
+                    <label>Video URL</label>
+                    <input type="text" value={sections.banner.videoUrl || ""} onChange={(e) => updateSection("banner", { videoUrl: e.target.value })} placeholder="https://youtube.com/watch?v=... or .mp4 URL" />
+                    <small style={{ color: "var(--color-text-muted)", fontSize: "0.7rem" }}>YouTube or direct video URL. Autoplay, muted, loop.</small>
+                  </div>
+                )}
+
+                {heroType !== "gradient" && heroType !== "video" && (
+                  <div className="wb-panel__group">
+                    <label>Banner Image</label>
+                    <input ref={bannerRef} type="file" accept="image/*" hidden onChange={handleBannerUpload} />
+                    <button type="button" className="btn-outline btn-sm" onClick={() => bannerRef.current?.click()} disabled={uploadingBanner}>
+                      {uploadingBanner ? "Uploading…" : sections.banner.imageUrl ? "Change Image" : "Upload Banner"}
+                    </button>
+                    {sections.banner.imageUrl && (
+                      <>
+                        <img src={sections.banner.imageUrl} alt="Banner" style={{ width: "100%", borderRadius: 8, maxHeight: 120, objectFit: "cover", marginTop: "0.5rem" }} />
+                        <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateSection("banner", { imageUrl: null })}>Remove Image</button>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <div className="wb-panel__group">
                   <label>Banner Overlay</label>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -912,7 +1057,8 @@ export function WebsiteBuilderPage() {
                   ))}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* PRODUCTS PANEL */}
             {activePanel === "products" && (
@@ -983,6 +1129,89 @@ export function WebsiteBuilderPage() {
                   <label>Footer Tagline</label>
                   <input type="text" value={theme.footerTagline} onChange={(e) => updateTheme("footerTagline", e.target.value)} placeholder="Quality custom apparel designed with passion." />
                 </div>
+
+                <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
+
+                {/* Newsletter toggle */}
+                <div className="wb-panel__group">
+                  <label className="wb-checkbox-label">
+                    <input type="checkbox" checked={sections.footer.newsletterEnabled || false} onChange={(e) => updateSection("footer", { newsletterEnabled: e.target.checked })} />
+                    Newsletter Signup
+                  </label>
+                  <small style={{ color: "var(--color-text-muted)" }}>Show email subscription form in footer</small>
+                </div>
+
+                <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
+
+                {/* Social Media Links */}
+                <div className="wb-panel__group">
+                  <label style={{ fontWeight: 600, marginBottom: "0.5rem", display: "block" }}>Social Media Links</label>
+                  {(["instagram", "tiktok", "twitter", "facebook"] as const).map((platform) => (
+                    <div key={platform} style={{ marginBottom: "0.35rem" }}>
+                      <input
+                        type="url"
+                        value={sections.footer.socialMediaLinks?.[platform] || ""}
+                        onChange={(e) => updateSection("footer", { socialMediaLinks: { ...sections.footer.socialMediaLinks, [platform]: e.target.value } })}
+                        placeholder={`${platform.charAt(0).toUpperCase() + platform.slice(1)} URL`}
+                        style={{ width: "100%" }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
+
+                {/* Custom Footer Columns */}
+                <div className="wb-panel__group">
+                  <label style={{ fontWeight: 600, marginBottom: "0.5rem", display: "block" }}>Custom Footer Columns</label>
+                  {(sections.footer.footerColumns || []).map((col, ci) => (
+                    <div key={ci} style={{ border: "1px solid var(--color-border)", borderRadius: 8, padding: "0.5rem", marginBottom: "0.5rem" }}>
+                      <div style={{ display: "flex", gap: "0.25rem", alignItems: "center", marginBottom: "0.35rem" }}>
+                        <input type="text" value={col.title} onChange={(e) => {
+                          const cols = [...(sections.footer.footerColumns || [])];
+                          cols[ci] = { ...cols[ci], title: e.target.value };
+                          updateSection("footer", { footerColumns: cols });
+                        }} placeholder="Column title" style={{ flex: 1, fontWeight: 600 }} />
+                        <button type="button" className="btn-ghost btn-sm" onClick={() => {
+                          const cols = (sections.footer.footerColumns || []).filter((_, i) => i !== ci);
+                          updateSection("footer", { footerColumns: cols });
+                        }} style={{ fontSize: "0.8rem", padding: "2px 6px" }}>✕</button>
+                      </div>
+                      {col.links.map((link, li) => (
+                        <div key={li} style={{ display: "flex", gap: "0.25rem", marginBottom: "0.2rem" }}>
+                          <input type="text" value={link.label} onChange={(e) => {
+                            const cols = [...(sections.footer.footerColumns || [])];
+                            const links = [...cols[ci].links];
+                            links[li] = { ...links[li], label: e.target.value };
+                            cols[ci] = { ...cols[ci], links };
+                            updateSection("footer", { footerColumns: cols });
+                          }} placeholder="Label" style={{ flex: 1, fontSize: "0.8rem" }} />
+                          <input type="text" value={link.url} onChange={(e) => {
+                            const cols = [...(sections.footer.footerColumns || [])];
+                            const links = [...cols[ci].links];
+                            links[li] = { ...links[li], url: e.target.value };
+                            cols[ci] = { ...cols[ci], links };
+                            updateSection("footer", { footerColumns: cols });
+                          }} placeholder="URL" style={{ flex: 1, fontSize: "0.8rem" }} />
+                          <button type="button" className="btn-ghost btn-sm" onClick={() => {
+                            const cols = [...(sections.footer.footerColumns || [])];
+                            cols[ci] = { ...cols[ci], links: cols[ci].links.filter((_, i) => i !== li) };
+                            updateSection("footer", { footerColumns: cols });
+                          }} style={{ fontSize: "0.7rem", padding: "2px 4px" }}>✕</button>
+                        </div>
+                      ))}
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => {
+                        const cols = [...(sections.footer.footerColumns || [])];
+                        cols[ci] = { ...cols[ci], links: [...cols[ci].links, { label: "", url: "" }] };
+                        updateSection("footer", { footerColumns: cols });
+                      }} style={{ fontSize: "0.75rem" }}>+ Add Link</button>
+                    </div>
+                  ))}
+                  <button type="button" className="btn-outline btn-sm" onClick={() => {
+                    const cols = [...(sections.footer.footerColumns || []), { title: "Links", links: [{ label: "", url: "" }] }];
+                    updateSection("footer", { footerColumns: cols });
+                  }}>+ Add Column</button>
+                </div>
               </div>
             )}
 
@@ -990,35 +1219,56 @@ export function WebsiteBuilderPage() {
             {activePanel === "seo" && (
               <div className="wb-panel">
                 <h3 className="wb-panel__title">SEO &amp; Meta</h3>
-                <div className="wb-panel__group">
-                  <label>Meta Description</label>
-                  <textarea value={theme.seoDescription} onChange={(e) => updateTheme("seoDescription", e.target.value)} placeholder="A short description of your store for search engines…" rows={3} style={{ resize: "vertical" }} />
-                  <small style={{ color: "var(--color-text-muted)" }}>{theme.seoDescription.length}/160 characters</small>
-                </div>
-                <div className="wb-panel__group">
-                  <label>OG Image (social sharing)</label>
-                  <input ref={ogRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "ogImageUrl", setUploadingOg)} />
-                  <button type="button" className="btn-outline btn-sm" onClick={() => ogRef.current?.click()} disabled={uploadingOg}>
-                    {uploadingOg ? "Uploading…" : theme.ogImageUrl ? "Change OG Image" : "Upload OG Image"}
-                  </button>
-                  {theme.ogImageUrl && (
-                    <>
-                      <img src={theme.ogImageUrl} alt="OG preview" style={{ width: "100%", borderRadius: 8, maxHeight: 100, objectFit: "cover", marginTop: "0.5rem" }} />
-                      <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateTheme("ogImageUrl", null)}>Remove</button>
-                    </>
-                  )}
-                </div>
-                <div className="wb-panel__group">
-                  <label>Favicon</label>
-                  <input ref={faviconRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "faviconUrl", setUploadingFavicon)} />
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    {theme.faviconUrl && <img src={theme.faviconUrl} alt="Favicon" style={{ width: 24, height: 24, borderRadius: 4 }} />}
-                    <button type="button" className="btn-outline btn-sm" onClick={() => faviconRef.current?.click()} disabled={uploadingFavicon}>
-                      {uploadingFavicon ? "Uploading…" : theme.faviconUrl ? "Change" : "Upload Favicon"}
-                    </button>
-                    {theme.faviconUrl && <button type="button" className="btn-ghost btn-sm" onClick={() => updateTheme("faviconUrl", null)}>✕</button>}
+                {planCode !== "pro" ? (
+                  <div style={{
+                    padding: "2rem 1.5rem",
+                    textAlign: "center",
+                    background: "linear-gradient(135deg, rgba(123,44,191,0.05), rgba(99,102,241,0.05))",
+                    borderRadius: "12px",
+                    border: "1px solid rgba(123,44,191,0.1)",
+                  }}>
+                    <div style={{ fontSize: "2rem", marginBottom: "0.75rem" }}>🔍</div>
+                    <h4 style={{ margin: "0 0 0.5rem", fontWeight: 700 }}>Unlock SEO Tools</h4>
+                    <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", marginBottom: "1rem", lineHeight: 1.5 }}>
+                      Upgrade to Pro to customize meta descriptions, OG images for social sharing, and favicons to boost your store's visibility.
+                    </p>
+                    <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
+                      Upgrade to Pro
+                    </a>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="wb-panel__group">
+                      <label>Meta Description</label>
+                      <textarea value={theme.seoDescription} onChange={(e) => updateTheme("seoDescription", e.target.value)} placeholder="A short description of your store for search engines…" rows={3} style={{ resize: "vertical" }} />
+                      <small style={{ color: "var(--color-text-muted)" }}>{theme.seoDescription.length}/160 characters</small>
+                    </div>
+                    <div className="wb-panel__group">
+                      <label>OG Image (social sharing)</label>
+                      <input ref={ogRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "ogImageUrl", setUploadingOg)} />
+                      <button type="button" className="btn-outline btn-sm" onClick={() => ogRef.current?.click()} disabled={uploadingOg}>
+                        {uploadingOg ? "Uploading…" : theme.ogImageUrl ? "Change OG Image" : "Upload OG Image"}
+                      </button>
+                      {theme.ogImageUrl && (
+                        <>
+                          <img src={theme.ogImageUrl} alt="OG preview" style={{ width: "100%", borderRadius: 8, maxHeight: 100, objectFit: "cover", marginTop: "0.5rem" }} />
+                          <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateTheme("ogImageUrl", null)}>Remove</button>
+                        </>
+                      )}
+                    </div>
+                    <div className="wb-panel__group">
+                      <label>Favicon</label>
+                      <input ref={faviconRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "faviconUrl", setUploadingFavicon)} />
+                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                        {theme.faviconUrl && <img src={theme.faviconUrl} alt="Favicon" style={{ width: 24, height: 24, borderRadius: 4 }} />}
+                        <button type="button" className="btn-outline btn-sm" onClick={() => faviconRef.current?.click()} disabled={uploadingFavicon}>
+                          {uploadingFavicon ? "Uploading…" : theme.faviconUrl ? "Change" : "Upload Favicon"}
+                        </button>
+                        {theme.faviconUrl && <button type="button" className="btn-ghost btn-sm" onClick={() => updateTheme("faviconUrl", null)}>✕</button>}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -1129,8 +1379,8 @@ export function WebsiteBuilderPage() {
 
         {/* Save */}
         <div className="wb-sidebar__save">
-          <button type="button" className="btn btn-full" onClick={save} disabled={saving}>
-            {saving ? "Saving…" : "Save & Publish"}
+          <button type="button" className="btn btn-full" onClick={save} disabled={saving || !!previewingPaidTheme}>
+            {previewingPaidTheme ? "Purchase Theme to Save" : saving ? "Saving…" : "Save & Publish"}
           </button>
           {saveMessage && <small style={{ color: saveMessage === "Saved!" ? "var(--color-success)" : "var(--color-danger)", marginTop: "0.25rem" }}>{saveMessage}</small>}
         </div>
@@ -1173,6 +1423,81 @@ export function WebsiteBuilderPage() {
           )}
         </div>
 
+        {/* Paid Theme Preview Banner */}
+        <AnimatePresence>
+          {previewingPaidTheme && (() => {
+            const tmpl = TEMPLATES.find((t) => t.id === previewingPaidTheme);
+            if (!tmpl) return null;
+            return (
+              <motion.div
+                key="preview-banner"
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: -20, opacity: 0 }}
+                transition={{ duration: 0.25 }}
+                style={{
+                  background: 'linear-gradient(135deg, #7c3aed, #6366f1)',
+                  color: '#fff',
+                  padding: '14px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderRadius: '12px',
+                  margin: '0 0 12px',
+                  gap: '12px',
+                  boxShadow: '0 4px 20px rgba(99,102,241,0.3)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                    Previewing: {tmpl.name}
+                  </div>
+                  <div style={{ opacity: 0.85, fontSize: '0.8rem' }}>
+                    R{tmpl.priceZar} — Purchase this theme to save &amp; publish your store
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={cancelPreview}
+                    style={{
+                      background: 'rgba(255,255,255,0.15)',
+                      color: '#fff',
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      fontWeight: 600,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePurchaseTheme(tmpl.id)}
+                    disabled={purchasing}
+                    style={{
+                      background: '#fff',
+                      color: '#7c3aed',
+                      border: 'none',
+                      padding: '8px 20px',
+                      borderRadius: '8px',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                    }}
+                  >
+                    {purchasing ? 'Processing…' : `Purchase R${tmpl.priceZar}`}
+                  </button>
+                </div>
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
+
         {/* Preview Frame */}
         <motion.div
           className="wb-preview__frame"
@@ -1191,8 +1516,15 @@ export function WebsiteBuilderPage() {
             flexShrink: 0
           }}
         >
+          {/* Announcement Bar Preview */}
+          {sections.announcement?.enabled && sections.announcement.text && (
+            <div style={{ background: theme.primaryColor, color: '#fff', padding: '0.35rem 1rem', fontSize: '0.7rem', fontWeight: 500, textAlign: 'center' }}>
+              {sections.announcement.text}
+            </div>
+          )}
+
           {/* Nav */}
-          <nav className="wb-preview__nav" style={{ 
+          <nav className="wb-preview__nav" style={{
             background: theme.menuStyle === 'transparent' ? 'rgba(0,0,0,0.2)' : theme.menuStyle === 'minimal' ? 'transparent' : (sections.footer.layoutBgColor || theme.primaryColor),
             backdropFilter: theme.menuStyle === 'transparent' ? 'blur(12px)' : undefined,
             padding: theme.menuStyle === 'centered' ? '1rem 2rem 0.5rem' : '1rem 2rem',
@@ -1213,8 +1545,8 @@ export function WebsiteBuilderPage() {
           </nav>
 
           {/* Hero */}
-          <div className="wb-preview__hero" style={{ 
-              background: heroBg,
+          <div className="wb-preview__hero" style={{
+              background: (sections.banner.heroType === 'video' && sections.banner.videoUrl) ? theme.primaryColor : heroBg,
               padding: viewport === 'mobile' ? '3rem 1rem' : '5rem 2rem',
               display: 'flex',
               flexDirection: 'column',
@@ -1224,31 +1556,68 @@ export function WebsiteBuilderPage() {
               position: 'relative',
               overflow: 'hidden'
           }}>
+            {/* Video background for preview */}
+            {sections.banner.heroType === 'video' && sections.banner.videoUrl && (() => {
+              const url = sections.banner.videoUrl;
+              const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]+)/);
+              if (ytMatch) {
+                return <iframe src={`https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&mute=1&loop=1&playlist=${ytMatch[1]}&controls=0&showinfo=0`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, border: 'none', pointerEvents: 'none' }} allow="autoplay; encrypted-media" title="Hero video" />;
+              }
+              return <video src={url} autoPlay muted loop playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }} />;
+            })()}
             {theme.bannerOverlay > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${theme.bannerOverlay})`, zIndex: 0 }} />}
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="wb-preview__hero-content" style={{ position: 'relative', zIndex: 1, maxWidth: '800px' }}>
-              <h2 style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
+            <div className="wb-preview__hero-content" style={{ position: 'relative', zIndex: 1, maxWidth: '800px' }}>
+              <motion.h2 initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
                 {sections.banner.heading || "Welcome!"}
-              </h2>
-              {theme.heroSubtitle && <p style={{ color: "rgba(255,255,255,0.9)", fontSize: viewport === 'mobile' ? '1rem' : '1.25rem', margin: "1.25rem 0 0", fontWeight: 400, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>{theme.heroSubtitle}</p>}
-              {theme.heroCtaText && (
-                <motion.button 
-                  whileHover={{ scale: 1.05 }}
-                  type="button" 
-                  style={{ background: "#fff", color: theme.primaryColor, padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: 'none', boxShadow: '0 8px 24px rgba(0,0,0,0.15)' }}
-                >
-                  {theme.heroCtaText}
-                </motion.button>
-              )}
-            </motion.div>
+              </motion.h2>
+              {theme.heroSubtitle && <motion.p initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }} style={{ color: "rgba(255,255,255,0.9)", fontSize: viewport === 'mobile' ? '1rem' : '1.25rem', margin: "1.25rem 0 0", fontWeight: 400, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>{theme.heroSubtitle}</motion.p>}
+              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                {theme.heroCtaText && (
+                  <motion.button
+                    initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.3 }}
+                    whileHover={{ scale: 1.05 }}
+                    type="button"
+                    style={{ background: "#fff", color: theme.primaryColor, padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: 'none', boxShadow: '0 8px 24px rgba(0,0,0,0.15)' }}
+                  >
+                    {theme.heroCtaText}
+                  </motion.button>
+                )}
+                {theme.heroCtaText2 && (
+                  <motion.button
+                    initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.4 }}
+                    whileHover={{ scale: 1.05 }}
+                    type="button"
+                    style={{ background: "transparent", color: "#fff", padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: '2px solid rgba(255,255,255,0.8)', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  >
+                    {theme.heroCtaText2}
+                  </motion.button>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Products */}
           <div className="wb-preview__products" style={{ padding: viewport === 'mobile' ? '2rem 1rem' : '4rem 2rem', background: '#f8f9fa' }}>
             <h3 style={{ textAlign: "center", marginBottom: "2.5rem", color: '#1a1a1a', fontSize: '2rem', fontWeight: 800 }}>{theme.productsTitle || "Featured Collection"}</h3>
-            <div style={{ 
-              display: sections.products.layout === "list" ? "flex" : "grid", 
-              gridTemplateColumns: sections.products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))"), 
-              flexDirection: "column", 
+            {/* Sort dropdown preview */}
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1.25rem", maxWidth: "1200px", margin: "0 auto 1.25rem" }}>
+              <select
+                disabled
+                style={{
+                  padding: "6px 14px", borderRadius: 8,
+                  border: `1px solid ${theme.primaryColor}40`,
+                  background: "#fff", color: "#1a1a1a",
+                  fontSize: "0.8rem", fontWeight: 500,
+                  cursor: "default", opacity: 0.85,
+                }}
+              >
+                <option>Newest</option>
+              </select>
+            </div>
+            <div style={{
+              display: sections.products.layout === "list" ? "flex" : "grid",
+              gridTemplateColumns: sections.products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))"),
+              flexDirection: "column",
               gap: "2rem",
               maxWidth: '1200px',
               margin: '0 auto'
@@ -1268,7 +1637,7 @@ export function WebsiteBuilderPage() {
                 <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem' }}>
                   {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
                 </div>
-                <div style={{ fontSize: "0.8rem", opacity: 0.5 }}>Powered by <span style={{ color: sections.footer.layoutTextColor || '#fff' }}>Zomieks</span></div>
+                {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5 }}>Powered by <span style={{ color: sections.footer.layoutTextColor || '#fff' }}>Zomieks</span></div>}
               </div>
             ) : theme.footerStyle === 'centered' ? (
               /* Centered footer */
@@ -1279,7 +1648,7 @@ export function WebsiteBuilderPage() {
                   {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
                 </div>
                 <div style={{ borderTop: '1px solid currentColor', opacity: 0.3, marginBottom: '1rem' }} />
-                <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}. Powered by Zomieks</div>
+                <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}.{planCode !== "pro" && " Powered by Zomieks"}</div>
               </div>
             ) : (
               /* Classic / Columns footer */
@@ -1310,7 +1679,7 @@ export function WebsiteBuilderPage() {
 
                 <div style={{ width: '100%', maxWidth: '1200px', borderTop: '1px solid currentColor', opacity: 0.8, paddingTop: '2rem', display: 'flex', flexDirection: viewport === 'mobile' ? 'column' : 'row', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
                   <div style={{ fontSize: "0.85rem", opacity: 0.8 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}. All rights reserved.</div>
-                  <div style={{ fontSize: "0.8rem", opacity: 0.5, fontWeight: 500 }}>Powered by <span style={{ color: '#fff' }}>Zomieks</span></div>
+                  {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5, fontWeight: 500 }}>Powered by <span style={{ color: '#fff' }}>Zomieks</span></div>}
                 </div>
               </>
             )}

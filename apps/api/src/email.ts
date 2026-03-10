@@ -186,6 +186,26 @@ export function orderDeliveredEmail(orderRef: string, productName: string, buyer
   };
 }
 
+export function sellerNewOrderEmail(sellerName: string, orderRef: string, productName: string, sellerAmount: number, buyerName: string): EmailPayload {
+  return {
+    to: "",
+    subject: `New Order Received — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">New Order!</h2>
+      <p style="color:#4b5563;">Hi ${sellerName || "there"},</p>
+      <p style="color:#4b5563;">You just received a new paid order!</p>
+      <div style="background:#f0fdf4;border-radius:8px;padding:16px;margin:20px 0;">
+        <p style="margin:0;font-weight:600;color:#1a1a2e;">Order: ${orderRef}</p>
+        <p style="margin:4px 0 0;color:#4b5563;">Product: <strong>${productName}</strong></p>
+        <p style="margin:4px 0 0;color:#4b5563;">Buyer: ${buyerName || "Anonymous"}</p>
+        <p style="margin:8px 0 0;font-size:1.25rem;font-weight:800;color:#10b981;">You earn: R${sellerAmount.toFixed(2)}</p>
+      </div>
+      <p style="color:#4b5563;">Log in to your dashboard to manage this order.</p>
+      <a href="https://zomieks.co.za/dashboard" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View Dashboard</a>
+    `),
+  };
+}
+
 export function orderRefundedEmail(orderRef: string, productName: string, buyerName: string, amount: number, reason: string): EmailPayload {
   return {
     to: "",
@@ -199,6 +219,71 @@ export function orderRefundedEmail(orderRef: string, productName: string, buyerN
         <p style="margin:4px 0 0;color:#7f1d1d;">Reason: ${reason}</p>
       </div>
       <p style="color:#4b5563;">The refund will be processed back to your original payment method.</p>
+    `),
+  };
+}
+
+export function subscriptionExpiringEmail(name: string, daysLeft: number): EmailPayload {
+  const urgency = daysLeft <= 1 ? "expires tomorrow" : `expires in ${daysLeft} days`;
+  return {
+    to: "",
+    subject: `Your Pro Plan ${daysLeft <= 1 ? "Expires Tomorrow" : `Expires in ${daysLeft} Days`} — Zomieks`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Pro Plan ${daysLeft <= 1 ? "Expiring Tomorrow!" : "Expiring Soon"}</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Your Zomieks Pro plan <strong>${urgency}</strong>.</p>
+      <div style="background:#fefce8;border-radius:8px;padding:16px;margin:20px 0;border-left:4px solid #f59e0b;">
+        <p style="margin:0;font-weight:600;color:#92400e;">What you'll lose:</p>
+        <ul style="color:#78350f;padding-left:20px;margin:8px 0 0;">
+          <li>Up to 200 products & designs (limited to 5)</li>
+          <li>"Powered by Zomieks" branding returns</li>
+          <li>SEO tools</li>
+          <li>Enhanced analytics</li>
+          <li>Email order notifications</li>
+          <li>Custom domain support</li>
+        </ul>
+      </div>
+      <a href="https://zomieks.co.za/dashboard/settings" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">Renew Now</a>
+    `),
+  };
+}
+
+export function subscriptionExpiredEmail(name: string): EmailPayload {
+  return {
+    to: "",
+    subject: "Your Pro Plan Has Expired — Zomieks",
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Pro Plan Expired</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Your Zomieks Pro plan has <strong>expired</strong>. Your account has been downgraded to the free plan.</p>
+      <div style="background:#fef2f2;border-radius:8px;padding:16px;margin:20px 0;border-left:4px solid #ef4444;">
+        <p style="margin:0;font-weight:600;color:#991b1b;">Your store is now limited to:</p>
+        <ul style="color:#7f1d1d;padding-left:20px;margin:8px 0 0;">
+          <li>5 products & designs</li>
+          <li>"Powered by Zomieks" branding visible</li>
+          <li>No SEO tools, analytics, or custom domain</li>
+        </ul>
+      </div>
+      <p style="color:#4b5563;">Renew your Pro plan to restore all your features instantly.</p>
+      <a href="https://zomieks.co.za/dashboard/settings" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">Renew Pro Plan</a>
+    `),
+  };
+}
+
+export function subscriptionRenewedEmail(name: string, billingCycle: string, amount: number): EmailPayload {
+  return {
+    to: "",
+    subject: "Pro Plan Renewed — Zomieks",
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">Pro Plan Renewed!</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Your Zomieks Pro plan has been successfully renewed.</p>
+      <div style="background:#f0fdf4;border-radius:8px;padding:16px;margin:20px 0;">
+        <p style="margin:0;font-weight:600;color:#166534;">Plan: Pro (${billingCycle})</p>
+        <p style="margin:4px 0 0;color:#166534;">Amount: R${amount.toFixed(2)}</p>
+      </div>
+      <p style="color:#4b5563;">All your Pro features are active. Keep building your brand!</p>
+      <a href="https://zomieks.co.za/dashboard" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">Go to Dashboard</a>
     `),
   };
 }

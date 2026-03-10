@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { API_BASE as API } from "../../lib/api";
+import { useCart } from "../../context/CartContext";
 import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
 import { FormField } from "../../components/FormField";
 
@@ -14,25 +15,20 @@ const checkoutSchema = {
   postalCode: field(required("Postal code is required"), postalCodeRule()),
 };
 
-type CheckoutState = "form" | "processing" | "success" | "error";
-
-interface CartItem {
-  productId: string;
-  productName: string;
-  price: number;
-  quantity: number;
-  sellerId: string;
-  imageUrl?: string;
-  tshirtColor: string;
-}
+type CheckoutState = "form" | "processing" | "redirecting" | "success" | "error";
 
 const SHIPPING_FLAT = 100;
 const VAT_RATE = 15;
 
+const COLOR_NAMES: Record<string, string> = {
+  "#FFFFFF": "White", "#1A1A1A": "Black", "#2563EB": "Royal Blue",
+  "#DC2626": "Red", "#16A34A": "Green", "#7C3AED": "Purple",
+  "#F59E0B": "Gold", "#EC4899": "Pink", "#6B7280": "Grey", "#0891B2": "Teal",
+};
+
 export function CheckoutPage() {
-  const [params] = useSearchParams();
+  const { items, subtotal, clearCart } = useCart();
   const [state, setState] = useState<CheckoutState>("form");
-  const [item, setItem] = useState<CartItem | null>(null);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -40,7 +36,7 @@ export function CheckoutPage() {
   const [city, setCity] = useState("");
   const [province, setProvince] = useState("");
   const [postalCode, setPostalCode] = useState("");
-  const [orderRef, setOrderRef] = useState("");
+  const [orderRefs, setOrderRefs] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
 
@@ -50,10 +46,10 @@ export function CheckoutPage() {
       setFieldErrors((prev) => ({ ...prev, [fieldName]: validateField(schema, value) }));
     }
   }, []);
+
   const [shippingAmount, setShippingAmount] = useState(SHIPPING_FLAT);
   const [vatRatePercent, setVatRatePercent] = useState(VAT_RATE);
 
-  // Fetch shipping amount from platform settings
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
       .then((r) => r.ok ? r.json() : null)
@@ -61,38 +57,14 @@ export function CheckoutPage() {
         if (data?.shippingFlat !== undefined) setShippingAmount(data.shippingFlat);
         if (data?.vatRatePercent !== undefined) setVatRatePercent(data.vatRatePercent);
       })
-      .catch(() => { /* use default */ });
+      .catch(() => {});
   }, []);
 
-  // Load product from query params
-  useEffect(() => {
-    const productId = params.get("productId");
-    const productName = params.get("productName") || "Product";
-    const price = parseFloat(params.get("price") || "0");
-    const sellerId = params.get("sellerId") || "";
-    const imageUrl = params.get("imageUrl") || undefined;
-    const tshirtColor = params.get("color") || "#1A1A1A";
-
-    if (productId && price > 0) {
-      setItem({ productId, productName, price, quantity: 1, sellerId, imageUrl, tshirtColor });
-      // Track checkout started
-      if (sellerId) {
-        try {
-          navigator.sendBeacon(
-            `${API}/analytics/checkout-event`,
-            new Blob([JSON.stringify({ sellerId, eventType: "started" })], { type: "application/json" })
-          );
-        } catch { /* silent */ }
-      }
-    }
-  }, [params]);
-
-  const subtotal = item ? item.price * item.quantity : 0;
   const checkoutTotal = subtotal + shippingAmount;
   const vatAmount = checkoutTotal * (vatRatePercent / (100 + vatRatePercent));
 
   const handleCheckout = async () => {
-    if (!item) return;
+    if (items.length === 0) return;
 
     const { valid, errors: newErrors } = validateForm(checkoutSchema, {
       fullName: name, email, phone, address, city, province, postalCode,
@@ -104,70 +76,78 @@ export function CheckoutPage() {
     setError("");
 
     try {
-      const res = await fetch(`${API}/checkout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productId: item.productId,
-          quantity: item.quantity,
-          buyerEmail: email,
-          buyerName: name,
-          buyerPhone: phone,
-          shippingAddress: `${address}, ${city}, ${province}, ${postalCode}`,
-          tshirtColor: item.tshirtColor,
-          tshirtSize: params.get("size") || "M",
-        }),
-      });
+      const shippingAddr = `${address}, ${city}, ${province}, ${postalCode}`;
+      const refs: string[] = [];
+      let redirectUrl: string | null = null;
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Checkout failed");
+      // Create an order for each cart item
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const res = await fetch(`${API}/checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productId: item.productId,
+            quantity: item.quantity,
+            buyerEmail: email,
+            buyerName: name,
+            buyerPhone: phone,
+            shippingAddress: shippingAddr,
+            tshirtColor: item.tshirtColor,
+            tshirtSize: item.size || "M",
+          }),
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `Checkout failed for ${item.productName}`);
+        }
+
+        const data = await res.json();
+        refs.push(data.orderRef);
+
+        if (data.checkout?.redirectUrl) {
+          redirectUrl = data.checkout.redirectUrl;
+        }
       }
 
-      const data = await res.json();
-      setOrderRef(data.orderRef);
+      setOrderRefs(refs);
 
-      // Simulate OZOW redirect — in production this would redirect to OZOW payment page
-      setTimeout(async () => {
-        try {
-          await fetch(`${API}/payments/ozow/webhook`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              providerReference: data.providerReference,
-              status: "paid",
-            }),
-          });
-        } catch {
-          // Webhook might fail in dev, that's ok
-        }
+      // Track analytics
+      const sellerId = items[0]?.sellerId;
+      if (sellerId) {
         try {
           navigator.sendBeacon(
             `${API}/analytics/checkout-event`,
-            new Blob([JSON.stringify({ sellerId: item.sellerId, eventType: "completed" })], { type: "application/json" })
+            new Blob([JSON.stringify({ sellerId, eventType: "completed" })], { type: "application/json" })
           );
         } catch { /* silent */ }
-        setState("success");
-      }, 2000);
+      }
+
+      // Check if real Ozow redirect
+      if (redirectUrl && !redirectUrl.startsWith("/checkout/simulated")) {
+        setState("redirecting");
+        clearCart();
+        window.location.href = redirectUrl;
+        return;
+      }
+
+      // Simulated payment for dev
+      clearCart();
+      setState("success");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed");
-      try {
-        navigator.sendBeacon(
-          `${API}/analytics/checkout-event`,
-          new Blob([JSON.stringify({ sellerId: item.sellerId, eventType: "abandoned" })], { type: "application/json" })
-        );
-      } catch { /* silent */ }
       setState("error");
     }
   };
 
-  if (!item) {
+  if (items.length === 0 && state === "form") {
     return (
       <div className="checkout-page">
         <div className="checkout-card">
-          <h2>No product selected</h2>
+          <h2>Your cart is empty</h2>
           <p style={{ color: "var(--color-text-secondary)" }}>
-            Please select a product from a store to begin checkout.
+            Add items from a store to begin checkout.
           </p>
           <Link to="/" className="btn" style={{ textDecoration: "none", marginTop: "var(--space-4)", display: "inline-block" }}>
             Go Home
@@ -182,44 +162,43 @@ export function CheckoutPage() {
       <div className="checkout-page">
         <div className="checkout-card" style={{ textAlign: "center" }}>
           <div style={{ fontSize: "3rem", marginBottom: "var(--space-4)" }}>✅</div>
-          <h2>Payment Successful!</h2>
+          <h2>Order Placed!</h2>
           <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
-            Your order <strong>{orderRef}</strong> has been placed.
-            You'll receive a confirmation email at <strong>{email}</strong>.
+            {orderRefs.length === 1 ? (
+              <>Your order <strong>{orderRefs[0]}</strong> has been placed.</>
+            ) : (
+              <>Your {orderRefs.length} orders have been placed: {orderRefs.map((r, i) => (
+                <span key={r}><strong>{r}</strong>{i < orderRefs.length - 1 ? ", " : ""}</span>
+              ))}</>
+            )}
+            <br />You'll receive a confirmation email at <strong>{email}</strong>.
           </p>
           <div className="card" style={{ textAlign: "left", marginBottom: "var(--space-4)" }}>
             <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
               <strong>Note:</strong> All sales are final. No refunds or exchanges.
-              You can track your order using the reference above.
             </p>
           </div>
-          <Link
-            to={`/track-order?ref=${orderRef}`}
-            className="btn"
-            style={{ textDecoration: "none" }}
-          >
-            Track Your Order
-          </Link>
+          {orderRefs[0] && (
+            <Link to={`/track-order?ref=${orderRefs[0]}`} className="btn" style={{ textDecoration: "none" }}>
+              Track Your Order
+            </Link>
+          )}
         </div>
       </div>
     );
   }
 
-  if (state === "processing") {
+  if (state === "processing" || state === "redirecting") {
     return (
       <div className="checkout-page">
         <div className="checkout-card" style={{ textAlign: "center" }}>
           <div className="spinner" style={{ margin: "0 auto var(--space-6)" }} />
-          <h2>Processing Payment…</h2>
+          <h2>{state === "redirecting" ? "Redirecting to Ozow..." : "Processing Payment..."}</h2>
           <p style={{ color: "var(--color-text-secondary)" }}>
-            Connecting to OZOW for secure instant EFT payment.
-            Please do not close this window.
+            {state === "redirecting"
+              ? "You'll be redirected to Ozow for secure instant EFT payment."
+              : "Please do not close this window."}
           </p>
-          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(99, 102, 241, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(99, 102, 241, 0.2)" }}>
-            <p style={{ fontSize: "0.85rem", color: "#a5b4fc", margin: 0 }}>
-              Secure bank-to-bank payment via OZOW
-            </p>
-          </div>
         </div>
       </div>
     );
@@ -230,27 +209,31 @@ export function CheckoutPage() {
       <div className="checkout-layout">
         {/* Order summary */}
         <div className="checkout-summary">
-          <h3 style={{ marginBottom: "var(--space-4)" }}>Order Summary</h3>
-          <div className="checkout-item">
-            {item.imageUrl && (
-              <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" decoding="async" />
-            )}
-            <div className="checkout-item__info">
-              <div style={{ fontWeight: 600 }}>{item.productName}</div>
-              <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
-                Qty: {item.quantity}
-                <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
-                {item.tshirtColor === "#FFFFFF" ? "White" : item.tshirtColor === "#1A1A1A" ? "Black" : ""}
+          <h3 style={{ marginBottom: "var(--space-4)" }}>
+            Order Summary ({items.length} {items.length === 1 ? "item" : "items"})
+          </h3>
+          {items.map((item) => (
+            <div key={`${item.productId}-${item.tshirtColor}-${item.size}`} className="checkout-item">
+              {item.imageUrl && (
+                <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" />
+              )}
+              <div className="checkout-item__info">
+                <div style={{ fontWeight: 600 }}>{item.productName}</div>
+                <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
+                  Qty: {item.quantity}
+                  <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
+                  {COLOR_NAMES[item.tshirtColor.toUpperCase()] || ""}
+                </div>
+                <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {item.size || "M"}</span>
               </div>
-              <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {params.get("size") || "M"}</span>
+              <div style={{ fontWeight: 700 }}>R{(item.price * item.quantity).toFixed(2)}</div>
             </div>
-            <div style={{ fontWeight: 700 }}>R{item.price.toFixed(2)}</div>
-          </div>
+          ))}
           <div className="checkout-divider" />
 
           <div className="checkout-totals">
             <div className="checkout-totals__row">
-              <span>Product</span>
+              <span>Subtotal</span>
               <span>R{subtotal.toFixed(2)}</span>
             </div>
             <div className="checkout-totals__row">

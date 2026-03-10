@@ -283,10 +283,10 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
 
   const sellerId = context.req.param("sellerId");
 
-  // Try slug first, then fallback to sellerId
+  // Try slug first, then custom domain, then fallback to sellerId
   let resolvedSellerId = sellerId;
   const bySlug = await database
-    .prepare("SELECT id FROM sellers WHERE store_slug = ?1")
+    .prepare("SELECT id FROM sellers WHERE store_slug = ?1 OR custom_domain = ?1")
     .bind(sellerId)
     .first<Record<string, unknown>>();
   if (bySlug) {
@@ -407,14 +407,24 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
   // Lookup theme catalog to determine if theme is free/paid
   let themeIsFree = true;
   let paidThemeConfig = {};
+  let sellerPlanCode = "free";
   if (sellerInfo) {
     const templateId = String(sellerInfo.template_id || "starter");
-    const themeCatalog = await database
-      .prepare("SELECT is_free FROM theme_catalog WHERE id = ?1")
-      .bind(templateId)
-      .first<Record<string, unknown>>();
+    const [themeCatalog, sellerSub] = await Promise.all([
+      database
+        .prepare("SELECT is_free FROM theme_catalog WHERE id = ?1")
+        .bind(templateId)
+        .first<Record<string, unknown>>(),
+      database
+        .prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1")
+        .bind(resolvedSellerId)
+        .first<Record<string, unknown>>(),
+    ]);
     if (themeCatalog) {
       themeIsFree = themeCatalog.is_free === 1;
+    }
+    if (sellerSub) {
+      sellerPlanCode = String(sellerSub.plan_code);
     }
     try {
       paidThemeConfig = JSON.parse(String(sellerInfo.paid_theme_config || "{}"));
@@ -464,6 +474,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     },
     themeIsFree,
     paidThemeConfig,
+    sellerPlanCode,
   });
   response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   response.headers.set("Vary", "Accept-Encoding");
@@ -728,4 +739,74 @@ storefrontRouter.get("/available-colors", async (context) => {
   });
 
   return context.json({ colors });
+});
+
+/* ------------------------------------------------------------------ */
+/* Custom domain management (Pro plan only)                            */
+/* ------------------------------------------------------------------ */
+
+storefrontRouter.get("/seller/custom-domain", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const row = await database
+    .prepare("SELECT custom_domain FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  return context.json({ customDomain: row?.custom_domain ? String(row.custom_domain) : null });
+});
+
+storefrontRouter.put("/seller/custom-domain", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+
+  // Check Pro plan
+  const sub = await database
+    .prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub || String(sub.plan_code) !== "pro") {
+    return context.json({ error: "Pro plan required for custom domains." }, 403);
+  }
+
+  const payload = (await context.req.json()) as { customDomain: string | null };
+  const domain = payload.customDomain?.trim().toLowerCase() || null;
+
+  // Basic domain validation
+  if (domain && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
+    return context.json({ error: "Invalid domain format." }, 400);
+  }
+
+  // Check uniqueness
+  if (domain) {
+    const existing = await database
+      .prepare("SELECT id FROM sellers WHERE custom_domain = ?1 AND id != ?2")
+      .bind(domain, user.id)
+      .first<Record<string, unknown>>();
+    if (existing) {
+      return context.json({ error: "This domain is already in use." }, 409);
+    }
+  }
+
+  await database
+    .prepare("UPDATE sellers SET custom_domain = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2")
+    .bind(domain, user.id)
+    .run();
+
+  return context.json({ ok: true, customDomain: domain });
 });

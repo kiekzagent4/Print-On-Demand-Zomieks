@@ -24,13 +24,17 @@ type PaletteColor = {
   created_at: string;
 };
 
+type TemplateSize = { id: string; size_code: string; display_name: string; sort_order: number };
+
 type ProductTemplate = {
   id: string;
   name: string;
   description: string | null;
+  base_price_zar: number | null;
   created_at: string;
   views: ProductView[];
   colors: PaletteColor[];
+  sizes: TemplateSize[];
 };
 
 /* ------------------------------------------------------------------ *
@@ -393,6 +397,263 @@ function ColorPaletteSection({
 }
 
 /* ------------------------------------------------------------------ *
+ *  Sizes Section (per template)                                       *
+ * ------------------------------------------------------------------ */
+
+function SizesSection({
+  templateId,
+  sizes,
+  onRefresh,
+}: {
+  templateId: string;
+  sizes: TemplateSize[];
+  onRefresh: () => void;
+}) {
+  const [newSizeCode, setNewSizeCode] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  const handleAdd = async () => {
+    if (!newSizeCode.trim()) return;
+    setAdding(true);
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/sizes`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sizeCode: newSizeCode.trim().toUpperCase(),
+          displayName: newDisplayName.trim() || newSizeCode.trim().toUpperCase(),
+          sortOrder: sizes.length,
+        }),
+      });
+      if (res.ok) { setNewSizeCode(""); setNewDisplayName(""); onRefresh(); }
+    } finally { setAdding(false); }
+  };
+
+  const handleDelete = async (sizeId: string) => {
+    const token = localStorage.getItem("zomieks_token");
+    await fetch(`${API_BASE}/admin/templates/${templateId}/sizes/${sizeId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    onRefresh();
+  };
+
+  return (
+    <div style={{ marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+      <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.9rem" }}>📏 Available Sizes</h4>
+      <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
+        Define available sizes for this product type. If none are set, default sizes (S–3XL) will be used.
+      </p>
+
+      {sizes.length > 0 ? (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+          {sizes.sort((a, b) => a.sort_order - b.sort_order).map((s) => (
+            <div key={s.id} style={{
+              display: "flex", alignItems: "center", gap: 6,
+              padding: "4px 10px", borderRadius: "var(--radius-full)",
+              border: "1px solid var(--color-border)", background: "var(--color-surface)", fontSize: "0.8rem",
+            }}>
+              <span style={{ fontWeight: 600 }}>{s.size_code}</span>
+              {s.display_name !== s.size_code && (
+                <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)" }}>({s.display_name})</span>
+              )}
+              <button type="button" onClick={() => handleDelete(s.id)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-danger)", fontSize: "0.75rem", padding: "0 2px", lineHeight: 1 }}
+                title="Remove size">
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div style={{ padding: "var(--space-3)", background: "var(--color-warning-light)", borderRadius: "var(--radius-sm)", fontSize: "0.8rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
+          No sizes configured. Default sizes (S, M, L, XL, 2XL, 3XL) will be used.
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "end" }}>
+        <input className="form-input" value={newSizeCode} onChange={(e) => setNewSizeCode(e.target.value)}
+          placeholder="Size code (e.g. S)" style={{ width: 120 }} />
+        <input className="form-input" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)}
+          placeholder="Display name (optional)" style={{ width: 180 }} />
+        <button type="button" className="btn btn--secondary" onClick={handleAdd}
+          disabled={adding || !newSizeCode.trim()} style={{ whiteSpace: "nowrap" }}>
+          {adding ? "Adding…" : "+ Add Size"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ *  Base Price Section (per template)                                   *
+ * ------------------------------------------------------------------ */
+
+function BasePriceSection({
+  templateId,
+  currentPrice,
+  onRefresh,
+}: {
+  templateId: string;
+  currentPrice: number | null;
+  onRefresh: () => void;
+}) {
+  const [price, setPrice] = useState(currentPrice?.toString() ?? "");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const handleSave = async () => {
+    const val = parseFloat(price);
+    if (!Number.isFinite(val) || val < 0) return;
+    setSaving(true);
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/price`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ basePriceZar: val }),
+      });
+      if (res.ok) { setSaved(true); setTimeout(() => setSaved(false), 2000); onRefresh(); }
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div style={{ marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+      <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.9rem" }}>💰 Base Price (ZAR)</h4>
+      <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
+        Set a base cost for this product type. Overrides the global base price. Leave empty to use the global setting.
+      </p>
+      <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
+        <span style={{ fontWeight: 600, fontSize: "1rem" }}>R</span>
+        <input className="form-input" type="number" value={price} onChange={(e) => setPrice(e.target.value)}
+          placeholder="e.g. 231" min={0} step={1} style={{ width: 140 }} />
+        <button type="button" className="btn btn--secondary" onClick={handleSave}
+          disabled={saving || !price.trim()} style={{ whiteSpace: "nowrap" }}>
+          {saving ? "Saving…" : saved ? "✓ Saved" : "Set Price"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ *  Mockup Generation Guidelines Panel                                  *
+ * ------------------------------------------------------------------ */
+
+function MockupGuidelinesPanel() {
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copyToClipboard = (text: string, label: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(label);
+      setTimeout(() => setCopied(null), 2000);
+    });
+  };
+
+  const FRONT_PROMPT = `Create a flat-lay product photography mockup of a [COLOR] t-shirt on a clean white/light grey studio background. The t-shirt should be:
+- Viewed from the front, perfectly symmetrical
+- Flat with minimal wrinkles
+- Solid [COLOR] with no logos, text, or graphics
+- Image size: 2000×2400 pixels
+- The chest area should be clear and unobstructed for design overlay
+- Professional studio lighting, soft shadows
+- PNG format with clean edges`;
+
+  const BACK_PROMPT = `Create a flat-lay product photography mockup of a [COLOR] t-shirt on a clean white/light grey studio background. The t-shirt should be:
+- Viewed from the BACK, perfectly symmetrical
+- Flat with minimal wrinkles
+- Solid [COLOR] with no logos, text, or graphics
+- Image size: 2000×2400 pixels
+- The upper back area should be clear and unobstructed for design overlay
+- Professional studio lighting, soft shadows
+- PNG format with clean edges`;
+
+  const HOODIE_PROMPT = `Create a flat-lay product photography mockup of a [COLOR] hoodie on a clean white/light grey studio background. The hoodie should be:
+- Viewed from the front, perfectly symmetrical, hood visible at top
+- Flat with minimal wrinkles
+- Solid [COLOR] with no logos, text, or graphics
+- Image size: 2000×2400 pixels
+- The chest area should be clear and unobstructed for design overlay
+- Professional studio lighting, soft shadows
+- PNG format with clean edges`;
+
+  return (
+    <div className="card" style={{ marginTop: "var(--space-6)", borderLeft: "4px solid #7c3aed" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+        <span style={{ fontSize: "1.4rem" }}>🎨</span>
+        <h3 style={{ margin: 0 }}>Mockup Generation Guidelines</h3>
+      </div>
+
+      <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)", lineHeight: 1.6 }}>
+        Use these specifications and prompts with ChatGPT/DALL-E or any AI image generator to create high-quality product mockups. The mockups will be used as backgrounds in the design tool.
+      </p>
+
+      {/* Specs */}
+      <div style={{ background: "var(--color-bg-secondary)", borderRadius: "var(--radius-md)", padding: "var(--space-4)", marginBottom: "var(--space-4)" }}>
+        <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.85rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "#7c3aed" }}>
+          Required Specifications
+        </h4>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-2)", fontSize: "0.82rem" }}>
+          <div><strong>Resolution:</strong> 2000 × 2400px minimum</div>
+          <div><strong>Format:</strong> PNG (transparent or solid bg)</div>
+          <div><strong>Aspect Ratio:</strong> 5:6 (matches canvas)</div>
+          <div><strong>Color:</strong> Flat, solid-colored garment</div>
+          <div><strong>Print Area:</strong> ~32% width × 38% height centered</div>
+          <div><strong>Scale Factor:</strong> 4× of 500×600 canvas</div>
+        </div>
+        <div style={{ marginTop: "var(--space-3)", padding: "var(--space-2) var(--space-3)", background: "rgba(124,58,237,0.06)", borderRadius: "var(--radius-sm)", fontSize: "0.78rem", color: "#7c3aed" }}>
+          <strong>Safezone (default front):</strong> x=170, y=110, w=160, h=226 (in 500×600 canvas coordinates). At 4× export: x=680, y=440, w=640, h=904
+        </div>
+      </div>
+
+      {/* Prompts */}
+      <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.85rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "#7c3aed" }}>
+        AI Prompt Templates (Copy & Paste)
+      </h4>
+      <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
+        Replace <code style={{ background: "rgba(124,58,237,0.1)", padding: "1px 4px", borderRadius: 3, color: "#7c3aed" }}>[COLOR]</code> with the actual garment color (e.g. Black, White, Navy).
+      </p>
+
+      {[
+        { label: "T-Shirt Front", prompt: FRONT_PROMPT },
+        { label: "T-Shirt Back", prompt: BACK_PROMPT },
+        { label: "Hoodie Front", prompt: HOODIE_PROMPT },
+      ].map(({ label, prompt }) => (
+        <div key={label} style={{ marginBottom: "var(--space-3)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-1)" }}>
+            <span style={{ fontSize: "0.82rem", fontWeight: 600 }}>{label}</span>
+            <button type="button" className="btn btn--ghost" onClick={() => copyToClipboard(prompt, label)}
+              style={{ fontSize: "0.75rem", padding: "2px 8px" }}>
+              {copied === label ? "✓ Copied!" : "📋 Copy"}
+            </button>
+          </div>
+          <pre style={{
+            background: "#1e1e2e", color: "#cdd6f4", padding: "var(--space-3)",
+            borderRadius: "var(--radius-md)", fontSize: "0.75rem", lineHeight: 1.5,
+            overflowX: "auto", whiteSpace: "pre-wrap", margin: 0,
+          }}>
+            {prompt}
+          </pre>
+        </div>
+      ))}
+
+      <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(16,185,129,0.06)", borderRadius: "var(--radius-md)", border: "1px solid rgba(16,185,129,0.15)" }}>
+        <h4 style={{ margin: "0 0 var(--space-2) 0", fontSize: "0.82rem", color: "#059669" }}>Pro Tips</h4>
+        <ul style={{ margin: 0, paddingLeft: "var(--space-4)", fontSize: "0.78rem", color: "var(--color-text-secondary)", lineHeight: 1.8 }}>
+          <li>Generate each color variant separately for best quality</li>
+          <li>Use &quot;transparent background&quot; in your prompt for easy integration</li>
+          <li>Ensure the garment is centered and fills ~80% of the image</li>
+          <li>After generating, upload via the &quot;Add View&quot; button above and adjust the safezone</li>
+          <li>For DALL-E 3: prepend &quot;I NEED to test how the tool works with extremely simple prompts. DO NOT add any detail, just use it AS-IS:&quot;</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  *  Main Page                                                          *
  * ------------------------------------------------------------------ */
 
@@ -654,9 +915,26 @@ export function AdminProductTemplatesPage() {
               onAdd={(name, hex) => handleAddColor(tpl.id, name, hex)}
               onDelete={(colorId) => handleDeleteColor(tpl.id, colorId)}
             />
+
+            {/* Sizes Management */}
+            <SizesSection
+              templateId={tpl.id}
+              sizes={tpl.sizes || []}
+              onRefresh={fetchTemplates}
+            />
+
+            {/* Base Price */}
+            <BasePriceSection
+              templateId={tpl.id}
+              currentPrice={tpl.base_price_zar ?? null}
+              onRefresh={fetchTemplates}
+            />
           </div>
         ))
       )}
+
+      {/* Mockup Generation Guidelines */}
+      <MockupGuidelinesPanel />
 
       {/* Add-view modal */}
       {addViewFor && (

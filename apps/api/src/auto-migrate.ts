@@ -49,6 +49,26 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
   // 0024
   `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
+  // 0029
+  `CREATE TABLE IF NOT EXISTS ledger_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, type TEXT NOT NULL, amount REAL NOT NULL, balance_after REAL, reference_type TEXT, reference_id TEXT, description TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // Product templates catalog (admin-managed garment types)
+  `CREATE TABLE IF NOT EXISTS product_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, base_price_zar REAL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS product_views (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, view_name TEXT NOT NULL, mockup_url TEXT NOT NULL, safezone_json TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS fabric_palettes (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, color_name TEXT NOT NULL, hex_code TEXT, texture_url TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS template_sizes (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, size_code TEXT NOT NULL, display_name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  // 0030 - Printing Partner Portal
+  `CREATE TABLE IF NOT EXISTS printing_partners (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, phone TEXT, company_name TEXT, is_active INTEGER NOT NULL DEFAULT 1, contract_signed_at TEXT, contract_version TEXT, nda_signed_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS partner_product_prices (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL, product_type TEXT NOT NULL DEFAULT 'tshirt', price_zar REAL NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (partner_id) REFERENCES printing_partners(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS partner_orders (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, partner_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'assigned', partner_price REAL NOT NULL DEFAULT 0, assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, accepted_at TEXT, completed_at TEXT, notes TEXT, FOREIGN KEY (order_id) REFERENCES orders(id), FOREIGN KEY (partner_id) REFERENCES printing_partners(id))`,
+  `CREATE TABLE IF NOT EXISTS partner_payments (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL, amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending', reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT, FOREIGN KEY (partner_id) REFERENCES printing_partners(id))`,
+  // 0031 - AI Credit System
+  `CREATE TABLE IF NOT EXISTS seller_ai_credits (seller_id TEXT PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0, free_monthly_balance INTEGER NOT NULL DEFAULT 0, free_monthly_reset_at TEXT, total_purchased INTEGER NOT NULL DEFAULT 0, total_used INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  `CREATE TABLE IF NOT EXISTS ai_generation_log (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, prompt TEXT NOT NULL, credits_used INTEGER NOT NULL, cost_usd REAL NOT NULL, cost_zar REAL NOT NULL, image_width INTEGER, image_height INTEGER, quality TEXT, status TEXT NOT NULL DEFAULT 'completed', error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  `CREATE TABLE IF NOT EXISTS ai_credit_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pack_name TEXT NOT NULL, credits INTEGER NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  `CREATE TABLE IF NOT EXISTS seller_template_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, template_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'paid', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES product_templates(id), UNIQUE(seller_id, template_id))`,
+  // 0032 - Competitions
+  `CREATE TABLE IF NOT EXISTS competitions (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), title TEXT NOT NULL, description TEXT, prize_1st REAL NOT NULL, prize_2nd REAL DEFAULT 0, prize_3rd REAL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'ZAR', start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', winner_1st_id TEXT, winner_2nd_id TEXT, winner_3rd_id TEXT, winner_1st_quote TEXT, winner_2nd_quote TEXT, winner_3rd_quote TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS competition_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, task_signup INTEGER NOT NULL DEFAULT 1, task_design INTEGER NOT NULL DEFAULT 0, task_website INTEGER NOT NULL DEFAULT 0, task_share_store INTEGER NOT NULL DEFAULT 0, task_referrals INTEGER NOT NULL DEFAULT 0, task_list_product INTEGER NOT NULL DEFAULT 0, bonus_social_share INTEGER NOT NULL DEFAULT 0, bonus_sale INTEGER NOT NULL DEFAULT 0, bonus_kyc INTEGER NOT NULL DEFAULT 0, total_referrals INTEGER NOT NULL DEFAULT 0, is_qualified INTEGER NOT NULL DEFAULT 0, entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(competition_id, seller_id), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
 ];
 
 const alterStatements: string[] = [
@@ -122,6 +142,23 @@ const alterStatements: string[] = [
   "ALTER TABLE orders ADD COLUMN tshirt_size TEXT DEFAULT 'M'",
   // additional from /dev/migrate handler
   "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+  // 0028 - Custom domain support
+  "ALTER TABLE sellers ADD COLUMN custom_domain TEXT",
+  // 0030 - Product enhancements
+  "ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''",
+  "ALTER TABLE products ADD COLUMN template_id TEXT DEFAULT NULL",
+  "ALTER TABLE products ADD COLUMN available_sizes TEXT DEFAULT '[\"S\",\"M\",\"L\",\"XL\",\"2XL\",\"3XL\"]'",
+  "ALTER TABLE products ADD COLUMN design_json_previous TEXT DEFAULT NULL",
+  "ALTER TABLE product_templates ADD COLUMN base_price_zar REAL DEFAULT NULL",
+  // KYC document columns
+  "ALTER TABLE kyc_profiles ADD COLUMN id_document_key TEXT DEFAULT NULL",
+  "ALTER TABLE kyc_profiles ADD COLUMN selfie_key TEXT DEFAULT NULL",
+  "ALTER TABLE kyc_profiles ADD COLUMN rejection_reason TEXT DEFAULT NULL",
+  "ALTER TABLE kyc_profiles ADD COLUMN full_name TEXT DEFAULT NULL",
+  "ALTER TABLE kyc_profiles ADD COLUMN id_number TEXT DEFAULT NULL",
+  // 0031 - AI credits paid template columns
+  "ALTER TABLE product_templates ADD COLUMN is_free INTEGER NOT NULL DEFAULT 1",
+  "ALTER TABLE product_templates ADD COLUMN price_zar REAL DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
@@ -167,6 +204,28 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_products_seller_created ON products(seller_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_page_views_seller_date ON page_views(seller_id, viewed_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_notifications_seller_read ON notifications(seller_id, read, created_at DESC)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_custom_domain ON sellers(custom_domain) WHERE custom_domain IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_seller ON ledger_entries(seller_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_type ON ledger_entries(type, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_ref ON ledger_entries(reference_type, reference_id)",
+  "CREATE INDEX IF NOT EXISTS idx_product_views_template ON product_views(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_fabric_palettes_template ON fabric_palettes(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_template_sizes_template ON template_sizes(template_id, sort_order)",
+  "CREATE INDEX IF NOT EXISTS idx_products_template_id ON products(template_id)",
+  // Printing Partner Portal indexes
+  "CREATE INDEX IF NOT EXISTS idx_partner_product_prices_partner ON partner_product_prices(partner_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_orders_partner ON partner_orders(partner_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_orders_order ON partner_orders(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_payments_partner ON partner_payments(partner_id)",
+  // AI Credit System indexes
+  "CREATE INDEX IF NOT EXISTS idx_ai_gen_log_seller ON ai_generation_log(seller_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_ai_credit_purchases_seller ON ai_credit_purchases(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_seller_template_purchases_seller ON seller_template_purchases(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_seller_template_purchases_template ON seller_template_purchases(template_id)",
+  // Competition indexes
+  "CREATE INDEX IF NOT EXISTS idx_comp_entries_comp ON competition_entries(competition_id)",
+  "CREATE INDEX IF NOT EXISTS idx_comp_entries_seller ON competition_entries(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_competitions_status ON competitions(status)",
 ];
 
 const seedInserts: string[] = [
@@ -188,10 +247,23 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_private_key', '')",
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_api_key', '')",
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_is_test', 'true')",
+  // Default AI config
+  `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ai_config', '{"enabled":false,"openai_api_key":"","anthropic_api_key":"","models":[{"id":"gpt-image-mini","provider":"openai","model":"gpt-image-1-mini","label":"Quick (Fast & Cheap)","credits":1,"quality":"medium","enabled":true,"cost_usd":0.015},{"id":"gpt-image-1","provider":"openai","model":"gpt-image-1","label":"Standard","credits":3,"quality":"medium","enabled":true,"cost_usd":0.07},{"id":"gpt-image-1-hd","provider":"openai","model":"gpt-image-1","label":"HD (Best Quality)","credits":5,"quality":"high","enabled":true,"cost_usd":0.167},{"id":"gpt-image-1.5","provider":"openai","model":"gpt-image-1.5","label":"Latest (GPT 1.5)","credits":7,"quality":"high","enabled":true,"cost_usd":0.2},{"id":"claude-haiku-svg","provider":"anthropic","model":"claude-haiku-4-5-20251001","label":"Claude Haiku (SVG Art)","credits":1,"quality":"svg","enabled":true,"cost_usd":0.01},{"id":"claude-sonnet-svg","provider":"anthropic","model":"claude-sonnet-4-6","label":"Claude Sonnet (SVG Art)","credits":2,"quality":"svg","enabled":true,"cost_usd":0.03}],"credit_packs":[{"id":"starter","name":"Starter","credits":50,"price_zar":99},{"id":"popular","name":"Popular","credits":150,"price_zar":249},{"id":"pro","name":"Pro Pack","credits":500,"price_zar":699},{"id":"mega","name":"Mega Pack","credits":1000,"price_zar":1199}],"free_monthly_credits_pro":200,"max_prompt_length":1000,"usd_to_zar_rate":16.3}')`,
   // Free themes
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('starter', 'Starter', 'Clean and simple', 1, 0, 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', '[]', 1)",
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('bold', 'Bold', 'High contrast layout', 1, 0, 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)', '[]', 2)",
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('minimal', 'Minimal', 'Elegant whitespace design', 1, 0, 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)', '[]', 3)",
+  // Paid themes — Wave 2
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('aurora', 'Aurora Borealis', 'Ethereal northern lights with gradient shifts', 0, 249, 'linear-gradient(135deg, #06b6d4 0%, #a855f7 50%, #0c0a1a 100%)', '[\"animated-bg\",\"scroll-animations\"]', 21)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('brutalist', 'Brutalist', 'Raw anti-design with bold borders and contrast', 0, 199, 'linear-gradient(135deg, #f5f5f5 0%, #000000 50%, #ff0000 100%)', '[\"hover-invert\",\"scroll-animations\"]', 22)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('tokyo-night', 'Tokyo Night', 'Cyberpunk neon with electric glow effects', 0, 349, 'linear-gradient(135deg, #0d0d1a 0%, #ff007f 50%, #00e5ff 100%)', '[\"marquee\",\"animated-bg\",\"scroll-animations\"]', 23)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('art-deco', 'Art Deco', '1920s geometric elegance with gold accents', 0, 299, 'linear-gradient(135deg, #0a0a14 0%, #d4a843 50%, #1a1a2e 100%)', '[\"scroll-animations\",\"hover-zoom\"]', 24)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('tropical', 'Tropical', 'Vibrant island vibes with warm lush gradients', 0, 249, 'linear-gradient(135deg, #ff6b6b 0%, #48c6ef 50%, #fff8f0 100%)', '[\"particles\",\"scroll-animations\"]', 25)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('dark-mode-pro', 'Dark Mode Pro', 'Pure OLED-black with electric accent glow', 0, 299, 'linear-gradient(135deg, #000000 0%, #7b61ff 50%, #00ff88 100%)', '[\"glass-cards\",\"scroll-animations\",\"hover-zoom\"]', 26)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('magazine', 'Magazine', 'Editorial spreads with featured hero typography', 0, 349, 'linear-gradient(135deg, #faf7f2 0%, #1a1a1a 50%, #c41e3a 100%)', '[\"featured-product\",\"magazine-layout\",\"drop-caps\"]', 27)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('gradient-mesh', 'Gradient Mesh', 'Flowing mesh gradients with frosted glass UI', 0, 349, 'linear-gradient(135deg, #667eea 0%, #f97316 50%, #1a1033 100%)', '[\"animated-bg\",\"glass-cards\",\"scroll-animations\"]', 28)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('pop-art', 'Pop Art', 'Bold comic-inspired with halftone pop effects', 0, 249, 'linear-gradient(135deg, #ffd700 0%, #ff1493 50%, #fff5e6 100%)', '[\"hover-invert\",\"scroll-animations\",\"stagger\"]', 29)",
+  "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('zen', 'Zen', 'Minimalist Japanese zen with whitespace mastery', 0, 199, 'linear-gradient(135deg, #faf8f5 0%, #2d5016 50%, #8b7355 100%)', '[\"scroll-animations\",\"particles\"]', 30)",
 ];
 
 export async function runAutoMigrations(db: D1Database): Promise<void> {

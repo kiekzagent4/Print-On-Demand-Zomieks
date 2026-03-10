@@ -8,6 +8,7 @@ dist
 *.sqlite-wal
 *.sqlite-shm
 .playwright-mcp
+test-results
 CREDENTIALS.md
 /tmp
 .venv/

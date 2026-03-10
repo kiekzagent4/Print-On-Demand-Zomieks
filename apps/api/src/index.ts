@@ -14,9 +14,14 @@ import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
 import { sendEmail, welcomeEmail } from "./email";
 import { themesRouter } from "./themes";
+import { aiGenerationRouter } from "./ai-generation";
 import { notificationsRouter } from "./notifications";
 import { handleScheduled } from "./scheduled";
 import { runAutoMigrations } from "./auto-migrate";
+import { partnerAuthRouter } from "./partner-auth";
+import { partnerAdminRouter } from "./partner-admin";
+import { partnerApiRouter } from "./partner-api";
+import { competitionsRouter } from "./competitions";
 import {
   hashPassword,
   verifyPassword,
@@ -403,28 +408,35 @@ app.route("/", adminRouter);
 app.route("/", assetsRouter);
 app.route("/", analyticsRouter);
 app.route("/", themesRouter);
+app.route("/", aiGenerationRouter);
 app.route("/", notificationsRouter);
 app.route("/fulfillment", fulfillmentRouter);
+app.route("/", partnerAuthRouter);
+app.route("/", partnerAdminRouter);
+app.route("/", partnerApiRouter);
+app.route("/", competitionsRouter);
 
 app.get("/auth/session", async (context) => {
   const user = getUserContext(context);
 
   // Validate the seller still exists in DB (catches stale sessions after DB reset)
+  let isEmailVerified = false;
   if (user.role === "seller" && user.id !== "guest-user") {
     const database = requireDatabase(context);
     if (database) {
-      const exists = await database
-        .prepare("SELECT id FROM sellers WHERE id = ?1")
+      const sellerRow = await database
+        .prepare("SELECT id, is_email_verified FROM sellers WHERE id = ?1")
         .bind(user.id)
-        .first();
-      if (!exists) {
+        .first<Record<string, unknown>>();
+      if (!sellerRow) {
         return context.json({ error: "Account no longer exists. Please log out and register again.", valid: false }, 404);
       }
+      isEmailVerified = !!sellerRow.is_email_verified;
     }
   }
 
   return context.json({
-    user,
+    user: { ...user, isEmailVerified },
     valid: true,
     saOnly: true
   });
@@ -439,9 +451,9 @@ app.post("/auth/register", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Rate limit: 5 registrations per IP per minute
+  // Rate limit: 3 registrations per IP per hour
   const ip = context.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`register:${ip}`, 5)) {
+  if (!checkRateLimit(`register:${ip}`, 3, 60 * 60 * 1000)) {
     return context.json({ error: "Too many requests. Please try again later." }, 429);
   }
 
@@ -469,6 +481,12 @@ app.post("/auth/register", async (context) => {
 
   if (!body.password || body.password.length < 8) {
     return context.json({ error: "Password must be at least 8 characters." }, 400);
+  }
+  if (!/[A-Z]/.test(body.password)) {
+    return context.json({ error: "Password must contain at least one uppercase letter." }, 400);
+  }
+  if (!/[0-9]/.test(body.password)) {
+    return context.json({ error: "Password must contain at least one number." }, 400);
   }
 
   const email = body.email.trim().toLowerCase();
@@ -564,10 +582,10 @@ app.post("/auth/login", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Rate limit: 10 login attempts per IP per minute
+  // Rate limit: 5 login attempts per IP per 15 minutes
   const ip = context.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`login:${ip}`, 10)) {
-    return context.json({ error: "Too many login attempts. Please wait a moment." }, 429);
+  if (!checkRateLimit(`login:${ip}`, 5, 15 * 60 * 1000)) {
+    return context.json({ error: "Too many login attempts. Please wait 15 minutes." }, 429);
   }
 
   const body = (await context.req.json()) as { email: string; password: string; turnstileToken?: string };
@@ -678,6 +696,12 @@ app.post("/auth/reset-password", async (context) => {
   const body = (await context.req.json()) as { token?: string; newPassword?: string };
   if (!body.token || !body.newPassword || body.newPassword.length < 8) {
     return context.json({ error: "Invalid token or password too short (min 8 chars)." }, 400);
+  }
+  if (!/[A-Z]/.test(body.newPassword)) {
+    return context.json({ error: "Password must contain at least one uppercase letter." }, 400);
+  }
+  if (!/[0-9]/.test(body.newPassword)) {
+    return context.json({ error: "Password must contain at least one number." }, 400);
   }
 
   const seller = await database
@@ -848,6 +872,61 @@ app.get("/auth/check-slug/:slug", async (context) => {
   return context.json({ available: !existing, slug });
 });
 
+/* ------------------------------------------------------------------ */
+/* Seller: Product templates (public catalog for design tool)          */
+/* ------------------------------------------------------------------ */
+app.get("/seller/templates", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templates = (await database
+    .prepare(`SELECT id, name, description, base_price_zar FROM product_templates ORDER BY name ASC`)
+    .all()).results || [];
+
+  const views = (await database
+    .prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json FROM product_views ORDER BY created_at ASC`)
+    .all()).results || [];
+
+  const colors = (await database
+    .prepare(`SELECT id, template_id, color_name, hex_code FROM fabric_palettes ORDER BY created_at ASC`)
+    .all()).results || [];
+
+  const sizes = (await database
+    .prepare(`SELECT id, template_id, size_code, display_name, sort_order FROM template_sizes ORDER BY sort_order ASC`)
+    .all()).results || [];
+
+  const result = (templates as Record<string, unknown>[]).map((t) => ({
+    id: String(t.id),
+    name: String(t.name),
+    description: t.description ? String(t.description) : null,
+    basePriceZar: t.base_price_zar ? Number(t.base_price_zar) : null,
+    views: (views as Record<string, unknown>[])
+      .filter((v) => v.template_id === t.id)
+      .map((v) => ({
+        id: String(v.id),
+        viewName: String(v.view_name),
+        mockupUrl: String(v.mockup_url),
+        safezoneJson: v.safezone_json ? String(v.safezone_json) : null,
+      })),
+    colors: (colors as Record<string, unknown>[])
+      .filter((c) => c.template_id === t.id)
+      .map((c) => ({
+        id: String(c.id),
+        colorName: String(c.color_name),
+        hexCode: String(c.hex_code),
+      })),
+    sizes: (sizes as Record<string, unknown>[])
+      .filter((s) => s.template_id === t.id)
+      .map((s) => ({
+        id: String(s.id),
+        sizeCode: String(s.size_code),
+        displayName: String(s.display_name),
+      })),
+  }));
+
+  return context.json({ templates: result });
+});
+
 app.get("/products", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -886,6 +965,7 @@ app.post("/products", async (context) => {
   const user = getUserContext(context);
   const payload = (await context.req.json()) as {
     name: string;
+    description?: string;
     basePrice: number;
     markup: number;
     designText?: string;
@@ -898,6 +978,8 @@ app.post("/products", async (context) => {
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
+    availableSizes?: string;
+    templateId?: string | null;
     status?: "draft" | "published";
   };
 
@@ -923,7 +1005,7 @@ app.post("/products", async (context) => {
       .prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`)
       .bind(user.id, `${user.id}@zomieks.local`),
     database
-      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 9999)`)
+      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`)
       .bind(user.id),
   ]);
 
@@ -939,17 +1021,21 @@ app.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`
     )
     .bind(
-      id, user.id, payload.name, payload.basePrice, payload.markup,
+      id, user.id, payload.name, payload.description || "",
+      payload.basePrice, payload.markup,
       payload.designText || "", payload.designImageUrl || null,
       payload.designImageUrlBack || null,
       payload.designJson || null, payload.designJsonBack || null,
       payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
-      payload.previewColor || "#1A1A1A", payload.status || "draft"
+      payload.previewColor || "#1A1A1A",
+      payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
+      payload.templateId || null,
+      payload.status || "draft"
     )
     .run();
 
@@ -969,6 +1055,7 @@ app.patch("/products/:id", async (context) => {
   const id = context.req.param("id");
   const payload = (await context.req.json()) as {
     name: string;
+    description?: string;
     basePrice: number;
     markup: number;
     designText?: string;
@@ -981,6 +1068,8 @@ app.patch("/products/:id", async (context) => {
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
+    availableSizes?: string;
+    templateId?: string | null;
     status?: "draft" | "published";
   };
 
@@ -998,30 +1087,42 @@ app.patch("/products/:id", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
+  // Save previous design_json for version history (Feature 14)
+  if (payload.designJson) {
+    await database
+      .prepare(`UPDATE products SET design_json_previous = design_json WHERE id = ?1 AND seller_id = ?2`)
+      .bind(id, user.id)
+      .run();
+  }
+
   const result = await database
     .prepare(
       `
       UPDATE products
       SET name = ?1,
-          base_price = ?2,
-          markup = ?3,
-          design_text = ?4,
-          design_image_url = ?5,
-          design_image_url_back = ?6,
-          design_json = ?7,
-          design_json_back = ?8,
-          mockup_image_url_front = ?9,
-          mockup_image_url_back = ?10,
-          tshirt_color = ?11,
-          sellable_colors = ?12,
-          preview_color = ?13,
-          status = ?14,
+          description = ?2,
+          base_price = ?3,
+          markup = ?4,
+          design_text = ?5,
+          design_image_url = ?6,
+          design_image_url_back = ?7,
+          design_json = ?8,
+          design_json_back = ?9,
+          mockup_image_url_front = ?10,
+          mockup_image_url_back = ?11,
+          tshirt_color = ?12,
+          sellable_colors = ?13,
+          preview_color = ?14,
+          available_sizes = ?15,
+          template_id = ?16,
+          status = ?17,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?15 AND seller_id = ?16
+      WHERE id = ?18 AND seller_id = ?19
       `
     )
     .bind(
       payload.name,
+      payload.description || "",
       payload.basePrice,
       payload.markup,
       payload.designText || "",
@@ -1034,6 +1135,8 @@ app.patch("/products/:id", async (context) => {
       payload.tshirtColor || "#1A1A1A",
       payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
       payload.previewColor || "#1A1A1A",
+      payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
+      payload.templateId || null,
       payload.status || "draft",
       id,
       user.id
@@ -1141,7 +1244,7 @@ app.delete("/products/:id", async (context) => {
   return context.json({ ok: true });
 });
 
-// Seller transaction history
+// Seller transaction history (from ledger)
 app.get("/seller/transactions", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -1151,22 +1254,28 @@ app.get("/seller/transactions", async (context) => {
 
   const limit = Math.min(Number(context.req.query("limit") || 50), 100);
   const cursor = context.req.query("cursor");
+  const typeFilter = context.req.query("type");
 
-  // Combine orders (earnings) and withdrawals into a single timeline
-  let orderQuery = `SELECT 'order' AS type, order_ref AS reference, seller_amount AS amount, platform_fee AS fee, status, created_at
-                    FROM orders WHERE seller_id = ?1`;
+  let query = `SELECT id, type, amount, balance_after, reference_type, reference_id, description, created_at
+               FROM ledger_entries WHERE seller_id = ?1`;
   const binds: unknown[] = [user.id];
   let bindIdx = 2;
 
+  if (typeFilter) {
+    query += ` AND type = ?${bindIdx}`;
+    binds.push(typeFilter);
+    bindIdx++;
+  }
+
   if (cursor) {
-    orderQuery += ` AND created_at < ?${bindIdx}`;
+    query += ` AND created_at < ?${bindIdx}`;
     binds.push(cursor);
     bindIdx++;
   }
-  orderQuery += ` ORDER BY created_at DESC LIMIT ?${bindIdx}`;
+  query += ` ORDER BY created_at DESC LIMIT ?${bindIdx}`;
   binds.push(limit + 1);
 
-  const result = await database.prepare(orderQuery).bind(...binds).all();
+  const result = await database.prepare(query).bind(...binds).all();
   const rows = result.results || [];
   const hasMore = rows.length > limit;
   const transactions = hasMore ? rows.slice(0, limit) : rows;
@@ -1199,7 +1308,7 @@ app.get("/seller/financial-summary", async (context) => {
   return context.json({ summary: result.results || [] });
 });
 
-// CSV export
+// CSV export (from ledger)
 app.get("/seller/transactions/export", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -1208,23 +1317,72 @@ app.get("/seller/transactions/export", async (context) => {
   const user = getUserContext(context);
 
   const result = await database.prepare(
-    `SELECT order_ref, subtotal, platform_fee, seller_amount, status, created_at
-     FROM orders WHERE seller_id = ?1
+    `SELECT type, description, amount, balance_after, reference_type, reference_id, created_at
+     FROM ledger_entries WHERE seller_id = ?1
      ORDER BY created_at DESC`
   ).bind(user.id).all();
 
   const rows = result.results || [];
-  let csv = "Date,Reference,Revenue,Platform Fee,Earnings,Status\n";
+  let csv = "Date,Type,Description,Amount,Balance After,Reference Type,Reference ID\n";
   for (const r of rows as Record<string, unknown>[]) {
-    csv += `${r.created_at},${r.order_ref},${r.subtotal},${r.platform_fee},${r.seller_amount},${r.status}\n`;
+    const desc = String(r.description || "").replace(/,/g, ";");
+    csv += `${r.created_at},${r.type},"${desc}",${r.amount},${r.balance_after || ""},${r.reference_type || ""},${r.reference_id || ""}\n`;
   }
 
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv",
-      "Content-Disposition": `attachment; filename="zomieks-transactions-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Content-Disposition": `attachment; filename="zomieks-ledger-${new Date().toISOString().slice(0, 10)}.csv"`,
     },
   });
+});
+
+// Admin: platform-wide ledger view
+app.get("/admin/ledger", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+  const sellerId = context.req.query("seller_id");
+  const typeFilter = context.req.query("type");
+
+  let query = `SELECT l.id, l.seller_id, s.name AS seller_name, l.type, l.amount, l.balance_after,
+                      l.reference_type, l.reference_id, l.description, l.created_at
+               FROM ledger_entries l
+               LEFT JOIN sellers s ON s.id = l.seller_id
+               WHERE 1=1`;
+  const binds: unknown[] = [];
+  let bindIdx = 1;
+
+  if (sellerId) {
+    query += ` AND l.seller_id = ?${bindIdx}`;
+    binds.push(sellerId);
+    bindIdx++;
+  }
+  if (typeFilter) {
+    query += ` AND l.type = ?${bindIdx}`;
+    binds.push(typeFilter);
+    bindIdx++;
+  }
+  if (cursor) {
+    query += ` AND l.created_at < ?${bindIdx}`;
+    binds.push(cursor);
+    bindIdx++;
+  }
+
+  query += ` ORDER BY l.created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const entries = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((entries[entries.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ entries, nextCursor });
 });
 
 export default {

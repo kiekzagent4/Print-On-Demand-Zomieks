@@ -3,6 +3,7 @@ import { motion, AnimatePresence, type Variants } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { API_BASE } from "../lib/api";
+import { CompetitionModal } from "../components/CompetitionModal";
 
 /* ------------------------------------------------------------------ */
 /*  Animation variants                                                 */
@@ -329,6 +330,9 @@ export function LandingPage() {
 
   return (
     <div style={{ backgroundColor: "#ffffff", minHeight: "100vh", fontFamily: "'Inter', system-ui, -apple-system, sans-serif", overflowX: "hidden" }}>
+
+      {/* Competition popup modal */}
+      <CompetitionModal />
 
       {/* ============================================================ */}
       {/*  NAVBAR                                                       */}

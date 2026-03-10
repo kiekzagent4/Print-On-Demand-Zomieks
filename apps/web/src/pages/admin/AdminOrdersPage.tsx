@@ -165,14 +165,27 @@ export function AdminOrdersPage() {
     load();
   };
 
-  const downloadFileFromUrl = async (url: string, filename: string) => {
+  /** Download a file via the authenticated admin download endpoint */
+  const downloadFileAuth = async (orderId: string, type: string, _fallbackFilename: string) => {
     try {
-      const res = await fetch(url);
-      const blob = await res.blob();
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API}/admin/orders/${orderId}/download/${type}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert((data as { error?: string }).error || "Download failed.");
+        return;
+      }
+      const data = await res.json() as { url: string; filename: string };
+      // Fetch the actual file and download with print-ready filename
+      const fileRes = await fetch(data.url);
+      if (!fileRes.ok) { alert("Failed to fetch file."); return; }
+      const blob = await fileRes.blob();
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
-      a.download = filename;
+      a.download = data.filename || _fallbackFilename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -182,18 +195,53 @@ export function AdminOrdersPage() {
     }
   };
 
+  /** Batch download all print files for selected orders */
+  const downloadBatchPrintFiles = async () => {
+    if (selectedIds.size === 0) return;
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API}/admin/orders/download-batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ orderIds: [...selectedIds] }),
+      });
+      if (!res.ok) { alert("Batch download failed."); return; }
+      const data = await res.json() as { orders: Array<{ files: Record<string, { url: string; filename: string } | null> }> };
+      // Download each file sequentially
+      for (const order of data.orders) {
+        for (const [, file] of Object.entries(order.files)) {
+          if (!file) continue;
+          try {
+            const fileRes = await fetch(file.url);
+            if (!fileRes.ok) continue;
+            const blob = await fileRes.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = file.filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(blobUrl);
+            await new Promise(r => setTimeout(r, 300)); // Small delay between downloads
+          } catch { /* skip failed file */ }
+        }
+      }
+    } catch { alert("Batch download failed."); }
+  };
+
   const downloadMockup = (order: AdminOrder, side: "front" | "back") => {
     const url = side === "front" ? order.mockup_image_url_front : order.mockup_image_url_back;
     if (!url) { alert(`No ${side} mockup available.`); return; }
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
-    downloadFileFromUrl(url, `mockup-${side}-${order.order_ref}-${slug}.png`);
+    downloadFileAuth(order.id, `mockup-${side}`, `mockup-${side}-${order.order_ref}-${slug}.png`);
   };
 
   const downloadPrintFile = (order: AdminOrder, side: "front" | "back") => {
     const url = side === "front" ? order.design_image_url : order.design_image_url_back;
     if (!url) { alert(`No ${side} print file available.`); return; }
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
-    downloadFileFromUrl(url, `print-A4-${side}-${order.order_ref}-${slug}.png`);
+    downloadFileAuth(order.id, `print-${side}`, `print-A4-${side}-${order.order_ref}-${slug}.png`);
   };
 
   // ---- Derived data ----
@@ -412,6 +460,10 @@ export function AdminOrdersPage() {
             style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid white", background: "white", color: "var(--color-primary)", fontWeight: 600, cursor: "pointer", fontSize: "0.8rem" }}>
             Apply
           </button>
+          <button type="button" onClick={downloadBatchPrintFiles}
+            style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.15)", color: "white", fontWeight: 600, cursor: "pointer", fontSize: "0.8rem" }}>
+            Download All Print Files
+          </button>
           <button type="button" onClick={() => setSelectedIds(new Set())}
             style={{ marginLeft: "auto", background: "none", border: "none", color: "rgba(255,255,255,0.8)", cursor: "pointer", fontSize: "0.8rem" }}>
             Clear
@@ -457,23 +509,23 @@ export function AdminOrdersPage() {
                   <td>
                     <input type="checkbox" checked={selectedIds.has(o.id)} onChange={() => toggleSelect(o.id)} />
                   </td>
-                  <td style={{ fontWeight: 600, fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>
+                  <td data-label="Ref" style={{ fontWeight: 600, fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>
                     {o.order_ref}
                   </td>
-                  <td style={{ fontSize: "0.85rem" }}>{o.seller_name || o.store_slug || "—"}</td>
-                  <td style={{ fontSize: "0.85rem" }}>{o.product_name || "—"}</td>
-                  <td>
+                  <td data-label="Seller" style={{ fontSize: "0.85rem" }}>{o.seller_name || o.store_slug || "—"}</td>
+                  <td data-label="Product" style={{ fontSize: "0.85rem" }}>{o.product_name || "—"}</td>
+                  <td data-label="Color">
                     <span style={{
                       display: "inline-block", width: 20, height: 20, borderRadius: 4,
                       background: o.tshirt_color || "#fff",
                       border: "1px solid #ccc", verticalAlign: "middle",
                     }} title={o.tshirt_color} />
                   </td>
-                  <td style={{ fontSize: "0.85rem" }}>{o.buyer_email}</td>
-                  <td style={{ fontWeight: 600 }}>R{(o.subtotal || 0).toFixed(2)}</td>
-                  <td><span className={statusClass(o.status)}>{o.status.replace(/_/g, " ")}</span></td>
-                  <td><span className={fulfillmentClass(o.fulfillment_status)}>{o.fulfillment_status.replace(/_/g, " ")}</span></td>
-                  <td style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+                  <td data-label="Customer" style={{ fontSize: "0.85rem" }}>{o.buyer_email}</td>
+                  <td data-label="Total" style={{ fontWeight: 600 }}>R{(o.subtotal || 0).toFixed(2)}</td>
+                  <td data-label="Status"><span className={statusClass(o.status)}>{o.status.replace(/_/g, " ")}</span></td>
+                  <td data-label="Fulfillment"><span className={fulfillmentClass(o.fulfillment_status)}>{o.fulfillment_status.replace(/_/g, " ")}</span></td>
+                  <td data-label="Date" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
                     {new Date(o.created_at).toLocaleDateString("en-ZA")}
                   </td>
                   <td>

@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, isValidEmail } from "./security";
-import { sendEmail, orderConfirmationEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
+import { sendEmail, orderConfirmationEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
 import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
+import { addLedgerEntry } from "./ledger";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -54,7 +55,11 @@ ordersRouter.post("/checkout", async (context) => {
     return context.json({ error: "A valid email address is required." }, 400);
   }
 
-  const quantity = payload.quantity && payload.quantity > 0 ? payload.quantity : 1;
+  const rawQty = payload.quantity && payload.quantity > 0 ? Math.floor(payload.quantity) : 1;
+  if (rawQty > 50) {
+    return context.json({ error: "Maximum 50 items per order." }, 400);
+  }
+  const quantity = Math.min(rawQty, 50);
   const productResult = await database
     .prepare(
       `
@@ -297,6 +302,21 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
     .bind(Number(order.seller_amount), String(order.seller_id))
     .run();
 
+  // Fetch order ref for ledger description
+  const orderForLedger = await database
+    .prepare("SELECT order_ref FROM orders WHERE id = ?1")
+    .bind(orderId)
+    .first<{ order_ref: string }>();
+
+  await addLedgerEntry(database, {
+    sellerId: String(order.seller_id),
+    type: "order_earning",
+    amount: Number(order.seller_amount),
+    referenceType: "order",
+    referenceId: orderId,
+    description: `Order ${orderForLedger?.order_ref || orderId} — earning (held)`,
+  });
+
   await database
     .prepare(
       `
@@ -314,6 +334,27 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
       .bind(idempotencyKey, "/payments/ozow/webhook", 200, JSON.stringify(payload))
       .run();
   } catch { /* best-effort logging */ }
+
+  // Send email notification to Pro sellers
+  try {
+    const sellerId = String(order.seller_id);
+    const [sellerInfo, sellerSub, productInfo] = await Promise.all([
+      database.prepare("SELECT name, email FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>(),
+      database.prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>(),
+      database.prepare("SELECT name FROM products WHERE id = ?1").bind(String(order.product_id)).first<Record<string, unknown>>(),
+    ]);
+    if (sellerInfo && sellerSub && String(sellerSub.plan_code) === "pro") {
+      const email = sellerNewOrderEmail(
+        String(sellerInfo.name || ""),
+        String(order.order_ref),
+        String(productInfo?.name || "Product"),
+        Number(order.seller_amount || 0),
+        String(order.buyer_name || ""),
+      );
+      email.to = String(sellerInfo.email);
+      await sendEmail(email, context.env.RESEND_API_KEY);
+    }
+  } catch { /* best-effort, don't block payment flow */ }
 
   return context.json({ ok: true, status: "paid" });
 });
@@ -747,6 +788,15 @@ ordersRouter.post("/admin/orders/:orderId/refund", async (context) => {
   ];
 
   await database.batch(statements);
+
+  await addLedgerEntry(database, {
+    sellerId: sellerId,
+    type: "refund_deduction",
+    amount: -sellerAmount,
+    referenceType: "order",
+    referenceId: orderId,
+    description: `Refund for order ${orderRef}`,
+  });
 
   // Send refund email to buyer
   const email = orderRefundedEmail(orderRef, productName, buyerName, subtotal, body.reason.trim());
