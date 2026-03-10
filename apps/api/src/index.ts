@@ -12,7 +12,7 @@ import { adminRouter } from "./admin";
 import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
-import { sendEmail, welcomeEmail } from "./email";
+import { sendEmail, welcomeEmail, passwordResetEmail } from "./email";
 import { themesRouter } from "./themes";
 import { aiGenerationRouter } from "./ai-generation";
 import { notificationsRouter } from "./notifications";
@@ -668,9 +668,9 @@ app.post("/auth/forgot-password", async (context) => {
 
   const email = body.email.trim().toLowerCase();
   const seller = await database
-    .prepare("SELECT id FROM sellers WHERE email = ?1")
+    .prepare("SELECT id, name FROM sellers WHERE email = ?1")
     .bind(email)
-    .first<Record<string, unknown>>();
+    .first<{ id: string; name: string }>();
 
   if (seller) {
     const token = crypto.randomUUID();
@@ -681,7 +681,10 @@ app.post("/auth/forgot-password", async (context) => {
       .bind(token, expires, seller.id)
       .run();
 
-    console.log(`Mock Email to ${email}, Reset Token: ${token}`);
+    const resetUrl = `https://zomieks.co.za/reset-password?token=${token}`;
+    const resetEmail = passwordResetEmail(seller.name || "there", resetUrl);
+    resetEmail.to = email;
+    sendEmail(resetEmail, context.env.RESEND_API_KEY).catch(() => {});
   }
 
   return context.json({ ok: true, message: "If that email is registered, we've sent a reset link." });

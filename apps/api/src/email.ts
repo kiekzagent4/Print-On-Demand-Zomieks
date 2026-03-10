@@ -270,6 +270,50 @@ export function subscriptionExpiredEmail(name: string): EmailPayload {
   };
 }
 
+export function competitionEntryEmail(name: string, competitionTitle: string, endDate: string): EmailPayload {
+  return {
+    to: "",
+    subject: `You're In! — ${competitionTitle}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">You've Entered the Competition!</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">You're officially entered into <strong>${competitionTitle}</strong>!</p>
+      <div style="background:#f5f3ff;border-radius:8px;padding:16px;margin:20px 0;border-left:4px solid #7b2cbf;">
+        <p style="margin:0;font-weight:600;color:#4c1d95;">How to boost your chances:</p>
+        <ul style="color:#5b21b6;padding-left:20px;margin:8px 0 0;">
+          <li>Upload your design & list a published product</li>
+          <li>Complete your storefront profile</li>
+          <li>Get 3+ referrals for bonus entries</li>
+          <li>Share on social media for an extra entry</li>
+          <li>Make your first sale for a 2× entry multiplier</li>
+        </ul>
+      </div>
+      <p style="color:#6b7280;font-size:0.875rem;">Competition closes: <strong>${endDate}</strong></p>
+      <a href="https://zomieks.co.za/dashboard" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View My Progress</a>
+    `),
+  };
+}
+
+export function competitionWonEmail(name: string, place: string, prize: number, competitionTitle: string): EmailPayload {
+  const placeEmoji: Record<string, string> = { "1st": "🥇", "2nd": "🥈", "3rd": "🥉" };
+  const badge = placeEmoji[place] || "🏆";
+  return {
+    to: "",
+    subject: `Congratulations — You Won ${place} Place!`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">${badge} You Won ${place} Place!</h2>
+      <p style="color:#4b5563;">Hi ${name},</p>
+      <p style="color:#4b5563;">Amazing news — you've won <strong>${place} place</strong> in <strong>${competitionTitle}</strong>!</p>
+      <div style="background:#f0fdf4;border-radius:8px;padding:16px;margin:20px 0;border-left:4px solid #10b981;">
+        <p style="margin:0;font-size:1.5rem;font-weight:800;color:#065f46;">R${prize.toFixed(2)} Prize</p>
+        <p style="margin:8px 0 0;color:#047857;">Your prize has been added to your Zomieks wallet and is available for withdrawal.</p>
+      </div>
+      <p style="color:#4b5563;">Keep designing and competing — we'll be running more competitions!</p>
+      <a href="https://zomieks.co.za/dashboard/finances" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View My Wallet</a>
+    `),
+  };
+}
+
 export function subscriptionRenewedEmail(name: string, billingCycle: string, amount: number): EmailPayload {
   return {
     to: "",

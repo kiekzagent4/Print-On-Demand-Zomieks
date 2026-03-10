@@ -2,10 +2,12 @@ import { Hono } from "hono";
 import { attachUserContext, getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
+import { sendEmail, competitionEntryEmail, competitionWonEmail } from "./email";
 
 type Env = {
   DB?: D1Database;
   JWT_SECRET?: string;
+  RESEND_API_KEY?: string;
 };
 type Variables = { user: { id: string; role: string } };
 
@@ -132,6 +134,24 @@ competitionsRouter.post("/competitions/:id/enter", attachUserContext, async (c) 
     )
     .bind(entryId, compId, user.id)
     .run();
+
+  // Send entry confirmation email (fire & forget)
+  const sellerRow = await db
+    .prepare("SELECT name, email FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<{ name: string; email: string }>();
+  if (sellerRow?.email) {
+    const compDetails = await db
+      .prepare("SELECT title, end_date FROM competitions WHERE id = ?1")
+      .bind(compId)
+      .first<{ title: string; end_date: string }>();
+    if (compDetails) {
+      const endFormatted = new Date(compDetails.end_date).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" });
+      const entryEmail = competitionEntryEmail(sellerRow.name || "there", compDetails.title, endFormatted);
+      entryEmail.to = sellerRow.email;
+      sendEmail(entryEmail, c.env.RESEND_API_KEY).catch(() => {});
+    }
+  }
 
   return c.json({ ok: true, entryId });
 });
@@ -605,7 +625,7 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
     )
     .run();
 
-  // Payout through ledger + update balances
+  // Payout through ledger + update balances + notify winners
   for (const w of winners) {
     await addLedgerEntry(db, {
       sellerId: w.sellerId,
@@ -627,6 +647,17 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
       )
       .bind(w.sellerId, w.amount)
       .run();
+
+    // Send winner notification email (fire & forget)
+    const winnerRow = await db
+      .prepare("SELECT email FROM sellers WHERE id = ?1")
+      .bind(w.sellerId)
+      .first<{ email: string }>();
+    if (winnerRow?.email) {
+      const wonEmail = competitionWonEmail(w.name || "there", w.place, w.amount, String(comp.title));
+      wonEmail.to = winnerRow.email;
+      sendEmail(wonEmail, c.env.RESEND_API_KEY).catch(() => {});
+    }
   }
 
   return c.json({ ok: true, winners });
