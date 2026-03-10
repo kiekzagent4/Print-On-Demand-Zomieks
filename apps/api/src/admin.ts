@@ -255,9 +255,12 @@ adminRouter.get("/admin/kyc", async (context) => {
 
   const result = await database
     .prepare(
-      `SELECT id AS seller_id, name, email, store_slug, kyc_status, created_at
-       FROM sellers
-       ORDER BY created_at DESC`
+      `SELECT s.id AS seller_id, s.name, s.email, s.store_slug, s.kyc_status, s.created_at,
+              k.full_name, k.id_number, k.id_document_key, k.selfie_key, k.rejection_reason,
+              k.status AS kyc_profile_status, k.reviewed_at
+       FROM sellers s
+       LEFT JOIN kyc_profiles k ON k.seller_id = s.id
+       ORDER BY s.created_at DESC`
     )
     .all();
 
@@ -278,7 +281,7 @@ adminRouter.put("/admin/kyc/:sellerId", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const sellerId = sanitizeText(context.req.param("sellerId"));
-  const body = await context.req.json<{ status: string }>();
+  const body = await context.req.json<{ status: string; rejectionReason?: string }>();
 
   if (!["verified", "rejected", "pending"].includes(body.status)) {
     return context.json({ error: "Invalid status" }, 400);
@@ -287,6 +290,14 @@ adminRouter.put("/admin/kyc/:sellerId", async (context) => {
   await database
     .prepare(`UPDATE sellers SET kyc_status = ?1 WHERE id = ?2`)
     .bind(body.status, sellerId)
+    .run();
+
+  // Also update kyc_profiles if exists
+  await database
+    .prepare(
+      `UPDATE kyc_profiles SET status = ?1, rejection_reason = ?3, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    )
+    .bind(body.status, sellerId, body.status === "rejected" ? (body.rejectionReason || null) : null)
     .run();
 
   return context.json({ ok: true });
@@ -905,8 +916,18 @@ adminRouter.put("/admin/templates/:id/price", async (context) => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Admin: Authenticated order file download                            */
+/* Admin: Authenticated order file download (print-ready filenames)    */
 /* ------------------------------------------------------------------ */
+const COLOR_NAMES: Record<string, string> = {
+  "#FFFFFF": "White", "#1A1A1A": "Black", "#2563EB": "RoyalBlue", "#DC2626": "Red",
+  "#16A34A": "Green", "#7C3AED": "Purple", "#F59E0B": "Gold", "#EC4899": "Pink",
+  "#6B7280": "Grey", "#0891B2": "Teal", "#F97316": "Orange", "#84CC16": "Lime",
+};
+
+function getColorName(hex: string): string {
+  return COLOR_NAMES[hex?.toUpperCase()] || hex?.replace("#", "") || "Unknown";
+}
+
 adminRouter.get("/admin/orders/:orderId/download/:type", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
@@ -931,8 +952,9 @@ adminRouter.get("/admin/orders/:orderId/download/:type", async (context) => {
 
   const order = await database
     .prepare(
-      `SELECT o.order_ref, o.product_id, p.name AS product_name,
-              ${columnMap[fileType]} AS file_url
+      `SELECT o.order_ref, o.product_id, o.tshirt_color, o.tshirt_size, o.quantity,
+              o.buyer_name, o.shipping_address,
+              p.name AS product_name, ${columnMap[fileType]} AS file_url
        FROM orders o
        JOIN products p ON p.id = o.product_id
        WHERE o.id = ?1`
@@ -944,9 +966,95 @@ adminRouter.get("/admin/orders/:orderId/download/:type", async (context) => {
     return context.json({ error: "File not found for this order." }, 404);
   }
 
-  const slug = String(order.product_name || "design").replace(/\s+/g, "-");
+  // Print-ready filename: ZOM-REF_Size_Color_side.png
+  const colorName = getColorName(String(order.tshirt_color || "#FFFFFF"));
+  const size = String(order.tshirt_size || "M");
+  const side = fileType.replace("print-", "").replace("mockup-", "");
+  const filename = `${order.order_ref}_${size}_${colorName}_${side}.png`;
+
   return context.json({
     url: String(order.file_url),
-    filename: `${fileType}-${order.order_ref}-${slug}.png`,
+    filename,
+    orderInfo: {
+      orderRef: String(order.order_ref),
+      productName: String(order.product_name),
+      tshirtColor: String(order.tshirt_color),
+      colorName,
+      tshirtSize: size,
+      quantity: Number(order.quantity),
+      buyerName: order.buyer_name ? String(order.buyer_name) : null,
+      shippingAddress: order.shipping_address ? String(order.shipping_address) : null,
+    },
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Batch download info for multiple orders                      */
+/* ------------------------------------------------------------------ */
+adminRouter.post("/admin/orders/download-batch", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{ orderIds: string[] }>();
+  if (!body.orderIds || !Array.isArray(body.orderIds) || body.orderIds.length === 0) {
+    return context.json({ error: "orderIds array is required." }, 400);
+  }
+  if (body.orderIds.length > 50) {
+    return context.json({ error: "Maximum 50 orders per batch." }, 400);
+  }
+
+  const placeholders = body.orderIds.map((_, i) => `?${i + 1}`).join(",");
+  const result = await database
+    .prepare(
+      `SELECT o.id, o.order_ref, o.tshirt_color, o.tshirt_size, o.quantity,
+              o.buyer_name, o.buyer_email, o.shipping_address, o.subtotal,
+              p.name AS product_name, p.design_image_url, p.design_image_url_back,
+              p.mockup_image_url_front, p.mockup_image_url_back
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       WHERE o.id IN (${placeholders})`
+    )
+    .bind(...body.orderIds)
+    .all();
+
+  const orders = (result.results || []).map((row: Record<string, unknown>) => {
+    const colorName = getColorName(String(row.tshirt_color || "#FFFFFF"));
+    const size = String(row.tshirt_size || "M");
+    const ref = String(row.order_ref);
+
+    return {
+      orderId: String(row.id),
+      orderRef: ref,
+      productName: String(row.product_name),
+      tshirtColor: String(row.tshirt_color),
+      colorName,
+      tshirtSize: size,
+      quantity: Number(row.quantity),
+      buyerName: row.buyer_name ? String(row.buyer_name) : null,
+      shippingAddress: row.shipping_address ? String(row.shipping_address) : null,
+      files: {
+        printFront: row.design_image_url ? {
+          url: String(row.design_image_url),
+          filename: `${ref}_${size}_${colorName}_front.png`,
+        } : null,
+        printBack: row.design_image_url_back ? {
+          url: String(row.design_image_url_back),
+          filename: `${ref}_${size}_${colorName}_back.png`,
+        } : null,
+        mockupFront: row.mockup_image_url_front ? {
+          url: String(row.mockup_image_url_front),
+          filename: `${ref}_${size}_${colorName}_mockup-front.png`,
+        } : null,
+        mockupBack: row.mockup_image_url_back ? {
+          url: String(row.mockup_image_url_back),
+          filename: `${ref}_${size}_${colorName}_mockup-back.png`,
+        } : null,
+      },
+    };
+  });
+
+  return context.json({ orders });
 });

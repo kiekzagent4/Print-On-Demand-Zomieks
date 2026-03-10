@@ -17,6 +17,9 @@ import { themesRouter } from "./themes";
 import { notificationsRouter } from "./notifications";
 import { handleScheduled } from "./scheduled";
 import { runAutoMigrations } from "./auto-migrate";
+import { partnerAuthRouter } from "./partner-auth";
+import { partnerAdminRouter } from "./partner-admin";
+import { partnerApiRouter } from "./partner-api";
 import {
   hashPassword,
   verifyPassword,
@@ -405,6 +408,9 @@ app.route("/", analyticsRouter);
 app.route("/", themesRouter);
 app.route("/", notificationsRouter);
 app.route("/fulfillment", fulfillmentRouter);
+app.route("/", partnerAuthRouter);
+app.route("/", partnerAdminRouter);
+app.route("/", partnerApiRouter);
 
 app.get("/auth/session", async (context) => {
   const user = getUserContext(context);

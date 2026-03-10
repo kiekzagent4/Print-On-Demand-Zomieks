@@ -520,6 +520,7 @@ export function ProductDetailPage() {
                 storeSlug: storeSlug || "",
                 imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
                 tshirtColor: selectedColor,
+                size: selectedSize,
               })}
               style={{
                 background: "transparent",

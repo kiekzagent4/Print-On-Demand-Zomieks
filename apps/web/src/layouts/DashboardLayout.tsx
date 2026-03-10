@@ -147,6 +147,14 @@ const LinkIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const PrinterIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M6 9V2h12v7" />
+    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+    <rect x="6" y="14" width="12" height="8" />
+  </SidebarGlyph>
+);
+
 const LogoutIcon = (props: NavIconProps) => (
   <SidebarGlyph {...props}>
     <path d="M14 7V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2v-2" />
@@ -197,6 +205,7 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+  { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
   { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
 ];
 
@@ -212,6 +221,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/settings/ozow", icon: CardIcon, label: "Ozow Settings" },
   { to: "/admin/templates", icon: ProductIcon, label: "Product Templates" },
   { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
+  { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -222,6 +232,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
   "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
+  "/dashboard/kyc": { title: "Verification", breadcrumb: ["Dashboard", "Verification"] },
   "/admin": { title: "Admin Dashboard" },
   "/admin/products": { title: "Product Pricing", breadcrumb: ["Admin", "Product Pricing"] },
   "/admin/kyc": { title: "KYC Review", breadcrumb: ["Admin", "KYC Review"] },
@@ -281,6 +292,7 @@ export function DashboardLayout() {
     "Sellers": "/admin/users",
     "Templates": "/admin/templates",
     "Themes": "/admin/themes",
+    "Print Partners": "/admin/partners",
   };
   const pageMeta = PAGE_META[location.pathname] ?? { title: "Dashboard" };
   const isDesignToolPage = location.pathname === "/dashboard/products/design";

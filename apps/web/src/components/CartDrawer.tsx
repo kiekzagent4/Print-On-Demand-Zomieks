@@ -178,7 +178,7 @@ export function CartDrawer() {
                           <span>{getColorName(item.tshirtColor)}</span>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: 8 }}>
-                          <button type="button" onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                          <button type="button" onClick={() => updateQuantity(item.productId, item.tshirtColor, item.quantity - 1)}
                             aria-label="Decrease quantity"
                             style={{
                               width: 28, height: 28, borderRadius: 6,
@@ -192,7 +192,7 @@ export function CartDrawer() {
                           <span style={{ fontSize: "0.88rem", fontWeight: 700, minWidth: 24, textAlign: "center", color: "var(--color-text)" }}>
                             {item.quantity}
                           </span>
-                          <button type="button" onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                          <button type="button" onClick={() => updateQuantity(item.productId, item.tshirtColor, item.quantity + 1)}
                             aria-label="Increase quantity"
                             style={{
                               width: 28, height: 28, borderRadius: 6,
@@ -215,7 +215,7 @@ export function CartDrawer() {
                             R{item.price.toFixed(2)} each
                           </span>
                         )}
-                        <button type="button" onClick={() => removeItem(item.productId)}
+                        <button type="button" onClick={() => removeItem(item.productId, item.tshirtColor)}
                           style={{
                             background: "none", border: "none",
                             color: "var(--color-danger, #ef4444)",
@@ -264,16 +264,7 @@ export function CartDrawer() {
                 <button type="button"
                   onClick={() => {
                     setIsOpen(false);
-                    const first = items[0];
-                    const ckParams = new URLSearchParams({
-                      productId: first.productId,
-                      productName: first.productName,
-                      price: first.price.toString(),
-                      sellerId: first.sellerId,
-                      color: first.tshirtColor,
-                      ...(first.imageUrl ? { imageUrl: first.imageUrl } : {}),
-                    });
-                    navigate(`/checkout?${ckParams.toString()}`);
+                    navigate("/checkout");
                   }}
                   style={{
                     width: "100%", padding: "0.85rem", borderRadius: 12,
