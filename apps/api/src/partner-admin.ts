@@ -345,4 +345,140 @@ partnerAdminRouter.post("/admin/partner-payments", async (c) => {
   return c.json({ ok: true, paymentId: id }, 201);
 });
 
+/* ------------------------------------------------------------------ */
+/* GET /admin/partner-analytics — comprehensive analytics dashboard    */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/partner-analytics", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const [summaryRes, dailyRes, partnerRes, recentOrdersRes, recentPaymentsRes] =
+    await Promise.all([
+      // 1. Summary stats
+      db.prepare(`SELECT
+        (SELECT COUNT(*) FROM printing_partners) AS total_partners,
+        (SELECT COUNT(*) FROM printing_partners WHERE is_active = 1) AS active_partners,
+        (SELECT COUNT(*) FROM printing_partners WHERE is_active = 0) AS inactive_partners,
+        (SELECT COUNT(*) FROM partner_orders) AS total_orders,
+        (SELECT COUNT(*) FROM partner_orders WHERE status = 'assigned') AS orders_assigned,
+        (SELECT COUNT(*) FROM partner_orders WHERE status = 'accepted') AS orders_accepted,
+        (SELECT COUNT(*) FROM partner_orders WHERE status = 'printing') AS orders_printing,
+        (SELECT COUNT(*) FROM partner_orders WHERE status = 'completed') AS orders_completed,
+        (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE status = 'completed') AS total_spend,
+        (SELECT COALESCE(SUM(amount), 0) FROM partner_payments WHERE status = 'paid') AS total_paid,
+        (SELECT COALESCE(AVG(
+          CAST((julianday(completed_at) - julianday(assigned_at)) * 24 AS REAL)
+        ), 0) FROM partner_orders WHERE status = 'completed' AND completed_at IS NOT NULL AND assigned_at IS NOT NULL) AS avg_fulfillment_hours
+      `).first(),
+
+      // 2. Daily time series (30 days)
+      db.prepare(`SELECT DATE(assigned_at) AS day,
+        COUNT(*) AS order_count,
+        COALESCE(SUM(partner_price), 0) AS daily_spend
+        FROM partner_orders
+        WHERE assigned_at >= DATE('now', '-30 days')
+        GROUP BY DATE(assigned_at)
+        ORDER BY day`).all(),
+
+      // 3. Per-partner breakdown
+      db.prepare(`SELECT pp.id, pp.name, pp.company_name,
+        COUNT(po.id) AS total_orders,
+        SUM(CASE WHEN po.status = 'completed' THEN 1 ELSE 0 END) AS completed_orders,
+        COALESCE(SUM(CASE WHEN po.status = 'completed' THEN po.partner_price ELSE 0 END), 0) AS total_earned,
+        COALESCE(AVG(CASE WHEN po.status = 'completed' AND po.completed_at IS NOT NULL
+          THEN CAST((julianday(po.completed_at) - julianday(po.assigned_at)) * 24 AS REAL)
+          ELSE NULL END), 0) AS avg_hours
+        FROM printing_partners pp
+        LEFT JOIN partner_orders po ON po.partner_id = pp.id
+        GROUP BY pp.id
+        ORDER BY completed_orders DESC`).all(),
+
+      // 4. Recent 20 partner orders
+      db.prepare(`SELECT po.id, po.order_id, po.status, po.partner_price, po.assigned_at,
+        po.accepted_at, po.completed_at, po.notes,
+        pp.name AS partner_name, o.order_ref
+        FROM partner_orders po
+        JOIN printing_partners pp ON pp.id = po.partner_id
+        LEFT JOIN orders o ON o.id = po.order_id
+        ORDER BY po.assigned_at DESC
+        LIMIT 20`).all(),
+
+      // 5. Recent 10 payments
+      db.prepare(`SELECT pay.*, p.name AS partner_name
+        FROM partner_payments pay
+        JOIN printing_partners p ON p.id = pay.partner_id
+        ORDER BY pay.created_at DESC
+        LIMIT 10`).all(),
+    ]);
+
+  const s: any = summaryRes || {};
+  const totalOrders = Number(s.total_orders) || 0;
+  const ordersCompleted = Number(s.orders_completed) || 0;
+  const totalSpend = Number(s.total_spend) || 0;
+  const totalPaid = Number(s.total_paid) || 0;
+
+  return c.json({
+    summary: {
+      totalPartners: Number(s.total_partners) || 0,
+      activePartners: Number(s.active_partners) || 0,
+      inactivePartners: Number(s.inactive_partners) || 0,
+      totalOrders,
+      ordersAssigned: Number(s.orders_assigned) || 0,
+      ordersAccepted: Number(s.orders_accepted) || 0,
+      ordersPrinting: Number(s.orders_printing) || 0,
+      ordersCompleted,
+      totalSpend,
+      totalPaid,
+      outstandingBalance: totalSpend - totalPaid,
+      avgFulfillmentHours: Number(s.avg_fulfillment_hours) || 0,
+      completionRate: totalOrders > 0 ? (ordersCompleted / totalOrders) * 100 : 0,
+    },
+    dailyTimeSeries: (dailyRes.results || []).map((r: any) => ({
+      day: r.day,
+      orderCount: Number(r.order_count) || 0,
+      dailySpend: Number(r.daily_spend) || 0,
+    })),
+    partnerBreakdown: (partnerRes.results || []).map((r: any) => {
+      const total = Number(r.total_orders) || 0;
+      const completed = Number(r.completed_orders) || 0;
+      return {
+        id: r.id,
+        name: r.name,
+        companyName: r.company_name,
+        totalOrders: total,
+        completedOrders: completed,
+        totalEarned: Number(r.total_earned) || 0,
+        avgFulfillmentHours: Number(r.avg_hours) || 0,
+        completionRate: total > 0 ? (completed / total) * 100 : 0,
+      };
+    }),
+    recentOrders: (recentOrdersRes.results || []).map((r: any) => ({
+      id: r.id,
+      orderId: r.order_id,
+      orderRef: r.order_ref,
+      status: r.status,
+      partnerPrice: Number(r.partner_price) || 0,
+      partnerName: r.partner_name,
+      assignedAt: r.assigned_at,
+      acceptedAt: r.accepted_at,
+      completedAt: r.completed_at,
+      notes: r.notes,
+    })),
+    recentPayments: (recentPaymentsRes.results || []).map((r: any) => ({
+      id: r.id,
+      partnerId: r.partner_id,
+      partnerName: r.partner_name,
+      amount: Number(r.amount) || 0,
+      status: r.status,
+      reference: r.reference,
+      createdAt: r.created_at,
+      paidAt: r.paid_at,
+    })),
+  });
+});
+
 export { partnerAdminRouter };

@@ -222,6 +222,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/templates", icon: ProductIcon, label: "Product Templates" },
   { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
   { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
+  { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -244,6 +245,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/users": { title: "Seller Management", breadcrumb: ["Admin", "Sellers"] },
   "/admin/templates": { title: "Product Templates", breadcrumb: ["Admin", "Templates"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
+  "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] },
 };
 
 function getGreeting(name: string): string {
