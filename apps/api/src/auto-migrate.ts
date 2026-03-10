@@ -49,6 +49,8 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
   // 0024
   `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
+  // 0029
+  `CREATE TABLE IF NOT EXISTS ledger_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, type TEXT NOT NULL, amount REAL NOT NULL, balance_after REAL, reference_type TEXT, reference_id TEXT, description TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
 ];
 
 const alterStatements: string[] = [
@@ -170,6 +172,9 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_page_views_seller_date ON page_views(seller_id, viewed_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_notifications_seller_read ON notifications(seller_id, read, created_at DESC)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_custom_domain ON sellers(custom_domain) WHERE custom_domain IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_seller ON ledger_entries(seller_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_type ON ledger_entries(type, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_ref ON ledger_entries(reference_type, reference_id)",
 ];
 
 const seedInserts: string[] = [

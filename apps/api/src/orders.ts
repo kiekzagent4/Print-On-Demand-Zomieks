@@ -4,6 +4,7 @@ import { requireDatabase } from "./db";
 import { checkRateLimit, isValidEmail } from "./security";
 import { sendEmail, orderConfirmationEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
 import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
+import { addLedgerEntry } from "./ledger";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -296,6 +297,21 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
     )
     .bind(Number(order.seller_amount), String(order.seller_id))
     .run();
+
+  // Fetch order ref for ledger description
+  const orderForLedger = await database
+    .prepare("SELECT order_ref FROM orders WHERE id = ?1")
+    .bind(orderId)
+    .first<{ order_ref: string }>();
+
+  await addLedgerEntry(database, {
+    sellerId: String(order.seller_id),
+    type: "order_earning",
+    amount: Number(order.seller_amount),
+    referenceType: "order",
+    referenceId: orderId,
+    description: `Order ${orderForLedger?.order_ref || orderId} — earning (held)`,
+  });
 
   await database
     .prepare(
@@ -768,6 +784,15 @@ ordersRouter.post("/admin/orders/:orderId/refund", async (context) => {
   ];
 
   await database.batch(statements);
+
+  await addLedgerEntry(database, {
+    sellerId: sellerId,
+    type: "refund_deduction",
+    amount: -sellerAmount,
+    referenceType: "order",
+    referenceId: orderId,
+    description: `Refund for order ${orderRef}`,
+  });
 
   // Send refund email to buyer
   const email = orderRefundedEmail(orderRef, productName, buyerName, subtotal, body.reason.trim());

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { addLedgerEntry } from "./ledger";
 
 type Variables = {
   user: {
@@ -75,6 +76,17 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   const amount = payload.billingCycle === "yearly" ? 2000 : 200;
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
+  // Check seller has sufficient balance
+  const balance = await database
+    .prepare("SELECT available_amount FROM seller_balances WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<{ available_amount: number }>();
+
+  const available = Number(balance?.available_amount || 0);
+  if (available < amount) {
+    return context.json({ error: `Insufficient balance. You need R${amount} but have R${available.toFixed(2)} available.` }, 400);
+  }
+
   await database
     .prepare(
       `
@@ -96,6 +108,25 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     )
     .bind(user.id, payload.billingCycle, amount, periodEnd)
     .run();
+
+  // Deduct subscription cost from balance
+  await database
+    .prepare(
+      `UPDATE seller_balances
+       SET available_amount = available_amount - ?1, updated_at = CURRENT_TIMESTAMP
+       WHERE seller_id = ?2`,
+    )
+    .bind(amount, user.id)
+    .run();
+
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "subscription_payment",
+    amount: -amount,
+    referenceType: "subscription",
+    referenceId: user.id,
+    description: `Pro plan subscription (${payload.billingCycle}): R${amount}`,
+  });
 
   return context.json({ ok: true, planCode: "pro", listingLimit: 200 });
 });

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { addLedgerEntry } from "./ledger";
 
 type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
@@ -223,6 +224,15 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     .bind(payload.amount, user.id)
     .run();
 
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "withdrawal",
+    amount: -payload.amount,
+    referenceType: "withdrawal",
+    referenceId: withdrawalId,
+    description: `Withdrawal request R${payload.amount.toFixed(2)}`,
+  });
+
   return context.json({ id: withdrawalId, status: "requested", etaBusinessDays: "3-5" }, 201);
 });
 
@@ -281,6 +291,15 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
       )
       .bind(Number(withdrawal.amount), String(withdrawal.seller_id))
       .run();
+
+    await addLedgerEntry(database, {
+      sellerId: String(withdrawal.seller_id),
+      type: "withdrawal_paid",
+      amount: -Number(withdrawal.amount),
+      referenceType: "withdrawal",
+      referenceId: id,
+      description: `Withdrawal paid out R${Number(withdrawal.amount).toFixed(2)}`,
+    });
   }
 
   if (payload.status === "rejected") {
@@ -296,6 +315,15 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
       )
       .bind(Number(withdrawal.amount), String(withdrawal.seller_id))
       .run();
+
+    await addLedgerEntry(database, {
+      sellerId: String(withdrawal.seller_id),
+      type: "withdrawal_reversal",
+      amount: Number(withdrawal.amount),
+      referenceType: "withdrawal",
+      referenceId: id,
+      description: `Withdrawal reversed (rejected) R${Number(withdrawal.amount).toFixed(2)}`,
+    });
   }
 
   return context.json({ ok: true });
@@ -385,6 +413,15 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
       .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
       .bind(order.id)
       .run();
+
+    await addLedgerEntry(database, {
+      sellerId: order.seller_id,
+      type: "balance_release",
+      amount: order.seller_amount,
+      referenceType: "order",
+      referenceId: order.id,
+      description: `Balance released R${order.seller_amount.toFixed(2)}`,
+    });
 
     releasedCount++;
     totalAmount += order.seller_amount;

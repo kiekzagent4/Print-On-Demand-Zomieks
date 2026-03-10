@@ -1141,7 +1141,7 @@ app.delete("/products/:id", async (context) => {
   return context.json({ ok: true });
 });
 
-// Seller transaction history
+// Seller transaction history (from ledger)
 app.get("/seller/transactions", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -1151,22 +1151,28 @@ app.get("/seller/transactions", async (context) => {
 
   const limit = Math.min(Number(context.req.query("limit") || 50), 100);
   const cursor = context.req.query("cursor");
+  const typeFilter = context.req.query("type");
 
-  // Combine orders (earnings) and withdrawals into a single timeline
-  let orderQuery = `SELECT 'order' AS type, order_ref AS reference, seller_amount AS amount, platform_fee AS fee, status, created_at
-                    FROM orders WHERE seller_id = ?1`;
+  let query = `SELECT id, type, amount, balance_after, reference_type, reference_id, description, created_at
+               FROM ledger_entries WHERE seller_id = ?1`;
   const binds: unknown[] = [user.id];
   let bindIdx = 2;
 
+  if (typeFilter) {
+    query += ` AND type = ?${bindIdx}`;
+    binds.push(typeFilter);
+    bindIdx++;
+  }
+
   if (cursor) {
-    orderQuery += ` AND created_at < ?${bindIdx}`;
+    query += ` AND created_at < ?${bindIdx}`;
     binds.push(cursor);
     bindIdx++;
   }
-  orderQuery += ` ORDER BY created_at DESC LIMIT ?${bindIdx}`;
+  query += ` ORDER BY created_at DESC LIMIT ?${bindIdx}`;
   binds.push(limit + 1);
 
-  const result = await database.prepare(orderQuery).bind(...binds).all();
+  const result = await database.prepare(query).bind(...binds).all();
   const rows = result.results || [];
   const hasMore = rows.length > limit;
   const transactions = hasMore ? rows.slice(0, limit) : rows;
@@ -1199,7 +1205,7 @@ app.get("/seller/financial-summary", async (context) => {
   return context.json({ summary: result.results || [] });
 });
 
-// CSV export
+// CSV export (from ledger)
 app.get("/seller/transactions/export", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -1208,23 +1214,72 @@ app.get("/seller/transactions/export", async (context) => {
   const user = getUserContext(context);
 
   const result = await database.prepare(
-    `SELECT order_ref, subtotal, platform_fee, seller_amount, status, created_at
-     FROM orders WHERE seller_id = ?1
+    `SELECT type, description, amount, balance_after, reference_type, reference_id, created_at
+     FROM ledger_entries WHERE seller_id = ?1
      ORDER BY created_at DESC`
   ).bind(user.id).all();
 
   const rows = result.results || [];
-  let csv = "Date,Reference,Revenue,Platform Fee,Earnings,Status\n";
+  let csv = "Date,Type,Description,Amount,Balance After,Reference Type,Reference ID\n";
   for (const r of rows as Record<string, unknown>[]) {
-    csv += `${r.created_at},${r.order_ref},${r.subtotal},${r.platform_fee},${r.seller_amount},${r.status}\n`;
+    const desc = String(r.description || "").replace(/,/g, ";");
+    csv += `${r.created_at},${r.type},"${desc}",${r.amount},${r.balance_after || ""},${r.reference_type || ""},${r.reference_id || ""}\n`;
   }
 
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv",
-      "Content-Disposition": `attachment; filename="zomieks-transactions-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Content-Disposition": `attachment; filename="zomieks-ledger-${new Date().toISOString().slice(0, 10)}.csv"`,
     },
   });
+});
+
+// Admin: platform-wide ledger view
+app.get("/admin/ledger", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+  const sellerId = context.req.query("seller_id");
+  const typeFilter = context.req.query("type");
+
+  let query = `SELECT l.id, l.seller_id, s.name AS seller_name, l.type, l.amount, l.balance_after,
+                      l.reference_type, l.reference_id, l.description, l.created_at
+               FROM ledger_entries l
+               LEFT JOIN sellers s ON s.id = l.seller_id
+               WHERE 1=1`;
+  const binds: unknown[] = [];
+  let bindIdx = 1;
+
+  if (sellerId) {
+    query += ` AND l.seller_id = ?${bindIdx}`;
+    binds.push(sellerId);
+    bindIdx++;
+  }
+  if (typeFilter) {
+    query += ` AND l.type = ?${bindIdx}`;
+    binds.push(typeFilter);
+    bindIdx++;
+  }
+  if (cursor) {
+    query += ` AND l.created_at < ?${bindIdx}`;
+    binds.push(cursor);
+    bindIdx++;
+  }
+
+  query += ` ORDER BY l.created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const entries = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((entries[entries.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ entries, nextCursor });
 });
 
 export default {

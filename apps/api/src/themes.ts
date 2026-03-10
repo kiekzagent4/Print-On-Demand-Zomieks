@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { addLedgerEntry } from "./ledger";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -113,6 +114,17 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
   const amount = Number(theme.price_zar);
   const paymentRef = `THEME-${purchaseId.slice(0, 8).toUpperCase()}`;
 
+  // Check seller has sufficient balance
+  const balance = await db
+    .prepare("SELECT available_amount FROM seller_balances WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<{ available_amount: number }>();
+
+  const available = Number(balance?.available_amount || 0);
+  if (available < amount) {
+    return c.json({ error: `Insufficient balance. You need R${amount.toFixed(2)} but have R${available.toFixed(2)} available.` }, 400);
+  }
+
   // Upsert purchase record
   await db
     .prepare(`
@@ -130,6 +142,25 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
     .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE seller_id = ?1 AND theme_id = ?2")
     .bind(user.id, themeId)
     .run();
+
+  // Deduct from seller balance
+  await db
+    .prepare(
+      `UPDATE seller_balances
+       SET available_amount = available_amount - ?1, updated_at = CURRENT_TIMESTAMP
+       WHERE seller_id = ?2`,
+    )
+    .bind(amount, user.id)
+    .run();
+
+  await addLedgerEntry(db, {
+    sellerId: user.id,
+    type: "theme_purchase",
+    amount: -amount,
+    referenceType: "theme_purchase",
+    referenceId: purchaseId,
+    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)})`,
+  });
 
   return c.json({
     ok: true,
