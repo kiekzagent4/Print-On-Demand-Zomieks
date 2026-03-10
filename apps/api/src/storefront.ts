@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { addLedgerEntry } from "./ledger";
 import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
 import { kvCacheGet } from "./kv-cache";
 
@@ -286,7 +287,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
   // Try slug first, then custom domain, then fallback to sellerId
   let resolvedSellerId = sellerId;
   const bySlug = await database
-    .prepare("SELECT id FROM sellers WHERE store_slug = ?1 OR custom_domain = ?1")
+    .prepare("SELECT id FROM sellers WHERE store_slug = ?1 OR (custom_domain = ?1 AND custom_domain_disabled = 0)")
     .bind(sellerId)
     .first<Record<string, unknown>>();
   if (bySlug) {
@@ -756,11 +757,15 @@ storefrontRouter.get("/seller/custom-domain", async (context) => {
 
   const user = getUserContext(context);
   const row = await database
-    .prepare("SELECT custom_domain FROM sellers WHERE id = ?1")
+    .prepare("SELECT custom_domain, custom_domain_purchased, custom_domain_disabled FROM sellers WHERE id = ?1")
     .bind(user.id)
     .first<Record<string, unknown>>();
 
-  return context.json({ customDomain: row?.custom_domain ? String(row.custom_domain) : null });
+  return context.json({
+    customDomain: row?.custom_domain ? String(row.custom_domain) : null,
+    purchased: Number(row?.custom_domain_purchased || 0) === 1,
+    disabled: Number(row?.custom_domain_disabled || 0) === 1,
+  });
 });
 
 storefrontRouter.put("/seller/custom-domain", async (context) => {
@@ -774,14 +779,24 @@ storefrontRouter.put("/seller/custom-domain", async (context) => {
 
   const user = getUserContext(context);
 
-  // Check Pro plan
+  // Check active Pro plan
   const sub = await database
-    .prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1")
+    .prepare("SELECT plan_code, status FROM seller_subscriptions WHERE seller_id = ?1")
     .bind(user.id)
     .first<Record<string, unknown>>();
 
-  if (!sub || String(sub.plan_code) !== "pro") {
-    return context.json({ error: "Pro plan required for custom domains." }, 403);
+  if (!sub || String(sub.plan_code) !== "pro" || String(sub.status) !== "active") {
+    return context.json({ error: "Active Pro subscription required for custom domains.", requiresPro: true }, 403);
+  }
+
+  // Check if domain feature is purchased
+  const seller = await database
+    .prepare("SELECT custom_domain_purchased FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!seller || Number(seller.custom_domain_purchased) !== 1) {
+    return context.json({ error: "Custom domain feature not purchased. Purchase it first.", requiresPurchase: true }, 403);
   }
 
   const payload = (await context.req.json()) as { customDomain: string | null };
@@ -809,4 +824,63 @@ storefrontRouter.put("/seller/custom-domain", async (context) => {
     .run();
 
   return context.json({ ok: true, customDomain: domain });
+});
+
+/* ------------------------------------------------------------------ */
+/* Custom domain purchase (one-time, Pro plan required)                */
+/* ------------------------------------------------------------------ */
+storefrontRouter.post("/seller/custom-domain/purchase", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+
+  // Require active Pro plan
+  const sub = await database
+    .prepare("SELECT plan_code, status FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub || String(sub.plan_code) !== "pro" || String(sub.status) !== "active") {
+    return context.json({ error: "Active Pro subscription required.", requiresPro: true }, 403);
+  }
+
+  // Check if already purchased
+  const seller = await database
+    .prepare("SELECT custom_domain_purchased FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (seller && Number(seller.custom_domain_purchased) === 1) {
+    return context.json({ error: "Custom domain feature already purchased." }, 400);
+  }
+
+  // Get price from platform config
+  const priceRow = await database
+    .prepare("SELECT value FROM platform_config WHERE key = 'custom_domain_price_zar'")
+    .first<Record<string, unknown>>();
+  const price = Number(priceRow?.value || 199);
+
+  // Mark as purchased
+  await database
+    .prepare("UPDATE sellers SET custom_domain_purchased = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+    .bind(user.id)
+    .run();
+
+  // Record in ledger
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "custom_domain_purchase",
+    amount: -price,
+    referenceType: "custom_domain",
+    referenceId: user.id,
+    description: `Custom domain feature purchase: R${price.toFixed(2)} — paid via Ozow`,
+  });
+
+  return context.json({ ok: true, price, message: "Custom domain feature unlocked! You can now set your domain." });
 });

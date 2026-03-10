@@ -105,6 +105,33 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     .bind(user.id, payload.billingCycle, amount, periodEnd)
     .run();
 
+  // Restore products that were auto-drafted on previous downgrade
+  const autoDrafted = await database
+    .prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+  const restoredCount = Number(autoDrafted?.count || 0);
+
+  if (restoredCount > 0) {
+    await database
+      .prepare(`UPDATE products SET status = 'published', auto_drafted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+      .bind(user.id)
+      .run();
+  }
+
+  // Re-enable custom domain & restore saved premium theme
+  await database
+    .prepare(
+      `UPDATE sellers SET
+        custom_domain_disabled = 0,
+        template_id = COALESCE(saved_template_id, template_id),
+        saved_template_id = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?1`
+    )
+    .bind(user.id)
+    .run();
+
   // Record in ledger as a direct payment (seller → platform, not from balance)
   await addLedgerEntry(database, {
     sellerId: user.id,
@@ -115,7 +142,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     description: `Pro plan subscription (${payload.billingCycle}): R${amount} — paid via Ozow`,
   });
 
-  return context.json({ ok: true, planCode: "pro", listingLimit: 200 });
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200, restoredProducts: restoredCount });
 });
 
 billingRouter.post("/seller/subscription/renew", async (context) => {
@@ -164,6 +191,33 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     .bind(payload.billingCycle, amount, periodEnd, user.id)
     .run();
 
+  // Restore products that were auto-drafted on downgrade
+  const autoDrafted = await database
+    .prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+  const restoredCount = Number(autoDrafted?.count || 0);
+
+  if (restoredCount > 0) {
+    await database
+      .prepare(`UPDATE products SET status = 'published', auto_drafted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+      .bind(user.id)
+      .run();
+  }
+
+  // Re-enable custom domain & restore saved premium theme
+  await database
+    .prepare(
+      `UPDATE sellers SET
+        custom_domain_disabled = 0,
+        template_id = COALESCE(saved_template_id, template_id),
+        saved_template_id = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?1`
+    )
+    .bind(user.id)
+    .run();
+
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "subscription_payment",
@@ -180,12 +234,12 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     .first<Record<string, unknown>>();
 
   if (seller?.email) {
-    const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount);
+    const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount, restoredCount);
     email.to = String(seller.email);
     await sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
   }
 
-  return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle });
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle, restoredProducts: restoredCount });
 });
 
 billingRouter.get("/seller/analytics/summary", async (context) => {

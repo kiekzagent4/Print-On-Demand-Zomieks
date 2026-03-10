@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
+import { ProFeatureGate } from "../../components/ProFeatureGate";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -667,6 +668,13 @@ export function WebsiteBuilderPage() {
   };
 
   const handlePurchaseTheme = async (themeId: string) => {
+    // Premium themes require active Pro plan
+    if (planCode !== "pro") {
+      setShowPurchaseModal(null);
+      setSaveMessage("Active Pro subscription required for premium themes. Upgrade in Settings → Billing.");
+      setTimeout(() => setSaveMessage(""), 5000);
+      return;
+    }
     setPurchasing(true);
     try {
       const res = await fetch(`${API_BASE}/seller/themes/${themeId}/purchase`, {
@@ -701,8 +709,12 @@ export function WebsiteBuilderPage() {
         setSaveMessage("Theme purchased & applied!");
         setTimeout(() => setSaveMessage(""), 3000);
       } else {
-        const data = await res.json() as { error?: string };
-        setSaveMessage(`Purchase failed: ${data.error || "Unknown error"}`);
+        const data = await res.json() as { error?: string; requiresPro?: boolean };
+        if (data.requiresPro) {
+          setSaveMessage("Active Pro subscription required for premium themes.");
+        } else {
+          setSaveMessage(`Purchase failed: ${data.error || "Unknown error"}`);
+        }
       }
     } catch {
       setSaveMessage("Purchase failed — check your connection");
@@ -818,12 +830,22 @@ export function WebsiteBuilderPage() {
                         <div className="wb-template-card__preview" style={{ background: t.preview, position: "relative" }}>
                           <span style={{
                             position: "absolute", top: 4, right: 4,
-                            background: isPreviewing ? "#8b5cf6" : t.isFree ? "#10b981" : owned ? "#3b82f6" : "#f59e0b",
+                            background: isPreviewing ? "#8b5cf6" : t.isFree ? "#10b981" : owned ? "#3b82f6" : planCode !== "pro" && !t.isFree ? "#6b7581" : "#f59e0b",
                             color: "#fff", fontSize: "0.6rem", fontWeight: 700,
                             padding: "2px 6px", borderRadius: 8,
                           }}>
-                            {isPreviewing ? "PREVIEWING" : t.isFree ? "FREE" : owned ? "OWNED" : `R${t.priceZar}`}
+                            {isPreviewing ? "PREVIEWING" : t.isFree ? "FREE" : owned ? "OWNED" : planCode !== "pro" ? "PRO" : `R${t.priceZar}`}
                           </span>
+                          {!t.isFree && planCode !== "pro" && (
+                            <span style={{
+                              position: "absolute", bottom: 4, left: 4,
+                              background: "rgba(0,0,0,0.7)", color: "#fbbf24",
+                              fontSize: "0.55rem", fontWeight: 700,
+                              padding: "2px 6px", borderRadius: 6,
+                            }}>
+                              🔒 R{t.priceZar} · Pro Plan
+                            </span>
+                          )}
                         </div>
                         <div className="wb-template-card__name">{t.name}</div>
                         <div className="wb-template-card__desc">{t.description}</div>
@@ -1716,12 +1738,20 @@ export function WebsiteBuilderPage() {
                     <span style={{ color: "#10b981" }}>✓</span> No &quot;Powered by Zomieks&quot; branding
                   </div>
                 </div>
+                {planCode !== "pro" && (
+                  <div style={{ background: "linear-gradient(135deg, rgba(123,44,191,0.06), rgba(99,102,241,0.06))", border: "1px solid rgba(123,44,191,0.15)", borderRadius: 10, padding: "0.75rem 1rem", marginBottom: "1rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <span style={{ fontSize: "1rem" }}>🔒</span>
+                    <span style={{ fontSize: "0.8rem", color: "#5a189a", fontWeight: 600 }}>Active Pro plan required. <a href="/dashboard/settings" style={{ color: "#7b2cbf", fontWeight: 700 }}>Upgrade now →</a></span>
+                  </div>
+                )}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
                   <span style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--color-primary)" }}>R{tmpl.priceZar}</span>
                   <div style={{ display: "flex", gap: "0.5rem" }}>
                     <button type="button" className="btn-outline" onClick={() => setShowPurchaseModal(null)} disabled={purchasing}>Cancel</button>
-                    <button type="button" className="btn" onClick={() => handlePurchaseTheme(tmpl.id)} disabled={purchasing}>
-                      {purchasing ? "Processing…" : "Purchase"}
+                    <button type="button" className="btn" onClick={() => handlePurchaseTheme(tmpl.id)} disabled={purchasing || planCode !== "pro"}
+                      style={planCode !== "pro" ? { opacity: 0.5, cursor: "not-allowed" } : {}}
+                    >
+                      {purchasing ? "Processing…" : planCode !== "pro" ? "Pro Required" : "Purchase"}
                     </button>
                   </div>
                 </div>

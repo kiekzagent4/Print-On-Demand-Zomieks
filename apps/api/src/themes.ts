@@ -52,19 +52,28 @@ themesRouter.get("/seller/themes", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const rows = await db
-    .prepare(`
-      SELECT tc.id, tc.name, tc.description, tc.is_free, tc.price_zar,
-             tc.preview_gradient, tc.features_json, tc.sort_order,
-             CASE WHEN stp.id IS NOT NULL AND stp.status = 'paid' THEN 1 ELSE 0 END AS purchased
-      FROM theme_catalog tc
-      LEFT JOIN seller_theme_purchases stp ON stp.theme_id = tc.id AND stp.seller_id = ?1
-      ORDER BY tc.sort_order
-    `)
-    .bind(user.id)
-    .all();
+  const [rows, sub] = await Promise.all([
+    db
+      .prepare(`
+        SELECT tc.id, tc.name, tc.description, tc.is_free, tc.price_zar,
+               tc.preview_gradient, tc.features_json, tc.sort_order,
+               CASE WHEN stp.id IS NOT NULL AND stp.status = 'paid' THEN 1 ELSE 0 END AS purchased
+        FROM theme_catalog tc
+        LEFT JOIN seller_theme_purchases stp ON stp.theme_id = tc.id AND stp.seller_id = ?1
+        ORDER BY tc.sort_order
+      `)
+      .bind(user.id)
+      .all(),
+    db
+      .prepare("SELECT plan_code, status FROM seller_subscriptions WHERE seller_id = ?1")
+      .bind(user.id)
+      .first<Record<string, unknown>>(),
+  ]);
+
+  const hasActivePro = sub && String(sub.plan_code) === "pro" && String(sub.status) === "active";
 
   return c.json({
+    hasActivePro,
     themes: (rows.results || []).map((r: Record<string, unknown>) => ({
       id: r.id,
       name: r.name,
@@ -75,6 +84,7 @@ themesRouter.get("/seller/themes", async (c) => {
       features: JSON.parse(String(r.features_json || "[]")),
       sortOrder: r.sort_order,
       purchased: r.purchased === 1,
+      requiresPro: r.is_free !== 1,
     })),
   });
 });
@@ -90,6 +100,16 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const themeId = c.req.param("themeId");
+
+  // Premium themes require an active Pro subscription
+  const sub = await db
+    .prepare("SELECT plan_code, status FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub || String(sub.plan_code) !== "pro" || String(sub.status) !== "active") {
+    return c.json({ error: "Active Pro subscription required to purchase premium themes.", requiresPro: true }, 403);
+  }
 
   // Check theme exists and is paid
   const theme = await db
@@ -186,6 +206,16 @@ themesRouter.put("/seller/theme-config", async (c) => {
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  // Premium theme config requires active Pro subscription
+  const sub = await db
+    .prepare("SELECT plan_code, status FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub || String(sub.plan_code) !== "pro" || String(sub.status) !== "active") {
+    return c.json({ error: "Active Pro subscription required for premium theme features.", requiresPro: true }, 403);
+  }
 
   const body = await c.req.json() as Record<string, unknown>;
 

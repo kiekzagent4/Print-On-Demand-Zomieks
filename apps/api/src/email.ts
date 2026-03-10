@@ -548,11 +548,13 @@ export function subscriptionExpiringEmail(name: string, daysLeft: number): Email
         <p style="margin:0 0 12px;font-size:14px;font-weight:700;color:#92400e;">What you'll lose without Pro:</p>
         <table cellpadding="0" cellspacing="0" border="0">
           <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;200 products &amp; designs (back to 5)</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;Premium themes revert to free theme</td></tr>
           <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;"Powered by Zomieks" branding returns</td></tr>
           <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;SEO tools &amp; enhanced analytics</td></tr>
-          <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;Email order notifications</td></tr>
-          <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;Custom domain support</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;200 free AI credits/month</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#78350f;">❌&nbsp;&nbsp;Custom domain &amp; email notifications</td></tr>
         </table>
+        <p style="margin:12px 0 0;font-size:12px;color:#92400e;font-style:italic;">Products beyond 5 will be saved as drafts (not deleted). Your premium theme config is preserved for when you renew.</p>
       `, "#fefce8", "#f59e0b")}
 
       ${infoCard(`
@@ -570,7 +572,10 @@ export function subscriptionExpiringEmail(name: string, daysLeft: number): Email
   };
 }
 
-export function subscriptionExpiredEmail(name: string): EmailPayload {
+export function subscriptionExpiredEmail(name: string, autoDraftedCount?: number): EmailPayload {
+  const draftNote = autoDraftedCount && autoDraftedCount > 0
+    ? `<p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 20px;">We've automatically saved <strong>${autoDraftedCount} product${autoDraftedCount > 1 ? "s" : ""}</strong> as drafts to fit the free plan's 5-product limit. <strong>All your designs, data, and theme settings are preserved</strong> — renew Pro to instantly republish everything.</p>`
+    : "";
   return {
     to: "",
     subject: "Your Pro Plan Has Expired — Zomieks",
@@ -583,27 +588,40 @@ export function subscriptionExpiredEmail(name: string): EmailPayload {
 
       <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hi <strong style="color:#0e1318;">${name}</strong>, your Zomieks Pro plan has expired. We've downgraded your account to the free tier — but all your data and designs are safe!</p>
 
+      ${draftNote}
+
       ${infoCard(`
-        <p style="margin:0 0 12px;font-size:14px;font-weight:700;color:#991b1b;">Your store is now limited to:</p>
+        <p style="margin:0 0 12px;font-size:14px;font-weight:700;color:#991b1b;">What's changed:</p>
         <table cellpadding="0" cellspacing="0" border="0">
-          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• 5 products &amp; designs maximum</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• Products limited to 5 (excess saved as drafts)</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• Premium theme reverted to free theme (config saved)</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• Custom domain temporarily paused</td></tr>
           <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• "Powered by Zomieks" branding visible</td></tr>
-          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• No SEO tools, analytics, or custom domain</td></tr>
-          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• No email order notifications</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#7f1d1d;">• No analytics, AI credits, or email notifications</td></tr>
         </table>
       `, "#fef2f2", "#ef4444")}
 
-      <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">Renew Pro to instantly restore all your features — no setup required. Pick up right where you left off!</p>
+      ${infoCard(`
+        <p style="margin:0;font-size:14px;font-weight:700;color:#065f46;">Everything is saved &amp; waiting for you:</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#047857;line-height:1.6;">Your premium theme, storefront design, all products, and designs are safely preserved. Renew Pro and everything will be restored instantly — no rebuilding required.</p>
+      `, "#f0fdf4", "#10b981")}
 
-      ${ctaButton("Renew Pro Plan", "https://zomieks.co.za/dashboard/settings")}
+      ${ctaButton("Renew Pro — Restore Everything", "https://zomieks.co.za/dashboard/settings")}
 
       ${divider}
-      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">Questions about your plan? <a href="https://zomieks.co.za/support" style="color:#7b2cbf;text-decoration:none;font-weight:600;">Contact us</a> — we're happy to help.</p>
+      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">Your store is still live via its Zomieks URL. <a href="https://zomieks.co.za/support" style="color:#7b2cbf;text-decoration:none;font-weight:600;">Contact us</a> if you need help.</p>
     `, "linear-gradient(135deg,#6b7581 0%,#4b5563 100%)"),
   };
 }
 
-export function subscriptionRenewedEmail(name: string, billingCycle: string, amount: number): EmailPayload {
+export function subscriptionRenewedEmail(name: string, billingCycle: string, amount: number, restoredCount?: number): EmailPayload {
+  const restoredNote = restoredCount && restoredCount > 0
+    ? infoCard(
+        '<p style="margin:0;font-size:14px;font-weight:700;color:#065f46;">Restored automatically:</p>' +
+        '<p style="margin:6px 0 0;font-size:13px;color:#047857;line-height:1.6;"><strong>' + restoredCount + " product" + (restoredCount > 1 ? "s" : "") + "</strong> republished, premium theme restored, and custom domain re-enabled. Everything is back to how you left it!</p>",
+        "#f0fdf4", "#10b981",
+      )
+    : "";
   return {
     to: "",
     subject: "Pro Plan Renewed — Welcome Back! 🎊",
@@ -615,6 +633,8 @@ export function subscriptionRenewedEmail(name: string, billingCycle: string, amo
       </div>
 
       <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${name}</strong>! Your Zomieks Pro plan has been successfully renewed. You're all set to keep building your brand! 💜</p>
+
+      ${restoredNote}
 
       <div style="background:linear-gradient(135deg,rgba(123,44,191,0.08),rgba(99,102,241,0.06));border:1px solid rgba(123,44,191,0.15);border-radius:12px;padding:20px 24px;margin:0 0 24px;">
         <table cellpadding="0" cellspacing="0" border="0" width="100%">
@@ -636,7 +656,7 @@ export function subscriptionRenewedEmail(name: string, billingCycle: string, amo
         <p style="margin:0 0 10px;font-size:14px;font-weight:700;color:#5a189a;">Pro Features Now Active:</p>
         <table cellpadding="0" cellspacing="0" border="0">
           <tr><td style="padding:4px 0;font-size:13px;color:#6b21a8;">✅&nbsp;&nbsp;Unlimited products &amp; designs</td></tr>
-          <tr><td style="padding:4px 0;font-size:13px;color:#6b21a8;">✅&nbsp;&nbsp;White-label store (no Zomieks branding)</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#6b21a8;">✅&nbsp;&nbsp;Premium themes &amp; AI image generation</td></tr>
           <tr><td style="padding:4px 0;font-size:13px;color:#6b21a8;">✅&nbsp;&nbsp;Advanced analytics &amp; SEO tools</td></tr>
           <tr><td style="padding:4px 0;font-size:13px;color:#6b21a8;">✅&nbsp;&nbsp;Custom domain &amp; priority support</td></tr>
         </table>
