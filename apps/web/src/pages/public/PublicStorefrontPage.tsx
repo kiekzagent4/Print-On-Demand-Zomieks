@@ -585,14 +585,40 @@ export function PublicStorefrontPage() {
                       ) : (
                         <span style={{ fontSize: "4rem" }}>👕</span>
                       )}
-                      {/* Badges */}
-                      <div style={{ position: "absolute", top: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end", zIndex: 3 }}>
-                        {/* "New" badge for products < 7 days old */}
-                        {(p as any).createdAt && (Date.now() - new Date((p as any).createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000 && (
-                          <div style={{ background: "#10b981", color: "#fff", padding: "4px 8px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
+                      {/* "New" badge — top-left */}
+                      {(
+                        ((p as any).createdAt && (Date.now() - new Date((p as any).createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
+                        || (!(p as any).createdAt && idx < 2)
+                      ) && (
+                        <div style={{ position: "absolute", top: "12px", left: "12px", zIndex: 3 }}>
+                          <div style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
                             NEW
                           </div>
-                        )}
+                        </div>
+                      )}
+                      {/* Wishlist heart — top-right */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleFavorite(p.id);
+                        }}
+                        style={{
+                          position: "absolute", top: "12px", right: "12px", zIndex: 4,
+                          width: 32, height: 32, borderRadius: "50%",
+                          background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
+                          border: "none", cursor: "pointer",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          fontSize: "1rem", transition: "transform 0.2s",
+                          color: favorites.has(p.id) ? "#ef4444" : "#9ca3af",
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.15)")}
+                        onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
+                      >
+                        {favorites.has(p.id) ? "\u2764" : "\u2661"}
+                      </button>
+                      {/* Badges — bottom-right of image */}
+                      <div style={{ position: "absolute", bottom: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end", zIndex: 3 }}>
                         <div style={{ background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: theme.primaryColor }}>
                           Shop Now
                         </div>
