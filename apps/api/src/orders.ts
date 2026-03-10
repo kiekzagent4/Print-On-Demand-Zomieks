@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit, isValidEmail } from "./security";
-import { sendEmail, orderConfirmationEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
+import { sendEmail, orderConfirmationEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
 import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "./pagination";
 
 type Env = {
@@ -314,6 +314,27 @@ ordersRouter.post("/payments/ozow/webhook", async (context) => {
       .bind(idempotencyKey, "/payments/ozow/webhook", 200, JSON.stringify(payload))
       .run();
   } catch { /* best-effort logging */ }
+
+  // Send email notification to Pro sellers
+  try {
+    const sellerId = String(order.seller_id);
+    const [sellerInfo, sellerSub, productInfo] = await Promise.all([
+      database.prepare("SELECT name, email FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>(),
+      database.prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>(),
+      database.prepare("SELECT name FROM products WHERE id = ?1").bind(String(order.product_id)).first<Record<string, unknown>>(),
+    ]);
+    if (sellerInfo && sellerSub && String(sellerSub.plan_code) === "pro") {
+      const email = sellerNewOrderEmail(
+        String(sellerInfo.name || ""),
+        String(order.order_ref),
+        String(productInfo?.name || "Product"),
+        Number(order.seller_amount || 0),
+        String(order.buyer_name || ""),
+      );
+      email.to = String(sellerInfo.email);
+      await sendEmail(email, context.env.RESEND_API_KEY);
+    }
+  } catch { /* best-effort, don't block payment flow */ }
 
   return context.json({ ok: true, status: "paid" });
 });

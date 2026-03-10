@@ -122,6 +122,8 @@ const alterStatements: string[] = [
   "ALTER TABLE orders ADD COLUMN tshirt_size TEXT DEFAULT 'M'",
   // additional from /dev/migrate handler
   "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+  // 0028 - Custom domain support
+  "ALTER TABLE sellers ADD COLUMN custom_domain TEXT",
 ];
 
 const indexStatements: string[] = [
@@ -167,6 +169,7 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_products_seller_created ON products(seller_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_page_views_seller_date ON page_views(seller_id, viewed_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_notifications_seller_read ON notifications(seller_id, read, created_at DESC)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_custom_domain ON sellers(custom_domain) WHERE custom_domain IS NOT NULL",
 ];
 
 const seedInserts: string[] = [

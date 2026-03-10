@@ -38,7 +38,7 @@ billingRouter.get("/seller/subscription", async (context) => {
       status: "active",
       billingCycle: "monthly",
       amountZar: 0,
-      listingLimit: 9999,
+      listingLimit: 5,
       currentPeriodEnd: null
     });
   }
@@ -87,7 +87,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
         'active',
         ?2,
         ?3,
-        100,
+        200,
         datetime('now', ?4),
         COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
         CURRENT_TIMESTAMP
@@ -97,7 +97,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     .bind(user.id, payload.billingCycle, amount, periodEnd)
     .run();
 
-  return context.json({ ok: true, planCode: "pro", listingLimit: 100 });
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200 });
 });
 
 billingRouter.get("/seller/analytics/summary", async (context) => {
@@ -146,5 +146,95 @@ billingRouter.get("/seller/analytics/summary", async (context) => {
     sellerEarnings: Number(orderMetrics?.seller_earnings || 0),
     totalProducts: Number(productMetrics?.total_products || 0),
     avgOrdersPerProduct: Number(conversion.toFixed(2))
+  });
+});
+
+/* Enhanced analytics — Pro plan only */
+billingRouter.get("/seller/analytics/enhanced", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+
+  // Check subscription
+  const sub = await database
+    .prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub || String(sub.plan_code) !== "pro") {
+    return context.json({ error: "Pro plan required for enhanced analytics." }, 403);
+  }
+
+  // Top-selling products
+  const topProducts = await database
+    .prepare(
+      `SELECT p.name, COUNT(oi.id) AS order_count, SUM(oi.quantity) AS total_quantity,
+              SUM(oi.line_total) AS total_revenue
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       JOIN products p ON p.id = oi.product_id
+       WHERE o.seller_id = ?1 AND (o.status = 'paid' OR o.status = 'completed')
+       GROUP BY oi.product_id
+       ORDER BY total_quantity DESC
+       LIMIT 5`
+    )
+    .bind(user.id)
+    .all();
+
+  // Revenue over last 30 days (daily)
+  const revenueByDay = await database
+    .prepare(
+      `SELECT DATE(created_at) AS day, SUM(seller_amount) AS revenue, COUNT(*) AS orders
+       FROM orders
+       WHERE seller_id = ?1 AND (status = 'paid' OR status = 'completed')
+         AND created_at >= datetime('now', '-30 days')
+       GROUP BY DATE(created_at)
+       ORDER BY day ASC`
+    )
+    .bind(user.id)
+    .all();
+
+  // Order status breakdown
+  const statusBreakdown = await database
+    .prepare(
+      `SELECT status, COUNT(*) AS count
+       FROM orders
+       WHERE seller_id = ?1
+       GROUP BY status`
+    )
+    .bind(user.id)
+    .all();
+
+  return context.json({
+    topProducts: (topProducts.results || []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        name: String(row.name),
+        orderCount: Number(row.order_count || 0),
+        totalQuantity: Number(row.total_quantity || 0),
+        totalRevenue: Number(row.total_revenue || 0),
+      };
+    }),
+    revenueByDay: (revenueByDay.results || []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        day: String(row.day),
+        revenue: Number(row.revenue || 0),
+        orders: Number(row.orders || 0),
+      };
+    }),
+    statusBreakdown: (statusBreakdown.results || []).map((r) => {
+      const row = r as Record<string, unknown>;
+      return {
+        status: String(row.status),
+        count: Number(row.count || 0),
+      };
+    }),
   });
 });

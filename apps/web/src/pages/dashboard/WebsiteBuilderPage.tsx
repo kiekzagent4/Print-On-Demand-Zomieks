@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
 
 /* ------------------------------------------------------------------ */
@@ -252,6 +253,7 @@ const PreviewProductCard = memo(function PreviewProductCard({
 
 export function WebsiteBuilderPage() {
   const { user } = useAuth();
+  const { planCode } = useDashboard();
   const headers = getAuthHeaders(user);
 
   const [theme, setTheme] = useState<ThemeData>({
@@ -297,6 +299,10 @@ export function WebsiteBuilderPage() {
   const [showPurchaseModal, setShowPurchaseModal] = useState<string | null>(null);
   const [purchasing, setPurchasing] = useState(false);
   const [paidThemeConfig, setPaidThemeConfig] = useState<PaidThemeConfig>({});
+
+  // Paid theme preview state
+  const [previewingPaidTheme, setPreviewingPaidTheme] = useState<string | null>(null);
+  const [savedThemeBeforePreview, setSavedThemeBeforePreview] = useState<{ theme: ThemeData; sections: SectionSettings } | null>(null);
 
   // Undo/Redo
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -395,6 +401,11 @@ export function WebsiteBuilderPage() {
   }, []);
 
   const save = useCallback(async () => {
+    if (previewingPaidTheme) {
+      setSaveMessage("Purchase this theme to save & publish");
+      setTimeout(() => setSaveMessage(""), 3000);
+      return false;
+    }
     setSaving(true);
     setSaveMessage("");
     try {
@@ -454,12 +465,12 @@ export function WebsiteBuilderPage() {
     } finally {
       setSaving(false);
     }
-  }, [theme, sections, headers, paidThemeConfig]);
+  }, [theme, sections, headers, paidThemeConfig, previewingPaidTheme]);
 
   // WB-5: Auto-save: debounce 30s after changes — with smarter dirty detection
   const prevStateHashRef = useRef<string>("");
   useEffect(() => {
-    if (loading) return;
+    if (loading || previewingPaidTheme) return;
     const currentState = JSON.stringify({ theme, sections });
     // Skip scheduling auto-save if state hasn't actually changed
     if (currentState === lastSavedRef.current || currentState === prevStateHashRef.current) return;
@@ -569,11 +580,21 @@ export function WebsiteBuilderPage() {
   const applyTemplate = (templateId: string) => {
     const tmpl = TEMPLATES.find((t) => t.id === templateId);
     if (!tmpl) return;
-    // If paid and not purchased, show purchase modal instead
-    if (!tmpl.isFree && !purchasedThemes.has(tmpl.id)) {
-      setShowPurchaseModal(tmpl.id);
-      return;
+
+    const isPaidAndUnowned = !tmpl.isFree && !purchasedThemes.has(tmpl.id);
+
+    if (isPaidAndUnowned) {
+      // Save current state so user can cancel the preview
+      if (!previewingPaidTheme) {
+        setSavedThemeBeforePreview({ theme: { ...theme }, sections: { ...sections } });
+      }
+      setPreviewingPaidTheme(tmpl.id);
+    } else {
+      setPreviewingPaidTheme(null);
+      setSavedThemeBeforePreview(null);
     }
+
+    // Apply the theme visually regardless (preview or permanent)
     setTheme((prev) => ({
       ...prev,
       templateId: tmpl.id,
@@ -595,6 +616,15 @@ export function WebsiteBuilderPage() {
     }));
   };
 
+  const cancelPreview = () => {
+    if (savedThemeBeforePreview) {
+      setTheme(savedThemeBeforePreview.theme);
+      setSections(savedThemeBeforePreview.sections);
+    }
+    setPreviewingPaidTheme(null);
+    setSavedThemeBeforePreview(null);
+  };
+
   const handlePurchaseTheme = async (themeId: string) => {
     setPurchasing(true);
     try {
@@ -605,9 +635,12 @@ export function WebsiteBuilderPage() {
       if (res.ok) {
         setPurchasedThemes((prev) => new Set([...prev, themeId]));
         setShowPurchaseModal(null);
-        // Auto-apply the newly purchased theme
+        // Clear preview state — theme is now owned
+        setPreviewingPaidTheme(null);
+        setSavedThemeBeforePreview(null);
+        // Auto-apply the newly purchased theme (if not already previewing it)
         const tmpl = TEMPLATES.find((t) => t.id === themeId);
-        if (tmpl) {
+        if (tmpl && theme.templateId !== tmpl.id) {
           setTheme((prev) => ({
             ...prev,
             templateId: tmpl.id,
@@ -728,6 +761,7 @@ export function WebsiteBuilderPage() {
                 <div className="wb-templates">
                   {TEMPLATES.map((t) => {
                     const owned = t.isFree || purchasedThemes.has(t.id);
+                    const isPreviewing = previewingPaidTheme === t.id;
                     return (
                       <button
                         key={t.id}
@@ -738,11 +772,11 @@ export function WebsiteBuilderPage() {
                         <div className="wb-template-card__preview" style={{ background: t.preview, position: "relative" }}>
                           <span style={{
                             position: "absolute", top: 4, right: 4,
-                            background: t.isFree ? "#10b981" : owned ? "#3b82f6" : "#f59e0b",
+                            background: isPreviewing ? "#8b5cf6" : t.isFree ? "#10b981" : owned ? "#3b82f6" : "#f59e0b",
                             color: "#fff", fontSize: "0.6rem", fontWeight: 700,
                             padding: "2px 6px", borderRadius: 8,
                           }}>
-                            {t.isFree ? "FREE" : owned ? "OWNED" : `R${t.priceZar}`}
+                            {isPreviewing ? "PREVIEWING" : t.isFree ? "FREE" : owned ? "OWNED" : `R${t.priceZar}`}
                           </span>
                         </div>
                         <div className="wb-template-card__name">{t.name}</div>
@@ -990,35 +1024,56 @@ export function WebsiteBuilderPage() {
             {activePanel === "seo" && (
               <div className="wb-panel">
                 <h3 className="wb-panel__title">SEO &amp; Meta</h3>
-                <div className="wb-panel__group">
-                  <label>Meta Description</label>
-                  <textarea value={theme.seoDescription} onChange={(e) => updateTheme("seoDescription", e.target.value)} placeholder="A short description of your store for search engines…" rows={3} style={{ resize: "vertical" }} />
-                  <small style={{ color: "var(--color-text-muted)" }}>{theme.seoDescription.length}/160 characters</small>
-                </div>
-                <div className="wb-panel__group">
-                  <label>OG Image (social sharing)</label>
-                  <input ref={ogRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "ogImageUrl", setUploadingOg)} />
-                  <button type="button" className="btn-outline btn-sm" onClick={() => ogRef.current?.click()} disabled={uploadingOg}>
-                    {uploadingOg ? "Uploading…" : theme.ogImageUrl ? "Change OG Image" : "Upload OG Image"}
-                  </button>
-                  {theme.ogImageUrl && (
-                    <>
-                      <img src={theme.ogImageUrl} alt="OG preview" style={{ width: "100%", borderRadius: 8, maxHeight: 100, objectFit: "cover", marginTop: "0.5rem" }} />
-                      <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateTheme("ogImageUrl", null)}>Remove</button>
-                    </>
-                  )}
-                </div>
-                <div className="wb-panel__group">
-                  <label>Favicon</label>
-                  <input ref={faviconRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "faviconUrl", setUploadingFavicon)} />
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    {theme.faviconUrl && <img src={theme.faviconUrl} alt="Favicon" style={{ width: 24, height: 24, borderRadius: 4 }} />}
-                    <button type="button" className="btn-outline btn-sm" onClick={() => faviconRef.current?.click()} disabled={uploadingFavicon}>
-                      {uploadingFavicon ? "Uploading…" : theme.faviconUrl ? "Change" : "Upload Favicon"}
-                    </button>
-                    {theme.faviconUrl && <button type="button" className="btn-ghost btn-sm" onClick={() => updateTheme("faviconUrl", null)}>✕</button>}
+                {planCode !== "pro" ? (
+                  <div style={{
+                    padding: "2rem 1.5rem",
+                    textAlign: "center",
+                    background: "linear-gradient(135deg, rgba(123,44,191,0.05), rgba(99,102,241,0.05))",
+                    borderRadius: "12px",
+                    border: "1px solid rgba(123,44,191,0.1)",
+                  }}>
+                    <div style={{ fontSize: "2rem", marginBottom: "0.75rem" }}>🔍</div>
+                    <h4 style={{ margin: "0 0 0.5rem", fontWeight: 700 }}>Unlock SEO Tools</h4>
+                    <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", marginBottom: "1rem", lineHeight: 1.5 }}>
+                      Upgrade to Pro to customize meta descriptions, OG images for social sharing, and favicons to boost your store's visibility.
+                    </p>
+                    <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
+                      Upgrade to Pro
+                    </a>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="wb-panel__group">
+                      <label>Meta Description</label>
+                      <textarea value={theme.seoDescription} onChange={(e) => updateTheme("seoDescription", e.target.value)} placeholder="A short description of your store for search engines…" rows={3} style={{ resize: "vertical" }} />
+                      <small style={{ color: "var(--color-text-muted)" }}>{theme.seoDescription.length}/160 characters</small>
+                    </div>
+                    <div className="wb-panel__group">
+                      <label>OG Image (social sharing)</label>
+                      <input ref={ogRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "ogImageUrl", setUploadingOg)} />
+                      <button type="button" className="btn-outline btn-sm" onClick={() => ogRef.current?.click()} disabled={uploadingOg}>
+                        {uploadingOg ? "Uploading…" : theme.ogImageUrl ? "Change OG Image" : "Upload OG Image"}
+                      </button>
+                      {theme.ogImageUrl && (
+                        <>
+                          <img src={theme.ogImageUrl} alt="OG preview" style={{ width: "100%", borderRadius: 8, maxHeight: 100, objectFit: "cover", marginTop: "0.5rem" }} />
+                          <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateTheme("ogImageUrl", null)}>Remove</button>
+                        </>
+                      )}
+                    </div>
+                    <div className="wb-panel__group">
+                      <label>Favicon</label>
+                      <input ref={faviconRef} type="file" accept="image/*" hidden onChange={(e) => handleFileUpload(e, "faviconUrl", setUploadingFavicon)} />
+                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                        {theme.faviconUrl && <img src={theme.faviconUrl} alt="Favicon" style={{ width: 24, height: 24, borderRadius: 4 }} />}
+                        <button type="button" className="btn-outline btn-sm" onClick={() => faviconRef.current?.click()} disabled={uploadingFavicon}>
+                          {uploadingFavicon ? "Uploading…" : theme.faviconUrl ? "Change" : "Upload Favicon"}
+                        </button>
+                        {theme.faviconUrl && <button type="button" className="btn-ghost btn-sm" onClick={() => updateTheme("faviconUrl", null)}>✕</button>}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -1129,8 +1184,8 @@ export function WebsiteBuilderPage() {
 
         {/* Save */}
         <div className="wb-sidebar__save">
-          <button type="button" className="btn btn-full" onClick={save} disabled={saving}>
-            {saving ? "Saving…" : "Save & Publish"}
+          <button type="button" className="btn btn-full" onClick={save} disabled={saving || !!previewingPaidTheme}>
+            {previewingPaidTheme ? "Purchase Theme to Save" : saving ? "Saving…" : "Save & Publish"}
           </button>
           {saveMessage && <small style={{ color: saveMessage === "Saved!" ? "var(--color-success)" : "var(--color-danger)", marginTop: "0.25rem" }}>{saveMessage}</small>}
         </div>
@@ -1172,6 +1227,81 @@ export function WebsiteBuilderPage() {
             </span>
           )}
         </div>
+
+        {/* Paid Theme Preview Banner */}
+        <AnimatePresence>
+          {previewingPaidTheme && (() => {
+            const tmpl = TEMPLATES.find((t) => t.id === previewingPaidTheme);
+            if (!tmpl) return null;
+            return (
+              <motion.div
+                key="preview-banner"
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: -20, opacity: 0 }}
+                transition={{ duration: 0.25 }}
+                style={{
+                  background: 'linear-gradient(135deg, #7c3aed, #6366f1)',
+                  color: '#fff',
+                  padding: '14px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderRadius: '12px',
+                  margin: '0 0 12px',
+                  gap: '12px',
+                  boxShadow: '0 4px 20px rgba(99,102,241,0.3)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                    Previewing: {tmpl.name}
+                  </div>
+                  <div style={{ opacity: 0.85, fontSize: '0.8rem' }}>
+                    R{tmpl.priceZar} — Purchase this theme to save &amp; publish your store
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={cancelPreview}
+                    style={{
+                      background: 'rgba(255,255,255,0.15)',
+                      color: '#fff',
+                      border: '1px solid rgba(255,255,255,0.3)',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      fontWeight: 600,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancel Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePurchaseTheme(tmpl.id)}
+                    disabled={purchasing}
+                    style={{
+                      background: '#fff',
+                      color: '#7c3aed',
+                      border: 'none',
+                      padding: '8px 20px',
+                      borderRadius: '8px',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                    }}
+                  >
+                    {purchasing ? 'Processing…' : `Purchase R${tmpl.priceZar}`}
+                  </button>
+                </div>
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
 
         {/* Preview Frame */}
         <motion.div
@@ -1268,7 +1398,7 @@ export function WebsiteBuilderPage() {
                 <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem' }}>
                   {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
                 </div>
-                <div style={{ fontSize: "0.8rem", opacity: 0.5 }}>Powered by <span style={{ color: sections.footer.layoutTextColor || '#fff' }}>Zomieks</span></div>
+                {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5 }}>Powered by <span style={{ color: sections.footer.layoutTextColor || '#fff' }}>Zomieks</span></div>}
               </div>
             ) : theme.footerStyle === 'centered' ? (
               /* Centered footer */
@@ -1279,7 +1409,7 @@ export function WebsiteBuilderPage() {
                   {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
                 </div>
                 <div style={{ borderTop: '1px solid currentColor', opacity: 0.3, marginBottom: '1rem' }} />
-                <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}. Powered by Zomieks</div>
+                <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}.{planCode !== "pro" && " Powered by Zomieks"}</div>
               </div>
             ) : (
               /* Classic / Columns footer */
@@ -1310,7 +1440,7 @@ export function WebsiteBuilderPage() {
 
                 <div style={{ width: '100%', maxWidth: '1200px', borderTop: '1px solid currentColor', opacity: 0.8, paddingTop: '2rem', display: 'flex', flexDirection: viewport === 'mobile' ? 'column' : 'row', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
                   <div style={{ fontSize: "0.85rem", opacity: 0.8 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}. All rights reserved.</div>
-                  <div style={{ fontSize: "0.8rem", opacity: 0.5, fontWeight: 500 }}>Powered by <span style={{ color: '#fff' }}>Zomieks</span></div>
+                  {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5, fontWeight: 500 }}>Powered by <span style={{ color: '#fff' }}>Zomieks</span></div>}
                 </div>
               </>
             )}

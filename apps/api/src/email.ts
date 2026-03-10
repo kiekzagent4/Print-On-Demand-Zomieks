@@ -186,6 +186,26 @@ export function orderDeliveredEmail(orderRef: string, productName: string, buyer
   };
 }
 
+export function sellerNewOrderEmail(sellerName: string, orderRef: string, productName: string, sellerAmount: number, buyerName: string): EmailPayload {
+  return {
+    to: "",
+    subject: `New Order Received — ${orderRef}`,
+    html: baseTemplate(`
+      <h2 style="margin:0 0 16px;color:#1a1a2e;">New Order!</h2>
+      <p style="color:#4b5563;">Hi ${sellerName || "there"},</p>
+      <p style="color:#4b5563;">You just received a new paid order!</p>
+      <div style="background:#f0fdf4;border-radius:8px;padding:16px;margin:20px 0;">
+        <p style="margin:0;font-weight:600;color:#1a1a2e;">Order: ${orderRef}</p>
+        <p style="margin:4px 0 0;color:#4b5563;">Product: <strong>${productName}</strong></p>
+        <p style="margin:4px 0 0;color:#4b5563;">Buyer: ${buyerName || "Anonymous"}</p>
+        <p style="margin:8px 0 0;font-size:1.25rem;font-weight:800;color:#10b981;">You earn: R${sellerAmount.toFixed(2)}</p>
+      </div>
+      <p style="color:#4b5563;">Log in to your dashboard to manage this order.</p>
+      <a href="https://zomieks.co.za/dashboard" style="display:inline-block;padding:12px 24px;background:linear-gradient(135deg,#7b2cbf,#6366f1);color:white;border-radius:8px;text-decoration:none;font-weight:600;margin-top:12px;">View Dashboard</a>
+    `),
+  };
+}
+
 export function orderRefundedEmail(orderRef: string, productName: string, buyerName: string, amount: number, reason: string): EmailPayload {
   return {
     to: "",

@@ -48,6 +48,7 @@ type StoreData = {
   settings: any;
   products: StoreProduct[];
   themeIsFree?: boolean;
+  sellerPlanCode?: string;
 };
 
 /* ---- Helpers ----------------------------------------------------- */
@@ -469,6 +470,7 @@ export function ProductDetailPage() {
       theme={theme}
       settings={shellSettings}
       themeIsFree={themeIsFree}
+      sellerPlanCode={store.sellerPlanCode}
     >
       <SEOHead
         title={product.name}
