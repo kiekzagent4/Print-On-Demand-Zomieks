@@ -9,6 +9,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-Robots-Tag: noai, noimageai
 
 # HTML pages — short cache with SWR, Early Hints for critical resources
 /

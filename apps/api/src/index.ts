@@ -35,6 +35,13 @@ import {
   sanitizeText,
   auditLog,
   verifyTurnstile,
+  isKnownBot,
+  detectBotFingerprint,
+  isIpBlocked,
+  blockIp,
+  checkRequestVelocity,
+  tarpit,
+  logSecurityEvent,
 } from "./security";
 import { edgeCacheMiddleware } from "./cache";
 
@@ -123,6 +130,70 @@ app.use("*", securityHeaders());
 // Edge cache for public GET routes (Cloudflare Workers Cache API)
 app.use("*", edgeCacheMiddleware());
 
+// ── Anti-Crawler & Bot Protection Middleware ────────────────────────────────
+// Blocks AI scrapers, known crawlers, and suspicious HTTP clients.
+// Runs after edge-cache (so CDN hits are still served) but before user-context
+// extraction (so we skip the DB lookup for blocked requests entirely).
+app.use("*", async (context, next) => {
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ua = context.req.header("user-agent") || "";
+  const path = context.req.path;
+
+  // Always allow the health endpoint so uptime monitors are not affected
+  if (path === "/health" || path === "/csp-report") return next();
+
+  // 1. Check persistent KV IP blocklist (survives across worker instances)
+  if (context.env.CONFIG_CACHE) {
+    const blocked = await isIpBlocked(ip, context.env.CONFIG_CACHE);
+    if (blocked) {
+      logSecurityEvent("ip_blocked", ip, ua, path);
+      await tarpit(1_500); // slow down repeat offenders
+      return context.text("Forbidden", 403);
+    }
+  }
+
+  // 2. Block known AI/scraper user agents, then persist the IP block
+  if (isKnownBot(ua)) {
+    logSecurityEvent("bot_ua_blocked", ip, ua, path);
+    if (context.env.CONFIG_CACHE) {
+      // Block for 1 hour so re-tries with a different UA are also caught
+      await blockIp(ip, context.env.CONFIG_CACHE, "bot_ua", 3_600);
+    }
+    await tarpit(2_000); // waste the crawler's connection slot
+    return context.text("Forbidden", 403);
+  }
+
+  // 3. Bot fingerprint check on data-bearing routes
+  //    (only applied where real content would be scraped)
+  const isDataRoute =
+    path.startsWith("/stores/") ||
+    path.startsWith("/seller/") ||
+    path.startsWith("/orders") ||
+    path.startsWith("/products");
+  if (isDataRoute && detectBotFingerprint(context.req.raw.headers)) {
+    logSecurityEvent("fingerprint_blocked", ip, ua, path);
+    return context.json({ error: "Forbidden" }, 403);
+  }
+
+  // 4. Burst / velocity detection (>15 requests in 5 s from same IP)
+  if (!checkRequestVelocity(ip)) {
+    logSecurityEvent("velocity_blocked", ip, ua, path);
+    if (context.env.CONFIG_CACHE) {
+      await blockIp(ip, context.env.CONFIG_CACHE, "velocity", 1_800); // 30-min block
+    }
+    return context.json(
+      { error: "Too many requests. Please try again later." },
+      429,
+      { "Retry-After": "60" },
+    );
+  }
+
+  await next();
+
+  // 9. X-Robots-Tag on every API response — instructs AI indexers to stay out
+  context.res.headers.set("X-Robots-Tag", "noai, noimageai, noindex, nosnippet");
+});
+
 // CSP violation reports (logged only, for monitoring during report-only mode)
 app.post("/csp-report", async (context) => {
   try {
@@ -132,6 +203,21 @@ app.post("/csp-report", async (context) => {
     console.log("[CSP Report] Could not parse report body");
   }
   return new Response(null, { status: 204 });
+});
+
+// ── Honeypot Trap ────────────────────────────────────────────────────────────
+// This path is listed as Disallow in robots.txt so well-behaved bots never
+// visit it. Any request here is a strong signal of a scraper or path-guesser.
+// Accessing it triggers a 24-hour IP block stored in KV.
+app.get("/api/v1/internal/data-export", async (context) => {
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ua = context.req.header("user-agent") || "";
+  logSecurityEvent("honeypot_triggered", ip, ua, "/api/v1/internal/data-export");
+  if (context.env.CONFIG_CACHE) {
+    await blockIp(ip, context.env.CONFIG_CACHE, "honeypot", 86_400);
+  }
+  // Return a realistic-looking 401 so the scraper doesn't know it's a trap
+  return context.json({ error: "Unauthorized" }, 401);
 });
 
 app.use("*", attachUserContext);
@@ -152,6 +238,22 @@ app.use("*", async (context, next) => {
       );
     }
   }
+
+  // Feature 6: Tighter rate limit for unauthenticated public GET requests (30/min).
+  // Authenticated users keep the existing 200/min limit via their user-ID bucket.
+  // This significantly raises the cost for unauthenticated scrapers.
+  const isAuthenticated = !!getUserContext(context)?.id;
+  if (!isAuthenticated && context.req.method === "GET") {
+    const ip = context.req.header("cf-connecting-ip") || "unknown";
+    if (!checkRateLimit(`pubread:${ip}`, 30)) {
+      return context.json(
+        { error: "Too many requests. Please try again later." },
+        429,
+        { "Retry-After": "60" },
+      );
+    }
+  }
+
   await next();
 });
 
@@ -161,10 +263,75 @@ app.onError((err, c) => {
   return c.json({ error: "An internal error occurred. Please try again later." }, 500);
 });
 
-// Public: robots.txt
+// Public: robots.txt — with per-AI-crawler blocks and honeypot path disallow
 app.get("/robots.txt", (context) => {
   const host = context.req.header("host") || "zomieks.co.za";
-  const body = `User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\nDisallow: /api/\n\nSitemap: https://${host}/sitemap.xml`;
+  const body = [
+    "# General crawlers",
+    "User-agent: *",
+    "Allow: /",
+    "Disallow: /dashboard",
+    "Disallow: /admin",
+    "Disallow: /api/",
+    "Disallow: /api/v1/internal/",
+    "",
+    "# AI content-training crawlers — not permitted",
+    "User-agent: GPTBot",
+    "Disallow: /",
+    "",
+    "User-agent: ChatGPT-User",
+    "Disallow: /",
+    "",
+    "User-agent: OAI-SearchBot",
+    "Disallow: /",
+    "",
+    "User-agent: Google-Extended",
+    "Disallow: /",
+    "",
+    "User-agent: CCBot",
+    "Disallow: /",
+    "",
+    "User-agent: anthropic-ai",
+    "Disallow: /",
+    "",
+    "User-agent: Claude-Web",
+    "Disallow: /",
+    "",
+    "User-agent: PerplexityBot",
+    "Disallow: /",
+    "",
+    "User-agent: YouBot",
+    "Disallow: /",
+    "",
+    "User-agent: Bytespider",
+    "Disallow: /",
+    "",
+    "User-agent: Diffbot",
+    "Disallow: /",
+    "",
+    "User-agent: Amazonbot",
+    "Disallow: /",
+    "",
+    "User-agent: Firecrawl",
+    "Disallow: /",
+    "",
+    "User-agent: AhrefsBot",
+    "Disallow: /",
+    "",
+    "User-agent: SemrushBot",
+    "Disallow: /",
+    "",
+    "User-agent: DotBot",
+    "Disallow: /",
+    "",
+    "User-agent: MJ12bot",
+    "Disallow: /",
+    "",
+    "User-agent: DataForSeoBot",
+    "Disallow: /",
+    "",
+    `Sitemap: https://${host}/sitemap.xml`,
+  ].join("\n");
   return new Response(body, { headers: { "Content-Type": "text/plain" } });
 });
 

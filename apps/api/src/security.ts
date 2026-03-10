@@ -398,6 +398,159 @@ export async function verifyTurnstile(
 }
 
 /* ------------------------------------------------------------------ */
+/* Anti-Crawler: Known Bot User-Agent Blocklist                        */
+/* ------------------------------------------------------------------ */
+
+const BLOCKED_BOT_PATTERNS = [
+  // AI training / content scrapers
+  "gptbot", "chatgpt-user", "oai-searchbot", "google-extended",
+  "claudebot", "claude-web", "anthropic-ai",
+  "ccbot", "commoncrawl",
+  "perplexitybot", "youbot", "diffbot",
+  "bytespider", "applebot-extended", "amazonbot",
+  // Scraping SaaS tools
+  "firecrawl",
+  "ahrefsbot", "semrushbot", "dotbot", "mj12bot",
+  "dataforseobot", "serpstatbot", "blexbot",
+  "petalbot", "rogerbot",
+  // Headless browsers / automation
+  "headlesschrome", "phantomjs",
+  // Raw HTTP clients (not real browsers)
+  "python-requests", "python-httpx", "go-http-client",
+  "scrapy", "httpclient",
+];
+
+/**
+ * Returns true if the User-Agent matches a known AI crawler or scraping tool.
+ * Missing UA is treated as a bot (returns true).
+ */
+export function isKnownBot(userAgent: string | null | undefined): boolean {
+  if (!userAgent) return true;
+  const ua = userAgent.toLowerCase();
+  return BLOCKED_BOT_PATTERNS.some((p) => ua.includes(p));
+}
+
+/* ------------------------------------------------------------------ */
+/* Anti-Crawler: Bot Fingerprint Detection via HTTP Headers            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Detects non-browser clients by analysing request headers.
+ * Real browsers always send Accept-Language and meaningful Accept headers.
+ * Returns true when the request looks like a bot/scraper.
+ */
+export function detectBotFingerprint(headers: Headers): boolean {
+  const ua = headers.get("user-agent") || "";
+  const acceptLang = headers.get("accept-language");
+  const accept = headers.get("accept") || "";
+
+  if (!ua) return true;          // No User-Agent at all
+  if (ua.length < 15) return true; // Suspiciously short UA (e.g. "curl/7.x")
+  // Raw HTTP clients typically send Accept: */* with no Accept-Language
+  if (accept === "*/*" && !acceptLang) return true;
+
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Anti-Crawler: KV-Backed Persistent IP Blocklist                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Check if an IP is in the persistent KV blocklist.
+ * Keys are stored with prefix "bot_block:" and auto-expire via KV TTL.
+ */
+export async function isIpBlocked(ip: string, kv: KVNamespace): Promise<boolean> {
+  const val = await kv.get(`bot_block:${ip}`);
+  return val !== null;
+}
+
+/**
+ * Add an IP to the persistent KV blocklist with a given TTL (default 24 hours).
+ * The reason string is stored as the value for audit purposes.
+ */
+export async function blockIp(
+  ip: string,
+  kv: KVNamespace,
+  reason: string,
+  ttlSeconds = 86_400,
+): Promise<void> {
+  await kv.put(`bot_block:${ip}`, reason, { expirationTtl: ttlSeconds });
+}
+
+/* ------------------------------------------------------------------ */
+/* Anti-Crawler: Request Velocity (Burst) Detection                    */
+/* ------------------------------------------------------------------ */
+
+const velocityMap = new Map<string, number[]>();
+
+/**
+ * Sliding-window velocity check: returns false (i.e. too fast) if the IP
+ * makes more than maxRequests within windowMs milliseconds.
+ * Uses the same in-memory approach as rateLimitMap — per-worker-instance.
+ */
+export function checkRequestVelocity(
+  ip: string,
+  windowMs = 5_000,
+  maxRequests = 15,
+): boolean {
+  const now = Date.now();
+  const prev = (velocityMap.get(ip) || []).filter((ts) => now - ts < windowMs);
+  prev.push(now);
+  velocityMap.set(ip, prev);
+  return prev.length <= maxRequests; // false → velocity exceeded
+}
+
+/* ------------------------------------------------------------------ */
+/* Anti-Crawler: Tarpitting (Artificial Delay for Bots)               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Wastes a crawler's connection slot by sleeping for `ms` milliseconds.
+ * In Cloudflare Workers, setTimeout is wall-clock time (not CPU time),
+ * so this does not count against the CPU time limit.
+ */
+export async function tarpit(ms = 2_000): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+/* ------------------------------------------------------------------ */
+/* Anti-Crawler: Structured Security Event Logging                     */
+/* ------------------------------------------------------------------ */
+
+type SecurityEvent =
+  | "bot_ua_blocked"
+  | "ip_blocked"
+  | "honeypot_triggered"
+  | "fingerprint_blocked"
+  | "velocity_blocked";
+
+/**
+ * Emit a structured JSON security event to console.
+ * In Cloudflare Workers these appear in Workers Logs / Logpush,
+ * enabling dashboards and automated alerting.
+ */
+export function logSecurityEvent(
+  event: SecurityEvent,
+  ip: string,
+  ua: string,
+  path: string,
+  details?: string,
+): void {
+  console.log(
+    JSON.stringify({
+      type: "SECURITY",
+      event,
+      ip,
+      ua: ua.slice(0, 120),
+      path,
+      details,
+      ts: new Date().toISOString(),
+    }),
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Audit Logging                                                       */
 /* ------------------------------------------------------------------ */
 
