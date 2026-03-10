@@ -114,17 +114,6 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
   const amount = Number(theme.price_zar);
   const paymentRef = `THEME-${purchaseId.slice(0, 8).toUpperCase()}`;
 
-  // Check seller has sufficient balance
-  const balance = await db
-    .prepare("SELECT available_amount FROM seller_balances WHERE seller_id = ?1")
-    .bind(user.id)
-    .first<{ available_amount: number }>();
-
-  const available = Number(balance?.available_amount || 0);
-  if (available < amount) {
-    return c.json({ error: `Insufficient balance. You need R${amount.toFixed(2)} but have R${available.toFixed(2)} available.` }, 400);
-  }
-
   // Upsert purchase record
   await db
     .prepare(`
@@ -137,29 +126,20 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
     .run();
 
   // For now, simulate Ozow payment by auto-marking as paid
-  // In production, this would redirect to Ozow and the webhook would confirm
+  // In production, this would redirect to Ozow and the webhook would confirm payment
   await db
     .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE seller_id = ?1 AND theme_id = ?2")
     .bind(user.id, themeId)
     .run();
 
-  // Deduct from seller balance
-  await db
-    .prepare(
-      `UPDATE seller_balances
-       SET available_amount = available_amount - ?1, updated_at = CURRENT_TIMESTAMP
-       WHERE seller_id = ?2`,
-    )
-    .bind(amount, user.id)
-    .run();
-
+  // Record in ledger as a direct payment (seller → platform, not from balance)
   await addLedgerEntry(db, {
     sellerId: user.id,
     type: "theme_purchase",
     amount: -amount,
     referenceType: "theme_purchase",
     referenceId: purchaseId,
-    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)})`,
+    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)}) — paid via Ozow`,
   });
 
   return c.json({

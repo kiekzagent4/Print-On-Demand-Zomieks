@@ -1,7 +1,16 @@
 /**
- * Centralized financial ledger for recording all balance-affecting events.
- * Every credit/debit to a seller's balance gets a corresponding ledger entry.
+ * Centralized financial ledger for recording all financial events.
+ *
+ * Two categories of entries:
+ * 1. Balance-affecting: order earnings, withdrawals, refunds, balance releases
+ *    — these change seller_balances and get a balance_after snapshot
+ * 2. Direct payments: theme purchases, subscription payments
+ *    — these are seller → platform payments (via Ozow), do NOT touch seller_balances
+ *    — recorded for audit trail only, balance_after is null
  */
+
+/** Types that represent direct payments (seller → platform), not balance changes */
+const DIRECT_PAYMENT_TYPES = new Set(["theme_purchase", "subscription_payment"]);
 
 export interface LedgerEntry {
   sellerId: string;
@@ -16,14 +25,18 @@ export async function addLedgerEntry(
   db: D1Database,
   entry: LedgerEntry,
 ): Promise<void> {
-  // Get current available balance for snapshot
-  const bal = await db
-    .prepare("SELECT available_amount FROM seller_balances WHERE seller_id = ?1")
-    .bind(entry.sellerId)
-    .first<{ available_amount: number }>();
+  let balanceAfter: number | null = null;
 
-  const currentBalance = Number(bal?.available_amount || 0);
-  const balanceAfter = Math.round((currentBalance + entry.amount) * 100) / 100;
+  // Only snapshot balance for entries that actually affect seller_balances
+  if (!DIRECT_PAYMENT_TYPES.has(entry.type)) {
+    const bal = await db
+      .prepare("SELECT available_amount FROM seller_balances WHERE seller_id = ?1")
+      .bind(entry.sellerId)
+      .first<{ available_amount: number }>();
+
+    const currentBalance = Number(bal?.available_amount || 0);
+    balanceAfter = Math.round((currentBalance + entry.amount) * 100) / 100;
+  }
 
   await db
     .prepare(
