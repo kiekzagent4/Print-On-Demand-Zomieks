@@ -3,9 +3,15 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { sendEmail, subscriptionRenewedEmail } from "./email";
+import { buildOzowPaymentForm, verifyPaymentWebhookHash } from "./ozow";
 
 type BillingEnv = {
   RESEND_API_KEY?: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
 };
 
 type Variables = {
@@ -81,28 +87,96 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   const amount = payload.billingCycle === "yearly" ? 2990 : 299;
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
-  // In production, payment would go through Ozow first before activating.
-  // For now, simulate immediate activation after direct payment.
+  // Build real Ozow payment form if credentials are configured.
+  // Subscription is activated ONLY after Ozow confirms payment via webhook.
+  // Without credentials (dev mode), we activate immediately (simulated).
+  const ozowSiteCode = context.env.OZOW_SITE_CODE;
+  const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
+  const siteBaseUrl = context.env.SITE_BASE_URL || "https://zomieks.co.za";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.co.za";
+  const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
+
+  if (ozowSiteCode && ozowPrivateKey) {
+    // Get seller email for Customer field
+    const seller = await database
+      .prepare("SELECT email FROM sellers WHERE id = ?1")
+      .bind(user.id)
+      .first<Record<string, unknown>>();
+
+    const subRef = `SUB-${user.id.slice(0, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+    const ozowFields = {
+      SiteCode: ozowSiteCode,
+      CountryCode: "ZA",
+      CurrencyCode: "ZAR",
+      Amount: amount.toFixed(2),
+      TransactionReference: subRef,
+      BankReference: subRef.slice(0, 20),
+      Optional1: user.id,
+      Optional2: payload.billingCycle,
+      Optional3: "subscription_upgrade",
+      Optional4: "",
+      Optional5: "",
+      Customer: seller?.email ? String(seller.email) : "",
+      CancelUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=cancelled`,
+      ErrorUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=error`,
+      SuccessUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=success`,
+      NotifyUrl: `${apiBaseUrl}/payments/ozow/subscription-webhook`,
+      IsTest: isTest,
+    };
+    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+    return context.json({
+      ok: true,
+      requiresPayment: true,
+      checkout: {
+        provider: "ozow",
+        method: "form_post",
+        action: "https://pay.ozow.com/",
+        fields: formFields,
+        amount,
+        planCode: "pro",
+        billingCycle: payload.billingCycle,
+        reference: subRef,
+      },
+    });
+  }
+
+  // DEV MODE: activate immediately (no Ozow credentials)
   await database
     .prepare(
-      `
-      INSERT OR REPLACE INTO seller_subscriptions (
-        seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at
-      )
-      VALUES (
-        ?1,
-        'pro',
-        'active',
-        ?2,
-        ?3,
-        200,
-        datetime('now', ?4),
-        COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
-        CURRENT_TIMESTAMP
-      )
-      `
+      `INSERT OR REPLACE INTO seller_subscriptions
+        (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at)
+       VALUES (?1,'pro','active',?2,?3,200,datetime('now',?4),
+         COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
+         CURRENT_TIMESTAMP)`
     )
     .bind(user.id, payload.billingCycle, amount, periodEnd)
+    .run();
+
+  // Restore products that were auto-drafted on previous downgrade
+  const autoDrafted = await database
+    .prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+  const restoredCount = Number(autoDrafted?.count || 0);
+
+  if (restoredCount > 0) {
+    await database
+      .prepare(`UPDATE products SET status = 'published', auto_drafted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+      .bind(user.id)
+      .run();
+  }
+
+  // Re-enable custom domain & restore saved premium theme
+  await database
+    .prepare(
+      `UPDATE sellers SET
+        custom_domain_disabled = 0,
+        template_id = COALESCE(saved_template_id, template_id),
+        saved_template_id = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?1`
+    )
+    .bind(user.id)
     .run();
 
   // Record in ledger as a direct payment (seller → platform, not from balance)
@@ -115,7 +189,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     description: `Pro plan subscription (${payload.billingCycle}): R${amount} — paid via Ozow`,
   });
 
-  return context.json({ ok: true, planCode: "pro", listingLimit: 200 });
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200, restoredProducts: restoredCount });
 });
 
 billingRouter.post("/seller/subscription/renew", async (context) => {
@@ -164,6 +238,33 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     .bind(payload.billingCycle, amount, periodEnd, user.id)
     .run();
 
+  // Restore products that were auto-drafted on downgrade
+  const autoDrafted = await database
+    .prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+  const restoredCount = Number(autoDrafted?.count || 0);
+
+  if (restoredCount > 0) {
+    await database
+      .prepare(`UPDATE products SET status = 'published', auto_drafted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL`)
+      .bind(user.id)
+      .run();
+  }
+
+  // Re-enable custom domain & restore saved premium theme
+  await database
+    .prepare(
+      `UPDATE sellers SET
+        custom_domain_disabled = 0,
+        template_id = COALESCE(saved_template_id, template_id),
+        saved_template_id = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?1`
+    )
+    .bind(user.id)
+    .run();
+
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "subscription_payment",
@@ -180,12 +281,12 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     .first<Record<string, unknown>>();
 
   if (seller?.email) {
-    const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount);
+    const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount, restoredCount);
     email.to = String(seller.email);
     await sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
   }
 
-  return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle });
+  return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle, restoredProducts: restoredCount });
 });
 
 billingRouter.get("/seller/analytics/summary", async (context) => {
@@ -324,4 +425,98 @@ billingRouter.get("/seller/analytics/enhanced", async (context) => {
       };
     }),
   });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Ozow subscription payment webhook                                   */
+/* ------------------------------------------------------------------ */
+billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  // Parse form-encoded or JSON
+  let rawPayload: Record<string, unknown>;
+  const contentType = context.req.header("content-type") || "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await context.req.text());
+    rawPayload = {};
+    params.forEach((v, k) => { (rawPayload as Record<string, string>)[k] = v; });
+  } else {
+    rawPayload = await context.req.json() as Record<string, unknown>;
+  }
+
+  // Verify hash
+  const privateKey = context.env.OZOW_PRIVATE_KEY;
+  if (privateKey) {
+    const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
+    if (!hashValid) {
+      console.error("[Ozow Sub Webhook] Invalid hash");
+      return context.json({ error: "Invalid signature." }, 403);
+    }
+  }
+
+  const status = String(rawPayload.Status ?? rawPayload.status ?? "").toLowerCase();
+  if (status !== "complete") {
+    console.log("[Ozow Sub Webhook] Payment not complete:", status);
+    return context.json({ ok: true });
+  }
+
+  // Extract seller ID and billing cycle from Optional fields
+  const sellerId = String(rawPayload.Optional1 ?? rawPayload.optional1 ?? "");
+  const billingCycle = String(rawPayload.Optional2 ?? rawPayload.optional2 ?? "monthly");
+  const transactionRef = String(rawPayload.TransactionReference ?? rawPayload.transactionReference ?? "");
+
+  if (!sellerId) {
+    console.error("[Ozow Sub Webhook] No sellerId in Optional1");
+    return context.json({ ok: true });
+  }
+
+  // Idempotency
+  const idempotencyKey = `sub:${transactionRef}`;
+  const already = await database
+    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
+    .bind(idempotencyKey)
+    .first();
+  if (already) return context.json({ ok: true, status: "already_processed" });
+
+  const amount = billingCycle === "yearly" ? 2990 : 299;
+  const periodEnd = billingCycle === "yearly" ? "+1 year" : "+1 month";
+
+  // Activate subscription
+  await database
+    .prepare(
+      `INSERT OR REPLACE INTO seller_subscriptions
+        (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at)
+       VALUES (?1,'pro','active',?2,?3,200,datetime('now',?4),
+         COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
+         CURRENT_TIMESTAMP)`
+    )
+    .bind(sellerId, billingCycle, amount, periodEnd)
+    .run();
+
+  // Restore products + theme + domain
+  await database.batch([
+    database.prepare("UPDATE products SET status = 'published', auto_drafted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1 AND auto_drafted_at IS NOT NULL").bind(sellerId),
+    database.prepare("UPDATE sellers SET custom_domain_disabled = 0, template_id = COALESCE(saved_template_id, template_id), saved_template_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(sellerId),
+  ]);
+
+  await addLedgerEntry(database, {
+    sellerId,
+    type: "subscription_payment",
+    amount: -amount,
+    referenceType: "subscription",
+    referenceId: transactionRef,
+    description: `Pro plan activated (${billingCycle}): R${amount} — paid via Ozow`,
+  });
+
+  // Record idempotency
+  try {
+    await database
+      .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1,?2,?3,?4)")
+      .bind(idempotencyKey, "/payments/ozow/subscription-webhook", 200, JSON.stringify(rawPayload))
+      .run();
+  } catch { /* best-effort */ }
+
+  console.log(`[Ozow Sub Webhook] Activated Pro (${billingCycle}) for seller ${sellerId}`);
+  return context.json({ ok: true, status: "activated" });
 });

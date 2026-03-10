@@ -10,6 +10,7 @@ dist
 .playwright-mcp
 test-results
 CREDENTIALS.md
+.dev.vars
 /tmp
 .venv/
 .vscode/settings.json

@@ -12,7 +12,7 @@ import { adminRouter } from "./admin";
 import { assetsRouter } from "./assets";
 import { analyticsRouter } from "./analytics";
 import { fulfillmentRouter } from "./fulfillment";
-import { sendEmail, welcomeEmail } from "./email";
+import { sendEmail, welcomeEmail, passwordResetEmail } from "./email";
 import { themesRouter } from "./themes";
 import { aiGenerationRouter } from "./ai-generation";
 import { notificationsRouter } from "./notifications";
@@ -43,6 +43,12 @@ type Env = {
   DEFAULT_CURRENCY: string;
   WITHDRAWAL_MIN_ZAR?: string;
   OZOW_CALLBACK_SECRET?: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
   JWT_SECRET?: string;
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
@@ -90,6 +96,8 @@ app.use("*", cors({
       "http://127.0.0.1:4173",
       "https://zomieks.com",
       "https://www.zomieks.com",
+      "https://zomieks.co.za",
+      "https://www.zomieks.co.za",
       "https://zomieks-pod.pages.dev",
     ];
     if (allowed.includes(origin)) return origin;
@@ -668,9 +676,9 @@ app.post("/auth/forgot-password", async (context) => {
 
   const email = body.email.trim().toLowerCase();
   const seller = await database
-    .prepare("SELECT id FROM sellers WHERE email = ?1")
+    .prepare("SELECT id, name FROM sellers WHERE email = ?1")
     .bind(email)
-    .first<Record<string, unknown>>();
+    .first<{ id: string; name: string }>();
 
   if (seller) {
     const token = crypto.randomUUID();
@@ -681,7 +689,10 @@ app.post("/auth/forgot-password", async (context) => {
       .bind(token, expires, seller.id)
       .run();
 
-    console.log(`Mock Email to ${email}, Reset Token: ${token}`);
+    const resetUrl = `https://zomieks.co.za/reset-password?token=${token}`;
+    const resetEmail = passwordResetEmail(seller.name || "there", resetUrl);
+    resetEmail.to = email;
+    sendEmail(resetEmail, context.env.RESEND_API_KEY).catch(() => {});
   }
 
   return context.json({ ok: true, message: "If that email is registered, we've sent a reset link." });

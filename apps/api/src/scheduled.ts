@@ -128,10 +128,54 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
       const daysLeft = Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
       if (daysLeft <= 0) {
-        // Expired — downgrade
+        // Expired — downgrade subscription
         await db
           .prepare(
             `UPDATE seller_subscriptions SET status = 'expired', listing_limit = 5, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1`,
+          )
+          .bind(row.seller_id)
+          .run();
+
+        // Auto-draft excess products beyond the free plan limit of 5
+        // Keep the 5 most recently updated products published
+        const publishedCount = await db
+          .prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND status = 'published'`)
+          .bind(row.seller_id)
+          .first<Record<string, unknown>>();
+
+        let autoDraftedCount = 0;
+        const totalPublished = Number(publishedCount?.count || 0);
+        if (totalPublished > 5) {
+          autoDraftedCount = totalPublished - 5;
+          await db
+            .prepare(
+              `UPDATE products SET status = 'draft', auto_drafted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+               WHERE seller_id = ?1 AND status = 'published'
+                 AND id NOT IN (SELECT id FROM products WHERE seller_id = ?1 AND status = 'published' ORDER BY updated_at DESC LIMIT 5)`,
+            )
+            .bind(row.seller_id)
+            .run();
+        }
+
+        // Disable custom domain (preserves the value for re-enabling on renewal)
+        // Save premium theme and revert to free 'starter' theme
+        // Premium themes are only available to active Pro subscribers
+        await db
+          .prepare(
+            `UPDATE sellers SET
+              custom_domain_disabled = 1,
+              saved_template_id = CASE
+                WHEN template_id IN (SELECT id FROM theme_catalog WHERE is_free = 0)
+                THEN template_id
+                ELSE saved_template_id
+              END,
+              template_id = CASE
+                WHEN template_id IN (SELECT id FROM theme_catalog WHERE is_free = 0)
+                THEN 'starter'
+                ELSE template_id
+              END,
+              updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?1`,
           )
           .bind(row.seller_id)
           .run();
@@ -152,7 +196,7 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
             .bind(row.seller_id)
             .run();
 
-          const email = subscriptionExpiredEmail(row.name || "there");
+          const email = subscriptionExpiredEmail(row.name || "there", autoDraftedCount);
           email.to = row.email;
           await sendEmail(email, resendApiKey).catch(() => {});
         }

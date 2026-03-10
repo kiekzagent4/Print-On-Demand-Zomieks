@@ -1,13 +1,51 @@
 // @ts-nocheck — node types unavailable in web tsconfig
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import fs from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * claudeInspectorPlugin — dev-only Vite middleware.
+ *
+ * Receives POST /__claude__/select from the ClaudeSelector overlay and writes
+ * the selection payload to <repo-root>/.claude-selection.json so Claude can
+ * read exactly which component / element the user clicked in the live preview.
+ */
+function claudeInspectorPlugin() {
+  const selectionFile = path.resolve(__dirname, "../../.claude-selection.json");
+  return {
+    name: "claude-inspector",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/__claude__/select", (req, res) => {
+        if (req.method !== "POST") {
+          res.writeHead(405);
+          res.end();
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          try {
+            const data = JSON.parse(body);
+            fs.writeFileSync(selectionFile, JSON.stringify(data, null, 2));
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end('{"ok":true}');
+          } catch {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end('{"ok":false}');
+          }
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), claudeInspectorPlugin()],
   resolve: {
     alias: {
       "@zomieks/design-tool": path.resolve(__dirname, "../../packages/design-tool/src")

@@ -2,9 +2,16 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
+import { buildOzowPaymentForm, verifyPaymentWebhookHash, normaliseWebhookPayload } from "./ozow";
 
 type Env = {
   DB?: D1Database;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
+  RESEND_API_KEY?: string;
 };
 
 type Variables = {
@@ -402,52 +409,75 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
     .bind(purchaseId, user.id, pack.id, pack.credits, pack.price_zar, paymentRef)
     .run();
 
-  // Simulate payment (mark as paid immediately)
+  const siteCode = c.env.OZOW_SITE_CODE;
+  const privateKey = c.env.OZOW_PRIVATE_KEY;
+  const apiBase = c.env.API_BASE_URL || "https://zomieks-api.workers.dev";
+  const siteBase = c.env.SITE_BASE_URL || "https://zomieks.co.za";
+  const isTest = c.env.OZOW_IS_TEST !== "false" ? "true" : "false";
+
+  if (siteCode && privateKey) {
+    // Real Ozow payment — return form_post to redirect seller to Ozow
+    const formFields = await buildOzowPaymentForm(
+      {
+        SiteCode: siteCode,
+        CountryCode: "ZA",
+        CurrencyCode: "ZAR",
+        Amount: pack.price_zar.toFixed(2),
+        TransactionReference: paymentRef,
+        BankReference: `Credits-${pack.name}`,
+        Optional1: user.id,
+        Optional2: purchaseId,
+        Optional3: pack.id,
+        CancelUrl: `${siteBase}/dashboard/ai-credits?cancelled=1`,
+        ErrorUrl: `${siteBase}/dashboard/ai-credits?error=1`,
+        SuccessUrl: `${siteBase}/dashboard/ai-credits?success=1`,
+        NotifyUrl: `${apiBase}/payments/ozow/credits-webhook`,
+        IsTest: isTest,
+      },
+      privateKey,
+    );
+    return c.json({
+      method: "form_post",
+      action: "https://pay.ozow.com/",
+      fields: formFields,
+      purchaseId,
+      paymentRef,
+    });
+  }
+
+  // DEV / no credentials: activate immediately
   await db
     .prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1")
     .bind(purchaseId)
     .run();
 
-  // Add credits to seller balance (upsert)
   const existing = await db
     .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
     .bind(user.id)
     .first<Record<string, unknown>>();
 
   let newBalance: number;
-
   if (existing) {
     newBalance = Number(existing.balance || 0) + pack.credits;
-    await db
-      .prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2")
-      .bind(newBalance, user.id)
-      .run();
+    await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, user.id).run();
   } else {
     newBalance = pack.credits;
     await db
-      .prepare(
-        `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used)
-         VALUES (?1, ?2, ?3, 0, 0)`,
-      )
+      .prepare(`INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, ?3, 0, 0)`)
       .bind(crypto.randomUUID(), user.id, newBalance)
       .run();
   }
 
-  // Record ledger entry for audit trail
   await addLedgerEntry(db, {
     sellerId: user.id,
     type: "credit_purchase",
     amount: -pack.price_zar,
     referenceType: "credit_purchase",
     referenceId: purchaseId,
-    description: `AI credit pack: ${pack.name} (${pack.credits} credits) — R${pack.price_zar.toFixed(2)}`,
+    description: `AI credit pack: ${pack.name} (${pack.credits} credits) — R${pack.price_zar.toFixed(2)} [DEV]`,
   });
 
-  return c.json({
-    ok: true,
-    creditsAdded: pack.credits,
-    newBalance,
-  });
+  return c.json({ method: "simulated", ok: true, creditsAdded: pack.credits, newBalance });
 });
 
 /* ------------------------------------------------------------------ */
@@ -695,3 +725,97 @@ async function logGeneration(
     )
     .run();
 }
+
+/* ------------------------------------------------------------------ */
+/*  Ozow webhook: credit pack payment confirmed                        */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  // Parse form-urlencoded or JSON
+  let rawPayload: Record<string, unknown>;
+  const contentType = c.req.header("content-type") || "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await c.req.text());
+    rawPayload = {};
+    params.forEach((v, k) => { (rawPayload as Record<string, string>)[k] = v; });
+  } else {
+    rawPayload = await c.req.json() as Record<string, unknown>;
+  }
+
+  const norm = normaliseWebhookPayload(rawPayload);
+
+  // Verify Ozow SHA-512 hash
+  const privateKey = c.env.OZOW_PRIVATE_KEY;
+  if (privateKey) {
+    const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
+    if (!hashValid) {
+      console.error("[AI Credits webhook] Invalid Ozow hash");
+      return c.json({ error: "Invalid signature" }, 403);
+    }
+  }
+
+  // Idempotency
+  const idempotencyKey = `credits:${norm.transactionReference}:${norm.status}`;
+  const alreadyProcessed = await db
+    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
+    .bind(idempotencyKey)
+    .first();
+  if (alreadyProcessed) return c.json({ ok: true, status: "already_processed" });
+
+  // Extract purchaseId from Optional2
+  const purchaseId = norm.optional2;
+  if (!purchaseId) return c.json({ error: "Missing purchaseId in Optional2" }, 400);
+
+  const purchase = await db
+    .prepare("SELECT id, seller_id, credits, amount_zar, pack_id, status FROM ai_credit_purchases WHERE id = ?1")
+    .bind(purchaseId)
+    .first<Record<string, unknown>>();
+
+  if (!purchase) return c.json({ error: "Purchase not found" }, 404);
+
+  const ozowStatus = norm.status.toLowerCase();
+
+  if (ozowStatus === "complete" && String(purchase.status) === "pending") {
+    const sellerId = String(purchase.seller_id);
+    const credits = Number(purchase.credits);
+    const amountZar = Number(purchase.amount_zar);
+    const config = await loadAiConfig(db);
+    const pack = config.credit_packs.find((p) => p.id === String(purchase.pack_id));
+
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+
+    const existing = await db.prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+    let newBalance: number;
+    if (existing) {
+      newBalance = Number(existing.balance || 0) + credits;
+      await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, sellerId).run();
+    } else {
+      newBalance = credits;
+      await db.prepare("INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, ?3, 0, 0)").bind(crypto.randomUUID(), sellerId, newBalance).run();
+    }
+
+    await addLedgerEntry(db, {
+      sellerId,
+      type: "credit_purchase",
+      amount: -amountZar,
+      referenceType: "credit_purchase",
+      referenceId: purchaseId,
+      description: `AI credit pack: ${pack?.name ?? purchaseId} (${credits} credits) — R${amountZar.toFixed(2)}`,
+    });
+
+    console.log(`[AI Credits webhook] Credited ${credits} to seller ${sellerId}, new balance ${newBalance}`);
+  } else if (ozowStatus === "cancelled" || ozowStatus === "error") {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'failed' WHERE id = ?1 AND status = 'pending'").bind(purchaseId).run();
+    console.log(`[AI Credits webhook] Purchase ${purchaseId} ${ozowStatus}`);
+  }
+
+  // Record idempotency
+  await db
+    .prepare("INSERT OR IGNORE INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, 200, ?3)")
+    .bind(idempotencyKey, "/payments/ozow/credits-webhook", JSON.stringify(rawPayload))
+    .run();
+
+  return c.json({ ok: true });
+});

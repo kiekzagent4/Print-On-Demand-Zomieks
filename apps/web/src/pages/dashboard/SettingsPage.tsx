@@ -3,6 +3,7 @@ import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
 import { PasswordStrengthMeter } from "../../components/PasswordStrengthMeter";
+import { ProFeatureGate } from "../../components/ProFeatureGate";
 
 type Tab = "profile" | "security" | "store" | "billing";
 
@@ -202,20 +203,19 @@ export function SettingsPage() {
               {planCode === "pro" && <span style={{ background: "#7c3aed", color: "#fff", fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: 600 }}>PRO</span>}
             </h4>
             {planCode !== "pro" ? (
-              <div style={{
-                padding: "1.5rem", borderRadius: "var(--radius-md)",
-                background: "linear-gradient(135deg, rgba(123,44,191,0.05), rgba(99,102,241,0.05))",
-                border: "1px solid rgba(123,44,191,0.1)",
-                textAlign: "center",
-              }}>
-                <p style={{ color: "var(--color-text-muted)", fontSize: "0.88rem", marginBottom: "var(--space-3)" }}>
-                  Upgrade to Pro to use your own custom domain for your store.
-                </p>
-                <a href="/dashboard/settings" className="btn-outline" style={{ textDecoration: "none", display: "inline-block" }}
-                  onClick={(e) => { e.preventDefault(); setActiveTab("billing"); }}>
-                  View Pro Plan
-                </a>
-              </div>
+              <ProFeatureGate
+                icon="🌐"
+                title="Custom Domain"
+                description="Use your own domain name for your store — like mystore.com. Build brand trust and look professional with a custom URL."
+                benefits={[
+                  "Your own domain (e.g. mystore.com)",
+                  "Free SSL certificate included",
+                  "One-time setup fee of R199",
+                ]}
+                ctaLabel="Upgrade to Pro"
+                ctaLink="/dashboard/settings"
+                delay={0.1}
+              />
             ) : (
               <>
                 <div className="form-group">
@@ -375,37 +375,61 @@ export function SettingsPage() {
             </div>
           ) : (
             <>
+              {/* Current plan */}
               <div style={{
-                padding: "1.5rem", borderRadius: "var(--radius-md)",
-                background: "linear-gradient(135deg, rgba(123, 44, 191, 0.05), rgba(99, 102, 241, 0.05))",
+                padding: "1.25rem 1.5rem", borderRadius: "var(--radius-md)",
+                background: "linear-gradient(135deg, rgba(123, 44, 191, 0.04), rgba(99, 102, 241, 0.04))",
                 border: "1px solid rgba(123, 44, 191, 0.1)", marginBottom: "var(--space-4)",
+                display: "flex", alignItems: "center", justifyContent: "space-between",
               }}>
-                <div style={{ fontWeight: 700, fontSize: "1.1rem", marginBottom: "0.25rem" }}>Free Plan</div>
-                <div style={{ color: "var(--color-text-muted)", fontSize: "0.88rem" }}>
-                  You're on the free plan. Upgrade to unlock Pro features.
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "1rem" }}>Free Plan</div>
+                  <div style={{ color: "var(--color-text-muted)", fontSize: "0.82rem" }}>5 products max · Zomieks branding</div>
                 </div>
+                <span style={{ background: "var(--color-border, #e2e5ea)", color: "var(--color-text-muted)", fontSize: "0.7rem", fontWeight: 700, padding: "3px 10px", borderRadius: 100, textTransform: "uppercase" as const, letterSpacing: "0.5px" }}>Current</span>
               </div>
 
+              {/* Pro upgrade card */}
               <div style={{
-                background: "linear-gradient(135deg, #7c3aed, #6366f1)", borderRadius: "var(--radius-md)",
-                padding: "1.5rem", color: "#fff", marginBottom: "var(--space-4)",
+                background: "linear-gradient(145deg, #7b2cbf 0%, #6366f1 50%, #8131d2 100%)", borderRadius: "16px",
+                padding: "2rem", color: "#fff", marginBottom: "var(--space-4)",
+                position: "relative", overflow: "hidden",
               }}>
-                <h4 style={{ margin: "0 0 0.75rem", fontWeight: 700, fontSize: "1.1rem" }}>Upgrade to Pro</h4>
-                <ul style={{ margin: "0 0 1rem", paddingLeft: "1.25rem", fontSize: "0.85rem", lineHeight: 2 }}>
-                  <li>Up to 200 products & designs</li>
-                  <li>Remove "Powered by Zomieks" branding</li>
-                  <li>SEO tools (meta, favicon, OG images)</li>
-                  <li>Enhanced analytics dashboard</li>
-                  <li>Email notifications for new orders</li>
-                  <li>Custom domain support</li>
-                  <li>200 free AI image generation credits/month</li>
-                </ul>
-                <div style={{ display: "flex", gap: "0.75rem" }}>
-                  <button type="button" className="btn" style={{ background: "#fff", color: "#7c3aed", fontWeight: 700 }}
+                {/* Decorative circles */}
+                <div style={{ position: "absolute", top: -30, right: -30, width: 120, height: 120, borderRadius: "50%", background: "rgba(255,255,255,0.08)", pointerEvents: "none" }} />
+                <div style={{ position: "absolute", bottom: -20, left: -20, width: 80, height: 80, borderRadius: "50%", background: "rgba(255,255,255,0.05)", pointerEvents: "none" }} />
+
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
+                  <span style={{ fontSize: "1.5rem" }}>⚡</span>
+                  <h4 style={{ margin: 0, fontWeight: 800, fontSize: "1.25rem" }}>Upgrade to Pro</h4>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem 1.5rem", marginBottom: "1.5rem" }}>
+                  {[
+                    "200 products & designs",
+                    "Premium theme library",
+                    "Remove Zomieks branding",
+                    "Advanced analytics",
+                    "200 AI credits/month",
+                    "Custom domain (R199)",
+                    "SEO & OG image tools",
+                    "Email order alerts",
+                  ].map((f) => (
+                    <div key={f} style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.82rem", padding: "0.2rem 0" }}>
+                      <span style={{ color: "#a5f3fc", fontSize: "0.75rem" }}>✓</span> {f}
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                  <button type="button" style={{
+                    background: "#fff", color: "#7b2cbf", fontWeight: 800, fontSize: "0.9rem",
+                    padding: "0.75rem 1.5rem", borderRadius: 12, border: "none", cursor: "pointer",
+                    boxShadow: "0 4px 16px rgba(0,0,0,0.15)",
+                  }}
                     onClick={async () => {
                       if (!user) return;
-                      setSaving(true);
-                      setMessage("");
+                      setSaving(true); setMessage("");
                       try {
                         const res = await fetch(`${API_BASE}/seller/subscription/upgrade`, {
                           method: "POST",
@@ -421,11 +445,13 @@ export function SettingsPage() {
                   >
                     R299/month
                   </button>
-                  <button type="button" className="btn" style={{ background: "rgba(255,255,255,0.15)", color: "#fff", border: "1px solid rgba(255,255,255,0.3)", fontWeight: 600 }}
+                  <button type="button" style={{
+                    background: "rgba(255,255,255,0.15)", color: "#fff", fontWeight: 700, fontSize: "0.9rem",
+                    padding: "0.75rem 1.5rem", borderRadius: 12, border: "1px solid rgba(255,255,255,0.25)", cursor: "pointer",
+                  }}
                     onClick={async () => {
                       if (!user) return;
-                      setSaving(true);
-                      setMessage("");
+                      setSaving(true); setMessage("");
                       try {
                         const res = await fetch(`${API_BASE}/seller/subscription/upgrade`, {
                           method: "POST",
@@ -439,7 +465,7 @@ export function SettingsPage() {
                     }}
                     disabled={saving}
                   >
-                    R2990/year (save 17%)
+                    R2990/year <span style={{ background: "rgba(255,255,255,0.2)", padding: "2px 8px", borderRadius: 6, fontSize: "0.7rem", marginLeft: 6, fontWeight: 800 }}>SAVE 17%</span>
                   </button>
                 </div>
               </div>

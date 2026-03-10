@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
 import { getAuthHeaders } from "../../context/AuthContext";
+import { ProFeatureGate } from "../../components/ProFeatureGate";
 
 /* ---- Types -------------------------------------------------------- */
 
@@ -490,22 +491,20 @@ function ProAnalyticsSection({ planCode }: { planCode: string }) {
 
   if (planCode !== "pro") {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="card"
-        style={{ padding: "2.5rem", textAlign: "center", marginTop: "var(--space-6)" }}
-      >
-        <div style={{ fontSize: "2.5rem", marginBottom: "1rem" }}>📊</div>
-        <h3 style={{ margin: "0 0 0.5rem", fontWeight: 700, fontSize: "1.25rem" }}>Pro Analytics</h3>
-        <p style={{ color: "var(--color-text-muted)", fontSize: "0.9rem", marginBottom: "1.5rem", maxWidth: "400px", marginLeft: "auto", marginRight: "auto", lineHeight: 1.6 }}>
-          Upgrade to Pro to unlock top-selling products, daily revenue trends, and order status breakdowns.
-        </p>
-        <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
-          Upgrade to Pro — R299/mo
-        </a>
-      </motion.div>
+      <div style={{ marginTop: "var(--space-6)" }}>
+        <ProFeatureGate
+          icon="📊"
+          title="Pro Analytics Dashboard"
+          description="See exactly what's working. Track your top-selling products, daily revenue trends, order status breakdowns, and conversion insights — all in real time."
+          benefits={[
+            "Top-selling products ranked by revenue",
+            "Daily revenue chart for the last 30 days",
+            "Order status breakdown (paid, pending, shipped)",
+            "200 free AI image credits every month",
+          ]}
+          delay={0.2}
+        />
+      </div>
     );
   }
 

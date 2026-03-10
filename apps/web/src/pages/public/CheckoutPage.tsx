@@ -63,6 +63,23 @@ export function CheckoutPage() {
   const checkoutTotal = subtotal + shippingAmount;
   const vatAmount = checkoutTotal * (vatRatePercent / (100 + vatRatePercent));
 
+  /** Submit a hidden HTML form to Ozow — the browser does the redirect */
+  const submitOzowForm = (action: string, fields: Record<string, string>) => {
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = action;
+    form.style.display = "none";
+    for (const [key, value] of Object.entries(fields)) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = key;
+      input.value = value;
+      form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
+  };
+
   const handleCheckout = async () => {
     if (items.length === 0) return;
 
@@ -77,12 +94,21 @@ export function CheckoutPage() {
 
     try {
       const shippingAddr = `${address}, ${city}, ${province}, ${postalCode}`;
-      const refs: string[] = [];
-      let redirectUrl: string | null = null;
 
-      // Create an order for each cart item
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
+      // Track analytics before redirect (beacon survives page unload)
+      const sellerId = items[0]?.sellerId;
+      if (sellerId) {
+        try {
+          navigator.sendBeacon(
+            `${API}/analytics/checkout-event`,
+            new Blob([JSON.stringify({ sellerId, eventType: "completed" })], { type: "application/json" })
+          );
+        } catch { /* silent */ }
+      }
+
+      if (items.length === 1) {
+        // Single-item checkout
+        const item = items[0];
         const res = await fetch(`${API}/checkout`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -100,39 +126,74 @@ export function CheckoutPage() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || `Checkout failed for ${item.productName}`);
+          throw new Error((data as { error?: string }).error || "Checkout failed");
         }
 
-        const data = await res.json();
-        refs.push(data.orderRef);
+        const data = await res.json() as {
+          orderRef: string;
+          checkout?: { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string };
+        };
+        setOrderRefs([data.orderRef]);
 
-        if (data.checkout?.redirectUrl) {
-          redirectUrl = data.checkout.redirectUrl;
+        if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
+          setState("redirecting");
+          clearCart();
+          submitOzowForm(data.checkout.action, data.checkout.fields);
+          return;
+        }
+
+        if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
+          setState("redirecting");
+          clearCart();
+          window.location.href = data.checkout.redirectUrl;
+          return;
+        }
+      } else {
+        // Multi-item cart checkout — one Ozow payment for the whole cart
+        const res = await fetch(`${API}/cart/checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: items.map((item) => ({
+              productId: item.productId,
+              quantity: item.quantity,
+              tshirtColor: item.tshirtColor,
+              tshirtSize: item.size || "M",
+            })),
+            buyerEmail: email,
+            buyerName: name,
+            buyerPhone: phone,
+            shippingAddress: shippingAddr,
+          }),
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error((data as { error?: string }).error || "Cart checkout failed");
+        }
+
+        const data = await res.json() as {
+          orderRefs: string[];
+          checkout?: { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string };
+        };
+        setOrderRefs(data.orderRefs ?? []);
+
+        if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
+          setState("redirecting");
+          clearCart();
+          submitOzowForm(data.checkout.action, data.checkout.fields);
+          return;
+        }
+
+        if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
+          setState("redirecting");
+          clearCart();
+          window.location.href = data.checkout.redirectUrl;
+          return;
         }
       }
 
-      setOrderRefs(refs);
-
-      // Track analytics
-      const sellerId = items[0]?.sellerId;
-      if (sellerId) {
-        try {
-          navigator.sendBeacon(
-            `${API}/analytics/checkout-event`,
-            new Blob([JSON.stringify({ sellerId, eventType: "completed" })], { type: "application/json" })
-          );
-        } catch { /* silent */ }
-      }
-
-      // Check if real Ozow redirect
-      if (redirectUrl && !redirectUrl.startsWith("/checkout/simulated")) {
-        setState("redirecting");
-        clearCart();
-        window.location.href = redirectUrl;
-        return;
-      }
-
-      // Simulated payment for dev
+      // Dev / simulated payment — show success immediately
       clearCart();
       setState("success");
     } catch (err) {
