@@ -26,6 +26,8 @@ import {
 type StoreTheme = ShellTheme & {
   heroSubtitle: string;
   heroCtaText: string;
+  heroCtaText2?: string;
+  heroCtaLink2?: string;
   productsTitle: string;
   faviconUrl: string | null;
   seoDescription: string;
@@ -33,7 +35,7 @@ type StoreTheme = ShellTheme & {
 };
 
 type NormalizedSettings = ShellSettings & {
-  banner: { heading: string; imageUrl: string | null };
+  banner: { heading: string; imageUrl: string | null; heroType?: string; videoUrl?: string; slideshowImages?: string[] };
   products: { layout: string; showReviews: boolean };
 };
 
@@ -127,9 +129,13 @@ function normalizeSettings(raw: any): NormalizedSettings {
     if (typeof raw.footer.trackOrderEnabled === "boolean") trackOrderEnabled = raw.footer.trackOrderEnabled;
   }
 
+  const heroType = raw.banner?.heroType || "banner";
+  const videoUrl = raw.banner?.videoUrl || undefined;
+  const slideshowImages = Array.isArray(raw.banner?.slideshowImages) ? raw.banner.slideshowImages : undefined;
+
   return {
     menu: { title: menuTitle, links: menuLinks },
-    banner: { heading: bannerHeading, imageUrl: bannerImage },
+    banner: { heading: bannerHeading, imageUrl: bannerImage, heroType, videoUrl, slideshowImages },
     products: { layout: productsLayout, showReviews },
     footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor },
   };
@@ -318,9 +324,12 @@ export function PublicStorefrontPage() {
     ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
     : theme.primaryColor;
 
-  const heroBg = settings.banner.imageUrl
-    ? `url(${settings.banner.imageUrl}) center/cover`
-    : gradientBg;
+  const heroType = settings.banner.heroType || "banner";
+  const heroBg = (heroType === "gradient" || (heroType === "video" && settings.banner.videoUrl))
+    ? gradientBg
+    : settings.banner.imageUrl
+      ? `url(${settings.banner.imageUrl}) center/cover`
+      : gradientBg;
 
   // Find featured product for spotlight theme
   const featuredProduct = config.featuredProductId
@@ -557,7 +566,11 @@ export function PublicStorefrontPage() {
                         (e.currentTarget as HTMLElement).style.filter = "";
                       }
                     }}
-                    onClick={() => navigate(`/store/${storeSlug}/product/${p.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ""}`)}
+                    onClick={() => {
+                      setQuickViewProduct(p);
+                      setQuickViewColor(p.previewColor || p.tshirtColor || "#1A1A1A");
+                      setQuickViewSize("M");
+                    }}
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}

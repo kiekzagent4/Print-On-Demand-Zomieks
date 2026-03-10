@@ -1415,8 +1415,8 @@ export function WebsiteBuilderPage() {
           </nav>
 
           {/* Hero */}
-          <div className="wb-preview__hero" style={{ 
-              background: heroBg,
+          <div className="wb-preview__hero" style={{
+              background: (sections.banner.heroType === 'video' && sections.banner.videoUrl) ? theme.primaryColor : heroBg,
               padding: viewport === 'mobile' ? '3rem 1rem' : '5rem 2rem',
               display: 'flex',
               flexDirection: 'column',
@@ -1426,22 +1426,44 @@ export function WebsiteBuilderPage() {
               position: 'relative',
               overflow: 'hidden'
           }}>
+            {/* Video background for preview */}
+            {sections.banner.heroType === 'video' && sections.banner.videoUrl && (() => {
+              const url = sections.banner.videoUrl;
+              const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]+)/);
+              if (ytMatch) {
+                return <iframe src={`https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&mute=1&loop=1&playlist=${ytMatch[1]}&controls=0&showinfo=0`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, border: 'none', pointerEvents: 'none' }} allow="autoplay; encrypted-media" title="Hero video" />;
+              }
+              return <video src={url} autoPlay muted loop playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }} />;
+            })()}
             {theme.bannerOverlay > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${theme.bannerOverlay})`, zIndex: 0 }} />}
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="wb-preview__hero-content" style={{ position: 'relative', zIndex: 1, maxWidth: '800px' }}>
-              <h2 style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
+            <div className="wb-preview__hero-content" style={{ position: 'relative', zIndex: 1, maxWidth: '800px' }}>
+              <motion.h2 initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
                 {sections.banner.heading || "Welcome!"}
-              </h2>
-              {theme.heroSubtitle && <p style={{ color: "rgba(255,255,255,0.9)", fontSize: viewport === 'mobile' ? '1rem' : '1.25rem', margin: "1.25rem 0 0", fontWeight: 400, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>{theme.heroSubtitle}</p>}
-              {theme.heroCtaText && (
-                <motion.button 
-                  whileHover={{ scale: 1.05 }}
-                  type="button" 
-                  style={{ background: "#fff", color: theme.primaryColor, padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: 'none', boxShadow: '0 8px 24px rgba(0,0,0,0.15)' }}
-                >
-                  {theme.heroCtaText}
-                </motion.button>
-              )}
-            </motion.div>
+              </motion.h2>
+              {theme.heroSubtitle && <motion.p initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }} style={{ color: "rgba(255,255,255,0.9)", fontSize: viewport === 'mobile' ? '1rem' : '1.25rem', margin: "1.25rem 0 0", fontWeight: 400, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>{theme.heroSubtitle}</motion.p>}
+              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+                {theme.heroCtaText && (
+                  <motion.button
+                    initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.3 }}
+                    whileHover={{ scale: 1.05 }}
+                    type="button"
+                    style={{ background: "#fff", color: theme.primaryColor, padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: 'none', boxShadow: '0 8px 24px rgba(0,0,0,0.15)' }}
+                  >
+                    {theme.heroCtaText}
+                  </motion.button>
+                )}
+                {theme.heroCtaText2 && (
+                  <motion.button
+                    initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.4 }}
+                    whileHover={{ scale: 1.05 }}
+                    type="button"
+                    style={{ background: "transparent", color: "#fff", padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: '2px solid rgba(255,255,255,0.8)', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  >
+                    {theme.heroCtaText2}
+                  </motion.button>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Products */}
