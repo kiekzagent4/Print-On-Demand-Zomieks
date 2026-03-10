@@ -4,6 +4,7 @@ export type ProductRecord = {
   id: string;
   sellerId: string;
   name: string;
+  description: string;
   basePrice: number;
   markup: number;
   designText: string;
@@ -16,6 +17,8 @@ export type ProductRecord = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  availableSizes: string[];
+  templateId: string | null;
   status: "draft" | "published";
   createdAt: string;
   updatedAt: string;
@@ -46,6 +49,9 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     tshirtColor: String(row.tshirt_color || "White"),
     sellableColors: (() => { try { return JSON.parse(String(row.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
     previewColor: String(row.preview_color || "#1A1A1A"),
+    availableSizes: (() => { try { return JSON.parse(String(row.available_sizes || '["S","M","L","XL","2XL","3XL"]')); } catch { return ["S", "M", "L", "XL", "2XL", "3XL"]; } })(),
+    templateId: row.template_id ? String(row.template_id) : null,
+    description: String(row.description || ""),
     status: (String(row.status) as "draft" | "published") || "draft",
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { MockupPreview } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
+import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
 import { API_BASE as API } from "../../lib/api";
 
@@ -24,6 +25,8 @@ const cardVariants = {
 export function ProductsPage() {
   const vm = useDashboard();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const storeSlug = user?.storeSlug;
   const { addToast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
@@ -270,6 +273,16 @@ export function ProductsPage() {
                     Sellers keep {Math.max(0, 100 - platformFeePercent).toFixed(0)}% of markup after fees.
                   </div>
 
+                  {/* Color dots */}
+                  {product.sellableColors && product.sellableColors.length > 0 && (
+                    <div style={{ display: "flex", gap: 3, marginTop: 6, flexWrap: "wrap" }}>
+                      {product.sellableColors.slice(0, 6).map((c, i) => (
+                        <div key={i} style={{ width: 14, height: 14, borderRadius: "50%", background: c, border: "1px solid rgba(0,0,0,0.12)" }} title={c} />
+                      ))}
+                      {product.sellableColors.length > 6 && <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", alignSelf: "center" }}>+{product.sellableColors.length - 6}</span>}
+                    </div>
+                  )}
+
                   {insight && insight.order_count > 0 && (
                     <div style={{
                       display: "inline-flex",
@@ -325,6 +338,28 @@ export function ProductsPage() {
                       )}
                       <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>
                         Delete
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", gap: "var(--space-2)" }}>
+                      {product.status === "published" && storeSlug && (
+                        <a href={`/store/${storeSlug}/product/${product.id}`} target="_blank" rel="noopener noreferrer"
+                          className="btn-outline btn-sm" style={{ textDecoration: "none", textAlign: "center", flex: 1, fontSize: "0.78rem" }}>
+                          Live Preview
+                        </a>
+                      )}
+                      <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
+                        onClick={async () => {
+                          const newId = await vm.addProduct();
+                          if (!newId) return;
+                          await vm.saveProduct({
+                            ...product,
+                            id: newId,
+                            name: `${product.name} (Copy)`,
+                            status: "draft",
+                          });
+                          addToast("Product duplicated as draft", "success");
+                        }}>
+                        Duplicate
                       </button>
                     </div>
                   </div>

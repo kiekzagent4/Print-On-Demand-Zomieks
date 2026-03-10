@@ -9,23 +9,52 @@ const LazyDesignTool = lazy(() =>
   import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
 );
 
+type TemplateView = { id: string; viewName: string; mockupUrl: string; safezoneJson: string | null };
+type TemplateColor = { id: string; colorName: string; hexCode: string };
+type TemplateSize = { id: string; sizeCode: string; displayName: string };
+type ProductTemplate = {
+  id: string;
+  name: string;
+  description: string | null;
+  basePriceZar: number | null;
+  views: TemplateView[];
+  colors: TemplateColor[];
+  sizes: TemplateSize[];
+};
+
 export function DesignPage() {
   const vm = useDashboard();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [pricingSettings, setPricingSettings] = useState({ basePrice: 231, shippingFlat: 100, platformFeePercent: 15 });
   const [availableColors, setAvailableColors] = useState<Array<{ name: string; hex: string }>>([]);
+  const [templates, setTemplates] = useState<ProductTemplate[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<ProductTemplate | null>(null);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
 
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data) setPricingSettings(data); })
-      .catch(() => { /* use defaults */ });
+      .catch(() => {});
 
     fetch(`${API}/available-colors`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data?.colors) setAvailableColors(data.colors); })
-      .catch(() => { /* use defaults */ });
+      .catch(() => {});
+
+    fetch(`${API}/seller/templates`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (data?.templates) {
+          setTemplates(data.templates);
+          // Auto-show picker if templates exist and not editing
+          if (data.templates.length > 0 && !searchParams.get("edit")) {
+            setShowTemplatePicker(true);
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const editProductId = searchParams.get("edit");
@@ -34,14 +63,87 @@ export function DesignPage() {
     [editProductId, vm.products],
   );
 
+  // Use template base price if available, otherwise global
+  const activeBasePrice = selectedTemplate?.basePriceZar ?? pricingSettings.basePrice;
+
   const [designMarkup, setDesignMarkup] = useState(editProduct?.markup ?? 60);
   const [saving, setSaving] = useState(false);
+
+  /* ---- Auto-save to localStorage ---------------------------------- */
+  const AUTO_SAVE_KEY = `zomieks_autosave_${editProductId || "new"}`;
+  const [autoSaveStatus, setAutoSaveStatus] = useState<"saved" | "unsaved" | "restored" | null>(null);
+  const [showRestorePrompt, setShowRestorePrompt] = useState(false);
+  const lastDesignStateRef = useRef<DesignState | null>(null);
+
+  // Check for unsaved work on load
+  useEffect(() => {
+    if (editProduct) return; // Don't restore for edits
+    try {
+      const saved = localStorage.getItem(AUTO_SAVE_KEY);
+      if (saved) setShowRestorePrompt(true);
+    } catch { /* ignore */ }
+  }, []);
+
+  // Auto-save every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const state = lastDesignStateRef.current;
+      if (!state) return;
+      try {
+        localStorage.setItem(AUTO_SAVE_KEY, JSON.stringify({
+          state,
+          markup: designMarkup,
+          productName,
+          productDescription,
+          templateId: selectedTemplate?.id || null,
+          savedAt: Date.now(),
+        }));
+        setAutoSaveStatus("saved");
+        setTimeout(() => setAutoSaveStatus(null), 2000);
+      } catch { /* storage full */ }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [designMarkup, productName, productDescription, selectedTemplate]);
+
+  // Capture design state changes from DesignTool
+  const handleDesignStateChange = useCallback((state: DesignState) => {
+    lastDesignStateRef.current = state;
+    setAutoSaveStatus("unsaved");
+  }, []);
+
+  const handleRestoreAutoSave = useCallback(() => {
+    try {
+      const saved = localStorage.getItem(AUTO_SAVE_KEY);
+      if (saved) {
+        const data = JSON.parse(saved);
+        if (data.productName) setProductName(data.productName);
+        if (data.productDescription) setProductDescription(data.productDescription);
+        if (data.markup) setDesignMarkup(data.markup);
+        setAutoSaveStatus("restored");
+      }
+    } catch { /* ignore */ }
+    setShowRestorePrompt(false);
+  }, []);
+
+  const handleDismissAutoSave = useCallback(() => {
+    setShowRestorePrompt(false);
+    try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
+  }, []);
 
   /* ---- Listing dialog state --------------------------------------- */
   const pendingPayload = useRef<DesignExportPayload | null>(null);
   const [showListingDialog, setShowListingDialog] = useState(false);
   const [productName, setProductName] = useState(editProduct?.name ?? "");
+  const [productDescription, setProductDescription] = useState(editProduct?.description ?? "");
   const [listingStatus, setListingStatus] = useState<"draft" | "published">(editProduct?.status ?? "draft");
+
+  // Colors from selected template override global colors
+  const templateColors = useMemo(() => {
+    if (selectedTemplate && selectedTemplate.colors.length > 0) {
+      return selectedTemplate.colors.map((c) => ({ name: c.colorName, hex: c.hexCode }));
+    }
+    return availableColors;
+  }, [selectedTemplate, availableColors]);
 
   const initialState = useMemo(() => {
     if (!editProduct) return undefined;
@@ -66,6 +168,17 @@ export function DesignPage() {
     }
     return base;
   }, [editProduct]);
+
+  /* ---- Template selection ----------------------------------------- */
+  const handleSelectTemplate = (template: ProductTemplate) => {
+    setSelectedTemplate(template);
+    setShowTemplatePicker(false);
+  };
+
+  const handleSkipTemplate = () => {
+    setSelectedTemplate(null);
+    setShowTemplatePicker(false);
+  };
 
   /* ---- When user clicks "Finish Design", show listing dialog ------- */
   const handleFullExport = useCallback(
@@ -108,6 +221,11 @@ export function DesignPage() {
             .join(" | ");
         } catch { /* ignore */ }
 
+        // Available sizes from template
+        const availableSizes = selectedTemplate?.sizes.length
+          ? selectedTemplate.sizes.map((s) => s.sizeCode)
+          : ["S", "M", "L", "XL", "2XL", "3XL"];
+
         let productId = editProductId;
         if (!productId) {
           productId = await vm.addProduct();
@@ -130,7 +248,8 @@ export function DesignPage() {
         await vm.saveProduct({
           id: productId,
           name: productName.trim() || "Custom T-Shirt",
-          basePrice: pricingSettings.basePrice,
+          description: productDescription.trim(),
+          basePrice: activeBasePrice,
           markup: designMarkup,
           designText,
           designImageUrl,
@@ -142,28 +261,159 @@ export function DesignPage() {
           tshirtColor,
           sellableColors,
           previewColor,
+          availableSizes,
+          templateId: selectedTemplate?.id ?? null,
           status: listingStatus,
         });
 
+        // Clear auto-save on successful save
+        try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
         navigate("/dashboard/products");
       } finally {
         setSaving(false);
         pendingPayload.current = null;
       }
     },
-    [vm, designMarkup, navigate, editProductId, pricingSettings.basePrice, productName, listingStatus],
+    [vm, designMarkup, navigate, editProductId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate],
   );
+
+  // Profit calculations for listing dialog
+  const salePrice = activeBasePrice + designMarkup;
+  const platformFee = salePrice * (pricingSettings.platformFeePercent / 100);
+  const profit = salePrice - platformFee - activeBasePrice + activeBasePrice * (pricingSettings.platformFeePercent / 100);
+  const profitPerSale = designMarkup * (1 - pricingSettings.platformFeePercent / 100);
+  const profitMargin = salePrice > 0 ? ((profitPerSale / salePrice) * 100).toFixed(1) : "0.0";
+
+  /* ---- Template picker UI ----------------------------------------- */
+  if (showTemplatePicker && !editProduct) {
+    return (
+      <div style={{ padding: "2rem", maxWidth: 960, margin: "0 auto" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2rem" }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800, color: "#1e293b" }}>Choose a Product Type</h1>
+            <p style={{ margin: "0.5rem 0 0", color: "#64748b", fontSize: "0.9rem" }}>Select a template to start designing, or skip to use the default t-shirt.</p>
+          </div>
+          <button type="button" onClick={handleSkipTemplate}
+            style={{ padding: "8px 20px", borderRadius: 10, border: "2px solid #e2e8f0", background: "#fff", color: "#64748b", fontWeight: 600, cursor: "pointer" }}>
+            Skip — Use Default
+          </button>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "1.25rem" }}>
+          {templates.map((t) => (
+            <button key={t.id} type="button" onClick={() => handleSelectTemplate(t)}
+              style={{
+                display: "flex", flexDirection: "column", textAlign: "left",
+                padding: "1.25rem", borderRadius: 16, border: "2px solid #e2e8f0",
+                background: "#fff", cursor: "pointer", transition: "all 0.2s",
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7b2cbf"; e.currentTarget.style.boxShadow = "0 4px 20px rgba(123,44,191,0.12)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#e2e8f0"; e.currentTarget.style.boxShadow = "none"; }}
+            >
+              {/* Mockup preview */}
+              {t.views[0]?.mockupUrl ? (
+                <div style={{ width: "100%", height: 180, borderRadius: 10, overflow: "hidden", marginBottom: 12, background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <img src={t.views[0].mockupUrl} alt={t.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+                </div>
+              ) : (
+                <div style={{ width: "100%", height: 180, borderRadius: 10, marginBottom: 12, background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "2rem" }}>
+                  T
+                </div>
+              )}
+
+              <h3 style={{ margin: "0 0 4px", fontSize: "1.05rem", fontWeight: 700, color: "#1e293b" }}>{t.name}</h3>
+              {t.description && <p style={{ margin: "0 0 8px", fontSize: "0.8rem", color: "#64748b", lineHeight: 1.4 }}>{t.description}</p>}
+
+              <div style={{ display: "flex", gap: 12, fontSize: "0.75rem", color: "#94a3b8", marginTop: "auto" }}>
+                <span>{t.views.length} view{t.views.length !== 1 ? "s" : ""}</span>
+                <span>{t.colors.length} color{t.colors.length !== 1 ? "s" : ""}</span>
+                {t.sizes.length > 0 && <span>{t.sizes.length} size{t.sizes.length !== 1 ? "s" : ""}</span>}
+                {t.basePriceZar && <span>R{t.basePriceZar}</span>}
+              </div>
+
+              {/* Color swatches */}
+              {t.colors.length > 0 && (
+                <div style={{ display: "flex", gap: 4, marginTop: 8, flexWrap: "wrap" }}>
+                  {t.colors.slice(0, 8).map((c) => (
+                    <div key={c.id} title={c.colorName}
+                      style={{ width: 18, height: 18, borderRadius: "50%", background: c.hexCode, border: "1px solid rgba(0,0,0,0.1)" }} />
+                  ))}
+                  {t.colors.length > 8 && <span style={{ fontSize: "0.7rem", color: "#94a3b8", alignSelf: "center" }}>+{t.colors.length - 8}</span>}
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{
       position: "relative",
       width: "100%",
-      /* Fill the entire content area — no inner padding */
       margin: "-var(--space-4, 16px) -var(--space-4, 16px) 0",
       padding: 0,
       minHeight: "calc(100vh - 64px)",
       overflow: "hidden",
     }}>
+      {/* Auto-save restore prompt */}
+      {showRestorePrompt && (
+        <div style={{
+          position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 200,
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(8px)",
+          padding: "12px 20px", borderRadius: 12, fontSize: "0.85rem",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.15)", border: "1px solid #e2e8f0",
+          display: "flex", alignItems: "center", gap: 12,
+        }}>
+          <span style={{ fontWeight: 600, color: "#1e293b" }}>Unsaved work found. Restore?</span>
+          <button type="button" onClick={handleRestoreAutoSave}
+            style={{ padding: "4px 12px", borderRadius: 8, border: "none", background: "#7b2cbf", color: "#fff", fontWeight: 600, fontSize: "0.8rem", cursor: "pointer" }}>
+            Restore
+          </button>
+          <button type="button" onClick={handleDismissAutoSave}
+            style={{ padding: "4px 12px", borderRadius: 8, border: "1px solid #e2e8f0", background: "#fff", color: "#64748b", fontWeight: 600, fontSize: "0.8rem", cursor: "pointer" }}>
+            Discard
+          </button>
+        </div>
+      )}
+
+      {/* Auto-save status indicator */}
+      {autoSaveStatus && !showRestorePrompt && (
+        <div style={{
+          position: "absolute", top: 12, left: 16, zIndex: 50,
+          background: autoSaveStatus === "saved" ? "rgba(16,185,129,0.9)" : autoSaveStatus === "restored" ? "rgba(59,130,246,0.9)" : "rgba(100,116,139,0.7)",
+          color: "#fff", padding: "3px 10px", borderRadius: 6, fontSize: "0.7rem", fontWeight: 600,
+          backdropFilter: "blur(8px)", transition: "opacity 0.3s",
+        }}>
+          {autoSaveStatus === "saved" ? "Auto-saved" : autoSaveStatus === "restored" ? "Restored" : "Unsaved changes"}
+        </div>
+      )}
+
+      {/* Template badge */}
+      {selectedTemplate && (
+        <div style={{
+          position: "absolute", top: 12, right: 16, zIndex: 50,
+          background: "rgba(123,44,191,0.9)", color: "#fff",
+          padding: "4px 12px", borderRadius: 8, fontSize: "0.75rem", fontWeight: 600,
+          backdropFilter: "blur(8px)",
+        }}>
+          {selectedTemplate.name}
+        </div>
+      )}
+
+      {/* Edit mode header */}
+      {editProduct && (
+        <div style={{
+          position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 50,
+          background: "rgba(59,130,246,0.9)", color: "#fff",
+          padding: "4px 14px", borderRadius: 8, fontSize: "0.75rem", fontWeight: 600,
+          backdropFilter: "blur(8px)",
+        }}>
+          Editing: {editProduct.name}
+        </div>
+      )}
+
       {vm.errorMessage && (
         <div style={{
           position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
@@ -184,7 +434,7 @@ export function DesignPage() {
         }
       >
         <LazyDesignTool
-          basePrice={pricingSettings.basePrice}
+          basePrice={activeBasePrice}
           shippingFlat={pricingSettings.shippingFlat}
           platformFeePercent={pricingSettings.platformFeePercent}
           onFullExport={handleFullExport}
@@ -192,33 +442,25 @@ export function DesignPage() {
           initialState={initialState}
           onBack={() => navigate("/dashboard/products")}
           editMode={!!editProduct}
-          availableColors={availableColors}
+          availableColors={templateColors}
         />
       </Suspense>
 
-      {/* ---- Listing dialog ---------------------------------------- */}
+      {/* ---- Enhanced Listing dialog --------------------------------- */}
       {showListingDialog && (
         <div
           style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 300,
-            backdropFilter: "blur(4px)",
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            zIndex: 300, backdropFilter: "blur(4px)",
           }}
           onClick={() => setShowListingDialog(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "#fff",
-              borderRadius: 20,
-              padding: "2rem 2.25rem",
-              width: "100%",
-              maxWidth: 440,
+              background: "#fff", borderRadius: 20, padding: "2rem 2.25rem",
+              width: "100%", maxWidth: 480, maxHeight: "90vh", overflowY: "auto",
               boxShadow: "0 20px 60px rgba(0,0,0,0.18)",
             }}
           >
@@ -227,83 +469,97 @@ export function DesignPage() {
             </h2>
 
             {/* Product name */}
-            <label style={{ display: "block", marginBottom: "1rem" }}>
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
               <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
                 Product Name
               </span>
               <input
-                type="text"
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                placeholder="e.g. Bold Statement Tee"
-                maxLength={120}
-                autoFocus
+                type="text" value={productName} onChange={(e) => setProductName(e.target.value)}
+                placeholder="e.g. Bold Statement Tee" maxLength={120} autoFocus
                 style={{
-                  display: "block",
-                  width: "100%",
-                  marginTop: 6,
-                  padding: "10px 14px",
-                  border: "2px solid #e2e8f0",
-                  borderRadius: 12,
-                  fontSize: "1rem",
-                  outline: "none",
-                  transition: "border-color 0.2s",
+                  display: "block", width: "100%", marginTop: 6, padding: "10px 14px",
+                  border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "1rem",
+                  outline: "none", transition: "border-color 0.2s",
                 }}
                 onFocus={(e) => { e.currentTarget.style.borderColor = "#7b2cbf"; }}
                 onBlur={(e) => { e.currentTarget.style.borderColor = "#e2e8f0"; }}
               />
             </label>
 
+            {/* Product description */}
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                Description <span style={{ fontWeight: 400, textTransform: "none" }}>(optional)</span>
+              </span>
+              <textarea
+                value={productDescription} onChange={(e) => setProductDescription(e.target.value)}
+                placeholder="Describe your design..."
+                maxLength={500} rows={3}
+                style={{
+                  display: "block", width: "100%", marginTop: 6, padding: "10px 14px",
+                  border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "0.9rem",
+                  outline: "none", transition: "border-color 0.2s", resize: "vertical", fontFamily: "inherit",
+                }}
+                onFocus={(e) => { e.currentTarget.style.borderColor = "#7b2cbf"; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "#e2e8f0"; }}
+              />
+              <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>{productDescription.length}/500</span>
+            </label>
+
+            {/* Profit calculator */}
+            <div style={{
+              background: "linear-gradient(135deg, rgba(16,185,129,0.06), rgba(59,130,246,0.06))",
+              border: "1px solid rgba(16,185,129,0.15)", borderRadius: 12,
+              padding: "12px 16px", marginBottom: "0.75rem",
+            }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8 }}>
+                Pricing Breakdown
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 16px", fontSize: "0.82rem" }}>
+                <span style={{ color: "#64748b" }}>Base cost:</span>
+                <span style={{ fontWeight: 600, textAlign: "right" }}>R{activeBasePrice.toFixed(2)}</span>
+                <span style={{ color: "#64748b" }}>Your markup:</span>
+                <span style={{ fontWeight: 600, textAlign: "right", color: "#059669" }}>R{designMarkup.toFixed(2)}</span>
+                <span style={{ color: "#64748b" }}>Sale price:</span>
+                <span style={{ fontWeight: 700, textAlign: "right" }}>R{salePrice.toFixed(2)}</span>
+                <span style={{ color: "#64748b" }}>Platform fee ({pricingSettings.platformFeePercent}%):</span>
+                <span style={{ fontWeight: 600, textAlign: "right", color: "#dc2626" }}>-R{platformFee.toFixed(2)}</span>
+                <div style={{ gridColumn: "1 / -1", borderTop: "1px solid rgba(0,0,0,0.08)", margin: "4px 0" }} />
+                <span style={{ fontWeight: 700, color: "#059669" }}>Your profit:</span>
+                <span style={{ fontWeight: 800, textAlign: "right", color: "#059669", fontSize: "1rem" }}>R{profitPerSale.toFixed(2)}</span>
+                <span style={{ color: "#64748b" }}>Margin:</span>
+                <span style={{ fontWeight: 600, textAlign: "right" }}>{profitMargin}%</span>
+              </div>
+            </div>
+
             {/* Store info */}
             {storeSlug && (
               <div style={{
-                background: "#f8fafc",
-                border: "1px solid #e2e8f0",
-                borderRadius: 12,
-                padding: "12px 16px",
-                marginBottom: "1rem",
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
+                background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12,
+                padding: "10px 14px", marginBottom: "0.75rem",
+                display: "flex", alignItems: "center", gap: 10, fontSize: "0.85rem",
               }}>
-                <span style={{ fontSize: "1.2rem" }}>🏪</span>
-                <div>
-                  <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                    Listed on
-                  </div>
-                  <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#1e293b" }}>
-                    /store/{storeSlug}
-                  </div>
-                </div>
+                <span>Listed on <strong>/store/{storeSlug}</strong></span>
               </div>
             )}
 
             {/* Status toggle */}
-            <div style={{ marginBottom: "1.5rem" }}>
+            <div style={{ marginBottom: "1.25rem" }}>
               <span style={{ display: "block", fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8 }}>
                 Listing Status
               </span>
               <div style={{ display: "flex", gap: 8 }}>
                 {(["draft", "published"] as const).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setListingStatus(s)}
+                  <button key={s} type="button" onClick={() => setListingStatus(s)}
                     style={{
-                      flex: 1,
-                      padding: "10px 0",
-                      borderRadius: 12,
+                      flex: 1, padding: "10px 0", borderRadius: 12,
                       border: listingStatus === s ? "2px solid #7b2cbf" : "2px solid #e2e8f0",
                       background: listingStatus === s ? "rgba(123,44,191,0.06)" : "#fff",
                       color: listingStatus === s ? "#7b2cbf" : "#64748b",
-                      fontWeight: 700,
-                      fontSize: "0.9rem",
-                      cursor: "pointer",
-                      textTransform: "capitalize",
-                      transition: "all 0.2s",
+                      fontWeight: 700, fontSize: "0.9rem", cursor: "pointer", transition: "all 0.2s",
                     }}
                   >
-                    {s === "draft" ? "📝 Save as Draft" : "🚀 Publish Now"}
+                    {s === "draft" ? "Save as Draft" : "Publish Now"}
                   </button>
                 ))}
               </div>
@@ -316,41 +572,23 @@ export function DesignPage() {
 
             {/* Actions */}
             <div style={{ display: "flex", gap: 10 }}>
-              <button
-                type="button"
-                onClick={() => setShowListingDialog(false)}
+              <button type="button" onClick={() => setShowListingDialog(false)}
                 style={{
-                  flex: 1,
-                  padding: "12px 0",
-                  borderRadius: 12,
-                  border: "2px solid #e2e8f0",
-                  background: "#fff",
-                  color: "#64748b",
-                  fontWeight: 700,
-                  fontSize: "0.9rem",
-                  cursor: "pointer",
-                }}
-              >
+                  flex: 1, padding: "12px 0", borderRadius: 12,
+                  border: "2px solid #e2e8f0", background: "#fff", color: "#64748b",
+                  fontWeight: 700, fontSize: "0.9rem", cursor: "pointer",
+                }}>
                 Cancel
               </button>
-              <button
-                type="button"
-                onClick={confirmListing}
-                disabled={!productName.trim()}
+              <button type="button" onClick={confirmListing} disabled={!productName.trim()}
                 style={{
-                  flex: 2,
-                  padding: "12px 0",
-                  borderRadius: 12,
-                  border: "none",
+                  flex: 2, padding: "12px 0", borderRadius: 12, border: "none",
                   background: !productName.trim() ? "#cbd5e1" : "linear-gradient(135deg, #7b2cbf, #5a189a)",
-                  color: "#fff",
-                  fontWeight: 700,
-                  fontSize: "0.95rem",
+                  color: "#fff", fontWeight: 700, fontSize: "0.95rem",
                   cursor: !productName.trim() ? "not-allowed" : "pointer",
                   boxShadow: productName.trim() ? "0 4px 16px rgba(123,44,191,0.3)" : "none",
                   transition: "all 0.2s",
-                }}
-              >
+                }}>
                 {editProduct ? "Update Product" : listingStatus === "published" ? "Publish Product" : "Save Product"}
               </button>
             </div>
@@ -359,18 +597,11 @@ export function DesignPage() {
       )}
 
       {saving && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(255,255,255,0.7)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 200,
-            backdropFilter: "blur(4px)",
-          }}
-        >
+        <div style={{
+          position: "fixed", inset: 0, background: "rgba(255,255,255,0.7)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          zIndex: 200, backdropFilter: "blur(4px)",
+        }}>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem" }}>
             <div className="spinner" />
             <span style={{ fontWeight: 700, fontSize: "1rem" }}>Saving product...</span>

@@ -165,9 +165,19 @@ export function AdminOrdersPage() {
     load();
   };
 
-  const downloadFileFromUrl = async (url: string, filename: string) => {
+  /** Download a file via the authenticated admin download endpoint */
+  const downloadFileAuth = async (orderId: string, type: string, filename: string) => {
     try {
-      const res = await fetch(url);
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API}/admin/orders/${orderId}/download/${type}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        // Fallback to direct URL if auth endpoint not available
+        const data = await res.json().catch(() => ({}));
+        alert((data as { error?: string }).error || "Download failed.");
+        return;
+      }
       const blob = await res.blob();
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -186,14 +196,14 @@ export function AdminOrdersPage() {
     const url = side === "front" ? order.mockup_image_url_front : order.mockup_image_url_back;
     if (!url) { alert(`No ${side} mockup available.`); return; }
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
-    downloadFileFromUrl(url, `mockup-${side}-${order.order_ref}-${slug}.png`);
+    downloadFileAuth(order.id, `mockup-${side}`, `mockup-${side}-${order.order_ref}-${slug}.png`);
   };
 
   const downloadPrintFile = (order: AdminOrder, side: "front" | "back") => {
     const url = side === "front" ? order.design_image_url : order.design_image_url_back;
     if (!url) { alert(`No ${side} print file available.`); return; }
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
-    downloadFileFromUrl(url, `print-A4-${side}-${order.order_ref}-${slug}.png`);
+    downloadFileAuth(order.id, `print-${side}`, `print-A4-${side}-${order.order_ref}-${slug}.png`);
   };
 
   // ---- Derived data ----

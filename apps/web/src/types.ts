@@ -1,6 +1,7 @@
 export type Product = {
   id: string;
   name: string;
+  description: string;
   basePrice: number;
   markup: number;
   designText: string;
@@ -13,6 +14,8 @@ export type Product = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  availableSizes: string[];
+  templateId: string | null;
   status: "draft" | "published";
 };
 

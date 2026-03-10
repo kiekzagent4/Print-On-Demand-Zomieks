@@ -2,6 +2,7 @@ import type { Product } from "../types";
 
 type ProductCreateDraft = {
   name: string;
+  description: string;
   basePrice: number;
   markup: number;
   status: "draft";
@@ -15,11 +16,14 @@ type ProductCreateDraft = {
   tshirtColor: string;
   sellableColors: string;
   previewColor: string;
+  availableSizes: string;
+  templateId: string | null;
 };
 
 export function buildNewProductDraft(): ProductCreateDraft {
   return {
     name: "New Product",
+    description: "",
     basePrice: 180,
     markup: 50,
     status: "draft",
@@ -33,6 +37,8 @@ export function buildNewProductDraft(): ProductCreateDraft {
     tshirtColor: "#1A1A1A",
     sellableColors: JSON.stringify(["#FFFFFF", "#1A1A1A"]),
     previewColor: "#1A1A1A",
+    availableSizes: JSON.stringify(["S", "M", "L", "XL", "2XL", "3XL"]),
+    templateId: null,
   };
 }
 
@@ -40,6 +46,7 @@ export function mapDraftToProduct(id: string, draft: ProductCreateDraft): Produc
   return {
     id,
     name: draft.name,
+    description: draft.description,
     basePrice: draft.basePrice,
     markup: draft.markup,
     designText: draft.designText,
@@ -52,6 +59,8 @@ export function mapDraftToProduct(id: string, draft: ProductCreateDraft): Produc
     tshirtColor: draft.tshirtColor,
     sellableColors: JSON.parse(draft.sellableColors),
     previewColor: draft.previewColor,
+    availableSizes: JSON.parse(draft.availableSizes),
+    templateId: draft.templateId,
     status: draft.status,
   };
 }
@@ -59,6 +68,7 @@ export function mapDraftToProduct(id: string, draft: ProductCreateDraft): Produc
 export function mapProductToSavePayload(product: Product) {
   return {
     name: product.name,
+    description: product.description,
     basePrice: product.basePrice,
     markup: product.markup,
     status: product.status,
@@ -72,5 +82,7 @@ export function mapProductToSavePayload(product: Product) {
     tshirtColor: product.tshirtColor,
     sellableColors: JSON.stringify(product.sellableColors),
     previewColor: product.previewColor,
+    availableSizes: JSON.stringify(product.availableSizes),
+    templateId: product.templateId,
   };
 }

@@ -475,15 +475,17 @@ adminRouter.get("/admin/templates", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  const [templatesRes, viewsRes, colorsRes] = await Promise.all([
-    database.prepare(`SELECT id, name, description, created_at FROM product_templates ORDER BY created_at DESC`).all(),
+  const [templatesRes, viewsRes, colorsRes, sizesRes] = await Promise.all([
+    database.prepare(`SELECT id, name, description, base_price_zar, created_at FROM product_templates ORDER BY created_at DESC`).all(),
     database.prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json, created_at FROM product_views ORDER BY created_at ASC`).all(),
     database.prepare(`SELECT id, template_id, color_name, hex_code, created_at FROM fabric_palettes ORDER BY created_at ASC`).all(),
+    database.prepare(`SELECT id, template_id, size_code, display_name, sort_order FROM template_sizes ORDER BY sort_order ASC`).all(),
   ]);
 
   const templates = templatesRes.results || [];
   const views = viewsRes.results || [];
   const colors = colorsRes.results || [];
+  const sizes = sizesRes.results || [];
 
   const viewsByTemplate: Record<string, unknown[]> = {};
   for (const v of views) {
@@ -499,9 +501,16 @@ adminRouter.get("/admin/templates", async (context) => {
     colorsByTemplate[tid].push(c);
   }
 
+  const sizesByTemplate: Record<string, unknown[]> = {};
+  for (const s of sizes) {
+    const tid = (s as Record<string, unknown>).template_id as string;
+    if (!sizesByTemplate[tid]) sizesByTemplate[tid] = [];
+    sizesByTemplate[tid].push(s);
+  }
+
   const result = templates.map((t) => {
     const tid = (t as Record<string, unknown>).id as string;
-    return { ...(t as object), views: viewsByTemplate[tid] || [], colors: colorsByTemplate[tid] || [] };
+    return { ...(t as object), views: viewsByTemplate[tid] || [], colors: colorsByTemplate[tid] || [], sizes: sizesByTemplate[tid] || [] };
   });
 
   return context.json({ templates: result });
@@ -813,4 +822,131 @@ adminRouter.put("/admin/sellers/:id/suspend", async (context) => {
     .run();
 
   return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Template sizes CRUD                                          */
+/* ------------------------------------------------------------------ */
+adminRouter.post("/admin/templates/:id/sizes", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const template = await database
+    .prepare(`SELECT id FROM product_templates WHERE id = ?1`)
+    .bind(templateId)
+    .first();
+  if (!template) return context.json({ error: "Template not found." }, 404);
+
+  const body = await context.req.json<{ sizeCode?: string; displayName?: string; sortOrder?: number }>();
+  const sizeCode = sanitizeText(body.sizeCode || "").trim().toUpperCase();
+  const displayName = sanitizeText(body.displayName || sizeCode).trim();
+
+  if (!sizeCode || sizeCode.length < 1 || sizeCode.length > 10) {
+    return context.json({ error: "Size code must be 1-10 characters." }, 400);
+  }
+
+  const sizeId = crypto.randomUUID();
+  await database
+    .prepare(`INSERT INTO template_sizes (id, template_id, size_code, display_name, sort_order) VALUES (?1, ?2, ?3, ?4, ?5)`)
+    .bind(sizeId, templateId, sizeCode, displayName, body.sortOrder ?? 0)
+    .run();
+
+  return context.json({ ok: true, id: sizeId, template_id: templateId, size_code: sizeCode, display_name: displayName }, 201);
+});
+
+adminRouter.delete("/admin/templates/:id/sizes/:sizeId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const sizeId = sanitizeText(context.req.param("sizeId"));
+
+  const existing = await database
+    .prepare(`SELECT id FROM template_sizes WHERE id = ?1 AND template_id = ?2`)
+    .bind(sizeId, templateId)
+    .first();
+  if (!existing) return context.json({ error: "Size not found." }, 404);
+
+  await database.prepare(`DELETE FROM template_sizes WHERE id = ?1`).bind(sizeId).run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Template base price                                          */
+/* ------------------------------------------------------------------ */
+adminRouter.put("/admin/templates/:id/price", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const body = await context.req.json<{ basePriceZar?: number }>();
+
+  if (typeof body.basePriceZar !== "number" || body.basePriceZar < 0) {
+    return context.json({ error: "Base price must be a non-negative number." }, 400);
+  }
+
+  await database
+    .prepare(`UPDATE product_templates SET base_price_zar = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2`)
+    .bind(body.basePriceZar, templateId)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Authenticated order file download                            */
+/* ------------------------------------------------------------------ */
+adminRouter.get("/admin/orders/:orderId/download/:type", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const orderId = context.req.param("orderId");
+  const fileType = context.req.param("type");
+
+  const validTypes = ["print-front", "print-back", "mockup-front", "mockup-back"];
+  if (!validTypes.includes(fileType)) {
+    return context.json({ error: `Invalid type. Use: ${validTypes.join(", ")}` }, 400);
+  }
+
+  const columnMap: Record<string, string> = {
+    "print-front": "p.design_image_url",
+    "print-back": "p.design_image_url_back",
+    "mockup-front": "p.mockup_image_url_front",
+    "mockup-back": "p.mockup_image_url_back",
+  };
+
+  const order = await database
+    .prepare(
+      `SELECT o.order_ref, o.product_id, p.name AS product_name,
+              ${columnMap[fileType]} AS file_url
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       WHERE o.id = ?1`
+    )
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!order || !order.file_url) {
+    return context.json({ error: "File not found for this order." }, 404);
+  }
+
+  const slug = String(order.product_name || "design").replace(/\s+/g, "-");
+  return context.json({
+    url: String(order.file_url),
+    filename: `${fileType}-${order.order_ref}-${slug}.png`,
+  });
 });

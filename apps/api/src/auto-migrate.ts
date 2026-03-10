@@ -51,6 +51,11 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
   // 0029
   `CREATE TABLE IF NOT EXISTS ledger_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, type TEXT NOT NULL, amount REAL NOT NULL, balance_after REAL, reference_type TEXT, reference_id TEXT, description TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // Product templates catalog (admin-managed garment types)
+  `CREATE TABLE IF NOT EXISTS product_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, base_price_zar REAL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS product_views (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, view_name TEXT NOT NULL, mockup_url TEXT NOT NULL, safezone_json TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS fabric_palettes (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, color_name TEXT NOT NULL, hex_code TEXT, texture_url TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS template_sizes (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, size_code TEXT NOT NULL, display_name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 ];
 
 const alterStatements: string[] = [
@@ -126,6 +131,12 @@ const alterStatements: string[] = [
   "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
   // 0028 - Custom domain support
   "ALTER TABLE sellers ADD COLUMN custom_domain TEXT",
+  // 0030 - Product enhancements
+  "ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''",
+  "ALTER TABLE products ADD COLUMN template_id TEXT DEFAULT NULL",
+  "ALTER TABLE products ADD COLUMN available_sizes TEXT DEFAULT '[\"S\",\"M\",\"L\",\"XL\",\"2XL\",\"3XL\"]'",
+  "ALTER TABLE products ADD COLUMN design_json_previous TEXT DEFAULT NULL",
+  "ALTER TABLE product_templates ADD COLUMN base_price_zar REAL DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
@@ -175,6 +186,10 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_ledger_seller ON ledger_entries(seller_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_ledger_type ON ledger_entries(type, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_ledger_ref ON ledger_entries(reference_type, reference_id)",
+  "CREATE INDEX IF NOT EXISTS idx_product_views_template ON product_views(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_fabric_palettes_template ON fabric_palettes(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_template_sizes_template ON template_sizes(template_id, sort_order)",
+  "CREATE INDEX IF NOT EXISTS idx_products_template_id ON products(template_id)",
 ];
 
 const seedInserts: string[] = [

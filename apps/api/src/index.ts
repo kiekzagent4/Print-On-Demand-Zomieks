@@ -862,6 +862,61 @@ app.get("/auth/check-slug/:slug", async (context) => {
   return context.json({ available: !existing, slug });
 });
 
+/* ------------------------------------------------------------------ */
+/* Seller: Product templates (public catalog for design tool)          */
+/* ------------------------------------------------------------------ */
+app.get("/seller/templates", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templates = (await database
+    .prepare(`SELECT id, name, description, base_price_zar FROM product_templates ORDER BY name ASC`)
+    .all()).results || [];
+
+  const views = (await database
+    .prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json FROM product_views ORDER BY created_at ASC`)
+    .all()).results || [];
+
+  const colors = (await database
+    .prepare(`SELECT id, template_id, color_name, hex_code FROM fabric_palettes ORDER BY created_at ASC`)
+    .all()).results || [];
+
+  const sizes = (await database
+    .prepare(`SELECT id, template_id, size_code, display_name, sort_order FROM template_sizes ORDER BY sort_order ASC`)
+    .all()).results || [];
+
+  const result = (templates as Record<string, unknown>[]).map((t) => ({
+    id: String(t.id),
+    name: String(t.name),
+    description: t.description ? String(t.description) : null,
+    basePriceZar: t.base_price_zar ? Number(t.base_price_zar) : null,
+    views: (views as Record<string, unknown>[])
+      .filter((v) => v.template_id === t.id)
+      .map((v) => ({
+        id: String(v.id),
+        viewName: String(v.view_name),
+        mockupUrl: String(v.mockup_url),
+        safezoneJson: v.safezone_json ? String(v.safezone_json) : null,
+      })),
+    colors: (colors as Record<string, unknown>[])
+      .filter((c) => c.template_id === t.id)
+      .map((c) => ({
+        id: String(c.id),
+        colorName: String(c.color_name),
+        hexCode: String(c.hex_code),
+      })),
+    sizes: (sizes as Record<string, unknown>[])
+      .filter((s) => s.template_id === t.id)
+      .map((s) => ({
+        id: String(s.id),
+        sizeCode: String(s.size_code),
+        displayName: String(s.display_name),
+      })),
+  }));
+
+  return context.json({ templates: result });
+});
+
 app.get("/products", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
   if (authError) return authError;
@@ -900,6 +955,7 @@ app.post("/products", async (context) => {
   const user = getUserContext(context);
   const payload = (await context.req.json()) as {
     name: string;
+    description?: string;
     basePrice: number;
     markup: number;
     designText?: string;
@@ -912,6 +968,8 @@ app.post("/products", async (context) => {
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
+    availableSizes?: string;
+    templateId?: string | null;
     status?: "draft" | "published";
   };
 
@@ -953,17 +1011,21 @@ app.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`
     )
     .bind(
-      id, user.id, payload.name, payload.basePrice, payload.markup,
+      id, user.id, payload.name, payload.description || "",
+      payload.basePrice, payload.markup,
       payload.designText || "", payload.designImageUrl || null,
       payload.designImageUrlBack || null,
       payload.designJson || null, payload.designJsonBack || null,
       payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
-      payload.previewColor || "#1A1A1A", payload.status || "draft"
+      payload.previewColor || "#1A1A1A",
+      payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
+      payload.templateId || null,
+      payload.status || "draft"
     )
     .run();
 
@@ -983,6 +1045,7 @@ app.patch("/products/:id", async (context) => {
   const id = context.req.param("id");
   const payload = (await context.req.json()) as {
     name: string;
+    description?: string;
     basePrice: number;
     markup: number;
     designText?: string;
@@ -995,6 +1058,8 @@ app.patch("/products/:id", async (context) => {
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
+    availableSizes?: string;
+    templateId?: string | null;
     status?: "draft" | "published";
   };
 
@@ -1012,30 +1077,42 @@ app.patch("/products/:id", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
+  // Save previous design_json for version history (Feature 14)
+  if (payload.designJson) {
+    await database
+      .prepare(`UPDATE products SET design_json_previous = design_json WHERE id = ?1 AND seller_id = ?2`)
+      .bind(id, user.id)
+      .run();
+  }
+
   const result = await database
     .prepare(
       `
       UPDATE products
       SET name = ?1,
-          base_price = ?2,
-          markup = ?3,
-          design_text = ?4,
-          design_image_url = ?5,
-          design_image_url_back = ?6,
-          design_json = ?7,
-          design_json_back = ?8,
-          mockup_image_url_front = ?9,
-          mockup_image_url_back = ?10,
-          tshirt_color = ?11,
-          sellable_colors = ?12,
-          preview_color = ?13,
-          status = ?14,
+          description = ?2,
+          base_price = ?3,
+          markup = ?4,
+          design_text = ?5,
+          design_image_url = ?6,
+          design_image_url_back = ?7,
+          design_json = ?8,
+          design_json_back = ?9,
+          mockup_image_url_front = ?10,
+          mockup_image_url_back = ?11,
+          tshirt_color = ?12,
+          sellable_colors = ?13,
+          preview_color = ?14,
+          available_sizes = ?15,
+          template_id = ?16,
+          status = ?17,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?15 AND seller_id = ?16
+      WHERE id = ?18 AND seller_id = ?19
       `
     )
     .bind(
       payload.name,
+      payload.description || "",
       payload.basePrice,
       payload.markup,
       payload.designText || "",
@@ -1048,6 +1125,8 @@ app.patch("/products/:id", async (context) => {
       payload.tshirtColor || "#1A1A1A",
       payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
       payload.previewColor || "#1A1A1A",
+      payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
+      payload.templateId || null,
       payload.status || "draft",
       id,
       user.id

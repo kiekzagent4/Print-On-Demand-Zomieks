@@ -469,16 +469,27 @@ export function PublicStorefrontPage() {
                     }}
                     onClick={() => navigate(`/store/${storeSlug}/product/${p.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ""}`)}
                   >
-                    <div style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+                    <div
+                      onContextMenu={(e) => e.preventDefault()}
+                      style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                    >
+                      {/* Transparent overlay to prevent save-as */}
+                      <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {p.mockupImageUrlFront ? (
-                        <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" />
+                        <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />
                       ) : p.designImageUrl ? (
                         <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={280} />
                       ) : (
                         <span style={{ fontSize: "4rem" }}>👕</span>
                       )}
                       {/* Badges */}
-                      <div style={{ position: "absolute", top: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end" }}>
+                      <div style={{ position: "absolute", top: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end", zIndex: 3 }}>
+                        {/* "New" badge for products < 7 days old */}
+                        {(p as any).createdAt && (Date.now() - new Date((p as any).createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000 && (
+                          <div style={{ background: "#10b981", color: "#fff", padding: "4px 8px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
+                            NEW
+                          </div>
+                        )}
                         <div style={{ background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: theme.primaryColor }}>
                           Shop Now
                         </div>
@@ -496,7 +507,21 @@ export function PublicStorefrontPage() {
                     </div>
                     <div style={{ padding: "1.25rem" }}>
                       <div style={{ fontWeight: 700, fontSize: isEditorial && idx === 0 ? "1.4rem" : "1.1rem", color: "#1a1a1a", marginBottom: "0.25rem" }}>{p.name}</div>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "1rem" }}>
+                      {/* Color dots */}
+                      {(p.sellableColors?.length ?? 0) > 1 && (
+                        <div style={{ display: "flex", gap: 4, marginTop: "0.4rem", flexWrap: "wrap" }}>
+                          {(p.sellableColors ?? []).slice(0, 6).map((hex) => (
+                            <div key={hex} style={{
+                              width: 14, height: 14, borderRadius: "50%", background: hex,
+                              border: `1px solid ${hex.toUpperCase() === "#FFFFFF" || hex.toUpperCase() === "#FFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}`,
+                            }} />
+                          ))}
+                          {(p.sellableColors?.length ?? 0) > 6 && (
+                            <span style={{ fontSize: "0.65rem", color: "#9ca3af", alignSelf: "center" }}>+{p.sellableColors.length - 6}</span>
+                          )}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "0.75rem" }}>
                         <div style={{ color: theme.primaryColor, fontWeight: 800, fontSize: "1.25rem" }}>R{p.salePrice.toFixed(2)}</div>
                         <button
                           type="button"
