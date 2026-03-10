@@ -5,7 +5,7 @@
  */
 
 const RESEND_API_URL = "https://api.resend.com/emails";
-const FROM_EMAIL = "Zomieks <noreply@zomieks.co.za>";
+const FROM_EMAIL = "Zomieks <info@zomieks.com>";
 
 interface EmailPayload {
   to: string;
