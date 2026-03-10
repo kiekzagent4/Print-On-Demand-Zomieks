@@ -164,6 +164,17 @@ const THEME_FEATURES: Record<string, string[]> = {
   "editorial": ["magazine-layout", "drop-caps"],
   "streetwear": ["marquee", "hover-invert", "drop-badges"],
   "seasonal": ["particles", "seasonal-badge"],
+  // Wave 2
+  "aurora": ["animated-bg", "scroll-animations"],
+  "brutalist": ["hover-invert", "scroll-animations"],
+  "tokyo-night": ["marquee", "animated-bg", "scroll-animations"],
+  "art-deco": ["scroll-animations", "hover-zoom"],
+  "tropical": ["particles", "scroll-animations"],
+  "dark-mode-pro": ["glass-cards", "scroll-animations", "hover-zoom"],
+  "magazine": ["featured-product", "magazine-layout", "drop-caps"],
+  "gradient-mesh": ["animated-bg", "glass-cards", "scroll-animations"],
+  "pop-art": ["hover-invert", "scroll-animations", "stagger"],
+  "zen": ["scroll-animations", "particles"],
 };
 
 function hasFeature(templateId: string, feature: string): boolean {
