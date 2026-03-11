@@ -279,25 +279,33 @@ app.use("*", async (context, next) => {
   await next();
 });
 
-// Auto-migration: runs once on first request if tables are missing
+// Auto-migration: runs once on first request if tables are missing.
+// Uses a promise lock to prevent concurrent requests from running migrations twice.
+let autoMigrationPromise: Promise<void> | null = null;
 let autoMigrationDone = false;
 app.use("*", async (context, next) => {
   if (autoMigrationDone) return next();
-  autoMigrationDone = true;
-  const database = context.env.DB as D1Database | undefined;
-  if (!database) return next();
-  try {
-    await database.prepare("SELECT 1 FROM sellers LIMIT 1").first();
-  } catch {
-    console.log("[auto-migrate] Tables missing, applying migrations...");
-    try {
-      await runAutoMigrations(database, context.env as unknown as Record<string, string>);
-      console.log("[auto-migrate] Done.");
-    } catch (e) {
-      console.error("[auto-migrate] Failed:", e);
-      autoMigrationDone = false; // retry next request
-    }
+  if (!autoMigrationPromise) {
+    autoMigrationPromise = (async () => {
+      const database = context.env.DB as D1Database | undefined;
+      if (!database) { autoMigrationDone = true; return; }
+      try {
+        await database.prepare("SELECT 1 FROM sellers LIMIT 1").first();
+        autoMigrationDone = true;
+      } catch {
+        console.log("[auto-migrate] Tables missing, applying migrations...");
+        try {
+          await runAutoMigrations(database, context.env as unknown as Record<string, string>);
+          console.log("[auto-migrate] Done.");
+          autoMigrationDone = true;
+        } catch (e) {
+          console.error("[auto-migrate] Failed:", e);
+          autoMigrationPromise = null; // allow retry on next request
+        }
+      }
+    })();
   }
+  await autoMigrationPromise;
   return next();
 });
 

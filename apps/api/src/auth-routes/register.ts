@@ -63,9 +63,12 @@ registerRouter.post("/auth/register", async (context) => {
   }
 
   const name = sanitizeText(body.name.trim());
-  const slug = body.storeSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+  const slug = body.storeSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "");
   if (slug.length < 3 || slug.length > 40) {
     return context.json({ error: "Store URL must be 3-40 characters (letters, numbers, hyphens)." }, 400);
+  }
+  if (/--|^-|-$/.test(slug)) {
+    return context.json({ error: "Store URL cannot start/end with hyphens or have consecutive hyphens." }, 400);
   }
 
   // Check slug uniqueness

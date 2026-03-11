@@ -366,10 +366,27 @@ templatesRouter.put("/admin/sellers/:id/suspend", async (context) => {
   const sellerId = context.req.param("id");
   const body = await context.req.json<{ suspended: boolean }>();
 
-  await database
-    .prepare(`UPDATE sellers SET kyc_status = ?1 WHERE id = ?2`)
-    .bind(body.suspended ? "suspended" : "pending", sellerId)
-    .run();
+  if (typeof body.suspended !== "boolean") {
+    return context.json({ error: "suspended must be a boolean" }, 400);
+  }
+
+  if (body.suspended) {
+    // Save current kyc_status so it can be restored on unsuspend
+    const seller = await database.prepare("SELECT kyc_status FROM sellers WHERE id = ?1").bind(sellerId).first<{ kyc_status: string }>();
+    const prevStatus = seller?.kyc_status || "pending";
+    if (prevStatus !== "suspended") {
+      await database.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?1, ?2)")
+        .bind(`suspended_prev_kyc:${sellerId}`, prevStatus).run();
+    }
+    await database.prepare("UPDATE sellers SET kyc_status = 'suspended', updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(sellerId).run();
+  } else {
+    // Restore previous kyc_status instead of blindly setting to "pending"
+    const prev = await database.prepare("SELECT value FROM platform_settings WHERE key = ?1")
+      .bind(`suspended_prev_kyc:${sellerId}`).first<{ value: string }>();
+    const restoreStatus = prev?.value || "pending";
+    await database.prepare("UPDATE sellers SET kyc_status = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2").bind(restoreStatus, sellerId).run();
+    await database.prepare("DELETE FROM platform_settings WHERE key = ?1").bind(`suspended_prev_kyc:${sellerId}`).run();
+  }
 
   return context.json({ ok: true });
 });

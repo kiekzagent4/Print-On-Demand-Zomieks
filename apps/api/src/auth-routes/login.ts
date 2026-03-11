@@ -22,7 +22,7 @@ loginRouter.post("/auth/login", async (context) => {
   }
 
   // Rate limit: 5 login attempts per IP per 15 minutes
-  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ip = context.req.header("cf-connecting-ip") || context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || context.req.header("x-real-ip") || "unknown";
   if (!(await checkRateLimit(`login:${ip}`, 5, 15 * 60 * 1000, context.env.CONFIG_CACHE))) {
     return context.json({ error: "Too many login attempts. Please wait 15 minutes." }, 429);
   }
@@ -105,7 +105,7 @@ loginRouter.post("/admin/auth/login", async (context) => {
   }
 
   // Rate limit: 5 admin login attempts per IP per minute
-  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ip = context.req.header("cf-connecting-ip") || context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || context.req.header("x-real-ip") || "unknown";
   if (!(await checkRateLimit(`admin-login:${ip}`, 5, 60_000, context.env.CONFIG_CACHE))) {
     return context.json({ error: "Too many login attempts. Please wait." }, 429);
   }

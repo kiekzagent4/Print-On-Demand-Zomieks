@@ -23,7 +23,7 @@ type SimulatorState = {
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626", note: "Low seller earnings and very little room for promos or support." };
   if (markup < 120) return { label: "Balanced", color: "#d97706", note: "Sellable, but referrals and discounts need tighter control." };
-  if (markup < 180) return { label: "Healthy", color: "#059669", note: "Good default zone for sustainable seller payouts and platform margin." };
+  if (markup <= 180) return { label: "Healthy", color: "#059669", note: "Good default zone for sustainable seller payouts and platform margin." };
   return { label: "Premium", color: "#2563eb", note: "Strong margin. Watch price sensitivity on colder traffic." };
 }
 
