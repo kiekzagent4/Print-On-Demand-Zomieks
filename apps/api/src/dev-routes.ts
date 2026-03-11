@@ -31,6 +31,12 @@ type Variables = {
 };
 
 function ensureDevHttpRoutesEnabled(context: { env: Env }) {
+  // Double-guard: block dev routes if SITE_BASE_URL looks like production
+  const siteUrl = String((context.env as unknown as Record<string, unknown>).SITE_BASE_URL || "");
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    console.error("[dev-routes] BLOCKED: dev routes cannot run in production");
+    return new Response("Not Found", { status: 404 });
+  }
   if (context.env.ENABLE_DEV_HTTP_ROUTES === "true") {
     return null;
   }
@@ -184,20 +190,23 @@ devRoutesRouter.post("/dev/seed", async (context) => {
     }
   }
 
-  // Hash password for demo seller
+  // Hash password for demo seller — use env var or generate random password
   try {
-    const pw = await hashPassword("seller123");
+    const devSellerPw = (context.env as unknown as Record<string, string>).DEV_SELLER_PASSWORD || crypto.randomUUID().slice(0, 16);
+    const pw = await hashPassword(devSellerPw);
     await database.prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2").bind(pw, "seed-seller-001").run();
-    results.push("Password hashed OK");
+    results.push(`Seller password set (${(context.env as unknown as Record<string, string>).DEV_SELLER_PASSWORD ? "from env" : "random: " + devSellerPw})`);
   } catch (e: unknown) {
     results.push(`Password hash ERR: ${(e as Error).message}`);
   }
 
-  // Create admin user
+  // Create admin user — use env var or generate random password
   try {
-    const adminPw = await hashPassword("zomieks-admin-2026");
-    await database.prepare(`INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash, created_at) VALUES ('admin-001', 'admin@zomieks.co.za', '', ?1, '2026-01-01T00:00:00Z')`).bind(adminPw).run();
-    results.push("Admin user OK");
+    const adminPw = (context.env as unknown as Record<string, string>).ADMIN_INIT_PASSPHRASE || crypto.randomUUID().slice(0, 16);
+    const adminEmail = (context.env as unknown as Record<string, string>).ADMIN_INIT_EMAIL || "admin@zomieks.co.za";
+    const hashedPw = await hashPassword(adminPw);
+    await database.prepare(`INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash, created_at) VALUES ('admin-001', ?1, '', ?2, '2026-01-01T00:00:00Z')`).bind(adminEmail, hashedPw).run();
+    results.push(`Admin user set (${(context.env as unknown as Record<string, string>).ADMIN_INIT_PASSPHRASE ? "from env" : "random: " + adminPw})`);
   } catch (e: unknown) {
     results.push(`Admin user ERR: ${(e as Error).message}`);
   }

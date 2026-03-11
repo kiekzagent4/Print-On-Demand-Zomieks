@@ -247,14 +247,19 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(order_id)",
   "CREATE INDEX IF NOT EXISTS idx_refunds_ozow ON refunds(ozow_refund_id)",
   // Performance indexes for frequently queried columns
-  "CREATE INDEX IF NOT EXISTS idx_sellers_email ON sellers(email)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_email ON sellers(email)",
   "CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email)",
   "CREATE INDEX IF NOT EXISTS idx_orders_ozow_txn ON orders(ozow_transaction_id)",
   "CREATE INDEX IF NOT EXISTS idx_payments_provider_ref ON payments(provider_reference)",
+  // Query optimization: status-based lookups and cursor pagination
+  "CREATE INDEX IF NOT EXISTS idx_products_status ON products(status)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_seller_updated ON orders(seller_id, updated_at)",
+  "CREATE INDEX IF NOT EXISTS idx_products_seller_updated ON products(seller_id, updated_at)",
 ];
 
 const seedInserts: string[] = [
-  "INSERT OR IGNORE INTO admin_users (id, email, passphrase) VALUES ('admin-root', 'admin@zomieks.co.za', 'zomieks-admin-2026')",
+  // Admin seed is handled below via env var — no hardcoded credentials in source
   "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '7')",
   "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15')",
   "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')",
@@ -291,7 +296,7 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('zen', 'Zen', 'Minimalist Japanese zen with whitespace mastery', 0, 199, 'linear-gradient(135deg, #faf8f5 0%, #2d5016 50%, #8b7355 100%)', '[\"scroll-animations\",\"particles\"]', 30)",
 ];
 
-export async function runAutoMigrations(db: D1Database): Promise<void> {
+export async function runAutoMigrations(db: D1Database, env?: Record<string, string>): Promise<void> {
   // 1. Create all tables
   for (const sql of createStatements) {
     try { await db.prepare(sql).run(); } catch (e) {
@@ -323,7 +328,7 @@ export async function runAutoMigrations(db: D1Database): Promise<void> {
     }
   }
 
-  // Hash admin plaintext passphrases so they're never stored in cleartext
+  // Hash any remaining plaintext passphrases (legacy migration safety)
   try {
     const admins = await db.prepare("SELECT id, passphrase FROM admin_users WHERE passphrase != '' AND passphrase IS NOT NULL AND (passphrase_hash IS NULL OR passphrase_hash = '')").all();
     for (const admin of (admins.results || []) as Record<string, unknown>[]) {
@@ -332,5 +337,21 @@ export async function runAutoMigrations(db: D1Database): Promise<void> {
     }
   } catch (e) {
     console.log("[auto-migrate] admin hash:", (e as Error).message.slice(0, 80));
+  }
+
+  // Seed admin user from environment variable if no admin exists yet
+  // Set ADMIN_INIT_PASSPHRASE in wrangler secrets (not in source code)
+  try {
+    const existing = await db.prepare("SELECT id FROM admin_users LIMIT 1").first();
+    if (!existing && env?.ADMIN_INIT_PASSPHRASE) {
+      const adminEmail = env.ADMIN_INIT_EMAIL || "admin@zomieks.co.za";
+      const hashed = await hashPassword(env.ADMIN_INIT_PASSPHRASE);
+      await db.prepare("INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash) VALUES ('admin-root', ?1, '', ?2)")
+        .bind(adminEmail, hashed)
+        .run();
+      console.log("[auto-migrate] admin user seeded from ADMIN_INIT_PASSPHRASE");
+    }
+  } catch (e) {
+    console.log("[auto-migrate] admin seed:", (e as Error).message.slice(0, 80));
   }
 }

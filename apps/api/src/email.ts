@@ -143,13 +143,18 @@ function baseTemplate(content: string, headerAccent?: string): string {
 </html>`;
 }
 
+/** Escape HTML entities to prevent injection in email templates */
+function escHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 /** Reusable styled CTA button */
 function ctaButton(label: string, url: string, gradient?: string): string {
   const bg = gradient || "linear-gradient(135deg, #7b2cbf 0%, #6366f1 100%)";
   return `<table cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 4px;">
   <tr>
     <td style="border-radius:10px;background:${bg};">
-      <a href="${url}" style="display:inline-block;padding:14px 32px;color:white;text-decoration:none;font-size:15px;font-weight:700;letter-spacing:0.2px;border-radius:10px;">${label}</a>
+      <a href="${escHtml(url)}" style="display:inline-block;padding:14px 32px;color:white;text-decoration:none;font-size:15px;font-weight:700;letter-spacing:0.2px;border-radius:10px;">${escHtml(label)}</a>
     </td>
   </tr>
 </table>`;

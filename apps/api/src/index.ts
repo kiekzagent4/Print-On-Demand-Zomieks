@@ -264,9 +264,15 @@ app.use("*", async (context, next) => {
       "TURNSTILE_SECRET_KEY",
       "JWT_SECRET",
     ];
+    const siteUrl = String(env.SITE_BASE_URL || "");
+    const isProduction = siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com");
     for (const key of critical) {
       if (!env[key]) {
-        console.warn(`[env] WARNING: Missing critical env var: ${key}`);
+        if (isProduction) {
+          console.error(`[env] CRITICAL: Missing required env var in production: ${key}`);
+        } else {
+          console.warn(`[env] WARNING: Missing critical env var: ${key}`);
+        }
       }
     }
   }
@@ -285,7 +291,7 @@ app.use("*", async (context, next) => {
   } catch {
     console.log("[auto-migrate] Tables missing, applying migrations...");
     try {
-      await runAutoMigrations(database);
+      await runAutoMigrations(database, context.env as unknown as Record<string, string>);
       console.log("[auto-migrate] Done.");
     } catch (e) {
       console.error("[auto-migrate] Failed:", e);
