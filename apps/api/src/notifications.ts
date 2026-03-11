@@ -73,8 +73,8 @@ notificationsRouter.get("/seller/events", async (c) => {
             `event: notifications\ndata: ${JSON.stringify({ notifications: notifications.results })}\n\n`
           )
         );
-      } catch {
-        // Silently handle DB errors
+      } catch (err) {
+        console.error("[notifications:sse] DB query failed:", (err as Error)?.message || err);
       }
 
       // Close the stream — SSE client will auto-reconnect

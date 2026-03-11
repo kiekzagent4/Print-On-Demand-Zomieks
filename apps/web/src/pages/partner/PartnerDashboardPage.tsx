@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
+import { usePartnerAuth } from "../../context/PartnerAuthContext";
 
 interface PartnerOrder {
   id: string;
@@ -37,13 +38,9 @@ const COLOR_NAMES: Record<string, string> = {
   "#F59E0B": "Gold", "#EC4899": "Pink", "#6B7280": "Grey", "#0891B2": "Teal",
 };
 
-function getPartnerHeaders() {
-  const token = localStorage.getItem("partner_token");
-  return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-}
-
 export function PartnerDashboardPage() {
   const navigate = useNavigate();
+  const { partnerToken, partnerData, logout, getHeaders, loading: authLoading } = usePartnerAuth();
   const [orders, setOrders] = useState<PartnerOrder[]>([]);
   const [balance, setBalance] = useState<PartnerBalance | null>(null);
   const [payments, setPayments] = useState<PartnerPayment[]>([]);
@@ -51,20 +48,20 @@ export function PartnerDashboardPage() {
   const [activeTab, setActiveTab] = useState<"orders" | "payments">("orders");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const partnerName = localStorage.getItem("partner_name") || "Partner";
+  const partnerName = partnerData?.name || "Partner";
 
   useEffect(() => {
-    const token = localStorage.getItem("partner_token");
-    if (!token) {
+    if (authLoading) return;
+    if (!partnerToken) {
       navigate("/partner/login");
       return;
     }
     fetchData();
-  }, [navigate]);
+  }, [navigate, partnerToken, authLoading]);
 
   const fetchData = async () => {
     try {
-      const headers = getPartnerHeaders();
+      const headers = getHeaders();
       const [ordersRes, balanceRes, paymentsRes] = await Promise.all([
         fetch(`${API_BASE}/partner/orders`, { headers }),
         fetch(`${API_BASE}/partner/balance`, { headers }),
@@ -72,7 +69,7 @@ export function PartnerDashboardPage() {
       ]);
 
       if (ordersRes.status === 401 || balanceRes.status === 401) {
-        localStorage.removeItem("partner_token");
+        logout();
         navigate("/partner/login");
         return;
       }
@@ -95,7 +92,7 @@ export function PartnerDashboardPage() {
     try {
       await fetch(`${API_BASE}/partner/orders/${orderId}/status`, {
         method: "PUT",
-        headers: getPartnerHeaders(),
+        headers: getHeaders(),
         body: JSON.stringify({ status }),
       });
       setOrders((prev) =>
@@ -121,9 +118,7 @@ export function PartnerDashboardPage() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("partner_token");
-    localStorage.removeItem("partner_name");
-    localStorage.removeItem("partner_id");
+    logout();
     navigate("/partner/login");
   };
 

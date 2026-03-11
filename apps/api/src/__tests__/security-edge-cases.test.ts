@@ -153,14 +153,14 @@ describe("Email validation edge cases", () => {
 });
 
 describe("Rate limiter edge cases", () => {
-  it("should handle maxRequests of 1", () => {
+  it("should handle maxRequests of 1", async () => {
     const key = `single-${Date.now()}-${Math.random()}`;
-    expect(checkRateLimit(key, 1, 60000)).toBe(true);
-    expect(checkRateLimit(key, 1, 60000)).toBe(false);
+    expect(await checkRateLimit(key, 1, 60000)).toBe(true);
+    expect(await checkRateLimit(key, 1, 60000)).toBe(false);
   });
 
-  it("should handle maxRequests of 0", () => {
+  it("should handle maxRequests of 0", async () => {
     const key = `zero-${Date.now()}-${Math.random()}`;
-    expect(checkRateLimit(key, 0, 60000)).toBe(false);
+    expect(await checkRateLimit(key, 0, 60000)).toBe(false);
   });
 });

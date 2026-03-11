@@ -31,7 +31,7 @@ export async function attachUserContext(context: Context, next: Next) {
   if (authHeader?.startsWith("Bearer ")) {
     const token = authHeader.slice(7);
     const payload: JWTPayload | null = await verifyJWT(token, jwtSecret);
-    if (payload) {
+    if (payload && roles.includes(payload.role as UserRole)) {
       context.set("user", {
         id: payload.sub,
         role: payload.role as UserRole,

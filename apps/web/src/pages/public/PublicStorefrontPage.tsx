@@ -52,6 +52,7 @@ type StoreProduct = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  createdAt?: string;
 };
 
 type PaidThemeConfig = {
@@ -76,7 +77,7 @@ type StoreData = {
   storeSlug: string | null;
   theme: StoreTheme | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  settings: any;
+  settings: Record<string, any>;
   products: StoreProduct[];
   themeIsFree: boolean;
   paidThemeConfig: PaidThemeConfig;
@@ -94,7 +95,7 @@ const DEFAULT_SETTINGS: NormalizedSettings = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalizeSettings(raw: any): NormalizedSettings {
+function normalizeSettings(raw: Record<string, any> | null | undefined): NormalizedSettings {
   if (!raw || typeof raw !== "object") return DEFAULT_SETTINGS;
 
   let menuLinks: string[] = DEFAULT_SETTINGS.menu.links;
@@ -671,8 +672,8 @@ export function PublicStorefrontPage() {
                       )}
                       {/* "New" badge — top-left */}
                       {(
-                        ((p as any).createdAt && (Date.now() - new Date((p as any).createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
-                        || (!(p as any).createdAt && idx < 2)
+                        (p.createdAt && (Date.now() - new Date(p.createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
+                        || (!p.createdAt && idx < 2)
                       ) && (
                         <div style={{ position: "absolute", top: "12px", left: "12px", zIndex: 3 }}>
                           <div style={{ background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>

@@ -1,0 +1,512 @@
+import { Hono } from "hono";
+import { getUserContext, requireRole } from "./auth";
+import { requireDatabase } from "./db";
+import { sendEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
+import { addLedgerEntry } from "./ledger";
+import { sanitizeText } from "./security";
+import {
+  getOzowAuthToken,
+  submitOzowRefund,
+} from "./ozow";
+
+type Env = {
+  PLATFORM_FEE_PERCENT: string;
+  DEFAULT_CURRENCY: string;
+  OZOW_CALLBACK_SECRET?: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
+  RESEND_API_KEY?: string;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+/** Allowed order statuses */
+const VALID_ORDER_STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shipped", "delivered", "cancelled", "refunded"] as const;
+const VALID_FULFILLMENT_STATUSES = ["awaiting_payment", "processing", "submitted", "printing", "shipped", "delivered", "cancelled"] as const;
+
+export const adminOrdersRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: All platform orders                                        */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.get("/admin/orders", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  // P11: Cursor-based pagination
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+
+  let query = `SELECT o.id, o.order_ref, o.buyer_email, o.buyer_name, o.buyer_phone, o.shipping_address,
+              o.product_id, p.name AS product_name, p.design_image_url, p.design_image_url_back,
+              p.design_json, p.design_json_back,
+              p.mockup_image_url_front, p.mockup_image_url_back,
+              o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
+              o.status, o.fulfillment_status, o.tshirt_color, o.tracking_number, o.courier, o.created_at,
+              s.name AS seller_name, s.store_slug
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       LEFT JOIN sellers s ON s.id = o.seller_id`;
+
+  const binds: unknown[] = [];
+  if (cursor) {
+    query += ` WHERE o.created_at < ?1`;
+    binds.push(cursor);
+  }
+  query += ` ORDER BY o.created_at DESC LIMIT ?${binds.length + 1}`;
+  binds.push(limit + 1); // fetch one extra to determine if there's a next page
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const items = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((items[items.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ orders: items, nextCursor });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Batch status update                                         */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.put("/admin/orders/batch-status", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const body = await context.req.json<{
+    orderIds: string[];
+    status?: string;
+    fulfillmentStatus?: string;
+  }>();
+
+  if (!body.orderIds || !Array.isArray(body.orderIds) || body.orderIds.length === 0) {
+    return context.json({ error: "orderIds array is required." }, 400);
+  }
+  if (body.status && !(VALID_ORDER_STATUSES as readonly string[]).includes(body.status)) {
+    return context.json({ error: `Invalid status.` }, 400);
+  }
+  if (body.fulfillmentStatus && !(VALID_FULFILLMENT_STATUSES as readonly string[]).includes(body.fulfillmentStatus)) {
+    return context.json({ error: `Invalid fulfillment status.` }, 400);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  for (const oid of body.orderIds) {
+    statements.push(
+      database.prepare(
+        `UPDATE orders
+         SET status = COALESCE(?2, status),
+             fulfillment_status = COALESCE(?3, fulfillment_status),
+             updated_at = datetime('now')
+         WHERE id = ?1`
+      ).bind(oid, body.status || null, body.fulfillmentStatus || null)
+    );
+    // Log event for each
+    if (body.status) {
+      statements.push(
+        database.prepare(
+          `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'status_change', NULL, ?3, ?4)`
+        ).bind(crypto.randomUUID(), oid, body.status, user.id)
+      );
+    }
+    if (body.fulfillmentStatus) {
+      statements.push(
+        database.prepare(
+          `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'fulfillment_change', NULL, ?3, ?4)`
+        ).bind(crypto.randomUUID(), oid, body.fulfillmentStatus, user.id)
+      );
+    }
+  }
+
+  await database.batch(statements);
+  return context.json({ ok: true, updated: body.orderIds.length });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Update order status                                        */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const { orderId } = context.req.param();
+  const body = await context.req.json<{
+    status?: string;
+    fulfillmentStatus?: string;
+    trackingNumber?: string;
+    courier?: string;
+  }>();
+
+  // Validate status values
+  if (body.status && !(VALID_ORDER_STATUSES as readonly string[]).includes(body.status)) {
+    return context.json({ error: `Invalid status. Allowed: ${VALID_ORDER_STATUSES.join(", ")}` }, 400);
+  }
+  if (body.fulfillmentStatus && !(VALID_FULFILLMENT_STATUSES as readonly string[]).includes(body.fulfillmentStatus)) {
+    return context.json({ error: `Invalid fulfillment status. Allowed: ${VALID_FULFILLMENT_STATUSES.join(", ")}` }, 400);
+  }
+
+  // Fetch current order state for timeline logging and guards
+  const currentOrder = await database
+    .prepare(`SELECT id, order_ref, status, fulfillment_status, buyer_email, buyer_name, seller_id, seller_amount, tracking_number, courier FROM orders WHERE id = ?1`)
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!currentOrder) {
+    return context.json({ error: "Order not found." }, 404);
+  }
+
+  const oldStatus = String(currentOrder.status);
+  const oldFulfillment = String(currentOrder.fulfillment_status);
+
+  // Update order with status + tracking info
+  await database
+    .prepare(
+      `UPDATE orders
+       SET status = COALESCE(?2, status),
+           fulfillment_status = COALESCE(?3, fulfillment_status),
+           tracking_number = COALESCE(?4, tracking_number),
+           courier = COALESCE(?5, courier),
+           updated_at = datetime('now')
+       WHERE id = ?1`
+    )
+    .bind(
+      orderId,
+      body.status || null,
+      body.fulfillmentStatus || null,
+      body.trackingNumber || null,
+      body.courier || null
+    )
+    .run();
+
+  // Log timeline events
+  const eventStatements: D1PreparedStatement[] = [];
+  if (body.status && body.status !== oldStatus) {
+    eventStatements.push(
+      database.prepare(
+        `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'status_change', ?3, ?4, ?5)`
+      ).bind(crypto.randomUUID(), orderId, oldStatus, body.status, user.id)
+    );
+  }
+  if (body.fulfillmentStatus && body.fulfillmentStatus !== oldFulfillment) {
+    eventStatements.push(
+      database.prepare(
+        `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'fulfillment_change', ?3, ?4, ?5)`
+      ).bind(crypto.randomUUID(), orderId, oldFulfillment, body.fulfillmentStatus, user.id)
+    );
+  }
+  if (body.trackingNumber) {
+    eventStatements.push(
+      database.prepare(
+        `INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1, ?2, 'tracking_added', ?3, ?4, ?5)`
+      ).bind(crypto.randomUUID(), orderId, null, `${body.courier || ""}: ${body.trackingNumber}`, user.id)
+    );
+  }
+  if (eventStatements.length > 0) {
+    await database.batch(eventStatements);
+  }
+
+  // Reverse seller balance credit when order is cancelled
+  const newStatus = body.status;
+  if (newStatus && (newStatus === "cancelled" || newStatus === "payment_failed") && oldStatus === "paid") {
+    const sellerAmount = Number(currentOrder.seller_amount || 0);
+    if (sellerAmount > 0) {
+      await database
+        .prepare("UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+        .bind(sellerAmount, String(currentOrder.seller_id))
+        .run();
+      await addLedgerEntry(database, {
+        sellerId: String(currentOrder.seller_id),
+        type: "order_cancelled",
+        amount: -sellerAmount,
+        referenceType: "order",
+        referenceId: orderId,
+        description: `Order ${String(currentOrder.order_ref)} cancelled — reversed earning`,
+      });
+    }
+  }
+
+  // Fetch product name for emails
+  const product = await database
+    .prepare(`SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1`)
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  const productName = product ? String(product.name) : "your product";
+  const buyerEmail = String(currentOrder.buyer_email);
+  const buyerName = String(currentOrder.buyer_name || "");
+  const orderRef = String(currentOrder.order_ref);
+  const trackingNum = body.trackingNumber || (currentOrder.tracking_number ? String(currentOrder.tracking_number) : undefined);
+  const courierName = body.courier || (currentOrder.courier ? String(currentOrder.courier) : undefined);
+
+  // Send buyer email notifications based on fulfillment status change
+  const newFulfillment = body.fulfillmentStatus;
+  if (newFulfillment && newFulfillment !== oldFulfillment) {
+    let email: { to: string; subject: string; html: string } | null = null;
+    if (newFulfillment === "printing") {
+      email = orderPrintingEmail(orderRef, productName, buyerName);
+    } else if (newFulfillment === "shipped") {
+      email = orderShippedEmail(orderRef, productName, buyerName, trackingNum, courierName);
+    } else if (newFulfillment === "delivered") {
+      email = orderDeliveredEmail(orderRef, productName, buyerName);
+    }
+    if (email) {
+      email.to = buyerEmail;
+      sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:fulfillment] email failed:", err?.message || err));
+    }
+  }
+
+  // Auto seller payout on delivery
+  if (newFulfillment === "delivered" && oldFulfillment !== "delivered") {
+    const sellerAmount = Number(currentOrder.seller_amount);
+    const sellerId = String(currentOrder.seller_id);
+    if (sellerAmount > 0 && sellerId) {
+      await database
+        .prepare(
+          `UPDATE seller_balances
+           SET available_amount = available_amount + ?1,
+               pending_amount = pending_amount - ?1,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE seller_id = ?2`
+        )
+        .bind(sellerAmount, sellerId)
+        .run();
+    }
+  }
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Order notes                                                 */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.get("/admin/orders/:orderId/notes", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const { orderId } = context.req.param();
+  const result = await database
+    .prepare(`SELECT n.id, n.note, n.created_at, s.name AS admin_name FROM order_notes n LEFT JOIN sellers s ON s.id = n.admin_id WHERE n.order_id = ?1 ORDER BY n.created_at DESC`)
+    .bind(orderId)
+    .all();
+
+  return context.json({ notes: result.results || [] });
+});
+
+adminOrdersRouter.post("/admin/orders/:orderId/notes", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const { orderId } = context.req.param();
+  const body = await context.req.json<{ note: string }>();
+
+  if (!body.note || !body.note.trim()) {
+    return context.json({ error: "Note text is required." }, 400);
+  }
+  if (body.note.length > 5000) {
+    return context.json({ error: "Note too long (max 5000 characters)." }, 400);
+  }
+
+  const sanitizedNote = sanitizeText(body.note.trim());
+  const noteId = crypto.randomUUID();
+  await database
+    .prepare(`INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1, ?2, ?3, ?4)`)
+    .bind(noteId, orderId, user.id, sanitizedNote)
+    .run();
+
+  // Also log as timeline event
+  await database
+    .prepare(`INSERT INTO order_events (id, order_id, event_type, new_value, actor_id) VALUES (?1, ?2, 'note_added', ?3, ?4)`)
+    .bind(crypto.randomUUID(), orderId, sanitizedNote, user.id)
+    .run();
+
+  return context.json({ ok: true, id: noteId });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Order timeline                                              */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.get("/admin/orders/:orderId/timeline", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const { orderId } = context.req.param();
+  const result = await database
+    .prepare(
+      `SELECT e.id, e.event_type, e.old_value, e.new_value, e.created_at, s.name AS actor_name
+       FROM order_events e
+       LEFT JOIN sellers s ON s.id = e.actor_id
+       WHERE e.order_id = ?1
+       ORDER BY e.created_at ASC`
+    )
+    .bind(orderId)
+    .all();
+
+  return context.json({ events: result.results || [] });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Refund order                                                */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const user = getUserContext(context);
+  const { orderId } = context.req.param();
+  const body = await context.req.json<{ reason: string; amount?: number }>();
+
+  if (!body.reason || !body.reason.trim()) {
+    return context.json({ error: "Refund reason is required." }, 400);
+  }
+
+  // Fetch order details (including ozow_transaction_id for real Ozow refunds)
+  const order = await database
+    .prepare("SELECT id, order_ref, status, buyer_email, buyer_name, seller_id, seller_amount, subtotal, ozow_transaction_id FROM orders WHERE id = ?1")
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!order) {
+    return context.json({ error: "Order not found." }, 404);
+  }
+  if (String(order.status) === "refunded") {
+    return context.json({ error: "Order is already refunded." }, 400);
+  }
+  if (String(order.status) !== "paid" && String(order.status) !== "delivered") {
+    return context.json({ error: "Only paid or delivered orders can be refunded." }, 400);
+  }
+
+  const sellerId = String(order.seller_id);
+  const orderRef = String(order.order_ref);
+  const buyerEmail = String(order.buyer_email);
+  const buyerName = String(order.buyer_name || "");
+  const ozowTransactionId = order.ozow_transaction_id ? String(order.ozow_transaction_id) : null;
+
+  // Fetch product name
+  const product = await database
+    .prepare("SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1")
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  const productName = product ? String(product.name) : "your product";
+
+  // Attempt real Ozow refund if credentials & transaction ID are available
+  const ozowApiKey = context.env.OZOW_API_KEY;
+  const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.co.za";
+  const refundId = crypto.randomUUID();
+  const refundAmount = Number(body.amount || order.seller_amount || 0);
+
+  let ozowRefundId: string | null = null;
+  let ozowError: string | null = null;
+
+  if (ozowApiKey && ozowPrivateKey && ozowTransactionId) {
+    try {
+      const token = await getOzowAuthToken(ozowApiKey);
+      if (token) {
+        const refundResult = await submitOzowRefund(token, {
+          Id: refundId,
+          TransactionId: ozowTransactionId,
+          Amount: refundAmount.toFixed(2),
+          NotifyUrl: `${apiBaseUrl}/payments/ozow/refund-webhook`,
+          RefundReason: body.reason.trim(),
+        }, ozowPrivateKey);
+
+        ozowRefundId = refundResult.refundId;
+        if (!refundResult.isSuccessful) {
+          ozowError = refundResult.errors.join("; ");
+          console.error("[Ozow Refund] Failed:", ozowError);
+        }
+      }
+    } catch (err) {
+      ozowError = String(err);
+      console.error("[Ozow Refund] Exception:", err);
+    }
+  }
+
+  // Record refund in DB (pending until Ozow webhook confirms)
+  // If no Ozow credentials or immediate failure, still record it and handle manually
+  await database
+    .prepare(
+      "INSERT INTO refunds (id, order_id, ozow_refund_id, ozow_transaction_id, amount, reason, status, notify_url, initiated_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"
+    )
+    .bind(
+      refundId, orderId, ozowRefundId,
+      ozowTransactionId || null,
+      refundAmount, body.reason.trim(),
+      ozowRefundId ? "processing" : (ozowError ? "failed" : "pending"),
+      `${apiBaseUrl}/payments/ozow/refund-webhook`,
+      user.id,
+    )
+    .run();
+
+  // Log audit trail
+  await database.batch([
+    database.prepare("INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1,?2,?3,?4)")
+      .bind(crypto.randomUUID(), orderId, user.id, `Refund initiated: ${body.reason.trim()}${ozowRefundId ? ` (Ozow: ${ozowRefundId})` : ""}${ozowError ? ` [Error: ${ozowError}]` : ""}`),
+    database.prepare("INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1,?2,'refund_initiated',?3,'refunding',?4)")
+      .bind(crypto.randomUUID(), orderId, String(order.status), user.id),
+  ]);
+
+  // If no Ozow (manual mode), immediately finalize the refund
+  if (!ozowRefundId || !ozowApiKey) {
+    const sellerAmount = Number(order.seller_amount);
+    await database.batch([
+      database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(orderId),
+      database.prepare("UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2").bind(sellerAmount, sellerId),
+      database.prepare("UPDATE refunds SET status = 'completed', updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(refundId),
+    ]);
+
+    await addLedgerEntry(database, {
+      sellerId,
+      type: "refund",
+      amount: -refundAmount,
+      referenceType: "order",
+      referenceId: orderId,
+      description: `Manual refund for order ${orderRef} — R${refundAmount.toFixed(2)}`,
+    });
+
+    const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, refundAmount, body.reason.trim());
+    refundEmail.to = buyerEmail;
+    sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:manual-refund] email failed:", err?.message || err));
+  }
+
+  return context.json({
+    ok: true,
+    refundId,
+    ozowRefundId,
+    status: ozowRefundId ? "processing" : "completed",
+    message: ozowRefundId
+      ? "Refund submitted to Ozow. Buyer will receive funds within 48–72 hours."
+      : "Refund recorded. Process payment reversal manually if needed.",
+    error: ozowError,
+  });
+});

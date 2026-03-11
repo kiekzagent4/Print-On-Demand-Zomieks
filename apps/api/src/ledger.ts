@@ -25,30 +25,24 @@ export async function addLedgerEntry(
   db: D1Database,
   entry: LedgerEntry,
 ): Promise<void> {
-  let balanceAfter: number | null = null;
+  const isBalanceAffecting = !DIRECT_PAYMENT_TYPES.has(entry.type);
 
-  // Only snapshot balance for entries that actually affect seller_balances
-  if (!DIRECT_PAYMENT_TYPES.has(entry.type)) {
-    const bal = await db
-      .prepare("SELECT available_amount FROM seller_balances WHERE seller_id = ?1")
-      .bind(entry.sellerId)
-      .first<{ available_amount: number }>();
-
-    const currentBalance = Number(bal?.available_amount || 0);
-    balanceAfter = Math.round((currentBalance + entry.amount) * 100) / 100;
-  }
-
+  // Use subquery to compute balance_after atomically — avoids stale read
+  // under concurrent ledger writes (the SELECT + INSERT happens in one statement)
   await db
     .prepare(
       `INSERT INTO ledger_entries (id, seller_id, type, amount, balance_after, reference_type, reference_id, description)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+       VALUES (?1, ?2, ?3, ?4, ${
+         isBalanceAffecting
+           ? `ROUND((COALESCE((SELECT available_amount FROM seller_balances WHERE seller_id = ?2), 0) + ?4) * 100) / 100`
+           : "NULL"
+       }, ?5, ?6, ?7)`,
     )
     .bind(
       crypto.randomUUID(),
       entry.sellerId,
       entry.type,
       entry.amount,
-      balanceAfter,
       entry.referenceType || null,
       entry.referenceId || null,
       entry.description,

@@ -1,7 +1,28 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE } from "../../lib/api";
+
+interface BankDetails {
+  bank_name: string;
+  account_holder: string;
+  account_number: string;
+  branch_code: string;
+  account_type: string;
+}
+
+const SA_BANKS = [
+  "ABSA",
+  "Capitec",
+  "FNB (First National Bank)",
+  "Nedbank",
+  "Standard Bank",
+  "African Bank",
+  "Bidvest Bank",
+  "Discovery Bank",
+  "Investec",
+  "TymeBank",
+];
 
 interface LedgerEntry {
   id: string;
@@ -58,6 +79,48 @@ export function FinancesPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState("");
 
+  // Bank details
+  const [bankDetails, setBankDetails] = useState<BankDetails>({
+    bank_name: "", account_holder: "", account_number: "", branch_code: "", account_type: "cheque",
+  });
+  const [bankSaved, setBankSaved] = useState(false);
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankLoading, setBankLoading] = useState(true);
+
+  const loadBankDetails = useCallback(() => {
+    if (!user) return;
+    const headers = getAuthHeaders(user);
+    setBankLoading(true);
+    fetch(`${API_BASE}/bank_details`, { headers })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.bank_details) {
+          setBankDetails(data.bank_details);
+          setBankSaved(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setBankLoading(false));
+  }, [user]);
+
+  useEffect(() => { loadBankDetails(); }, [loadBankDetails]);
+
+  const saveBankDetails = async () => {
+    if (!user) return;
+    if (!bankDetails.bank_name || !bankDetails.account_holder || !bankDetails.account_number || !bankDetails.branch_code) return;
+    setBankSaving(true);
+    try {
+      const headers = getAuthHeaders(user);
+      await fetch(`${API_BASE}/bank_details`, {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ bank_details: JSON.stringify(bankDetails) }),
+      });
+      setBankSaved(true);
+    } catch { /* handled by UI */ }
+    setBankSaving(false);
+  };
+
   const fetchTransactions = (filter: string, cursor?: string) => {
     if (!user) return;
     const headers = getAuthHeaders(user);
@@ -88,11 +151,20 @@ export function FinancesPage() {
     setNextCursor(data?.nextCursor || null);
   };
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
     if (!user) return;
-    const headers = getAuthHeaders(user);
-    const authToken = headers.Authorization?.replace("Bearer ", "") || "";
-    window.open(`${API_BASE}/seller/transactions/export?token=${authToken}`, "_blank");
+    try {
+      const headers = getAuthHeaders(user);
+      const resp = await fetch(`${API_BASE}/seller/transactions/export`, { headers });
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `zomieks-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch { /* download failed silently */ }
   };
 
   const formatDate = (d: string) => new Date(d).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" });
@@ -161,7 +233,7 @@ export function FinancesPage() {
         </div>
       )}
 
-      {/* KYC & Withdrawal */}
+      {/* KYC, Bank Details & Withdrawal */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-4)", marginBottom: "var(--space-6)" }}>
         <div className="card">
           <h3>KYC Verification</h3>
@@ -183,19 +255,74 @@ export function FinancesPage() {
 
         <div className="card">
           <h3>Request Withdrawal</h3>
+          {!bankSaved && !bankLoading && (
+            <p style={{ color: "#f59e0b", fontSize: "0.85rem", marginBottom: "var(--space-2)" }}>
+              Please save your bank details below before requesting a withdrawal.
+            </p>
+          )}
           <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-3)" }}>
             <input id="withdraw-amount" type="number" className="form-input" min={0} max={vm.availableBalance}
               value={vm.withdrawAmount} onChange={(e) => vm.setWithdrawAmount(Number(e.target.value))}
               placeholder="Amount (R)" style={{ flex: 1 }} />
-            <input id="withdraw-account" type="text" className="form-input"
-              value={vm.withdrawAccount} onChange={(e) => vm.setWithdrawAccount(e.target.value)}
-              placeholder="Bank account" style={{ flex: 1 }} />
             <button type="button" className="btn-success" onClick={vm.requestWithdrawalFromInputs}
-              disabled={vm.kycStatus !== "verified"}>
+              disabled={vm.kycStatus !== "verified" || !bankSaved}>
               Withdraw
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Bank Details Form */}
+      <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+        <h3 style={{ marginBottom: "var(--space-4)" }}>Bank Details</h3>
+        {bankLoading ? (
+          <div style={{ padding: "1rem", textAlign: "center" }}><div className="spinner" /></div>
+        ) : (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+              <div>
+                <label htmlFor="bank-name">Bank Name</label>
+                <select id="bank-name" className="form-input" value={bankDetails.bank_name}
+                  onChange={(e) => setBankDetails({ ...bankDetails, bank_name: e.target.value })}>
+                  <option value="">Select bank...</option>
+                  {SA_BANKS.map((b) => <option key={b} value={b}>{b}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="account-holder">Account Holder Name</label>
+                <input id="account-holder" type="text" className="form-input" value={bankDetails.account_holder}
+                  onChange={(e) => setBankDetails({ ...bankDetails, account_holder: e.target.value })}
+                  placeholder="Full name as on account" />
+              </div>
+              <div>
+                <label htmlFor="account-number">Account Number</label>
+                <input id="account-number" type="text" className="form-input" value={bankDetails.account_number}
+                  onChange={(e) => setBankDetails({ ...bankDetails, account_number: e.target.value })}
+                  placeholder="e.g. 1234567890" />
+              </div>
+              <div>
+                <label htmlFor="branch-code">Branch Code</label>
+                <input id="branch-code" type="text" className="form-input" value={bankDetails.branch_code}
+                  onChange={(e) => setBankDetails({ ...bankDetails, branch_code: e.target.value })}
+                  placeholder="e.g. 250655" />
+              </div>
+              <div>
+                <label htmlFor="account-type">Account Type</label>
+                <select id="account-type" className="form-input" value={bankDetails.account_type}
+                  onChange={(e) => setBankDetails({ ...bankDetails, account_type: e.target.value })}>
+                  <option value="cheque">Cheque / Current</option>
+                  <option value="savings">Savings</option>
+                </select>
+              </div>
+            </div>
+            <div style={{ marginTop: "var(--space-4)", display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
+              <button type="button" className="btn" onClick={saveBankDetails} disabled={bankSaving}>
+                {bankSaving ? "Saving..." : bankSaved ? "Update Bank Details" : "Save Bank Details"}
+              </button>
+              {bankSaved && <span style={{ color: "#22c55e", fontSize: "0.85rem" }}>Bank details saved</span>}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Ledger / Transaction History */}

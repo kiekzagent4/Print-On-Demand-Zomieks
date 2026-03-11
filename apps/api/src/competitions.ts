@@ -149,7 +149,7 @@ competitionsRouter.post("/competitions/:id/enter", attachUserContext, async (c) 
       const endFormatted = new Date(compDetails.end_date).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" });
       const entryEmail = competitionEntryEmail(sellerRow.name || "there", compDetails.title, endFormatted);
       entryEmail.to = sellerRow.email;
-      sendEmail(entryEmail, c.env.RESEND_API_KEY).catch(() => {});
+      sendEmail(entryEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:entry] email failed:", err?.message || err));
     }
   }
 
@@ -363,7 +363,8 @@ competitionsRouter.get("/competitions/:id/entrants", async (c) => {
        FROM competition_entries ce
        JOIN sellers s ON s.id = ce.seller_id
        WHERE ce.competition_id = ?1
-       ORDER BY ce.entered_at DESC`,
+       ORDER BY ce.entered_at DESC
+       LIMIT 200`,
     )
     .bind(compId)
     .all();
@@ -523,7 +524,8 @@ competitionsRouter.get("/admin/competitions/:id/entrants", attachUserContext, as
        FROM competition_entries ce
        JOIN sellers s ON s.id = ce.seller_id
        WHERE ce.competition_id = ?1
-       ORDER BY ce.entered_at DESC`,
+       ORDER BY ce.entered_at DESC
+       LIMIT 500`,
     )
     .bind(compId)
     .all();
@@ -656,7 +658,7 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
     if (winnerRow?.email) {
       const wonEmail = competitionWonEmail(w.name || "there", w.place, w.amount, String(comp.title));
       wonEmail.to = winnerRow.email;
-      sendEmail(wonEmail, c.env.RESEND_API_KEY).catch(() => {});
+      sendEmail(wonEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:winner] email failed:", err?.message || err));
     }
   }
 

@@ -189,43 +189,43 @@ describe("createRefreshToken / verifyRefreshToken", () => {
 /* ------------------------------------------------------------------ */
 
 describe("checkRateLimit", () => {
-  it("should allow requests within the limit", () => {
+  it("should allow requests within the limit", async () => {
     const key = `test-rate-limit-${Date.now()}`;
-    expect(checkRateLimit(key, 5, 60000)).toBe(true);
-    expect(checkRateLimit(key, 5, 60000)).toBe(true);
-    expect(checkRateLimit(key, 5, 60000)).toBe(true);
+    expect(await checkRateLimit(key, 5, 60000)).toBe(true);
+    expect(await checkRateLimit(key, 5, 60000)).toBe(true);
+    expect(await checkRateLimit(key, 5, 60000)).toBe(true);
   });
 
-  it("should block requests exceeding the limit", () => {
+  it("should block requests exceeding the limit", async () => {
     const key = `test-block-${Date.now()}`;
     for (let i = 0; i < 3; i++) {
-      expect(checkRateLimit(key, 3, 60000)).toBe(true);
+      expect(await checkRateLimit(key, 3, 60000)).toBe(true);
     }
-    expect(checkRateLimit(key, 3, 60000)).toBe(false);
-    expect(checkRateLimit(key, 3, 60000)).toBe(false);
+    expect(await checkRateLimit(key, 3, 60000)).toBe(false);
+    expect(await checkRateLimit(key, 3, 60000)).toBe(false);
   });
 
-  it("should treat different keys independently", () => {
+  it("should treat different keys independently", async () => {
     const keyA = `key-a-${Date.now()}`;
     const keyB = `key-b-${Date.now()}`;
     for (let i = 0; i < 2; i++) {
-      checkRateLimit(keyA, 2, 60000);
+      await checkRateLimit(keyA, 2, 60000);
     }
-    expect(checkRateLimit(keyA, 2, 60000)).toBe(false);
-    expect(checkRateLimit(keyB, 2, 60000)).toBe(true);
+    expect(await checkRateLimit(keyA, 2, 60000)).toBe(false);
+    expect(await checkRateLimit(keyB, 2, 60000)).toBe(true);
   });
 
-  it("should allow requests after the window expires", () => {
+  it("should allow requests after the window expires", async () => {
     const key = `test-window-${Date.now()}`;
     // Use a very short window
     for (let i = 0; i < 2; i++) {
-      checkRateLimit(key, 2, 1); // 1ms window
+      await checkRateLimit(key, 2, 1); // 1ms window
     }
     // After 1ms the window should expire
     // Use synchronous wait
     const start = Date.now();
     while (Date.now() - start < 5) { /* spin wait 5ms */ }
-    expect(checkRateLimit(key, 2, 1)).toBe(true);
+    expect(await checkRateLimit(key, 2, 1)).toBe(true);
   });
 });
 

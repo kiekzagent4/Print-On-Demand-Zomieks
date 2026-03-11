@@ -2,10 +2,16 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
+import { buildOzowPaymentForm, verifyPaymentWebhookHash } from "./ozow";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
   DEFAULT_CURRENCY: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
 };
 
 type Variables = {
@@ -145,21 +151,71 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
     .bind(purchaseId, user.id, themeId, amount, paymentRef)
     .run();
 
-  // For now, simulate Ozow payment by auto-marking as paid
-  // In production, this would redirect to Ozow and the webhook would confirm payment
+  // Build Ozow payment if credentials configured
+  const ozowSiteCode = (c.env as Record<string, unknown>).OZOW_SITE_CODE as string | undefined;
+  const ozowPrivateKey = (c.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
+  const siteBaseUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "https://zomieks.co.za";
+  const apiBaseUrl = ((c.env as Record<string, unknown>).API_BASE_URL as string) || "https://api.zomieks.co.za";
+  const isTest = (c.env as Record<string, unknown>).OZOW_IS_TEST !== "false" ? "true" : "false";
+
+  if (ozowSiteCode && ozowPrivateKey) {
+    const ozowFields = {
+      SiteCode: ozowSiteCode,
+      CountryCode: "ZA",
+      CurrencyCode: "ZAR",
+      Amount: amount.toFixed(2),
+      TransactionReference: paymentRef,
+      BankReference: paymentRef.slice(0, 20),
+      Optional1: user.id,
+      Optional2: themeId,
+      Optional3: "theme_purchase",
+      Optional4: "",
+      Optional5: "",
+      Customer: "",
+      CancelUrl: `${siteBaseUrl}/dashboard/storefront?tab=themes&payment=cancelled`,
+      ErrorUrl: `${siteBaseUrl}/dashboard/storefront?tab=themes&payment=error`,
+      SuccessUrl: `${siteBaseUrl}/dashboard/storefront?tab=themes&payment=success`,
+      NotifyUrl: `${apiBaseUrl}/payments/ozow/theme-webhook`,
+      IsTest: isTest,
+    };
+    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+
+    return c.json({
+      ok: true,
+      purchaseId,
+      paymentRef,
+      amount,
+      status: "pending",
+      requiresPayment: true,
+      checkout: {
+        provider: "ozow",
+        method: "form_post",
+        action: "https://pay.ozow.com/",
+        fields: formFields,
+      },
+    });
+  }
+
+  // Production guard: block simulated payments in production
+  const siteUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return c.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
+  // Dev fallback: auto-mark as paid
+  console.warn("[themes:purchase] OZOW credentials not configured — auto-marking theme as paid");
   await db
     .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE seller_id = ?1 AND theme_id = ?2")
     .bind(user.id, themeId)
     .run();
 
-  // Record in ledger as a direct payment (seller → platform, not from balance)
   await addLedgerEntry(db, {
     sellerId: user.id,
     type: "theme_purchase",
     amount: -amount,
     referenceType: "theme_purchase",
     referenceId: purchaseId,
-    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)}) — paid via Ozow`,
+    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)})`,
   });
 
   return c.json({
@@ -239,6 +295,95 @@ themesRouter.put("/seller/theme-config", async (c) => {
     .prepare("UPDATE sellers SET paid_theme_config = ?1 WHERE id = ?2")
     .bind(JSON.stringify(config), user.id)
     .run();
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Ozow webhook: theme purchase confirmation                         */
+/* ------------------------------------------------------------------ */
+themesRouter.post("/payments/ozow/theme-webhook", async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  let rawPayload: Record<string, unknown>;
+  const contentType = c.req.header("content-type") || "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await c.req.text());
+    rawPayload = {};
+    params.forEach((v, k) => { (rawPayload as Record<string, string>)[k] = v; });
+  } else {
+    rawPayload = await c.req.json() as Record<string, unknown>;
+  }
+
+  // Verify Ozow SHA-512 hash signature
+  const privateKey = (c.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
+  if (privateKey) {
+    const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
+    if (!hashValid) {
+      console.error("[themes:webhook] Invalid hash — possible tampering");
+      return c.json({ error: "Invalid signature." }, 403);
+    }
+  }
+
+  const ref = String(rawPayload.TransactionReference || rawPayload.transactionReference || "");
+  const status = String(rawPayload.Status || rawPayload.status || "").toLowerCase();
+  const isPaid = status === "complete";
+
+  if (!ref) return c.json({ error: "Missing reference" }, 400);
+
+  // Idempotency: prevent duplicate webhook processing
+  const idempotencyKey = `theme:${ref}:${status}`;
+  const alreadyProcessed = await db
+    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
+    .bind(idempotencyKey)
+    .first();
+  if (alreadyProcessed) return c.json({ ok: true, status: "already_processed" });
+
+  // Find the pending purchase
+  const purchase = await db
+    .prepare("SELECT id, seller_id, theme_id, amount_zar FROM seller_theme_purchases WHERE payment_ref = ?1 AND status = 'pending'")
+    .bind(ref)
+    .first<Record<string, unknown>>();
+
+  if (!purchase) {
+    console.warn("[themes:webhook] Purchase not found for ref:", ref);
+    return c.json({ ok: true, status: "not_found" });
+  }
+
+  try {
+    if (isPaid) {
+      await db
+        .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE id = ?1")
+        .bind(String(purchase.id))
+        .run();
+
+      await addLedgerEntry(db, {
+        sellerId: String(purchase.seller_id),
+        type: "theme_purchase",
+        amount: -Number(purchase.amount_zar),
+        referenceType: "theme_purchase",
+        referenceId: String(purchase.id),
+        description: `Theme purchase confirmed (R${Number(purchase.amount_zar).toFixed(2)})`,
+      });
+    } else {
+      await db
+        .prepare("UPDATE seller_theme_purchases SET status = 'failed' WHERE id = ?1")
+        .bind(String(purchase.id))
+        .run();
+    }
+  } catch (err) {
+    console.error("[themes:webhook] DB operation failed:", (err as Error)?.message || err);
+    return c.json({ error: "Processing failed" }, 500);
+  }
+
+  // Record idempotency
+  try {
+    await db
+      .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(idempotencyKey, "/payments/ozow/theme-webhook", 200, JSON.stringify(rawPayload))
+      .run();
+  } catch (err) { console.error("[themes:webhook-log] insert failed:", (err as Error)?.message || err); }
 
   return c.json({ ok: true });
 });

@@ -4,6 +4,8 @@
  * so the API self-heals when wrangler creates a fresh D1 database.
  */
 
+import { hashPassword } from "./security";
+
 const createStatements: string[] = [
   // 0001
   `CREATE TABLE IF NOT EXISTS sellers (id TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'seller', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -66,6 +68,10 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_generation_log (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, prompt TEXT NOT NULL, credits_used INTEGER NOT NULL, cost_usd REAL NOT NULL, cost_zar REAL NOT NULL, image_width INTEGER, image_height INTEGER, quality TEXT, status TEXT NOT NULL DEFAULT 'completed', error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS ai_credit_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pack_name TEXT NOT NULL, credits INTEGER NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS seller_template_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, template_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'paid', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES product_templates(id), UNIQUE(seller_id, template_id))`,
+  // 0033 - Order management (admin)
+  `CREATE TABLE IF NOT EXISTS order_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, event_type TEXT NOT NULL, old_value TEXT, new_value TEXT, actor_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS order_notes (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, admin_id TEXT, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS refunds (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, ozow_refund_id TEXT, ozow_transaction_id TEXT, amount REAL NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', notify_url TEXT, initiated_by TEXT, payload_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
   // 0032 - Competitions
   `CREATE TABLE IF NOT EXISTS competitions (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), title TEXT NOT NULL, description TEXT, prize_1st REAL NOT NULL, prize_2nd REAL DEFAULT 0, prize_3rd REAL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'ZAR', start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', winner_1st_id TEXT, winner_2nd_id TEXT, winner_3rd_id TEXT, winner_1st_quote TEXT, winner_2nd_quote TEXT, winner_3rd_quote TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS competition_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, task_signup INTEGER NOT NULL DEFAULT 1, task_design INTEGER NOT NULL DEFAULT 0, task_website INTEGER NOT NULL DEFAULT 0, task_share_store INTEGER NOT NULL DEFAULT 0, task_referrals INTEGER NOT NULL DEFAULT 0, task_list_product INTEGER NOT NULL DEFAULT 0, bonus_social_share INTEGER NOT NULL DEFAULT 0, bonus_sale INTEGER NOT NULL DEFAULT 0, bonus_kyc INTEGER NOT NULL DEFAULT 0, total_referrals INTEGER NOT NULL DEFAULT 0, is_qualified INTEGER NOT NULL DEFAULT 0, entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(competition_id, seller_id), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
@@ -159,6 +165,25 @@ const alterStatements: string[] = [
   // 0031 - AI credits paid template columns
   "ALTER TABLE product_templates ADD COLUMN is_free INTEGER NOT NULL DEFAULT 1",
   "ALTER TABLE product_templates ADD COLUMN price_zar REAL DEFAULT NULL",
+  // Custom domain purchase flags
+  "ALTER TABLE sellers ADD COLUMN custom_domain_purchased INTEGER DEFAULT 0",
+  "ALTER TABLE sellers ADD COLUMN custom_domain_disabled INTEGER DEFAULT 0",
+  // Subscription downgrade auto-draft tracking
+  "ALTER TABLE products ADD COLUMN auto_drafted_at TEXT DEFAULT NULL",
+  // Subscription theme save/restore
+  "ALTER TABLE sellers ADD COLUMN saved_template_id TEXT DEFAULT NULL",
+  // Ozow transaction tracking for refunds
+  "ALTER TABLE orders ADD COLUMN ozow_transaction_id TEXT DEFAULT NULL",
+  // Order tracking / fulfillment
+  "ALTER TABLE orders ADD COLUMN tracking_number TEXT DEFAULT NULL",
+  "ALTER TABLE orders ADD COLUMN courier TEXT DEFAULT NULL",
+  // AI credit purchases: align columns with code usage
+  "ALTER TABLE ai_credit_purchases ADD COLUMN pack_id TEXT DEFAULT NULL",
+  "ALTER TABLE ai_credit_purchases ADD COLUMN paid_at TEXT DEFAULT NULL",
+  // AI generation log: align columns with code usage
+  "ALTER TABLE ai_generation_log ADD COLUMN model_id TEXT DEFAULT NULL",
+  "ALTER TABLE ai_generation_log ADD COLUMN model_label TEXT DEFAULT NULL",
+  "ALTER TABLE ai_generation_log ADD COLUMN format TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
@@ -226,10 +251,25 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_comp_entries_comp ON competition_entries(competition_id)",
   "CREATE INDEX IF NOT EXISTS idx_comp_entries_seller ON competition_entries(seller_id)",
   "CREATE INDEX IF NOT EXISTS idx_competitions_status ON competitions(status)",
+  // Order management indexes
+  "CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_order_notes_order ON order_notes(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refunds_ozow ON refunds(ozow_refund_id)",
+  // Performance indexes for frequently queried columns
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_email ON sellers(email)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_ozow_txn ON orders(ozow_transaction_id)",
+  "CREATE INDEX IF NOT EXISTS idx_payments_provider_ref ON payments(provider_reference)",
+  // Query optimization: status-based lookups and cursor pagination
+  "CREATE INDEX IF NOT EXISTS idx_products_status ON products(status)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_seller_updated ON orders(seller_id, updated_at)",
+  "CREATE INDEX IF NOT EXISTS idx_products_seller_updated ON products(seller_id, updated_at)",
 ];
 
 const seedInserts: string[] = [
-  "INSERT OR IGNORE INTO admin_users (id, email, passphrase) VALUES ('admin-root', 'admin@zomieks.co.za', 'zomieks-admin-2026')",
+  // Admin seed is handled below via env var — no hardcoded credentials in source
   "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '7')",
   "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15')",
   "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')",
@@ -266,7 +306,7 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('zen', 'Zen', 'Minimalist Japanese zen with whitespace mastery', 0, 199, 'linear-gradient(135deg, #faf8f5 0%, #2d5016 50%, #8b7355 100%)', '[\"scroll-animations\",\"particles\"]', 30)",
 ];
 
-export async function runAutoMigrations(db: D1Database): Promise<void> {
+export async function runAutoMigrations(db: D1Database, env?: Record<string, string>): Promise<void> {
   // 1. Create all tables
   for (const sql of createStatements) {
     try { await db.prepare(sql).run(); } catch (e) {
@@ -296,5 +336,32 @@ export async function runAutoMigrations(db: D1Database): Promise<void> {
     try { await db.prepare(sql).run(); } catch (e) {
       console.log("[auto-migrate] seed:", (e as Error).message.slice(0, 80));
     }
+  }
+
+  // Hash any remaining plaintext passphrases (legacy migration safety)
+  try {
+    const admins = await db.prepare("SELECT id, passphrase FROM admin_users WHERE passphrase != '' AND passphrase IS NOT NULL AND (passphrase_hash IS NULL OR passphrase_hash = '')").all();
+    for (const admin of (admins.results || []) as Record<string, unknown>[]) {
+      const hashed = await hashPassword(String(admin.passphrase));
+      await db.prepare("UPDATE admin_users SET passphrase_hash = ?1, passphrase = '' WHERE id = ?2").bind(hashed, String(admin.id)).run();
+    }
+  } catch (e) {
+    console.log("[auto-migrate] admin hash:", (e as Error).message.slice(0, 80));
+  }
+
+  // Seed admin user from environment variable if no admin exists yet
+  // Set ADMIN_INIT_PASSPHRASE in wrangler secrets (not in source code)
+  try {
+    const existing = await db.prepare("SELECT id FROM admin_users LIMIT 1").first();
+    if (!existing && env?.ADMIN_INIT_PASSPHRASE) {
+      const adminEmail = env.ADMIN_INIT_EMAIL || "admin@zomieks.co.za";
+      const hashed = await hashPassword(env.ADMIN_INIT_PASSPHRASE);
+      await db.prepare("INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash) VALUES ('admin-root', ?1, '', ?2)")
+        .bind(adminEmail, hashed)
+        .run();
+      console.log("[auto-migrate] admin user seeded from ADMIN_INIT_PASSPHRASE");
+    }
+  } catch (e) {
+    console.log("[auto-migrate] admin seed:", (e as Error).message.slice(0, 80));
   }
 }

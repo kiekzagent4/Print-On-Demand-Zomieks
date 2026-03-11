@@ -1,0 +1,46 @@
+import { getUserContext } from "../auth";
+import { requireDatabase } from "../db";
+import { createRouter } from "./types";
+
+export const sessionRouter = createRouter();
+
+sessionRouter.get("/auth/session", async (context) => {
+  const user = getUserContext(context);
+
+  // Validate the seller still exists in DB (catches stale sessions after DB reset)
+  let isEmailVerified = false;
+  if (user.role === "seller" && user.id !== "guest-user") {
+    const database = requireDatabase(context);
+    if (database) {
+      const sellerRow = await database
+        .prepare("SELECT id, is_email_verified FROM sellers WHERE id = ?1")
+        .bind(user.id)
+        .first<Record<string, unknown>>();
+      if (!sellerRow) {
+        return context.json({ error: "Account no longer exists. Please log out and register again.", valid: false }, 404);
+      }
+      isEmailVerified = !!sellerRow.is_email_verified;
+    }
+  }
+
+  return context.json({
+    user: { ...user, isEmailVerified },
+    valid: true,
+    saOnly: true
+  });
+});
+
+sessionRouter.get("/auth/check-slug/:slug", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const slug = context.req.param("slug").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  const existing = await database
+    .prepare("SELECT id FROM sellers WHERE store_slug = ?1")
+    .bind(slug)
+    .first();
+
+  return context.json({ available: !existing, slug });
+});

@@ -202,6 +202,11 @@ payoutsRouter.get("/admin/kyc/:sellerId/document/:type", async (context) => {
   }
 
   const r2Key = String(profile[column]);
+  // Validate R2 key matches expected KYC path — prevent path traversal via tampered DB values
+  if (!r2Key.startsWith("kyc/") || r2Key.includes("..")) {
+    console.error("[admin:kyc-document] suspicious R2 key:", r2Key);
+    return context.json({ error: "Invalid document key." }, 400);
+  }
   const object = await bucket.get(r2Key);
   if (!object?.body) {
     return context.json({ error: "Document file not found in storage." }, 404);
@@ -300,6 +305,15 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   if (payload.amount < minimum) {
     return context.json({ error: `Minimum withdrawal is R${minimum}.` }, 400);
   }
+  if (payload.amount > 50000) {
+    return context.json({ error: "Maximum single withdrawal is R50,000. For larger amounts, please contact support." }, 400);
+  }
+  // Normalize to integer cents — avoids floating-point comparison bugs
+  // (e.g. 0.1 + 0.2 = 0.30000000000000004, so 0.3*100 !== 30)
+  const amountCents = Math.round(payload.amount * 100);
+  if (Math.abs(amountCents - payload.amount * 100) > 0.01) {
+    return context.json({ error: "Amount must have at most 2 decimal places." }, 400);
+  }
 
   // Check email verification
   const seller = await database
@@ -326,19 +340,32 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     return context.json({ error: "KYC must be verified before withdrawal." }, 400);
   }
 
-  const balance = await database
+  // Duplicate withdrawal prevention: reject if same seller+amount within 60s
+  const recentDup = await database
+    .prepare(
+      "SELECT id FROM withdrawal_requests WHERE seller_id = ?1 AND amount = ?2 AND status = 'requested' AND created_at > datetime('now', '-60 seconds')"
+    )
+    .bind(user.id, payload.amount)
+    .first();
+  if (recentDup) {
+    return context.json({ error: "A similar withdrawal was just submitted. Please wait before retrying." }, 409);
+  }
+
+  // Atomic balance debit: conditional UPDATE only succeeds if sufficient balance
+  const debitResult = await database
     .prepare(
       `
-      SELECT available_amount
-      FROM seller_balances
-      WHERE seller_id = ?1
+      UPDATE seller_balances
+      SET available_amount = available_amount - ?1,
+          pending_amount = pending_amount + ?1,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE seller_id = ?2 AND available_amount >= ?1
       `
     )
-    .bind(user.id)
-    .first<Record<string, unknown>>();
+    .bind(payload.amount, user.id)
+    .run();
 
-  const available = Number(balance?.available_amount || 0);
-  if (available < payload.amount) {
+  if (!debitResult.meta.changes) {
     return context.json({ error: "Insufficient available balance." }, 400);
   }
 
@@ -353,19 +380,6 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     .bind(withdrawalId, user.id, payload.amount, payload.bankAccountMasked)
     .run();
 
-  await database
-    .prepare(
-      `
-      UPDATE seller_balances
-      SET available_amount = available_amount - ?1,
-          pending_amount = pending_amount + ?1,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE seller_id = ?2
-      `
-    )
-    .bind(payload.amount, user.id)
-    .run();
-
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "withdrawal",
@@ -376,6 +390,54 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   });
 
   return context.json({ id: withdrawalId, status: "requested", etaBusinessDays: "3-5" }, 201);
+});
+
+/* ------------------------------------------------------------------ */
+/*  GET /admin/withdrawals — List withdrawal requests (admin)          */
+/* ------------------------------------------------------------------ */
+payoutsRouter.get("/admin/withdrawals", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+  const status = context.req.query("status");
+
+  let query = `SELECT w.id, w.seller_id, w.amount, w.bank_account_masked, w.status, w.notes,
+                      w.created_at, w.updated_at,
+                      s.name AS seller_name, s.email AS seller_email
+               FROM withdrawal_requests w
+               LEFT JOIN sellers s ON s.id = w.seller_id
+               WHERE 1=1`;
+  const binds: unknown[] = [];
+  let bindIdx = 1;
+
+  if (status) {
+    query += ` AND w.status = ?${bindIdx}`;
+    binds.push(status);
+    bindIdx++;
+  }
+  if (cursor) {
+    query += ` AND w.created_at < ?${bindIdx}`;
+    binds.push(cursor);
+    bindIdx++;
+  }
+
+  query += ` ORDER BY w.created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const withdrawals = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((withdrawals[withdrawals.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ withdrawals, nextCursor });
 });
 
 payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
@@ -497,9 +559,62 @@ payoutsRouter.post("/payout_requests", async (context) => {
     return context.json({ error: "Bank details must be provided before payout." }, 400);
   }
 
-  // TODO: Add further logic (Check balance, insert payout request, etc.)
+  // 2. Validate amount
+  const minWithdrawal = Number(context.env.WITHDRAWAL_MIN_ZAR || "100");
+  if (!payload.amount || payload.amount < minWithdrawal) {
+    return context.json({ error: `Minimum withdrawal is R${minWithdrawal}.` }, 400);
+  }
 
-  return context.json({ ok: true, message: "Payout requested successfully." });
+  // 3. Check available balance
+  const balance = await database
+    .prepare(`SELECT available_amount FROM seller_balances WHERE seller_id = ?1`)
+    .bind(user.id)
+    .first<{ available_amount: number }>();
+
+  const available = Number(balance?.available_amount || 0);
+  if (payload.amount > available) {
+    return context.json({ error: `Insufficient balance. Available: R${available.toFixed(2)}` }, 400);
+  }
+
+  // 4. Mask bank details for record
+  let bankDetails: Record<string, string> = {};
+  try {
+    bankDetails = JSON.parse(seller.bank_details as string);
+  } catch { /* use empty */ }
+  const accountNum = bankDetails.account_number || "";
+  const maskedAccount = accountNum.length > 4
+    ? "****" + accountNum.slice(-4)
+    : "****";
+
+  // 5. Insert withdrawal request + deduct balance atomically
+  const withdrawalId = crypto.randomUUID();
+  const newAvailable = Math.round((available - payload.amount) * 100) / 100;
+
+  await database.batch([
+    database
+      .prepare(
+        `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
+         VALUES (?1, ?2, ?3, ?4, 'requested')`,
+      )
+      .bind(withdrawalId, user.id, payload.amount, maskedAccount),
+    database
+      .prepare(
+        `UPDATE seller_balances SET available_amount = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`,
+      )
+      .bind(newAvailable, user.id),
+  ]);
+
+  // 6. Record ledger entry
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "withdrawal",
+    amount: -payload.amount,
+    referenceType: "withdrawal",
+    referenceId: withdrawalId,
+    description: `Withdrawal request of R${payload.amount.toFixed(2)} to ${maskedAccount}`,
+  });
+
+  return context.json({ ok: true, message: "Payout requested successfully.", withdrawalId });
 });
 
 /* ------------------------------------------------------------------ */
@@ -538,23 +653,27 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
   let totalAmount = 0;
 
   for (const order of rows) {
-    // Move from pending to available
-    await database
-      .prepare(`
-        UPDATE seller_balances
-        SET available_amount = available_amount + ?1,
-            pending_amount = MAX(pending_amount - ?1, 0),
-            updated_at = CURRENT_TIMESTAMP
-        WHERE seller_id = ?2
-      `)
-      .bind(order.seller_amount, order.seller_id)
-      .run();
-
-    // Mark order as released
-    await database
-      .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
-      .bind(order.id)
-      .run();
+    // Batch: move pending→available AND mark order released atomically
+    // Prevents double-credit if process crashes between the two updates
+    try {
+      await database.batch([
+        database
+          .prepare(`
+            UPDATE seller_balances
+            SET available_amount = available_amount + ?1,
+                pending_amount = MAX(pending_amount - ?1, 0),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE seller_id = ?2
+          `)
+          .bind(order.seller_amount, order.seller_id),
+        database
+          .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
+          .bind(order.id),
+      ]);
+    } catch (err) {
+      console.error("[release-pending] batch failed for order", order.id, ":", (err as Error)?.message || err);
+      continue; // Skip this order, try next — don't abort the whole release
+    }
 
     await addLedgerEntry(database, {
       sellerId: order.seller_id,
@@ -574,6 +693,26 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
     totalAmount: Math.round(totalAmount * 100) / 100,
     holdPeriodDays,
   });
+});
+
+payoutsRouter.get("/bank_details", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const seller = await database
+    .prepare("SELECT bank_details FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<{ bank_details: string | null }>();
+
+  if (!seller?.bank_details) return context.json({ bank_details: null });
+  try {
+    return context.json({ bank_details: JSON.parse(seller.bank_details) });
+  } catch {
+    return context.json({ bank_details: null });
+  }
 });
 
 payoutsRouter.put("/bank_details", async (context) => {

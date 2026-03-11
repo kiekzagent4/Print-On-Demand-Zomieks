@@ -140,7 +140,14 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     });
   }
 
+  // Production guard: block simulated payments in production
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
   // DEV MODE: activate immediately (no Ozow credentials)
+  console.warn("[billing:subscription] OZOW credentials not configured — returning simulated payment");
   await database
     .prepare(
       `INSERT OR REPLACE INTO seller_subscriptions
@@ -283,7 +290,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
   if (seller?.email) {
     const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount, restoredCount);
     email.to = String(seller.email);
-    await sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
+    await sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[billing:subscription] email failed:", err?.message || err));
   }
 
   return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle, restoredProducts: restoredCount });
@@ -445,8 +452,14 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
     rawPayload = await context.req.json() as Record<string, unknown>;
   }
 
-  // Verify hash
+  // Verify hash — mandatory in production
   const privateKey = context.env.OZOW_PRIVATE_KEY;
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  const isProduction = siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com");
+  if (!privateKey && isProduction) {
+    console.error("[Ozow Sub Webhook] OZOW_PRIVATE_KEY not configured in production — rejecting");
+    return context.json({ error: "Server misconfiguration" }, 500);
+  }
   if (privateKey) {
     const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
     if (!hashValid) {
@@ -515,7 +528,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
       .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1,?2,?3,?4)")
       .bind(idempotencyKey, "/payments/ozow/subscription-webhook", 200, JSON.stringify(rawPayload))
       .run();
-  } catch { /* best-effort */ }
+  } catch (err) { console.error("[billing:webhook-log] insert failed:", (err as Error)?.message || err); }
 
   console.log(`[Ozow Sub Webhook] Activated Pro (${billingCycle}) for seller ${sellerId}`);
   return context.json({ ok: true, status: "activated" });

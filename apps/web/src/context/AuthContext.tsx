@@ -22,8 +22,8 @@ export type AuthUser = {
 type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, storeSlug: string) => Promise<void>;
+  login: (email: string, password: string, turnstileToken?: string) => Promise<void>;
+  register: (name: string, email: string, password: string, storeSlug: string, turnstileToken?: string) => Promise<void>;
   adminLogin: (email: string, passphrase: string) => Promise<void>;
   logout: () => void;
 };
@@ -107,13 +107,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, turnstileToken?: string) => {
     let res: Response;
     try {
       res = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, turnstileToken }),
       });
     } catch {
       throw new Error("Unable to reach the server. Please check your connection and try again.");
@@ -134,11 +134,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (name: string, email: string, password: string, storeSlug: string) => {
+    async (name: string, email: string, password: string, storeSlug: string, turnstileToken?: string) => {
       const res = await fetch(`${API_BASE}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, storeSlug }),
+        body: JSON.stringify({ name, email, password, storeSlug, turnstileToken }),
       });
       let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
       try {

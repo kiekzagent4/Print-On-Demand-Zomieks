@@ -48,7 +48,7 @@ type StoreData = {
   storeSlug: string | null;
   theme: StoreTheme | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  settings: any;
+  settings: Record<string, any>;
   products: StoreProduct[];
   themeIsFree?: boolean;
   sellerPlanCode?: string;
@@ -69,7 +69,7 @@ const DEFAULT_SETTINGS: ShellSettings = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalizeShellSettings(raw: any): ShellSettings {
+function normalizeShellSettings(raw: Record<string, any> | null | undefined): ShellSettings {
   if (!raw || typeof raw !== "object") return DEFAULT_SETTINGS;
   let menuLinks = DEFAULT_SETTINGS.menu.links;
   let menuTitle = DEFAULT_SETTINGS.menu.title;

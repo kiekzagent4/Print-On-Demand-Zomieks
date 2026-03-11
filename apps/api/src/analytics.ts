@@ -91,7 +91,7 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
-  const days = parseInt(c.req.query("days") || "30", 10);
+  const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   const timeMod = `-${days} days`;
 
   // Run all 3 daily queries in parallel
@@ -164,7 +164,7 @@ analyticsRouter.post("/analytics/pageview", async (c) => {
 
   // Rate limit: 60 pageview records per IP per minute
   const ip = c.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`pageview:${ip}`, 60)) {
+  if (!(await checkRateLimit(`pageview:${ip}`, 60))) {
     return c.json({ error: "Too many requests." }, 429);
   }
 
@@ -191,7 +191,7 @@ analyticsRouter.post("/analytics/checkout-event", async (c) => {
 
   // Rate limit: 30 checkout events per IP per minute
   const ip = c.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`checkout-event:${ip}`, 30)) {
+  if (!(await checkRateLimit(`checkout-event:${ip}`, 30))) {
     return c.json({ error: "Too many requests." }, 429);
   }
 
@@ -252,7 +252,7 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
   if (authError) return authError;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
-  const days = parseInt(c.req.query("days") || "30", 10);
+  const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   const timeMod = `-${days} days`;
 
   const [views, orders, signups] = await Promise.all([

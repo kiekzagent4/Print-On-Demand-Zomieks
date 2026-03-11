@@ -91,7 +91,7 @@ export function AdminCompetitionsPage() {
   const [drawingId, setDrawingId] = useState<string | null>(null);
 
   const getHeaders = () => {
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem("zomieks_token");
     return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   };
 

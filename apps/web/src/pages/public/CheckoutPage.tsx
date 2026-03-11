@@ -65,6 +65,11 @@ export function CheckoutPage() {
 
   /** Submit a hidden HTML form to Ozow — the browser does the redirect */
   const submitOzowForm = (action: string, fields: Record<string, string>) => {
+    // Validate form action URL — only allow Ozow payment gateway
+    if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+      setError("Invalid payment form action URL.");
+      return;
+    }
     const form = document.createElement("form");
     form.method = "POST";
     form.action = action;
@@ -143,9 +148,13 @@ export function CheckoutPage() {
         }
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
+          const url = data.checkout.redirectUrl;
+          if ((!url.startsWith("/") || url.startsWith("//")) && !url.startsWith("https://pay.ozow.com")) {
+            setError("Invalid payment redirect URL."); return;
+          }
           setState("redirecting");
           clearCart();
-          window.location.href = data.checkout.redirectUrl;
+          window.location.href = url;
           return;
         }
       } else {
@@ -186,9 +195,13 @@ export function CheckoutPage() {
         }
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
+          const url = data.checkout.redirectUrl;
+          if ((!url.startsWith("/") || url.startsWith("//")) && !url.startsWith("https://pay.ozow.com")) {
+            setError("Invalid payment redirect URL."); return;
+          }
           setState("redirecting");
           clearCart();
-          window.location.href = data.checkout.redirectUrl;
+          window.location.href = url;
           return;
         }
       }

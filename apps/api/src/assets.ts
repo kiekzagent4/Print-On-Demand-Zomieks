@@ -40,7 +40,7 @@ assetsRouter.post("/seller/assets", async (context) => {
 
   // S17: Rate limit uploads — 10 per minute per user
   const user = getUserContext(context);
-  if (!checkRateLimit(`asset-upload:${user.id}`, 10)) {
+  if (!(await checkRateLimit(`asset-upload:${user.id}`, 10))) {
     return context.json({ error: "Too many uploads. Please wait a moment." }, 429);
   }
 
@@ -193,7 +193,7 @@ assetsRouter.delete("/seller/assets/:id", async (context) => {
   }
 
   if (bucket) {
-    try { await bucket.delete(String(asset.r2_key)); } catch { /* R2 delete best-effort */ }
+    try { await bucket.delete(String(asset.r2_key)); } catch (err) { console.error("[assets:r2-delete] failed:", (err as Error)?.message || err); }
   }
 
   await database
@@ -222,7 +222,9 @@ assetsRouter.get("/assets/:id", async (context) => {
   const cacheKey = new Request(context.req.url, { method: "GET" });
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
-    return cachedResponse;
+    // Set on context.res so Hono middleware chain (security headers) still applies
+    context.res = new Response(cachedResponse.body, cachedResponse);
+    return context.res;
   }
 
   const id = context.req.param("id");

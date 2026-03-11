@@ -22,8 +22,11 @@ export async function sendEmail(
     return { ok: true };
   }
 
-  try {
-    const res = await fetch(RESEND_API_URL, {
+  // Strip control characters from subject to prevent header injection
+  const safeSubject = payload.subject.replace(/[\r\n\0]/g, " ").slice(0, 200);
+
+  const doFetch = () =>
+    fetch(RESEND_API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -32,10 +35,20 @@ export async function sendEmail(
       body: JSON.stringify({
         from: FROM_EMAIL,
         to: payload.to,
-        subject: payload.subject,
+        subject: safeSubject,
         html: payload.html,
       }),
     });
+
+  try {
+    let res = await doFetch();
+
+    // Retry once on 5xx errors
+    if (!res.ok && res.status >= 500) {
+      console.error("[email] retry after transient failure...");
+      await new Promise((r) => setTimeout(r, 2000));
+      res = await doFetch();
+    }
 
     if (!res.ok) {
       const err = await res.text();
@@ -44,8 +57,21 @@ export async function sendEmail(
     }
     return { ok: true };
   } catch (err) {
-    console.error("[EMAIL] Send failed:", err);
-    return { ok: false, error: String(err) };
+    // Retry once on network errors
+    console.error("[email] retry after transient failure...");
+    try {
+      await new Promise((r) => setTimeout(r, 2000));
+      const res = await doFetch();
+      if (!res.ok) {
+        const errText = await res.text();
+        console.error("[EMAIL] Resend error:", errText);
+        return { ok: false, error: errText };
+      }
+      return { ok: true };
+    } catch (retryErr) {
+      console.error("[EMAIL] Send failed after retry:", retryErr);
+      return { ok: false, error: String(retryErr) };
+    }
   }
 }
 
@@ -117,13 +143,18 @@ function baseTemplate(content: string, headerAccent?: string): string {
 </html>`;
 }
 
+/** Escape HTML entities to prevent injection in email templates */
+function escHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 /** Reusable styled CTA button */
 function ctaButton(label: string, url: string, gradient?: string): string {
   const bg = gradient || "linear-gradient(135deg, #7b2cbf 0%, #6366f1 100%)";
   return `<table cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 4px;">
   <tr>
     <td style="border-radius:10px;background:${bg};">
-      <a href="${url}" style="display:inline-block;padding:14px 32px;color:white;text-decoration:none;font-size:15px;font-weight:700;letter-spacing:0.2px;border-radius:10px;">${label}</a>
+      <a href="${escHtml(url)}" style="display:inline-block;padding:14px 32px;color:white;text-decoration:none;font-size:15px;font-weight:700;letter-spacing:0.2px;border-radius:10px;">${escHtml(label)}</a>
     </td>
   </tr>
 </table>`;

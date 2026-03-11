@@ -40,7 +40,7 @@ fulfillmentRouter.post("/trigger", async (context) => {
   }
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`fulfillment:${ip}`, 10)) {
+  if (!(await checkRateLimit(`fulfillment:${ip}`, 10))) {
     return context.json({ error: "Rate limit exceeded" }, 429);
   }
 
@@ -113,11 +113,45 @@ fulfillmentRouter.post("/trigger", async (context) => {
       });
     } catch (err) {
       console.error("Webhook delivery failed:", err);
-      return context.json({
-        success: false,
-        error: "Webhook delivery failed",
-        fulfillment_status: "processing",
-      }, 502);
+
+      // Single retry after 5 seconds
+      try {
+        await new Promise(r => setTimeout(r, 5000));
+        const retryHeaders: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (webhookSecret) {
+          retryHeaders["X-Webhook-Secret"] = webhookSecret;
+        }
+
+        const retryRes = await fetch(webhookUrl, {
+          method: "POST",
+          headers: retryHeaders,
+          body: JSON.stringify(printPayload),
+        });
+
+        // Retry succeeded — update order status
+        await database
+          .prepare(
+            `UPDATE orders SET fulfillment_status = 'submitted', updated_at = CURRENT_TIMESTAMP WHERE id = ?1`
+          )
+          .bind(orderId)
+          .run();
+
+        return context.json({
+          success: true,
+          webhook_status: retryRes.status,
+          fulfillment_status: "submitted",
+          retried: true,
+        });
+      } catch (retryErr) {
+        console.error("[fulfillment:webhook] retry failed:", retryErr);
+        return context.json({
+          success: false,
+          error: "Webhook delivery failed",
+          fulfillment_status: "processing",
+        }, 502);
+      }
     }
   }
 
@@ -150,12 +184,17 @@ fulfillmentRouter.get("/status/:orderId", async (context) => {
   const orderId = context.req.param("orderId");
   const order = await database
     .prepare(
-      `SELECT id, fulfillment_status, updated_at FROM orders WHERE id = ?1`
+      `SELECT id, seller_id, buyer_email, fulfillment_status, updated_at FROM orders WHERE id = ?1`
     )
     .bind(orderId)
     .first<Record<string, unknown>>();
 
   if (!order) return context.json({ error: "Order not found" }, 404);
+
+  // Ownership check: only the seller, the buyer, or an admin can view fulfillment status
+  if (user.role !== "admin" && String(order.seller_id) !== user.id) {
+    return context.json({ error: "Forbidden" }, 403);
+  }
 
   return context.json({
     order_id: order.id,

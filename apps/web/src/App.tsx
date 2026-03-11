@@ -8,6 +8,7 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
+import { PartnerAuthProvider } from "./context/PartnerAuthContext";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
 /* ---- P1: Lazy-load all page components for route-based code splitting ---- */
@@ -49,6 +50,9 @@ const AdminPartnerAnalyticsPage = React.lazy(() => import("./pages/admin/AdminPa
 const AdminAiSettingsPage = React.lazy(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
 const CompetitionsPage = React.lazy(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
 const AdminCompetitionsPage = React.lazy(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
+const AdminLedgerPage = React.lazy(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
+const AdminWithdrawalsPage = React.lazy(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
+const CheckoutReturnPage = React.lazy(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -80,11 +84,14 @@ export function App() {
         <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* ---- Public routes ------------------------------------ */}
-          <Route element={<PublicLayout />}>
+          <Route element={<ErrorBoundary><PublicLayout /></ErrorBoundary>}>
             <Route path="/" element={<LandingPage />} />
             <Route path="/store/:storeSlug" element={<PublicStorefrontPage />} />
             <Route path="/store/:storeSlug/product/:productId" element={<ProductDetailPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/checkout/success" element={<CheckoutReturnPage state="success" />} />
+            <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
+            <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>
@@ -96,8 +103,8 @@ export function App() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
-          <Route path="/partner/contract" element={<PartnerContractPage />} />
-          <Route path="/partner/dashboard" element={<PartnerDashboardPage />} />
+          <Route path="/partner/contract" element={<PartnerAuthProvider><PartnerContractPage /></PartnerAuthProvider>} />
+          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardPage /></PartnerAuthProvider>} />
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
@@ -132,6 +139,8 @@ export function App() {
               <Route path="/admin/partner-analytics" element={<AdminPartnerAnalyticsPage />} />
               <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} />
               <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
+              <Route path="/admin/ledger" element={<AdminLedgerPage />} />
+              <Route path="/admin/withdrawals" element={<AdminWithdrawalsPage />} />
             </Route>
           </Route>
 

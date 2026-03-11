@@ -83,7 +83,7 @@ const DEFAULT_CONFIG: AiConfig = {
 // ---------------------------------------------------------------------------
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("zomieks_token");
   return { Authorization: `Bearer ${token}`, ...extra };
 }
 

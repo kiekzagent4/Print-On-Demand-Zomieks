@@ -1,0 +1,331 @@
+import { Hono } from "hono";
+import { requireDatabase } from "./db";
+import { sendEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
+import { addLedgerEntry } from "./ledger";
+import {
+  verifyPaymentWebhookHash,
+  normaliseWebhookPayload,
+  verifyRefundWebhookHash,
+} from "./ozow";
+
+type Env = {
+  PLATFORM_FEE_PERCENT: string;
+  DEFAULT_CURRENCY: string;
+  OZOW_CALLBACK_SECRET?: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
+  RESEND_API_KEY?: string;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+export const paymentWebhooksRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  // Ozow sends notifications as JSON or form-encoded — support both
+  let rawPayload: Record<string, unknown>;
+  const contentType = context.req.header("content-type") || "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await context.req.text());
+    rawPayload = {};
+    params.forEach((v, k) => { (rawPayload as Record<string, string>)[k] = v; });
+  } else {
+    rawPayload = await context.req.json() as Record<string, unknown>;
+  }
+
+  const payload = rawPayload as Parameters<typeof normaliseWebhookPayload>[0];
+  const norm = normaliseWebhookPayload(payload);
+
+  // Verify Ozow SHA512 hash — mandatory in production
+  const privateKey = context.env.OZOW_PRIVATE_KEY;
+  if (!privateKey) {
+    const siteUrl = context.env.SITE_BASE_URL || "";
+    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+      console.error("[Ozow Webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
+      return context.json({ error: "Server misconfiguration." }, 503);
+    }
+    console.warn("[Ozow Webhook] OZOW_PRIVATE_KEY not set — skipping verification (dev only)");
+  } else {
+    const hashValid = await verifyPaymentWebhookHash(payload, privateKey);
+    if (!hashValid) {
+      console.error("[Ozow Webhook] Invalid hash — possible tampering", norm.transactionReference);
+      return context.json({ error: "Invalid signature." }, 403);
+    }
+  }
+
+  // Map Ozow status to internal status
+  // Ozow statuses: Complete, Cancelled, Error, PendingInvestigation
+  const ozowStatus = norm.status.toLowerCase();
+  const isPaid = ozowStatus === "complete";
+  const isFailed = ozowStatus === "cancelled" || ozowStatus === "error";
+  const transactionReference = norm.transactionReference;
+  const ozowTransactionId = norm.transactionId;
+
+  // Idempotency: prevent duplicate webhook processing.
+  // Use INSERT OR IGNORE (atomic) then check rowcount — prevents race conditions
+  // where two concurrent webhooks both pass a SELECT check.
+  const idempotencyKey = `ozow:${transactionReference}:${norm.status}`;
+  const rawJson = JSON.stringify(rawPayload);
+  try {
+    const insertResult = await database
+      .prepare("INSERT OR IGNORE INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(idempotencyKey, "/payments/ozow/webhook", 200, rawJson)
+      .run();
+    if (!insertResult.meta.changes) {
+      // Row already existed — this webhook was already processed
+      return context.json({ ok: true, status: "already_processed" });
+    }
+  } catch (err) {
+    // Unique constraint violation also means duplicate — safe to return
+    console.warn("[payment-webhooks:idempotency] insert race:", (err as Error)?.message || err);
+    return context.json({ ok: true, status: "already_processed" });
+  }
+
+  // Find all payments for this transaction reference (cart may have multiple)
+  const payments = await database
+    .prepare("SELECT id, order_id, status FROM payments WHERE provider_reference = ?1")
+    .bind(transactionReference)
+    .all();
+
+  if (!payments.results || payments.results.length === 0) {
+    // Ozow sometimes sends duplicate notifications — respond 200 to prevent retries
+    console.warn("[Ozow Webhook] Payment not found for ref:", transactionReference);
+    return context.json({ ok: true, status: "not_found" });
+  }
+
+  const paymentRows = payments.results as Record<string, unknown>[];
+  const paymentId = String(paymentRows[0].id);
+  const paymentStatus = isPaid ? "paid" : "failed";
+
+  // Update all linked payment records
+  await database
+    .prepare("UPDATE payments SET status = ?1, payload_json = ?2, updated_at = CURRENT_TIMESTAMP WHERE provider_reference = ?3")
+    .bind(paymentStatus, rawJson, transactionReference)
+    .run();
+
+  if (isFailed || !isPaid) {
+    // Mark all linked orders as payment_failed
+    for (const pRow of paymentRows) {
+      await database
+        .prepare("UPDATE orders SET status = 'payment_failed', fulfillment_status = 'awaiting_payment', updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+        .bind(String(pRow.order_id))
+        .run();
+    }
+    return context.json({ ok: true, status: "payment_failed" });
+  }
+
+  // Process all paid orders in this transaction (batched for atomicity)
+  for (const pRow of paymentRows) {
+    const orderId = String(pRow.order_id);
+    const order = await database
+      .prepare("SELECT seller_id, seller_amount, platform_fee, subtotal, order_ref FROM orders WHERE id = ?1")
+      .bind(orderId)
+      .first<Record<string, unknown>>();
+    if (!order) continue;
+
+    const fulfillmentId = crypto.randomUUID();
+    const sellerAmount = Number(order.seller_amount);
+    const sellerId = String(order.seller_id);
+
+    // Batch: update order status + credit seller balance + record fulfillment event
+    try {
+      await database.batch([
+        database
+          .prepare("UPDATE orders SET status = 'paid', fulfillment_status = 'processing', ozow_transaction_id = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2")
+          .bind(ozowTransactionId, orderId),
+        database
+          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .bind(sellerAmount, sellerId),
+        database
+          .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'ozow', ?3, 'submitted', ?4)")
+          .bind(fulfillmentId, orderId, transactionReference, rawJson),
+      ]);
+
+      await addLedgerEntry(database, {
+        sellerId,
+        type: "order_earning",
+        amount: sellerAmount,
+        referenceType: "order",
+        referenceId: orderId,
+        description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
+      });
+    } catch (err) {
+      console.error("[payment-webhooks] batch/ledger failed for order", orderId, ":", (err as Error)?.message || err);
+      return context.json({ error: "Processing failed" }, 500);
+    }
+  }
+
+
+  // Send email notification to Pro sellers (fire and forget)
+  try {
+    // Notify each seller for their orders in this cart transaction
+    const orderIds = paymentRows.map((p) => String(p.order_id));
+    const notifiedSellers = new Set<string>();
+    for (const oid of orderIds) {
+      const order = await database
+        .prepare("SELECT seller_id, seller_amount, order_ref, buyer_name FROM orders WHERE id = ?1")
+        .bind(oid)
+        .first<Record<string, unknown>>();
+      if (!order) continue;
+      const sellerId = String(order.seller_id);
+      if (notifiedSellers.has(sellerId)) continue;
+      notifiedSellers.add(sellerId);
+      const [sellerInfo, sellerSub, productInfo] = await Promise.all([
+        database.prepare("SELECT name, email FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>(),
+        database.prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>(),
+        database.prepare("SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1").bind(oid).first<Record<string, unknown>>(),
+      ]);
+      if (sellerInfo && sellerSub && String(sellerSub.plan_code) === "pro") {
+        const notifEmail = sellerNewOrderEmail(
+          String(sellerInfo.name || ""),
+          String(order.order_ref),
+          String(productInfo?.name || "Product"),
+          Number(order.seller_amount || 0),
+          String(order.buyer_name || ""),
+        );
+        notifEmail.to = String(sellerInfo.email);
+        await sendEmail(notifEmail, context.env.RESEND_API_KEY);
+      }
+    }
+  } catch (err) { console.error("[payment-webhooks:seller-notify] email failed:", (err as Error)?.message || err); }
+
+  return context.json({ ok: true, status: "paid" });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Ozow refund webhook — receives refund status from Ozow             */
+/* ------------------------------------------------------------------ */
+paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  let rawPayload: Record<string, unknown>;
+  const contentType = context.req.header("content-type") || "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await context.req.text());
+    rawPayload = {};
+    params.forEach((v, k) => { (rawPayload as Record<string, string>)[k] = v; });
+  } else {
+    rawPayload = await context.req.json() as Record<string, unknown>;
+  }
+
+  const privateKey = context.env.OZOW_PRIVATE_KEY;
+  if (!privateKey) {
+    const siteUrl = context.env.SITE_BASE_URL || "";
+    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+      console.error("[Ozow Refund Webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
+      return context.json({ error: "Server misconfiguration." }, 503);
+    }
+    console.warn("[Ozow Refund Webhook] OZOW_PRIVATE_KEY not set — skipping verification (dev only)");
+  } else {
+    const hashValid = await verifyRefundWebhookHash(rawPayload, privateKey);
+    if (!hashValid) {
+      console.error("[Ozow Refund Webhook] Invalid hash");
+      return context.json({ error: "Invalid signature." }, 403);
+    }
+  }
+
+  const ozowRefundId = String(rawPayload.RefundId ?? rawPayload.refundId ?? "");
+  const status = String(rawPayload.Status ?? rawPayload.status ?? "").toLowerCase();
+  const statusMessage = String(rawPayload.StatusMessage ?? rawPayload.statusMessage ?? "");
+
+  if (!ozowRefundId) return context.json({ ok: true });
+
+  // Idempotency: atomic INSERT OR IGNORE prevents duplicate refund processing
+  const refundIdempotencyKey = `ozow-refund:${ozowRefundId}:${status}`;
+  try {
+    const insertResult = await database
+      .prepare("INSERT OR IGNORE INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(refundIdempotencyKey, "/payments/ozow/refund-webhook", 200, JSON.stringify(rawPayload))
+      .run();
+    if (!insertResult.meta.changes) {
+      return context.json({ ok: true, status: "already_processed" });
+    }
+  } catch (err) {
+    console.warn("[refund-webhook:idempotency] insert race:", (err as Error)?.message || err);
+    return context.json({ ok: true, status: "already_processed" });
+  }
+
+  // Map Ozow refund status
+  let internalStatus = "processing";
+  if (status === "completed" || status === "complete") internalStatus = "completed";
+  else if (status === "failed" || status === "error") internalStatus = "failed";
+
+  await database
+    .prepare("UPDATE refunds SET status = ?1, payload_json = ?2, updated_at = CURRENT_TIMESTAMP WHERE ozow_refund_id = ?3")
+    .bind(internalStatus, JSON.stringify(rawPayload), ozowRefundId)
+    .run();
+
+  // If completed, mark the order as refunded and update ledger
+  if (internalStatus === "completed") {
+    const refund = await database
+      .prepare("SELECT order_id, amount FROM refunds WHERE ozow_refund_id = ?1")
+      .bind(ozowRefundId)
+      .first<Record<string, unknown>>();
+
+    if (refund) {
+      const orderId = String(refund.order_id);
+      const refundAmount = Number(refund.amount);
+
+      await database
+        .prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+        .bind(orderId)
+        .run();
+
+      const order = await database
+        .prepare("SELECT seller_id, order_ref, buyer_email, buyer_name FROM orders WHERE id = ?1")
+        .bind(orderId)
+        .first<Record<string, unknown>>();
+
+      if (order) {
+        // Reverse the seller earning
+        await database
+          .prepare("UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .bind(refundAmount, String(order.seller_id))
+          .run();
+
+        await addLedgerEntry(database, {
+          sellerId: String(order.seller_id),
+          type: "refund",
+          amount: -refundAmount,
+          referenceType: "order",
+          referenceId: orderId,
+          description: `Refund for order ${String(order.order_ref)} — R${refundAmount.toFixed(2)} via Ozow`,
+        });
+
+        // Send refund email to buyer
+        const product = await database
+          .prepare("SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1")
+          .bind(orderId)
+          .first<Record<string, unknown>>();
+
+        const refundEmail = orderRefundedEmail(
+          String(order.order_ref),
+          String(product?.name || "your product"),
+          String(order.buyer_name || ""),
+          refundAmount,
+          "Refund processed by Ozow",
+        );
+        refundEmail.to = String(order.buyer_email);
+        sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:refund-webhook] email failed:", err?.message || err));
+      }
+    }
+  }
+
+  console.log(`[Ozow Refund Webhook] ${ozowRefundId}: ${internalStatus} — ${statusMessage}`);
+  return context.json({ ok: true });
+});

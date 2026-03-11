@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
 import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
+import { useTurnstile } from "../hooks/useTurnstile";
 
 function normalizeStoreSlug(raw: string): string {
   return raw.toLowerCase().replace(/[^a-z0-9-]/g, "");
@@ -49,6 +50,7 @@ export function RegisterPage() {
   const [slugStatus, setSlugStatus] = useState<"idle" | "checking" | "available" | "taken">("idle");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const { containerRef: turnstileRef, token: turnstileToken, reset: resetTurnstile } = useTurnstile();
   const slugTimer = useRef<ReturnType<typeof setTimeout>>();
   const latestSlugRef = useRef("");
   const slugRequestIdRef = useRef(0);
@@ -111,6 +113,10 @@ export function RegisterPage() {
       setError("Store URL must be at least 3 characters.");
       return;
     }
+    if (!turnstileToken) {
+      setError("Please complete the verification check.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -126,10 +132,11 @@ export function RegisterPage() {
         // Slug check unreachable — proceed; server will reject if truly taken
       }
 
-      await register(name.trim(), email.trim(), password, normalizedSlug);
+      await register(name.trim(), email.trim(), password, normalizedSlug, turnstileToken);
       navigate("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed.");
+      resetTurnstile();
     } finally {
       setLoading(false);
     }
@@ -392,22 +399,24 @@ export function RegisterPage() {
               )}
             </div>
 
+            <div ref={turnstileRef} style={{ display: "flex", justifyContent: "center" }} />
+
             <motion.button
               type="submit"
-              disabled={loading}
+              disabled={loading || !turnstileToken}
               whileHover={{ scale: loading ? 1 : 1.02, y: loading ? 0 : -1 }}
               whileTap={{ scale: loading ? 1 : 0.98 }}
               className="btn-shimmer"
               style={{
                 width: "100%",
                 padding: "0.9rem",
-                background: loading ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
+                background: (loading || !turnstileToken) ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
                 color: "#fff",
                 border: "none",
                 borderRadius: 12,
                 fontWeight: 700,
                 fontSize: "1rem",
-                cursor: loading ? "not-allowed" : "pointer",
+                cursor: (loading || !turnstileToken) ? "not-allowed" : "pointer",
                 boxShadow: "0 8px 25px rgba(124,58,237,0.3)",
                 transition: "background 0.2s, box-shadow 0.3s",
                 fontFamily: "'Inter', system-ui, -apple-system, sans-serif",

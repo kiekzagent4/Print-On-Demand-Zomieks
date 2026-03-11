@@ -59,7 +59,8 @@ export function AdminUsersPage() {
       headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
       body: JSON.stringify({ suspended }),
     });
-    setSellers((prev) => prev.map((s) => s.id === sellerId ? { ...s, kyc_status: suspended ? "suspended" : "pending" } : s));
+    // Refetch to get correct kyc_status (backend restores previous status on unsuspend)
+    fetchSellers();
   };
 
   return (

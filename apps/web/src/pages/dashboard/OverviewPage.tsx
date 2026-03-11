@@ -124,7 +124,7 @@ const stagger = {
 export function OverviewPage() {
   const vm = useDashboard();
   const { user } = useAuth();
-  const [dailyRaw, setDailyRaw] = useState<{ views: any[]; orders: any[] }>({ views: [], orders: [] });
+  const [dailyRaw, setDailyRaw] = useState<{ views: { day: string; views: number }[]; orders: { day: string; orders: number; revenue: number; earnings: number }[] }>({ views: [], orders: [] });
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
 

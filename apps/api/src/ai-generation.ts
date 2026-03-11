@@ -3,6 +3,7 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { buildOzowPaymentForm, verifyPaymentWebhookHash, normaliseWebhookPayload } from "./ozow";
+import { checkRateLimit } from "./security";
 
 type Env = {
   DB?: D1Database;
@@ -191,6 +192,14 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
+
+  // Per-seller rate limit: max 10 generations per minute
+  const minuteBucket = Math.floor(Date.now() / 60000);
+  const rateLimitKey = `ai_gen:${user.id}:${minuteBucket}`;
+  if (!(await checkRateLimit(rateLimitKey, 10))) {
+    return c.json({ error: "Rate limit exceeded. Maximum 10 generations per minute." }, 429);
+  }
+
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
@@ -368,8 +377,9 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     // Refund on unexpected error
     await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
     const errorMsg = err instanceof Error ? err.message : "Unknown error";
+    console.error("[ai-generation] unexpected error:", errorMsg);
     await logGeneration(db, logId, user.id, model, prompt, "error", null, errorMsg);
-    return c.json({ error: "AI generation failed", detail: errorMsg }, 500);
+    return c.json({ error: "AI generation failed. Please try again." }, 500);
   }
 });
 
@@ -445,6 +455,12 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
     });
   }
 
+  // Production guard: block simulated payments in production
+  const siteUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return c.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
   // DEV / no credentials: activate immediately
   await db
     .prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1")
@@ -477,6 +493,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
     description: `AI credit pack: ${pack.name} (${pack.credits} credits) — R${pack.price_zar.toFixed(2)} [DEV]`,
   });
 
+  console.warn("[ai-generation:credits] OZOW credentials not configured — returning simulated payment");
   return c.json({ method: "simulated", ok: true, creditsAdded: pack.credits, newBalance });
 });
 

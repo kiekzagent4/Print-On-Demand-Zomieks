@@ -140,3 +140,22 @@ npm run dev           # http://localhost:5173
 npm run typecheck     # TS verification
 npm run build         # Production build → dist/
 ```
+
+## Deployment
+
+**Live URL:** `https://www.zomieks.com` (custom domain on Cloudflare Pages)
+**Pages URL:** `https://zomieks-pod.pages.dev`
+
+```bash
+cd apps/web
+
+# Build with production API URL
+VITE_API_BASE_URL=https://zomieks-api.example.workers.dev npx vite build
+
+# Deploy to Cloudflare Pages
+npx wrangler pages deploy dist --project-name=zomieks-pod --branch=main --commit-dirty=true
+```
+
+**Important:** The `VITE_API_BASE_URL` env var must be set at build time. The frontend is a static SPA — the API URL is baked into the JS bundle during `vite build`.
+
+After deploying, purge the Cloudflare cache if users report stale content. See [CLOUDFLARE_DEPLOYMENT.md](CLOUDFLARE_DEPLOYMENT.md) for the full guide.

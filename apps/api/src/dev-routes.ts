@@ -1,0 +1,215 @@
+import { Hono, type Context } from "hono";
+import { requireDatabase } from "./db";
+import { hashPassword } from "./security";
+import { getUserContext, requireRole } from "./auth";
+
+type Env = {
+  PLATFORM_FEE_PERCENT: string;
+  DEFAULT_CURRENCY: string;
+  WITHDRAWAL_MIN_ZAR?: string;
+  OZOW_CALLBACK_SECRET?: string;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
+  JWT_SECRET?: string;
+  RESEND_API_KEY?: string;
+  ENABLE_DEV_HTTP_ROUTES?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  DB?: D1Database;
+  ASSETS?: R2Bucket;
+  CONFIG_CACHE?: KVNamespace;
+};
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+function ensureDevHttpRoutesEnabled(context: { env: Env }) {
+  // Double-guard: block dev routes if SITE_BASE_URL looks like production
+  const siteUrl = String((context.env as unknown as Record<string, unknown>).SITE_BASE_URL || "");
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    console.error("[dev-routes] BLOCKED: dev routes cannot run in production");
+    return new Response("Not Found", { status: 404 });
+  }
+  if (context.env.ENABLE_DEV_HTTP_ROUTES === "true") {
+    return null;
+  }
+  return new Response("Not Found", { status: 404 });
+}
+
+function ensureAdminForDev(context: Context<{ Bindings: Env; Variables: Variables }>) {
+  const roleErr = requireRole(context, ["admin"]);
+  if (roleErr) return roleErr;
+  return ensureDevHttpRoutesEnabled(context);
+}
+
+export const devRoutesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+// DEV-ONLY: Apply missing ALTER TABLE migrations via HTTP
+devRoutesRouter.post("/dev/migrate", async (context) => {
+  const disabled = ensureAdminForDev(context);
+  if (disabled) return disabled;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "No DB" }, 503);
+
+  const alterStatements = [
+    "ALTER TABLE seller_assets ADD COLUMN data_base64 TEXT",
+    "ALTER TABLE products ADD COLUMN sellable_colors TEXT DEFAULT '[\"#FFFFFF\",\"#1A1A1A\"]'",
+    "ALTER TABLE products ADD COLUMN preview_color TEXT DEFAULT '#1A1A1A'",
+    "ALTER TABLE orders ADD COLUMN tshirt_color TEXT DEFAULT '#FFFFFF'",
+    "ALTER TABLE orders ADD COLUMN buyer_name TEXT DEFAULT NULL",
+    "ALTER TABLE orders ADD COLUMN buyer_phone TEXT DEFAULT NULL",
+    "ALTER TABLE orders ADD COLUMN shipping_address TEXT DEFAULT NULL",
+    "ALTER TABLE products ADD COLUMN design_json TEXT DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN reset_token TEXT DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN reset_token_expires DATETIME DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN is_email_verified BOOLEAN DEFAULT FALSE",
+    "ALTER TABLE sellers ADD COLUMN email_verification_token TEXT DEFAULT NULL",
+    "ALTER TABLE sellers ADD COLUMN kyc_status TEXT DEFAULT 'pending'",
+    "ALTER TABLE sellers ADD COLUMN bank_details TEXT",
+    "ALTER TABLE admin_users ADD COLUMN passphrase_hash TEXT",
+    "ALTER TABLE admin_users ADD COLUMN name TEXT DEFAULT 'Admin'",
+    "ALTER TABLE sellers ADD COLUMN paid_theme_config TEXT DEFAULT '{}'",
+  ];
+
+  const createStatements = [
+    `CREATE TABLE IF NOT EXISTS sys_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_host', 'smtp.secureserver.net')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_port', '465')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_user', 'info@zomieks.com')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('smtp_pass', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_site_code', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_private_key', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_api_key', '')`,
+    `INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('ozow_is_test', 'true')`,
+    `CREATE TABLE IF NOT EXISTS product_templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS product_views (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, view_name TEXT NOT NULL, mockup_url TEXT NOT NULL, safezone_json TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS fabric_palettes (id TEXT PRIMARY KEY, template_id TEXT NOT NULL REFERENCES product_templates(id) ON DELETE CASCADE, color_name TEXT NOT NULL, hex_code TEXT, texture_url TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS theme_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_free INTEGER NOT NULL DEFAULT 1, price_zar REAL NOT NULL DEFAULT 0, preview_gradient TEXT NOT NULL DEFAULT '', features_json TEXT DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS seller_theme_purchases (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, theme_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_provider TEXT DEFAULT 'ozow', payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, theme_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_stp_seller ON seller_theme_purchases(seller_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_stp_theme ON seller_theme_purchases(theme_id)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('starter', 'Starter', 'Clean and simple', 1, 0, 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', '[]', 1)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('bold', 'Bold', 'High contrast layout', 1, 0, 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)', '[]', 2)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('minimal', 'Minimal', 'Elegant whitespace design', 1, 0, 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)', '[]', 3)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('vibrant', 'Vibrant', 'Energetic streetwear vibe', 1, 0, 'linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%)', '[]', 4)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('luxury', 'Luxury', 'Premium dark with gold', 1, 0, 'linear-gradient(135deg, #1a1a2e 0%, #c9a84c 100%)', '[]', 5)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('retro', 'Retro', 'Vintage warm palette', 1, 0, 'linear-gradient(135deg, #f4845f 0%, #f25c54 100%)', '[]', 6)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('neon', 'Neon', 'Dark mode neon glow', 1, 0, 'linear-gradient(135deg, #0d0d0d 0%, #ff00ff 100%)', '[]', 7)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('earthy', 'Earthy', 'Natural organic feel', 1, 0, 'linear-gradient(135deg, #606c38 0%, #dda15e 100%)', '[]', 8)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('pastel', 'Pastel', 'Soft dreamy aesthetic', 1, 0, 'linear-gradient(135deg, #fbc2eb 0%, #a6c1ee 100%)', '[]', 9)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('tech', 'Tech', 'Clean tech startup look', 1, 0, 'linear-gradient(135deg, #0f172a 0%, #1e40af 100%)', '[]', 10)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('flash-drop', 'Flash Drop', 'Urgency-driven with countdown timer', 0, 249, 'linear-gradient(135deg, #dc2626 0%, #f59e0b 100%)', '["countdown","urgency-badges"]', 11)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('parallax-pro', 'Parallax Pro', 'Depth and motion with parallax', 0, 199, 'linear-gradient(135deg, #e0f2fe 0%, #0284c7 100%)', '["parallax","scroll-animations"]', 12)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('social-proof', 'Social Proof', 'Trust-building purchase notifications', 0, 249, 'linear-gradient(135deg, #10b981 0%, #6ee7b7 100%)', '["social-toast","trust-badges"]', 13)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('spotlight', 'Spotlight', 'Cinematic featured product hero', 0, 349, 'linear-gradient(135deg, #0f172a 0%, #f59e0b 100%)', '["featured-product","hover-zoom"]', 14)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('glassmorphic', 'Glassmorphic', 'Frosted glass with animated gradients', 0, 299, 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)', '["glass-cards","animated-bg"]', 15)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('motion-grid', 'Motion Grid', 'Scroll-triggered animations', 0, 199, 'linear-gradient(135deg, #1e293b 0%, #60a5fa 100%)', '["scroll-animations","stagger"]', 16)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('convert-pro', 'Convert Pro', 'Maximum conversion with urgency', 0, 499, 'linear-gradient(135deg, #f97316 0%, #1e293b 100%)', '["conversion-bar","countdown","quick-add"]', 17)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('editorial', 'Editorial', 'Magazine-style elegant typography', 0, 299, 'linear-gradient(135deg, #faf5ff 0%, #7c3aed 100%)', '["magazine-layout","drop-caps"]', 18)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('streetwear', 'Streetwear', 'Urban drops with marquee ticker', 0, 249, 'linear-gradient(135deg, #18181b 0%, #22d3ee 100%)', '["marquee","hover-invert","drop-badges"]', 19)`,
+    `INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('seasonal', 'Seasonal', 'Animated particles and decorations', 0, 349, 'linear-gradient(135deg, #065f46 0%, #fbbf24 100%)', '["particles","seasonal-badge"]', 20)`,
+    `CREATE TABLE IF NOT EXISTS webhook_processed (idempotency_key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status_code INTEGER NOT NULL DEFAULT 200, processed_at TEXT NOT NULL DEFAULT (datetime('now')), payload_json TEXT)`,
+    `CREATE INDEX IF NOT EXISTS idx_webhook_processed_endpoint ON webhook_processed(endpoint)`,
+    "ALTER TABLE orders ADD COLUMN tshirt_size TEXT DEFAULT 'M'",
+  ];
+
+  const results: string[] = [];
+  for (const sql of alterStatements) {
+    try {
+      await database.prepare(sql).run();
+      results.push("OK: " + sql.substring(0, 60));
+    } catch (e: unknown) {
+      const msg = (e as Error).message;
+      if (msg.includes("duplicate column")) {
+        results.push("SKIP (exists): " + sql.substring(0, 60));
+      } else {
+        results.push("ERR: " + msg);
+      }
+    }
+  }
+  for (const sql of createStatements) {
+    try {
+      await database.prepare(sql).run();
+      results.push("OK: " + sql.substring(0, 60));
+    } catch (e: unknown) {
+      results.push("ERR: " + (e as Error).message);
+    }
+  }
+  return context.json({ migrated: true, results });
+});
+
+// DEV-ONLY: Apply seed data via HTTP (remove in production)
+devRoutesRouter.post("/dev/seed", async (context) => {
+  const disabled = ensureAdminForDev(context);
+  if (disabled) return disabled;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "No DB" }, 503);
+
+  const seedStatements = [
+    `INSERT OR IGNORE INTO sellers (id, email, role, store_slug, name, created_at) VALUES ('seed-seller-001', 'demo@zomieks.co.za', 'seller', 'demo-store', 'Demo Store', '2026-01-01T08:00:00Z')`,
+    `UPDATE sellers SET primary_color = '#7b2cbf', secondary_color = '#5a189a', font_family = 'Inter', template_id = 'starter', gradient_enabled = 1, hero_subtitle = 'Premium Black & White tees, made to order in South Africa.', hero_cta_text = 'Shop Now', products_title = 'Our Collection' WHERE id = 'seed-seller-001'`,
+    `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES ('seed-seller-001', 1250.00, 350.00)`,
+    `INSERT OR IGNORE INTO kyc_profiles (seller_id, status) VALUES ('seed-seller-001', 'verified')`,
+    `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json, template_id, primary_color, secondary_color, font_family) VALUES ('seed-seller-001', '{"title":"The Monochrome Collective","links":["Home","Products","Track Order"]}', '{"heading":"Bold prints. Two colours. Endless style.","imageUrl":null}', '{"layout":"grid","showReviews":false}', '{"trackOrderEnabled":true,"socialLinks":[],"layoutBgColor":"#111827","layoutTextColor":"#ffffff"}', 'starter', '#7b2cbf', '#5a189a', 'Inter')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-01', 'seed-seller-001', 'Classic White Logo Tee', 120.00, 80.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-10T09:00:00Z', '2026-01-10T09:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-01', 'seed-seller-001', 'Minimal Black Chest Tee', 120.00, 90.00, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-11T10:00:00Z', '2026-01-11T10:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-02', 'seed-seller-001', 'White Statement Tee', 120.00, 100.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-15T11:00:00Z', '2026-01-15T11:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-02', 'seed-seller-001', 'Black Oversized Drop Tee', 130.00, 95.00, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-20T12:00:00Z', '2026-01-20T12:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-draft', 'seed-seller-001', 'Untitled White Design', 120.00, 60.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'draft', '2026-02-01T08:00:00Z', '2026-02-01T08:00:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-001', 'ZPD-000001', 'prod-seed-white-01', 'seed-seller-001', 'customer1@example.com', 1, 200.00, 200.00, 30.00, 170.00, 'ZAR', 'paid', 'fulfilled', '2026-02-05T09:30:00Z', '2026-02-05T09:30:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-002', 'ZPD-000002', 'prod-seed-black-01', 'seed-seller-001', 'customer2@example.com', 2, 210.00, 420.00, 63.00, 357.00, 'ZAR', 'paid', 'in_production', '2026-02-10T14:00:00Z', '2026-02-10T14:00:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-003', 'ZPD-000003', 'prod-seed-white-02', 'seed-seller-001', 'customer3@example.com', 1, 220.00, 220.00, 33.00, 187.00, 'ZAR', 'paid', 'shipped', '2026-02-18T10:15:00Z', '2026-02-18T10:15:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-004', 'ZPD-000004', 'prod-seed-black-02', 'seed-seller-001', 'customer4@example.com', 1, 225.00, 225.00, 33.75, 191.25, 'ZAR', 'pending_payment', 'awaiting_payment', '2026-02-28T16:45:00Z', '2026-02-28T16:45:00Z')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '7')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_colors', 'White,Black')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_garments', 'Unisex Crew Neck Tee')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('shipping_flat_zar', '100')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('vat_rate_percent', '15')`,
+    `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('base_price_zar', '231')`,
+
+  ];
+
+  const results: string[] = [];
+  for (const sql of seedStatements) {
+    try {
+      await database.prepare(sql).run();
+      results.push("OK");
+    } catch (e: unknown) {
+      results.push(`ERR: ${(e as Error).message}`);
+    }
+  }
+
+  // Hash password for demo seller — use env var or generate random password
+  try {
+    const devSellerPw = (context.env as unknown as Record<string, string>).DEV_SELLER_PASSWORD || crypto.randomUUID().slice(0, 16);
+    const pw = await hashPassword(devSellerPw);
+    await database.prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2").bind(pw, "seed-seller-001").run();
+    results.push(`Seller password set (${(context.env as unknown as Record<string, string>).DEV_SELLER_PASSWORD ? "from env" : "random: " + devSellerPw})`);
+  } catch (e: unknown) {
+    results.push(`Password hash ERR: ${(e as Error).message}`);
+  }
+
+  // Create admin user — use env var or generate random password
+  try {
+    const adminPw = (context.env as unknown as Record<string, string>).ADMIN_INIT_PASSPHRASE || crypto.randomUUID().slice(0, 16);
+    const adminEmail = (context.env as unknown as Record<string, string>).ADMIN_INIT_EMAIL || "admin@zomieks.co.za";
+    const hashedPw = await hashPassword(adminPw);
+    await database.prepare(`INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash, created_at) VALUES ('admin-001', ?1, '', ?2, '2026-01-01T00:00:00Z')`).bind(adminEmail, hashedPw).run();
+    results.push(`Admin user set (${(context.env as unknown as Record<string, string>).ADMIN_INIT_PASSPHRASE ? "from env" : "random: " + adminPw})`);
+  } catch (e: unknown) {
+    results.push(`Admin user ERR: ${(e as Error).message}`);
+  }
+
+  return context.json({ seeded: true, results });
+});

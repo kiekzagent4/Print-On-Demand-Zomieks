@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
+import { useTurnstile } from "../hooks/useTurnstile";
 
 function getErrorFlair(msg: string): { icon: string; title: string; detail: string; color: string; bg: string; border: string } {
   const m = msg.toLowerCase();
@@ -34,6 +35,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const { containerRef: turnstileRef, token: turnstileToken, reset: resetTurnstile } = useTurnstile();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,12 +44,17 @@ export function LoginPage() {
       setError("Email is required");
       return;
     }
+    if (!turnstileToken) {
+      setError("Please complete the verification check.");
+      return;
+    }
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, turnstileToken);
       navigate("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed. Please try again.");
+      resetTurnstile();
     } finally {
       setLoading(false);
     }
@@ -252,22 +259,24 @@ export function LoginPage() {
               />
             </div>
 
+            <div ref={turnstileRef} style={{ display: "flex", justifyContent: "center" }} />
+
             <motion.button
               type="submit"
-              disabled={loading}
+              disabled={loading || !turnstileToken}
               whileHover={{ scale: loading ? 1 : 1.02, y: loading ? 0 : -1 }}
               whileTap={{ scale: loading ? 1 : 0.98 }}
               className="btn-shimmer"
               style={{
                 width: "100%",
                 padding: "0.9rem",
-                background: loading ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
+                background: (loading || !turnstileToken) ? "#a78bfa" : "linear-gradient(135deg,#7c3aed,#a855f7)",
                 color: "#fff",
                 border: "none",
                 borderRadius: 12,
                 fontWeight: 700,
                 fontSize: "1rem",
-                cursor: loading ? "not-allowed" : "pointer",
+                cursor: (loading || !turnstileToken) ? "not-allowed" : "pointer",
                 boxShadow: "0 8px 25px rgba(124,58,237,0.3)",
                 transition: "background 0.2s, box-shadow 0.3s",
                 fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
