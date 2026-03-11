@@ -84,7 +84,7 @@ export function App() {
         <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* ---- Public routes ------------------------------------ */}
-          <Route element={<PublicLayout />}>
+          <Route element={<ErrorBoundary><PublicLayout /></ErrorBoundary>}>
             <Route path="/" element={<LandingPage />} />
             <Route path="/store/:storeSlug" element={<PublicStorefrontPage />} />
             <Route path="/store/:storeSlug/product/:productId" element={<ProductDetailPage />} />

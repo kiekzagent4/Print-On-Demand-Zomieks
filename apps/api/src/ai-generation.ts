@@ -377,8 +377,9 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     // Refund on unexpected error
     await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
     const errorMsg = err instanceof Error ? err.message : "Unknown error";
+    console.error("[ai-generation] unexpected error:", errorMsg);
     await logGeneration(db, logId, user.id, model, prompt, "error", null, errorMsg);
-    return c.json({ error: "AI generation failed", detail: errorMsg }, 500);
+    return c.json({ error: "AI generation failed. Please try again." }, 500);
   }
 });
 

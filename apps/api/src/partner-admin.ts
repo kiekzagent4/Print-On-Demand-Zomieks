@@ -228,6 +228,9 @@ partnerAdminRouter.post("/admin/partners/:id/prices", async (c) => {
   if (!body.product_type || body.price_zar === undefined || body.price_zar === null) {
     return c.json({ error: "product_type and price_zar are required." }, 400);
   }
+  if (typeof body.price_zar !== "number" || body.price_zar <= 0 || body.price_zar > 10000) {
+    return c.json({ error: "Price must be a positive number (max R10,000)." }, 400);
+  }
 
   const id = crypto.randomUUID();
 

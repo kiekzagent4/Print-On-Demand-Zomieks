@@ -18,6 +18,11 @@ type Variables = {
   };
 };
 
+/** Safely parse stored JSON — return fallback on corruption */
+const safeParse = (val: unknown, fallback: unknown) => {
+  try { return JSON.parse(String(val)); } catch { return fallback; }
+};
+
 const defaultSettings = {
   menu: { title: "Zomieks Store", links: ["Home", "Products", "Track Order"] },
   banner: { heading: "Create. Sell. Scale.", imageUrl: null as string | null },
@@ -71,10 +76,10 @@ storefrontRouter.get("/seller/storefront", async (context) => {
   }
 
   return context.json({
-    menu: JSON.parse(String(row.menu_json)),
-    banner: JSON.parse(String(row.banner_json)),
-    products: JSON.parse(String(row.products_json)),
-    footer: JSON.parse(String(row.footer_json))
+    menu: safeParse(row.menu_json, defaultSettings.menu),
+    banner: safeParse(row.banner_json, defaultSettings.banner),
+    products: safeParse(row.products_json, defaultSettings.products),
+    footer: safeParse(row.footer_json, defaultSettings.footer)
   });
 });
 
@@ -106,10 +111,10 @@ storefrontRouter.get("/seller/storefront/templates", async (context) => {
       id: String(value.id),
       name: String(value.name),
       settings: {
-        menu: JSON.parse(String(value.menu_json)),
-        banner: JSON.parse(String(value.banner_json)),
-        products: JSON.parse(String(value.products_json)),
-        footer: JSON.parse(String(value.footer_json))
+        menu: safeParse(value.menu_json, defaultSettings.menu),
+        banner: safeParse(value.banner_json, defaultSettings.banner),
+        products: safeParse(value.products_json, defaultSettings.products),
+        footer: safeParse(value.footer_json, defaultSettings.footer)
       },
       updatedAt: String(value.updated_at)
     };
@@ -461,10 +466,10 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     } : null,
     settings: settings
       ? {
-          menu: JSON.parse(String(settings.menu_json)),
-          banner: JSON.parse(String(settings.banner_json)),
-          products: JSON.parse(String(settings.products_json)),
-          footer: JSON.parse(String(settings.footer_json)),
+          menu: safeParse(settings.menu_json, defaultSettings.menu),
+          banner: safeParse(settings.banner_json, defaultSettings.banner),
+          products: safeParse(settings.products_json, defaultSettings.products),
+          footer: safeParse(settings.footer_json, defaultSettings.footer),
           updatedAt: String(settings.updated_at)
         }
       : defaultSettings,

@@ -64,13 +64,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
       });
     };
 
-    // Listen for popstate (back/forward) and custom navigation events
+    // Listen for popstate (back/forward) and pushState/replaceState (SPA navigation)
     window.addEventListener("popstate", checkSlug);
-    // Use a MutationObserver-free approach: check on every render cycle
-    const interval = setInterval(checkSlug, 500);
+
+    // Intercept pushState/replaceState so cart detects SPA navigation
+    const origPush = history.pushState.bind(history);
+    const origReplace = history.replaceState.bind(history);
+    history.pushState = (...args) => { origPush(...args); checkSlug(); };
+    history.replaceState = (...args) => { origReplace(...args); checkSlug(); };
+
     return () => {
       window.removeEventListener("popstate", checkSlug);
-      clearInterval(interval);
+      history.pushState = origPush;
+      history.replaceState = origReplace;
     };
   }, []);
 

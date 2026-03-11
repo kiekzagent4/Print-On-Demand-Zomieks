@@ -106,7 +106,7 @@ ordersRouter.post("/checkout", async (context) => {
 
   const orderId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
-  const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(36)).join("").slice(0, 4).toUpperCase()}`;
   const providerReference = `OZOW-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
   const VALID_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
@@ -299,7 +299,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
     const platformFee = (markupPerUnit * qty) * (feePercent / 100);
     const sellerAmount = (markupPerUnit * qty) - platformFee;
     const orderId = crypto.randomUUID();
-    const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(36)).join("").slice(0, 4).toUpperCase()}`;
     const tshirtSize = item.tshirtSize && VALID_SIZES.includes(item.tshirtSize) ? item.tshirtSize : "M";
 
     cartSubtotal += subtotal;

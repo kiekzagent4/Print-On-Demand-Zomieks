@@ -209,10 +209,16 @@ sellerProfileRouter.get("/seller/transactions/export", async (context) => {
   ).bind(user.id).all();
 
   const rows = result.results || [];
+  const csvEscape = (val: unknown) => {
+    const s = String(val ?? "");
+    if (s.includes('"') || s.includes(",") || s.includes("\n")) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  };
   let csv = "Date,Type,Description,Amount,Balance After,Reference Type,Reference ID\n";
   for (const r of rows as Record<string, unknown>[]) {
-    const desc = String(r.description || "").replace(/,/g, ";");
-    csv += `${r.created_at},${r.type},"${desc}",${r.amount},${r.balance_after || ""},${r.reference_type || ""},${r.reference_id || ""}\n`;
+    csv += [r.created_at, r.type, r.description, r.amount, r.balance_after || "", r.reference_type || "", r.reference_id || ""].map(csvEscape).join(",") + "\n";
   }
 
   return new Response(csv, {

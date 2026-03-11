@@ -54,6 +54,9 @@ kycRouter.put("/admin/kyc/:sellerId", async (context) => {
   if (!["verified", "rejected", "pending"].includes(body.status)) {
     return context.json({ error: "Invalid status" }, 400);
   }
+  if (body.rejectionReason && body.rejectionReason.length > 500) {
+    return context.json({ error: "Rejection reason too long (max 500 chars)." }, 400);
+  }
 
   await database
     .prepare(`UPDATE sellers SET kyc_status = ?1 WHERE id = ?2`)
