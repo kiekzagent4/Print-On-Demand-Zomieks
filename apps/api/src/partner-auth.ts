@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
-import { verifyPassword, createJWT, verifyJWT, type JWTPayload } from "./security";
+import { verifyPassword, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
 import { requireDatabase } from "./db";
 
 type PartnerVars = { Variables: { partner: { id: string; email: string; name: string } } };
@@ -41,6 +41,14 @@ export async function requirePartner(c: Context, next: Next) {
 /* ------------------------------------------------------------------ */
 
 partnerAuthRouter.post("/partner/login", async (c) => {
+  // Rate limit partner login: 5 attempts per minute per IP
+  const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "unknown";
+  const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+  const allowed = await checkRateLimit(`partner_login:${ip}`, 5, 60_000, kv);
+  if (!allowed) {
+    return c.json({ error: "Too many login attempts. Please try again later." }, 429);
+  }
+
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database unavailable." }, 500);
 
