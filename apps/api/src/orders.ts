@@ -199,7 +199,12 @@ ordersRouter.post("/checkout", async (context) => {
     });
   }
 
-  // Fallback: simulated payment (dev mode — no Ozow credentials)
+  // Production guard: block simulated payments in production
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+  // Dev fallback: simulated payment
   console.warn("[orders:checkout] OZOW credentials not configured — returning simulated payment");
   return context.json({
     orderId,
@@ -323,16 +328,15 @@ ordersRouter.post("/cart/checkout", async (context) => {
   const cartTotal = cartSubtotal + shippingAmount;
   const vatAmount = cartTotal * (vatRatePercent / (100 + vatRatePercent));
 
-  // One payment record for the entire cart
-  const paymentId = crypto.randomUUID();
+  // One shared payment reference for the entire cart, unique payment ID per order
   const cartPaymentRef = `OZOW-CART-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
-  // Link all orders to this payment
+  // Link all orders to this payment reference
   for (const { orderId } of createdOrders) {
     batchStatements.push(
       database
         .prepare("INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')")
-        .bind(paymentId, orderId, cartPaymentRef, cartTotal),
+        .bind(crypto.randomUUID(), orderId, cartPaymentRef, cartTotal),
     );
   }
 
@@ -384,7 +388,12 @@ ordersRouter.post("/cart/checkout", async (context) => {
     });
   }
 
-  // Simulated fallback
+  // Production guard: block simulated payments in production
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+  // Dev fallback: simulated payment
   console.warn("[orders:checkout] OZOW credentials not configured — returning simulated payment");
   return context.json({
     cartPaymentRef,

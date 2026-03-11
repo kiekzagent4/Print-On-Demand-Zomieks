@@ -149,7 +149,7 @@ export function DesignPage() {
 
   const initialState = useMemo(() => {
     if (!editProduct) return undefined;
-    const base: DesignState = {
+    const base: DesignState & { canvasJson?: string } = {
       objects: [],
       tshirtColor: editProduct.tshirtColor,
       sellableColors: editProduct.sellableColors,
@@ -159,7 +159,7 @@ export function DesignPage() {
       try {
         const parsed = JSON.parse(editProduct.designJson);
         base.objects = parsed.objects ?? [];
-        (base as any).canvasJson = editProduct.designJson;
+        base.canvasJson = editProduct.designJson;
       } catch { /* ignore */ }
     }
     if (editProduct.designJsonBack) {

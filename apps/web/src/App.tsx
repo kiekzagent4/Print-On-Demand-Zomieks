@@ -52,6 +52,7 @@ const CompetitionsPage = React.lazy(() => import("./pages/dashboard/Competitions
 const AdminCompetitionsPage = React.lazy(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
 const AdminLedgerPage = React.lazy(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
 const AdminWithdrawalsPage = React.lazy(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
+const CheckoutReturnPage = React.lazy(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -88,6 +89,9 @@ export function App() {
             <Route path="/store/:storeSlug" element={<PublicStorefrontPage />} />
             <Route path="/store/:storeSlug/product/:productId" element={<ProductDetailPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/checkout/success" element={<CheckoutReturnPage state="success" />} />
+            <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
+            <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>

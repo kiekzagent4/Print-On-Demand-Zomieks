@@ -140,6 +140,12 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     });
   }
 
+  // Production guard: block simulated payments in production
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
   // DEV MODE: activate immediately (no Ozow credentials)
   console.warn("[billing:subscription] OZOW credentials not configured — returning simulated payment");
   await database

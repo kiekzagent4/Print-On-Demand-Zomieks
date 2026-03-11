@@ -4,6 +4,7 @@ import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
 import { kvCacheGet } from "./kv-cache";
+import { buildOzowPaymentForm } from "./ozow";
 
 type Env = {
   DB?: D1Database;
@@ -860,27 +861,127 @@ storefrontRouter.post("/seller/custom-domain/purchase", async (context) => {
     return context.json({ error: "Custom domain feature already purchased." }, 400);
   }
 
-  // Get price from platform config
+  // Get price from platform settings
   const priceRow = await database
-    .prepare("SELECT value FROM platform_config WHERE key = 'custom_domain_price_zar'")
+    .prepare("SELECT value FROM platform_settings WHERE key = 'custom_domain_price_zar'")
     .first<Record<string, unknown>>();
   const price = Number(priceRow?.value || 199);
+  const domainPurchaseId = crypto.randomUUID();
+  const domainPaymentRef = `DOMAIN-${domainPurchaseId.slice(0, 8).toUpperCase()}`;
 
-  // Mark as purchased
+  // Build Ozow payment if credentials configured
+  const ozowSiteCode = (context.env as Record<string, unknown>).OZOW_SITE_CODE as string | undefined;
+  const ozowPrivateKey = (context.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
+  const siteBaseUrl = ((context.env as Record<string, unknown>).SITE_BASE_URL as string) || "https://zomieks.co.za";
+  const apiBaseUrl = ((context.env as Record<string, unknown>).API_BASE_URL as string) || "https://api.zomieks.co.za";
+  const isTest = (context.env as Record<string, unknown>).OZOW_IS_TEST !== "false" ? "true" : "false";
+
+  if (ozowSiteCode && ozowPrivateKey) {
+    const ozowFields = {
+      SiteCode: ozowSiteCode,
+      CountryCode: "ZA",
+      CurrencyCode: "ZAR",
+      Amount: price.toFixed(2),
+      TransactionReference: domainPaymentRef,
+      BankReference: domainPaymentRef.slice(0, 20),
+      Optional1: user.id,
+      Optional2: "custom_domain",
+      Optional3: "domain_purchase",
+      Optional4: "",
+      Optional5: "",
+      Customer: "",
+      CancelUrl: `${siteBaseUrl}/dashboard/storefront?tab=domain&payment=cancelled`,
+      ErrorUrl: `${siteBaseUrl}/dashboard/storefront?tab=domain&payment=error`,
+      SuccessUrl: `${siteBaseUrl}/dashboard/storefront?tab=domain&payment=success`,
+      NotifyUrl: `${apiBaseUrl}/payments/ozow/domain-webhook`,
+      IsTest: isTest,
+    };
+    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+
+    return context.json({
+      ok: true,
+      price,
+      paymentRef: domainPaymentRef,
+      requiresPayment: true,
+      checkout: {
+        provider: "ozow",
+        method: "form_post",
+        action: "https://pay.ozow.com/",
+        fields: formFields,
+      },
+    });
+  }
+
+  // Production guard: block simulated payments in production
+  const siteUrl = ((context.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
+  // Dev fallback: mark as purchased immediately
+  console.warn("[storefront:domain] OZOW credentials not configured — auto-marking domain as purchased");
   await database
     .prepare("UPDATE sellers SET custom_domain_purchased = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
     .bind(user.id)
     .run();
 
-  // Record in ledger
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "custom_domain_purchase",
     amount: -price,
     referenceType: "custom_domain",
     referenceId: user.id,
-    description: `Custom domain feature purchase: R${price.toFixed(2)} — paid via Ozow`,
+    description: `Custom domain feature purchase: R${price.toFixed(2)}`,
   });
 
   return context.json({ ok: true, price, message: "Custom domain feature unlocked! You can now set your domain." });
+});
+
+/* ------------------------------------------------------------------ */
+/* Ozow webhook: custom domain purchase confirmation                   */
+/* ------------------------------------------------------------------ */
+storefrontRouter.post("/payments/ozow/domain-webhook", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  let rawPayload: Record<string, unknown>;
+  const contentType = context.req.header("content-type") || "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(await context.req.text());
+    rawPayload = {};
+    params.forEach((v, k) => { (rawPayload as Record<string, string>)[k] = v; });
+  } else {
+    rawPayload = await context.req.json() as Record<string, unknown>;
+  }
+
+  const ref = String(rawPayload.TransactionReference || rawPayload.transactionReference || "");
+  const status = String(rawPayload.Status || rawPayload.status || "").toLowerCase();
+  const sellerId = String(rawPayload.Optional1 || "");
+  const isPaid = status === "complete";
+
+  if (!ref || !sellerId) return context.json({ error: "Missing reference or seller" }, 400);
+
+  if (isPaid) {
+    // Get price from platform settings
+    const priceRow = await database
+      .prepare("SELECT value FROM platform_settings WHERE key = 'custom_domain_price_zar'")
+      .first<Record<string, unknown>>();
+    const price = Number(priceRow?.value || 199);
+
+    await database
+      .prepare("UPDATE sellers SET custom_domain_purchased = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+      .bind(sellerId)
+      .run();
+
+    await addLedgerEntry(database, {
+      sellerId,
+      type: "custom_domain_purchase",
+      amount: -price,
+      referenceType: "custom_domain",
+      referenceId: sellerId,
+      description: `Custom domain purchase confirmed (R${price.toFixed(2)})`,
+    });
+  }
+
+  return context.json({ ok: true });
 });

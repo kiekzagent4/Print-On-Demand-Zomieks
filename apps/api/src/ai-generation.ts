@@ -454,6 +454,12 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
     });
   }
 
+  // Production guard: block simulated payments in production
+  const siteUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
+  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    return c.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
   // DEV / no credentials: activate immediately
   await db
     .prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1")

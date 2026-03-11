@@ -4,6 +4,8 @@
  * so the API self-heals when wrangler creates a fresh D1 database.
  */
 
+import { hashPassword } from "./security";
+
 const createStatements: string[] = [
   // 0001
   `CREATE TABLE IF NOT EXISTS sellers (id TEXT PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'seller', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -159,6 +161,11 @@ const alterStatements: string[] = [
   // 0031 - AI credits paid template columns
   "ALTER TABLE product_templates ADD COLUMN is_free INTEGER NOT NULL DEFAULT 1",
   "ALTER TABLE product_templates ADD COLUMN price_zar REAL DEFAULT NULL",
+  // Custom domain purchase flags
+  "ALTER TABLE sellers ADD COLUMN custom_domain_purchased INTEGER DEFAULT 0",
+  "ALTER TABLE sellers ADD COLUMN custom_domain_disabled INTEGER DEFAULT 0",
+  // Subscription downgrade auto-draft tracking
+  "ALTER TABLE products ADD COLUMN auto_drafted_at TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
@@ -296,5 +303,16 @@ export async function runAutoMigrations(db: D1Database): Promise<void> {
     try { await db.prepare(sql).run(); } catch (e) {
       console.log("[auto-migrate] seed:", (e as Error).message.slice(0, 80));
     }
+  }
+
+  // Hash admin plaintext passphrases so they're never stored in cleartext
+  try {
+    const admins = await db.prepare("SELECT id, passphrase FROM admin_users WHERE passphrase != '' AND passphrase IS NOT NULL AND (passphrase_hash IS NULL OR passphrase_hash = '')").all();
+    for (const admin of (admins.results || []) as Record<string, unknown>[]) {
+      const hashed = await hashPassword(String(admin.passphrase));
+      await db.prepare("UPDATE admin_users SET passphrase_hash = ?1, passphrase = '' WHERE id = ?2").bind(hashed, String(admin.id)).run();
+    }
+  } catch (e) {
+    console.log("[auto-migrate] admin hash:", (e as Error).message.slice(0, 80));
   }
 }

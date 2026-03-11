@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requireDatabase } from "./db";
 import { hashPassword } from "./security";
 import { getUserContext, requireRole } from "./auth";
@@ -37,7 +37,7 @@ function ensureDevHttpRoutesEnabled(context: { env: Env }) {
   return new Response("Not Found", { status: 404 });
 }
 
-function ensureAdminForDev(context: any) {
+function ensureAdminForDev(context: Context<{ Bindings: Env; Variables: Variables }>) {
   const roleErr = requireRole(context, ["admin"]);
   if (roleErr) return roleErr;
   return ensureDevHttpRoutesEnabled(context);
