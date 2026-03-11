@@ -166,6 +166,29 @@ npm run typecheck     # TS verification
 
 ## Deployment
 
+**Live URL:** `https://zomieks-api.example.workers.dev`
+
 ```bash
-wrangler deploy       # Deploys to Cloudflare Workers
+cd apps/api
+npx wrangler deploy       # Deploys to Cloudflare Workers
 ```
+
+### Setting Secrets (one-time per environment)
+
+```bash
+npx wrangler secret put JWT_SECRET
+npx wrangler secret put OZOW_SITE_CODE
+npx wrangler secret put OZOW_PRIVATE_KEY
+npx wrangler secret put OZOW_API_KEY
+npx wrangler secret put OZOW_CALLBACK_SECRET
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put TURNSTILE_SECRET_KEY
+```
+
+### Applying D1 Migrations (Remote)
+
+```bash
+npx wrangler d1 migrations apply zomieks-pod --remote
+```
+
+See [CLOUDFLARE_DEPLOYMENT.md](CLOUDFLARE_DEPLOYMENT.md) for the full deployment guide.

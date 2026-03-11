@@ -113,6 +113,7 @@ ZomieksPOD/
 |----------|-------------|
 | [Backend Documentation](docs/BACKEND.md) | API endpoints, database schema, security, configuration |
 | [Frontend Documentation](docs/FRONTEND.md) | Pages, components, state management, routing |
+| [Cloudflare Deployment Guide](docs/CLOUDFLARE_DEPLOYMENT.md) | Full deployment guide for agents and developers |
 | [User Tutorial](docs/USER_TUTORIAL.md) | Step-by-step guide for all user roles |
 | [Product Templates Guide](docs/ADMIN_PRODUCT_TEMPLATES.md) | Admin guide for managing product templates |
 
@@ -149,18 +150,27 @@ See [BACKEND.md](docs/BACKEND.md) for the complete API reference.
 
 ## Deployment
 
+See the full deployment guide: **[Cloudflare Deployment Guide](docs/CLOUDFLARE_DEPLOYMENT.md)**
+
 ### API (Cloudflare Workers)
 ```bash
 cd apps/api
-wrangler deploy
+npx wrangler deploy                        # Deploy to https://zomieks-api.example.workers.dev
 ```
 
 ### Web (Cloudflare Pages)
 ```bash
 cd apps/web
-npm run build
-# Deploy dist/ to Cloudflare Pages
+VITE_API_BASE_URL=https://zomieks-api.example.workers.dev npx vite build
+npx wrangler pages deploy dist --project-name=zomieks-pod --branch=main --commit-dirty=true
 ```
+
+### Production URLs
+| Service  | URL                                              |
+|----------|--------------------------------------------------|
+| Website  | `https://www.zomieks.com` (custom domain)        |
+| API      | `https://zomieks-api.example.workers.dev`     |
+| Pages    | `https://zomieks-pod.pages.dev` (Cloudflare CDN) |
 
 ---
 
