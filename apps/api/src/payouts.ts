@@ -378,6 +378,54 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   return context.json({ id: withdrawalId, status: "requested", etaBusinessDays: "3-5" }, 201);
 });
 
+/* ------------------------------------------------------------------ */
+/*  GET /admin/withdrawals — List withdrawal requests (admin)          */
+/* ------------------------------------------------------------------ */
+payoutsRouter.get("/admin/withdrawals", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const limit = Math.min(Number(context.req.query("limit") || 50), 100);
+  const cursor = context.req.query("cursor");
+  const status = context.req.query("status");
+
+  let query = `SELECT w.id, w.seller_id, w.amount, w.bank_account_masked, w.status, w.notes,
+                      w.created_at, w.updated_at,
+                      s.name AS seller_name, s.email AS seller_email
+               FROM withdrawal_requests w
+               LEFT JOIN sellers s ON s.id = w.seller_id
+               WHERE 1=1`;
+  const binds: unknown[] = [];
+  let bindIdx = 1;
+
+  if (status) {
+    query += ` AND w.status = ?${bindIdx}`;
+    binds.push(status);
+    bindIdx++;
+  }
+  if (cursor) {
+    query += ` AND w.created_at < ?${bindIdx}`;
+    binds.push(cursor);
+    bindIdx++;
+  }
+
+  query += ` ORDER BY w.created_at DESC LIMIT ?${bindIdx}`;
+  binds.push(limit + 1);
+
+  const result = await database.prepare(query).bind(...binds).all();
+  const rows = result.results || [];
+  const hasMore = rows.length > limit;
+  const withdrawals = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String((withdrawals[withdrawals.length - 1] as Record<string, unknown>).created_at) : null;
+
+  return context.json({ withdrawals, nextCursor });
+});
+
 payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
@@ -627,6 +675,26 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
     totalAmount: Math.round(totalAmount * 100) / 100,
     holdPeriodDays,
   });
+});
+
+payoutsRouter.get("/bank_details", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const seller = await database
+    .prepare("SELECT bank_details FROM sellers WHERE id = ?1")
+    .bind(user.id)
+    .first<{ bank_details: string | null }>();
+
+  if (!seller?.bank_details) return context.json({ bank_details: null });
+  try {
+    return context.json({ bank_details: JSON.parse(seller.bank_details) });
+  } catch {
+    return context.json({ bank_details: null });
+  }
 });
 
 payoutsRouter.put("/bank_details", async (context) => {

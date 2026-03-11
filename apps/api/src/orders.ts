@@ -200,6 +200,7 @@ ordersRouter.post("/checkout", async (context) => {
   }
 
   // Fallback: simulated payment (dev mode — no Ozow credentials)
+  console.warn("[orders:checkout] OZOW credentials not configured — returning simulated payment");
   return context.json({
     orderId,
     orderRef,
@@ -384,6 +385,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
   }
 
   // Simulated fallback
+  console.warn("[orders:checkout] OZOW credentials not configured — returning simulated payment");
   return context.json({
     cartPaymentRef,
     orderRefs: createdOrders.map((o) => o.orderRef),

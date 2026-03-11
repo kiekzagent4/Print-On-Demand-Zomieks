@@ -123,7 +123,7 @@ staticRoutesRouter.get("/sitemap.xml", async (context) => {
       for (const row of (products.results || []) as { id: string; store_slug: string }[]) {
         urls += `  <url><loc>${baseUrl}/store/${row.store_slug}/product/${row.id}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>\n`;
       }
-    } catch { /* skip DB errors, still return static urls */ }
+    } catch (err) { console.error("[static-routes:sitemap] DB query failed:", (err as Error)?.message || err); }
   }
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}</urlset>`;

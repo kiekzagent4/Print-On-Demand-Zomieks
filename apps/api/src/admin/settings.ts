@@ -12,12 +12,12 @@ type Variables = {
 };
 
 /* Validation bounds for platform settings */
-const MAX_HOLD_PERIOD_DAYS = 90;
-const MAX_PLATFORM_FEE_PERCENT = 50;
+const MAX_HOLD_PERIOD_DAYS = 365;
+const MAX_PLATFORM_FEE_PERCENT = 100;
 const MAX_WITHDRAWAL_ZAR = 10_000;
 const MAX_BASE_PRICE_ZAR = 2_000;
 const MAX_SHIPPING_ZAR = 1_000;
-const MAX_VAT_PERCENT = 25;
+const MAX_VAT_PERCENT = 100;
 
 export const settingsRouter = new Hono<{ Variables: Variables }>();
 
@@ -75,8 +75,8 @@ settingsRouter.put("/admin/settings", async (context) => {
 
   // Input validation — enforce safe numeric bounds
   if (body.hold_period_days !== undefined) {
-    if (!Number.isFinite(body.hold_period_days) || body.hold_period_days < 0 || body.hold_period_days > MAX_HOLD_PERIOD_DAYS) {
-      return context.json({ error: `hold_period_days must be between 0 and ${MAX_HOLD_PERIOD_DAYS}.` }, 400);
+    if (!Number.isFinite(body.hold_period_days) || body.hold_period_days <= 0 || body.hold_period_days > MAX_HOLD_PERIOD_DAYS) {
+      return context.json({ error: `hold_period_days must be greater than 0 and at most ${MAX_HOLD_PERIOD_DAYS}.` }, 400);
     }
   }
   if (body.platform_fee_percent !== undefined) {
@@ -90,8 +90,8 @@ settingsRouter.put("/admin/settings", async (context) => {
     }
   }
   if (body.base_price_zar !== undefined) {
-    if (!Number.isFinite(body.base_price_zar) || body.base_price_zar < 0 || body.base_price_zar > MAX_BASE_PRICE_ZAR) {
-      return context.json({ error: `base_price_zar must be between 0 and ${MAX_BASE_PRICE_ZAR}.` }, 400);
+    if (!Number.isFinite(body.base_price_zar) || body.base_price_zar <= 0 || body.base_price_zar > MAX_BASE_PRICE_ZAR) {
+      return context.json({ error: `base_price_zar must be greater than 0 and at most ${MAX_BASE_PRICE_ZAR}.` }, 400);
     }
   }
   if (body.shipping_flat_zar !== undefined) {

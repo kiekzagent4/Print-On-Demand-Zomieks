@@ -115,7 +115,7 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
         .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
         .bind(idempotencyKey, "/payments/ozow/webhook", 200, rawJson)
         .run();
-    } catch { /* best-effort */ }
+    } catch (err) { console.error("[payment-webhooks:idempotency] insert failed:", (err as Error)?.message || err); }
     return context.json({ ok: true, status: "payment_failed" });
   }
 
@@ -162,7 +162,7 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
       .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
       .bind(idempotencyKey, "/payments/ozow/webhook", 200, rawJson)
       .run();
-  } catch { /* best-effort */ }
+  } catch (err) { console.error("[payment-webhooks:idempotency] insert failed:", (err as Error)?.message || err); }
 
   // Send email notification to Pro sellers (fire and forget)
   try {
@@ -192,7 +192,7 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
         await sendEmail(notifEmail, context.env.RESEND_API_KEY);
       }
     }
-  } catch { /* best-effort, don't block payment flow */ }
+  } catch (err) { console.error("[payment-webhooks:seller-notify] email failed:", (err as Error)?.message || err); }
 
   return context.json({ ok: true, status: "paid" });
 });

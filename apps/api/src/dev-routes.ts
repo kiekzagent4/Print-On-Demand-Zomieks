@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { hashPassword } from "./security";
+import { getUserContext, requireRole } from "./auth";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -36,11 +37,17 @@ function ensureDevHttpRoutesEnabled(context: { env: Env }) {
   return new Response("Not Found", { status: 404 });
 }
 
+function ensureAdminForDev(context: any) {
+  const roleErr = requireRole(context, ["admin"]);
+  if (roleErr) return roleErr;
+  return ensureDevHttpRoutesEnabled(context);
+}
+
 export const devRoutesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 // DEV-ONLY: Apply missing ALTER TABLE migrations via HTTP
 devRoutesRouter.post("/dev/migrate", async (context) => {
-  const disabled = ensureDevHttpRoutesEnabled(context);
+  const disabled = ensureAdminForDev(context);
   if (disabled) return disabled;
 
   const database = requireDatabase(context);
@@ -135,7 +142,7 @@ devRoutesRouter.post("/dev/migrate", async (context) => {
 
 // DEV-ONLY: Apply seed data via HTTP (remove in production)
 devRoutesRouter.post("/dev/seed", async (context) => {
-  const disabled = ensureDevHttpRoutesEnabled(context);
+  const disabled = ensureAdminForDev(context);
   if (disabled) return disabled;
 
   const database = requireDatabase(context);

@@ -22,8 +22,8 @@ export async function sendEmail(
     return { ok: true };
   }
 
-  try {
-    const res = await fetch(RESEND_API_URL, {
+  const doFetch = () =>
+    fetch(RESEND_API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -37,6 +37,16 @@ export async function sendEmail(
       }),
     });
 
+  try {
+    let res = await doFetch();
+
+    // Retry once on 5xx errors
+    if (!res.ok && res.status >= 500) {
+      console.error("[email] retry after transient failure...");
+      await new Promise((r) => setTimeout(r, 2000));
+      res = await doFetch();
+    }
+
     if (!res.ok) {
       const err = await res.text();
       console.error("[EMAIL] Resend error:", err);
@@ -44,8 +54,21 @@ export async function sendEmail(
     }
     return { ok: true };
   } catch (err) {
-    console.error("[EMAIL] Send failed:", err);
-    return { ok: false, error: String(err) };
+    // Retry once on network errors
+    console.error("[email] retry after transient failure...");
+    try {
+      await new Promise((r) => setTimeout(r, 2000));
+      const res = await doFetch();
+      if (!res.ok) {
+        const errText = await res.text();
+        console.error("[EMAIL] Resend error:", errText);
+        return { ok: false, error: errText };
+      }
+      return { ok: true };
+    } catch (retryErr) {
+      console.error("[EMAIL] Send failed after retry:", retryErr);
+      return { ok: false, error: String(retryErr) };
+    }
   }
 }
 

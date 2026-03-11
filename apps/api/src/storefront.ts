@@ -682,7 +682,7 @@ storefrontRouter.put("/seller/theme", async (context) => {
       .prepare(`INSERT INTO storefront_audit_log (id, seller_id, action, details) VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3)`)
       .bind(user.id, "theme_update", JSON.stringify({ templateId: payload.templateId, menuStyle: payload.menuStyle, footerStyle: payload.footerStyle }))
       .run();
-  } catch { /* audit log is best-effort */ }
+  } catch (err) { console.error("[storefront:audit-log] insert failed:", (err as Error)?.message || err); }
 
   return context.json({ ok: true });
 });

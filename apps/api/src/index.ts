@@ -251,6 +251,28 @@ app.onError((err, c) => {
   return c.json({ error: "An internal error occurred. Please try again later." }, 500);
 });
 
+// Startup env var warnings — runs once on first request
+let envChecked = false;
+app.use("*", async (context, next) => {
+  if (!envChecked) {
+    envChecked = true;
+    const env = context.env as Record<string, unknown>;
+    const critical = [
+      "RESEND_API_KEY",
+      "OZOW_SITE_CODE",
+      "OZOW_PRIVATE_KEY",
+      "TURNSTILE_SECRET_KEY",
+      "JWT_SECRET",
+    ];
+    for (const key of critical) {
+      if (!env[key]) {
+        console.warn(`[env] WARNING: Missing critical env var: ${key}`);
+      }
+    }
+  }
+  await next();
+});
+
 // Auto-migration: runs once on first request if tables are missing
 let autoMigrationDone = false;
 app.use("*", async (context, next) => {

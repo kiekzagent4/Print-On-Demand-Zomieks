@@ -141,6 +141,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   }
 
   // DEV MODE: activate immediately (no Ozow credentials)
+  console.warn("[billing:subscription] OZOW credentials not configured — returning simulated payment");
   await database
     .prepare(
       `INSERT OR REPLACE INTO seller_subscriptions
@@ -515,7 +516,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
       .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1,?2,?3,?4)")
       .bind(idempotencyKey, "/payments/ozow/subscription-webhook", 200, JSON.stringify(rawPayload))
       .run();
-  } catch { /* best-effort */ }
+  } catch (err) { console.error("[billing:webhook-log] insert failed:", (err as Error)?.message || err); }
 
   console.log(`[Ozow Sub Webhook] Activated Pro (${billingCycle}) for seller ${sellerId}`);
   return context.json({ ok: true, status: "activated" });

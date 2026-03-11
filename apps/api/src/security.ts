@@ -400,7 +400,10 @@ export async function verifyTurnstile(
   remoteIp?: string,
 ): Promise<boolean> {
   // Skip verification in dev mode (no secret key configured)
-  if (!secretKey) return true;
+  if (!secretKey) {
+    console.warn("[security] TURNSTILE_SECRET_KEY not set — CAPTCHA verification disabled");
+    return true;
+  }
   if (!token) return false;
 
   try {

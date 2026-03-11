@@ -243,6 +243,8 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
   { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
+  { to: "/admin/ledger", icon: WalletIcon, label: "Ledger" },
+  { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
 ];
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
@@ -269,6 +271,8 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] },
   "/dashboard/competitions": { title: "Competitions", breadcrumb: ["Dashboard", "Competitions"] },
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
+  "/admin/ledger": { title: "Platform Ledger", breadcrumb: ["Admin", "Ledger"] },
+  "/admin/withdrawals": { title: "Withdrawals", breadcrumb: ["Admin", "Withdrawals"] },
 };
 
 function getGreeting(name: string): string {

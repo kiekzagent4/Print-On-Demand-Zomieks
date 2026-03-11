@@ -31,7 +31,8 @@ passwordResetRouter.post("/auth/forgot-password", async (context) => {
       .bind(token, expires, seller.id)
       .run();
 
-    const resetUrl = `https://zomieks.co.za/reset-password?token=${token}`;
+    const origin = new URL(context.req.header("origin") || context.req.header("referer") || "https://zomieks.co.za").origin;
+    const resetUrl = `${origin}/reset-password?token=${token}`;
     const resetEmail = passwordResetEmail(seller.name || "there", resetUrl);
     resetEmail.to = email;
     sendEmail(resetEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:password-reset] email failed:", err?.message || err));

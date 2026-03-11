@@ -193,7 +193,7 @@ assetsRouter.delete("/seller/assets/:id", async (context) => {
   }
 
   if (bucket) {
-    try { await bucket.delete(String(asset.r2_key)); } catch { /* R2 delete best-effort */ }
+    try { await bucket.delete(String(asset.r2_key)); } catch (err) { console.error("[assets:r2-delete] failed:", (err as Error)?.message || err); }
   }
 
   await database
