@@ -201,7 +201,11 @@ settingsRouter.get("/admin/settings/email", async (context) => {
     }
   }
 
-  return context.json(settings);
+  // Mask credentials — never return plaintext secrets in API responses
+  return context.json({
+    ...settings,
+    smtp_pass: settings.smtp_pass ? "••••••••" : "",
+  });
 });
 
 settingsRouter.post("/admin/settings/email", async (context) => {
@@ -224,11 +228,20 @@ settingsRouter.post("/admin/settings/email", async (context) => {
     smtp_pass?: string;
   }>();
 
+  // If pass is the mask placeholder, preserve the existing value from DB
+  let existingPass = "";
+  if (body.smtp_pass === "••••••••") {
+    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'smtp_config'`).first();
+    if (existing?.value) {
+      try { existingPass = JSON.parse(existing.value as string).smtp_pass || ""; } catch { /* ignore */ }
+    }
+  }
+
   const value = JSON.stringify({
     smtp_host: body.smtp_host || "",
     smtp_port: body.smtp_port || "",
     smtp_user: body.smtp_user || "",
-    smtp_pass: body.smtp_pass || "",
+    smtp_pass: body.smtp_pass === "••••••••" ? existingPass : (body.smtp_pass || ""),
   });
 
   await database
@@ -264,7 +277,12 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
     }
   }
 
-  return context.json(settings);
+  // Mask secrets — never return plaintext keys in API responses
+  return context.json({
+    ...settings,
+    ozow_private_key: settings.ozow_private_key ? "••••••••" : "",
+    ozow_api_key: settings.ozow_api_key ? "••••••••" : "",
+  });
 });
 
 settingsRouter.post("/admin/settings/ozow", async (context) => {
@@ -287,10 +305,25 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
     ozow_is_test?: boolean;
   }>();
 
+  // If keys are the mask placeholder, preserve existing values from DB
+  const isMasked = (v?: string) => v === "••••••••";
+  let existingPrivateKey = "";
+  let existingApiKey = "";
+  if (isMasked(body.ozow_private_key) || isMasked(body.ozow_api_key)) {
+    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`).first();
+    if (existing?.value) {
+      try {
+        const parsed = JSON.parse(existing.value as string);
+        existingPrivateKey = parsed.ozow_private_key || "";
+        existingApiKey = parsed.ozow_api_key || "";
+      } catch { /* ignore */ }
+    }
+  }
+
   const value = JSON.stringify({
     ozow_site_code: body.ozow_site_code || "",
-    ozow_private_key: body.ozow_private_key || "",
-    ozow_api_key: body.ozow_api_key || "",
+    ozow_private_key: isMasked(body.ozow_private_key) ? existingPrivateKey : (body.ozow_private_key || ""),
+    ozow_api_key: isMasked(body.ozow_api_key) ? existingApiKey : (body.ozow_api_key || ""),
     ozow_is_test: body.ozow_is_test ?? true,
   });
 

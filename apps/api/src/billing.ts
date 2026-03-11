@@ -452,8 +452,14 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
     rawPayload = await context.req.json() as Record<string, unknown>;
   }
 
-  // Verify hash
+  // Verify hash — mandatory in production
   const privateKey = context.env.OZOW_PRIVATE_KEY;
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  const isProduction = siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com");
+  if (!privateKey && isProduction) {
+    console.error("[Ozow Sub Webhook] OZOW_PRIVATE_KEY not configured in production — rejecting");
+    return context.json({ error: "Server misconfiguration" }, 500);
+  }
   if (privateKey) {
     const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
     if (!hashValid) {

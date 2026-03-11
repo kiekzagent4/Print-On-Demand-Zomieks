@@ -151,11 +151,20 @@ export function FinancesPage() {
     setNextCursor(data?.nextCursor || null);
   };
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
     if (!user) return;
-    const headers = getAuthHeaders(user);
-    const authToken = headers.Authorization?.replace("Bearer ", "") || "";
-    window.open(`${API_BASE}/seller/transactions/export?token=${authToken}`, "_blank");
+    try {
+      const headers = getAuthHeaders(user);
+      const resp = await fetch(`${API_BASE}/seller/transactions/export`, { headers });
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `zomieks-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch { /* download failed silently */ }
   };
 
   const formatDate = (d: string) => new Date(d).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" });

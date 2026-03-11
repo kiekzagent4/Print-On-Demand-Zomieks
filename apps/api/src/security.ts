@@ -67,6 +67,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const parts = stored.split(":");
   if (parts[0] !== "pbkdf2" || parts.length !== 4) return false;
   const iterations = parseInt(parts[1], 10);
+  if (!iterations || iterations < 10_000) return false; // Reject downgraded iteration counts
   const salt = hex2buf(parts[2]);
   const expectedHash = parts[3];
 
