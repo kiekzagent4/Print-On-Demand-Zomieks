@@ -7,7 +7,7 @@ export function EmailVerifyBanner() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
 
-  if (!user || (user as { isEmailVerified?: boolean }).isEmailVerified) return null;
+  if (!user || user.role === "admin" || (user as { isEmailVerified?: boolean }).isEmailVerified) return null;
 
   const resend = async () => {
     setSending(true);

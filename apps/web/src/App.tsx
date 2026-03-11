@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { DashboardProvider } from "./context/DashboardContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -25,7 +25,6 @@ const FinancesPage = React.lazy(() => import("./pages/dashboard/FinancesPage").t
 const AnalyticsPage = React.lazy(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
 const WebsiteBuilderPage = React.lazy(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
 const AdminDashboardPage = React.lazy(() => import("./pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
-const AdminProductsPage = React.lazy(() => import("./pages/admin/AdminProductsPage").then(m => ({ default: m.AdminProductsPage })));
 const AdminKycPage = React.lazy(() => import("./pages/admin/AdminKycPage").then(m => ({ default: m.AdminKycPage })));
 const AdminOrdersPage = React.lazy(() => import("./pages/admin/AdminOrdersPage").then(m => ({ default: m.AdminOrdersPage })));
 const AdminSettingsPage = React.lazy(() => import("./pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
@@ -125,7 +124,7 @@ export function App() {
           <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
             <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/admin" element={<AdminDashboardPage />} />
-              <Route path="/admin/products" element={<AdminProductsPage />} />
+              <Route path="/admin/products" element={<Navigate to="/admin/templates" replace />} />
               <Route path="/admin/kyc" element={<AdminKycPage />} />
               <Route path="/admin/orders" element={<AdminOrdersPage />} />
               <Route path="/admin/policies" element={<AdminPoliciesPage />} />

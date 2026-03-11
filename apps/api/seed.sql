@@ -62,6 +62,67 @@ INSERT OR IGNORE INTO storefront_settings (
 );
 
 -- ---------------------------------------------------------------
+-- Product template: Classic T-Shirt (admin-managed POD base product)
+-- ---------------------------------------------------------------
+
+INSERT OR IGNORE INTO product_templates (id, name, description, base_price_zar, created_at, updated_at)
+VALUES (
+  'tpl-classic-tshirt',
+  'Classic T-Shirt',
+  'Unisex crew neck t-shirt, 100% cotton, 180gsm. Available in White and Black.',
+  120.00,
+  '2026-01-01T08:00:00Z',
+  '2026-01-01T08:00:00Z'
+);
+
+-- Template views (front + back for white)
+INSERT OR IGNORE INTO product_views (id, template_id, view_name, mockup_url, safezone_json, created_at)
+VALUES (
+  'view-tshirt-front',
+  'tpl-classic-tshirt',
+  'front',
+  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="500" height="600"><rect width="500" height="600" fill="%23f0f0f0"/><rect x="125" y="50" width="250" height="480" rx="8" fill="%23ffffff" stroke="%23cccccc"/><rect x="190" y="30" width="120" height="40" rx="20" fill="%23f0f0f0" stroke="%23cccccc"/><line x1="250" y1="70" x2="250" y2="530" stroke="%23eeeeee" stroke-dasharray="4"/><rect x="170" y="110" width="160" height="226" fill="none" stroke="%237c3aed" stroke-dasharray="6 4" opacity="0.5"/><text x="250" y="230" font-size="12" fill="%237c3aed" text-anchor="middle" opacity="0.5">PRINT AREA</text></svg>',
+  '{"x":170,"y":110,"width":160,"height":226}',
+  '2026-01-01T08:01:00Z'
+);
+
+INSERT OR IGNORE INTO product_views (id, template_id, view_name, mockup_url, safezone_json, created_at)
+VALUES (
+  'view-tshirt-back',
+  'tpl-classic-tshirt',
+  'back',
+  'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="500" height="600"><rect width="500" height="600" fill="%23f0f0f0"/><rect x="125" y="50" width="250" height="480" rx="8" fill="%23ffffff" stroke="%23cccccc"/><rect x="190" y="30" width="120" height="40" rx="20" fill="%23f0f0f0" stroke="%23cccccc"/><rect x="170" y="130" width="160" height="226" fill="none" stroke="%237c3aed" stroke-dasharray="6 4" opacity="0.5"/><text x="250" y="250" font-size="12" fill="%237c3aed" text-anchor="middle" opacity="0.5">PRINT AREA</text></svg>',
+  '{"x":170,"y":130,"width":160,"height":226}',
+  '2026-01-01T08:02:00Z'
+);
+
+-- Template colors: White and Black
+INSERT OR IGNORE INTO fabric_palettes (id, template_id, color_name, hex_code, created_at)
+VALUES ('color-tshirt-white', 'tpl-classic-tshirt', 'White', '#FFFFFF', '2026-01-01T08:03:00Z');
+
+INSERT OR IGNORE INTO fabric_palettes (id, template_id, color_name, hex_code, created_at)
+VALUES ('color-tshirt-black', 'tpl-classic-tshirt', 'Black', '#1A1A1A', '2026-01-01T08:04:00Z');
+
+-- Template sizes: S through 3XL
+INSERT OR IGNORE INTO template_sizes (id, template_id, size_code, display_name, sort_order, created_at)
+VALUES ('size-tshirt-s', 'tpl-classic-tshirt', 'S', 'Small', 0, '2026-01-01T08:05:00Z');
+
+INSERT OR IGNORE INTO template_sizes (id, template_id, size_code, display_name, sort_order, created_at)
+VALUES ('size-tshirt-m', 'tpl-classic-tshirt', 'M', 'Medium', 1, '2026-01-01T08:05:00Z');
+
+INSERT OR IGNORE INTO template_sizes (id, template_id, size_code, display_name, sort_order, created_at)
+VALUES ('size-tshirt-l', 'tpl-classic-tshirt', 'L', 'Large', 2, '2026-01-01T08:05:00Z');
+
+INSERT OR IGNORE INTO template_sizes (id, template_id, size_code, display_name, sort_order, created_at)
+VALUES ('size-tshirt-xl', 'tpl-classic-tshirt', 'XL', 'Extra Large', 3, '2026-01-01T08:05:00Z');
+
+INSERT OR IGNORE INTO template_sizes (id, template_id, size_code, display_name, sort_order, created_at)
+VALUES ('size-tshirt-2xl', 'tpl-classic-tshirt', '2XL', '2X Large', 4, '2026-01-01T08:05:00Z');
+
+INSERT OR IGNORE INTO template_sizes (id, template_id, size_code, display_name, sort_order, created_at)
+VALUES ('size-tshirt-3xl', 'tpl-classic-tshirt', '3XL', '3X Large', 5, '2026-01-01T08:05:00Z');
+
+-- ---------------------------------------------------------------
 -- Products — only White and Black shirts
 -- ---------------------------------------------------------------
 
@@ -148,6 +209,11 @@ INSERT OR IGNORE INTO products (
   'draft',
   '2026-02-01T08:00:00Z',
   '2026-02-01T08:00:00Z'
+);
+
+-- Link all seeded products to the Classic T-Shirt template
+UPDATE products SET template_id = 'tpl-classic-tshirt' WHERE id IN (
+  'prod-seed-white-01', 'prod-seed-black-01', 'prod-seed-white-02', 'prod-seed-black-02', 'prod-seed-white-draft'
 );
 
 -- ---------------------------------------------------------------

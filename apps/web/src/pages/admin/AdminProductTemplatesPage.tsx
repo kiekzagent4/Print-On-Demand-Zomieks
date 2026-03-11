@@ -712,7 +712,7 @@ export function AdminProductTemplatesPage() {
   };
 
   const handleDeleteTemplate = async (id: string) => {
-    if (!confirm("Delete this product template and all its views?")) return;
+    if (!confirm("Delete this product and all its views?")) return;
     const token = localStorage.getItem("zomieks_token");
     await fetch(`${API_BASE}/admin/templates/${id}`, {
       method: "DELETE",
@@ -762,9 +762,9 @@ export function AdminProductTemplatesPage() {
   return (
     <>
       <div className="page-header">
-        <h1 className="page-header__title">Product Templates</h1>
+        <h1 className="page-header__title">Print on Demand Products</h1>
         <p className="page-header__subtitle">
-          Create product templates with mockup images and define print safezones for the design tool.
+          Create products with mockup images, sizes, colors and pricing. Once saved, sellers can design on them via the design tool, publish to their store, and customers can purchase.
         </p>
       </div>
 
@@ -774,15 +774,14 @@ export function AdminProductTemplatesPage() {
       <div className="card" style={{ marginBottom: "var(--space-6)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
           <span style={{ fontSize: "1.2rem" }}>➕</span>
-          <h3 style={{ margin: 0 }}>Create New Product Template</h3>
+          <h3 style={{ margin: 0 }}>Create New Product</h3>
         </div>
         <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
-          A product template defines the base product (e.g. a t-shirt) that sellers and buyers can add their designs to.
-          After creating a template, add views (front, back, etc.) with mockup images and safezones.
+          Define a base product (e.g. a t-shirt) for your print-on-demand catalog. Add views with mockup images and safezones, choose available colors and sizes, and set a base price. Sellers will be able to design on this product via the design tool and publish to their live store.
         </p>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr auto", gap: "var(--space-3)", alignItems: "end" }}>
           <div className="form-group" style={{ margin: 0 }}>
-            <label className="form-label" htmlFor="tpl-name">Template Name</label>
+            <label className="form-label" htmlFor="tpl-name">Product Name</label>
             <input
               id="tpl-name"
               className="form-input"
@@ -802,7 +801,7 @@ export function AdminProductTemplatesPage() {
             />
           </div>
           <button type="button" className="btn" onClick={handleCreate} disabled={creating || !newName.trim()}>
-            {creating ? "Creating…" : "Create Template"}
+            {creating ? "Creating…" : "Create Product"}
           </button>
         </div>
       </div>
@@ -815,8 +814,8 @@ export function AdminProductTemplatesPage() {
       ) : templates.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state__icon">👕</div>
-          <h3 className="empty-state__title">No product templates yet</h3>
-          <p className="empty-state__text">Create your first template above to get started.</p>
+          <h3 className="empty-state__title">No products yet</h3>
+          <p className="empty-state__text">Create your first product above to get started. Once created, sellers can design on it.</p>
         </div>
       ) : (
         templates.map((tpl) => (
