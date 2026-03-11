@@ -17,4 +17,8 @@ ALTER TABLE sellers ADD COLUMN saved_template_id TEXT;
 ALTER TABLE sellers ADD COLUMN custom_domain_purchased INTEGER DEFAULT 0;
 
 -- Custom domain pricing stored in platform_config (admin-configurable).
+CREATE TABLE IF NOT EXISTS platform_config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 INSERT OR IGNORE INTO platform_config (key, value) VALUES ('custom_domain_price_zar', '199');
