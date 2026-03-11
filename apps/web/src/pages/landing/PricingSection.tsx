@@ -9,12 +9,12 @@ export function PricingSection() {
         <motion.div initial="hidden" whileInView="visible" viewport={{ once: true }} variants={stagger} style={{ textAlign: "center", marginBottom: "4rem" }}>
           <motion.p variants={fadeUp} style={{ fontSize: "0.85rem", fontWeight: 700, color: "#7c3aed", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "0.75rem" }}>Pricing</motion.p>
           <motion.h2 variants={fadeUp} style={{ fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em", marginBottom: "1rem" }}>
-            100% free to start. Zero monthly fees.
+            Start free. Upgrade when you're ready.
           </motion.h2>
-          <motion.p variants={fadeUp} style={{ color: "#64748b", fontSize: "1.15rem" }}>No subscriptions, no hidden costs. You only pay a 15% platform fee when you make a sale.</motion.p>
+          <motion.p variants={fadeUp} style={{ color: "#64748b", fontSize: "1.15rem" }}>No hidden costs. Start for free and only upgrade when your store takes off.</motion.p>
         </motion.div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(min(100%, 380px), 520px)", gap: "2rem", justifyContent: "center" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: "2rem", maxWidth: 780, margin: "0 auto" }}>
           {PRICING.map((plan, i) => (
             <motion.div
               key={plan.name}
