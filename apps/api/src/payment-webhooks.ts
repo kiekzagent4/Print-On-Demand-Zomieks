@@ -165,15 +165,18 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
 
   // Send email notification to Pro sellers (fire and forget)
   try {
-    // Use first order for seller notification (multi-item may have different sellers — notify each)
-    const sellerIds = [...new Set(paymentRows.map((p) => String(p.order_id)))];
-    for (const oid of sellerIds) {
+    // Notify each seller for their orders in this cart transaction
+    const orderIds = paymentRows.map((p) => String(p.order_id));
+    const notifiedSellers = new Set<string>();
+    for (const oid of orderIds) {
       const order = await database
         .prepare("SELECT seller_id, seller_amount, order_ref, buyer_name FROM orders WHERE id = ?1")
         .bind(oid)
         .first<Record<string, unknown>>();
       if (!order) continue;
       const sellerId = String(order.seller_id);
+      if (notifiedSellers.has(sellerId)) continue;
+      notifiedSellers.add(sellerId);
       const [sellerInfo, sellerSub, productInfo] = await Promise.all([
         database.prepare("SELECT name, email FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>(),
         database.prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>(),

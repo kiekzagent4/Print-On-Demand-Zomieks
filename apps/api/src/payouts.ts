@@ -202,6 +202,11 @@ payoutsRouter.get("/admin/kyc/:sellerId/document/:type", async (context) => {
   }
 
   const r2Key = String(profile[column]);
+  // Validate R2 key matches expected KYC path — prevent path traversal via tampered DB values
+  if (!r2Key.startsWith("kyc/") || r2Key.includes("..")) {
+    console.error("[admin:kyc-document] suspicious R2 key:", r2Key);
+    return context.json({ error: "Invalid document key." }, 400);
+  }
   const object = await bucket.get(r2Key);
   if (!object?.body) {
     return context.json({ error: "Document file not found in storage." }, 404);
@@ -648,23 +653,27 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
   let totalAmount = 0;
 
   for (const order of rows) {
-    // Move from pending to available
-    await database
-      .prepare(`
-        UPDATE seller_balances
-        SET available_amount = available_amount + ?1,
-            pending_amount = MAX(pending_amount - ?1, 0),
-            updated_at = CURRENT_TIMESTAMP
-        WHERE seller_id = ?2
-      `)
-      .bind(order.seller_amount, order.seller_id)
-      .run();
-
-    // Mark order as released
-    await database
-      .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
-      .bind(order.id)
-      .run();
+    // Batch: move pending→available AND mark order released atomically
+    // Prevents double-credit if process crashes between the two updates
+    try {
+      await database.batch([
+        database
+          .prepare(`
+            UPDATE seller_balances
+            SET available_amount = available_amount + ?1,
+                pending_amount = MAX(pending_amount - ?1, 0),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE seller_id = ?2
+          `)
+          .bind(order.seller_amount, order.seller_id),
+        database
+          .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
+          .bind(order.id),
+      ]);
+    } catch (err) {
+      console.error("[release-pending] batch failed for order", order.id, ":", (err as Error)?.message || err);
+      continue; // Skip this order, try next — don't abort the whole release
+    }
 
     await addLedgerEntry(database, {
       sellerId: order.seller_id,
