@@ -50,9 +50,16 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   const payload = rawPayload as Parameters<typeof normaliseWebhookPayload>[0];
   const norm = normaliseWebhookPayload(payload);
 
-  // Verify Ozow SHA512 hash when private key is configured
+  // Verify Ozow SHA512 hash — mandatory in production
   const privateKey = context.env.OZOW_PRIVATE_KEY;
-  if (privateKey) {
+  if (!privateKey) {
+    const siteUrl = context.env.SITE_BASE_URL || "";
+    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+      console.error("[Ozow Webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
+      return context.json({ error: "Server misconfiguration." }, 503);
+    }
+    console.warn("[Ozow Webhook] OZOW_PRIVATE_KEY not set — skipping verification (dev only)");
+  } else {
     const hashValid = await verifyPaymentWebhookHash(payload, privateKey);
     if (!hashValid) {
       console.error("[Ozow Webhook] Invalid hash — possible tampering", norm.transactionReference);
@@ -217,7 +224,14 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
   }
 
   const privateKey = context.env.OZOW_PRIVATE_KEY;
-  if (privateKey) {
+  if (!privateKey) {
+    const siteUrl = context.env.SITE_BASE_URL || "";
+    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+      console.error("[Ozow Refund Webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
+      return context.json({ error: "Server misconfiguration." }, 503);
+    }
+    console.warn("[Ozow Refund Webhook] OZOW_PRIVATE_KEY not set — skipping verification (dev only)");
+  } else {
     const hashValid = await verifyRefundWebhookHash(rawPayload, privateKey);
     if (!hashValid) {
       console.error("[Ozow Refund Webhook] Invalid hash");

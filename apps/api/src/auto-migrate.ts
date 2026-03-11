@@ -174,6 +174,16 @@ const alterStatements: string[] = [
   "ALTER TABLE sellers ADD COLUMN saved_template_id TEXT DEFAULT NULL",
   // Ozow transaction tracking for refunds
   "ALTER TABLE orders ADD COLUMN ozow_transaction_id TEXT DEFAULT NULL",
+  // Order tracking / fulfillment
+  "ALTER TABLE orders ADD COLUMN tracking_number TEXT DEFAULT NULL",
+  "ALTER TABLE orders ADD COLUMN courier TEXT DEFAULT NULL",
+  // AI credit purchases: align columns with code usage
+  "ALTER TABLE ai_credit_purchases ADD COLUMN pack_id TEXT DEFAULT NULL",
+  "ALTER TABLE ai_credit_purchases ADD COLUMN paid_at TEXT DEFAULT NULL",
+  // AI generation log: align columns with code usage
+  "ALTER TABLE ai_generation_log ADD COLUMN model_id TEXT DEFAULT NULL",
+  "ALTER TABLE ai_generation_log ADD COLUMN model_label TEXT DEFAULT NULL",
+  "ALTER TABLE ai_generation_log ADD COLUMN format TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
