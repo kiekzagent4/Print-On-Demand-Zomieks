@@ -68,14 +68,23 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   const transactionReference = norm.transactionReference;
   const ozowTransactionId = norm.transactionId;
 
-  // Idempotency: prevent duplicate webhook processing
+  // Idempotency: prevent duplicate webhook processing.
+  // Use INSERT OR IGNORE (atomic) then check rowcount — prevents race conditions
+  // where two concurrent webhooks both pass a SELECT check.
   const idempotencyKey = `ozow:${transactionReference}:${norm.status}`;
-  const alreadyProcessed = await database
-    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
-    .bind(idempotencyKey)
-    .first();
-
-  if (alreadyProcessed) {
+  const rawJson = JSON.stringify(rawPayload);
+  try {
+    const insertResult = await database
+      .prepare("INSERT OR IGNORE INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(idempotencyKey, "/payments/ozow/webhook", 200, rawJson)
+      .run();
+    if (!insertResult.meta.changes) {
+      // Row already existed — this webhook was already processed
+      return context.json({ ok: true, status: "already_processed" });
+    }
+  } catch (err) {
+    // Unique constraint violation also means duplicate — safe to return
+    console.warn("[payment-webhooks:idempotency] insert race:", (err as Error)?.message || err);
     return context.json({ ok: true, status: "already_processed" });
   }
 
@@ -94,7 +103,6 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   const paymentRows = payments.results as Record<string, unknown>[];
   const paymentId = String(paymentRows[0].id);
   const paymentStatus = isPaid ? "paid" : "failed";
-  const rawJson = JSON.stringify(rawPayload);
 
   // Update all linked payment records
   await database
@@ -110,12 +118,6 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
         .bind(String(pRow.order_id))
         .run();
     }
-    try {
-      await database
-        .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
-        .bind(idempotencyKey, "/payments/ozow/webhook", 200, rawJson)
-        .run();
-    } catch (err) { console.error("[payment-webhooks:idempotency] insert failed:", (err as Error)?.message || err); }
     return context.json({ ok: true, status: "payment_failed" });
   }
 
@@ -160,13 +162,6 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     }
   }
 
-  // Record idempotency key
-  try {
-    await database
-      .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
-      .bind(idempotencyKey, "/payments/ozow/webhook", 200, rawJson)
-      .run();
-  } catch (err) { console.error("[payment-webhooks:idempotency] insert failed:", (err as Error)?.message || err); }
 
   // Send email notification to Pro sellers (fire and forget)
   try {
@@ -232,6 +227,21 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
   const statusMessage = String(rawPayload.StatusMessage ?? rawPayload.statusMessage ?? "");
 
   if (!ozowRefundId) return context.json({ ok: true });
+
+  // Idempotency: atomic INSERT OR IGNORE prevents duplicate refund processing
+  const refundIdempotencyKey = `ozow-refund:${ozowRefundId}:${status}`;
+  try {
+    const insertResult = await database
+      .prepare("INSERT OR IGNORE INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(refundIdempotencyKey, "/payments/ozow/refund-webhook", 200, JSON.stringify(rawPayload))
+      .run();
+    if (!insertResult.meta.changes) {
+      return context.json({ ok: true, status: "already_processed" });
+    }
+  } catch (err) {
+    console.warn("[refund-webhook:idempotency] insert race:", (err as Error)?.message || err);
+    return context.json({ ok: true, status: "already_processed" });
+  }
 
   // Map Ozow refund status
   let internalStatus = "processing";

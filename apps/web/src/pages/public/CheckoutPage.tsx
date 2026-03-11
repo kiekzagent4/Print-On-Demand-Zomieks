@@ -144,7 +144,7 @@ export function CheckoutPage() {
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
           const url = data.checkout.redirectUrl;
-          if (!url.startsWith("/") && !url.startsWith("https://pay.ozow.com")) {
+          if ((!url.startsWith("/") || url.startsWith("//")) && !url.startsWith("https://pay.ozow.com")) {
             setError("Invalid payment redirect URL."); return;
           }
           setState("redirecting");
@@ -191,7 +191,7 @@ export function CheckoutPage() {
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
           const url = data.checkout.redirectUrl;
-          if (!url.startsWith("/") && !url.startsWith("https://pay.ozow.com")) {
+          if ((!url.startsWith("/") || url.startsWith("//")) && !url.startsWith("https://pay.ozow.com")) {
             setError("Invalid payment redirect URL."); return;
           }
           setState("redirecting");

@@ -210,8 +210,10 @@ sellerProfileRouter.get("/seller/transactions/export", async (context) => {
 
   const rows = result.results || [];
   const csvEscape = (val: unknown) => {
-    const s = String(val ?? "");
-    if (s.includes('"') || s.includes(",") || s.includes("\n")) {
+    let s = String(val ?? "");
+    // Prevent CSV formula injection: prefix dangerous first-chars with a single quote
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("'")) {
       return `"${s.replace(/"/g, '""')}"`;
     }
     return s;

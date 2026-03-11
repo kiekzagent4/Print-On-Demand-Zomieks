@@ -303,8 +303,10 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   if (payload.amount > 50000) {
     return context.json({ error: "Maximum single withdrawal is R50,000. For larger amounts, please contact support." }, 400);
   }
-  // Ensure 2 decimal places max (avoid floating-point oddities)
-  if (Math.round(payload.amount * 100) !== payload.amount * 100) {
+  // Normalize to integer cents — avoids floating-point comparison bugs
+  // (e.g. 0.1 + 0.2 = 0.30000000000000004, so 0.3*100 !== 30)
+  const amountCents = Math.round(payload.amount * 100);
+  if (Math.abs(amountCents - payload.amount * 100) > 0.01) {
     return context.json({ error: "Amount must have at most 2 decimal places." }, 400);
   }
 

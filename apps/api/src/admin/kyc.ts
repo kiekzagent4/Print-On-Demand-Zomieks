@@ -58,6 +58,15 @@ kycRouter.put("/admin/kyc/:sellerId", async (context) => {
     return context.json({ error: "Rejection reason too long (max 500 chars)." }, 400);
   }
 
+  // Verify seller exists before updating — prevents blind writes to non-existent IDs
+  const seller = await database
+    .prepare("SELECT id FROM sellers WHERE id = ?1")
+    .bind(sellerId)
+    .first();
+  if (!seller) {
+    return context.json({ error: "Seller not found." }, 404);
+  }
+
   await database
     .prepare(`UPDATE sellers SET kyc_status = ?1 WHERE id = ?2`)
     .bind(body.status, sellerId)
