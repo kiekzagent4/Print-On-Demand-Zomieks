@@ -76,7 +76,7 @@ type StoreData = {
   storeSlug: string | null;
   theme: StoreTheme | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  settings: any;
+  settings: Record<string, any>;
   products: StoreProduct[];
   themeIsFree: boolean;
   paidThemeConfig: PaidThemeConfig;
@@ -94,7 +94,7 @@ const DEFAULT_SETTINGS: NormalizedSettings = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalizeSettings(raw: any): NormalizedSettings {
+function normalizeSettings(raw: Record<string, any> | null | undefined): NormalizedSettings {
   if (!raw || typeof raw !== "object") return DEFAULT_SETTINGS;
 
   let menuLinks: string[] = DEFAULT_SETTINGS.menu.links;

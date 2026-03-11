@@ -40,7 +40,7 @@ fulfillmentRouter.post("/trigger", async (context) => {
   }
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`fulfillment:${ip}`, 10)) {
+  if (!(await checkRateLimit(`fulfillment:${ip}`, 10))) {
     return context.json({ error: "Rate limit exceeded" }, 429);
   }
 

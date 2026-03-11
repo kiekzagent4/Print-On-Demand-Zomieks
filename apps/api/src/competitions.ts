@@ -149,7 +149,7 @@ competitionsRouter.post("/competitions/:id/enter", attachUserContext, async (c) 
       const endFormatted = new Date(compDetails.end_date).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" });
       const entryEmail = competitionEntryEmail(sellerRow.name || "there", compDetails.title, endFormatted);
       entryEmail.to = sellerRow.email;
-      sendEmail(entryEmail, c.env.RESEND_API_KEY).catch(() => {});
+      sendEmail(entryEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:entry] email failed:", err?.message || err));
     }
   }
 
@@ -656,7 +656,7 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
     if (winnerRow?.email) {
       const wonEmail = competitionWonEmail(w.name || "there", w.place, w.amount, String(comp.title));
       wonEmail.to = winnerRow.email;
-      sendEmail(wonEmail, c.env.RESEND_API_KEY).catch(() => {});
+      sendEmail(wonEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:winner] email failed:", err?.message || err));
     }
   }
 

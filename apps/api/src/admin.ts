@@ -78,7 +78,7 @@ adminRouter.patch("/admin/products/:id/pricing", async (context) => {
 
   // Rate limit: 30 pricing changes per minute per admin
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-pricing:${usr.id}`, 30)) {
+  if (!(await checkRateLimit(`admin-pricing:${usr.id}`, 30))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -171,7 +171,7 @@ adminRouter.put("/admin/settings", async (context) => {
 
   // Rate limit: 20 admin setting changes per minute per user
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-settings:${usr.id}`, 20)) {
+  if (!(await checkRateLimit(`admin-settings:${usr.id}`, 20))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -273,7 +273,7 @@ adminRouter.put("/admin/kyc/:sellerId", async (context) => {
 
   // Rate limit: 30 KYC actions per minute per admin
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-kyc:${usr.id}`, 30)) {
+  if (!(await checkRateLimit(`admin-kyc:${usr.id}`, 30))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -369,7 +369,9 @@ adminRouter.get("/admin/settings/email", async (context) => {
   if (row && row.value) {
     try {
       settings = JSON.parse(row.value as string);
-    } catch (e) {}
+    } catch (e) {
+      console.error("[admin:email-settings] JSON parse failed:", (e as Error)?.message || e);
+    }
   }
 
   return context.json(settings);
@@ -381,7 +383,7 @@ adminRouter.post("/admin/settings/email", async (context) => {
 
   // Rate limit: 10 email config changes per minute
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-email-settings:${usr.id}`, 10)) {
+  if (!(await checkRateLimit(`admin-email-settings:${usr.id}`, 10))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -430,7 +432,9 @@ adminRouter.get("/admin/settings/ozow", async (context) => {
   if (row && row.value) {
     try {
       settings = JSON.parse(row.value as string);
-    } catch (e) {}
+    } catch (e) {
+      console.error("[admin:ozow-settings] JSON parse failed:", (e as Error)?.message || e);
+    }
   }
 
   return context.json(settings);
@@ -442,7 +446,7 @@ adminRouter.post("/admin/settings/ozow", async (context) => {
 
   // Rate limit: 10 ozow config changes per minute
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-ozow-settings:${usr.id}`, 10)) {
+  if (!(await checkRateLimit(`admin-ozow-settings:${usr.id}`, 10))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -533,7 +537,7 @@ adminRouter.post("/admin/templates", async (context) => {
   if (authError) return authError;
 
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-templates:${usr.id}`, 30)) {
+  if (!(await checkRateLimit(`admin-templates:${usr.id}`, 30))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -588,7 +592,7 @@ adminRouter.post("/admin/templates/:id/views", async (context) => {
   if (authError) return authError;
 
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-template-views:${usr.id}`, 30)) {
+  if (!(await checkRateLimit(`admin-template-views:${usr.id}`, 30))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 
@@ -670,7 +674,7 @@ adminRouter.post("/admin/templates/:id/colors", async (context) => {
   if (authError) return authError;
 
   const usr = getUserContext(context);
-  if (!checkRateLimit(`admin-template-colors:${usr.id}`, 60)) {
+  if (!(await checkRateLimit(`admin-template-colors:${usr.id}`, 60))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
   }
 

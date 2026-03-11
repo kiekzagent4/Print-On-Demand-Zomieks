@@ -27,7 +27,7 @@ export async function kvCacheGet<T>(
 
   if (kv) {
     // Non-blocking write to KV
-    kv.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds }).catch(() => {});
+    kv.put(key, JSON.stringify(value), { expirationTtl: ttlSeconds }).catch((err) => console.error("[kv-cache:put] failed:", err?.message || err));
   }
 
   return value;
@@ -41,6 +41,6 @@ export async function kvCacheInvalidate(
   key: string,
 ): Promise<void> {
   if (kv) {
-    await kv.delete(key).catch(() => {});
+    await kv.delete(key).catch((err) => console.error("[kv-cache:delete] failed:", err?.message || err));
   }
 }

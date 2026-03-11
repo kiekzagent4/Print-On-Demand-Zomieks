@@ -1,7 +1,46 @@
-import { Hono } from "hono";
+import { Hono, Context } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { hashPassword } from "./security";
+
+interface PartnerListRow {
+  id: string; name: string; email: string; phone: string | null;
+  company_name: string | null; is_active: number; contract_signed_at: string | null;
+  contract_version: string | null; nda_signed_at: string | null; created_at: string;
+  total_earned: number; total_paid: number;
+}
+
+interface PartnerPriceRow {
+  id: string; product_type: string; price_zar: number; created_at: string;
+}
+
+interface PartnerPaymentJoinRow {
+  id: string; partner_id: string; partner_name: string;
+  amount: number; status: string; reference: string | null;
+  created_at: string; paid_at: string | null;
+}
+
+interface DailyTimeSeriesRow {
+  day: string; order_count: number; daily_spend: number;
+}
+
+interface PartnerBreakdownRow {
+  id: string; name: string; company_name: string | null;
+  total_orders: number; completed_orders: number; total_earned: number; avg_hours: number;
+}
+
+interface RecentOrderRow {
+  id: string; order_id: string; order_ref: string; status: string;
+  partner_price: number; partner_name: string; assigned_at: string;
+  accepted_at: string | null; completed_at: string | null; notes: string | null;
+}
+
+interface SummaryRow {
+  total_partners: number; active_partners: number; inactive_partners: number;
+  total_orders: number; orders_assigned: number; orders_accepted: number;
+  orders_printing: number; orders_completed: number;
+  total_spend: number; total_paid: number; avg_fulfillment_hours: number;
+}
 
 const partnerAdminRouter = new Hono();
 
@@ -9,7 +48,7 @@ const partnerAdminRouter = new Hono();
 /* Helper: require admin role                                          */
 /* ------------------------------------------------------------------ */
 
-function adminGuard(c: any) {
+function adminGuard(c: Context) {
   return requireRole(c, ["admin"]);
 }
 
@@ -34,7 +73,7 @@ partnerAdminRouter.get("/admin/partners", async (c) => {
     )
     .all();
 
-  const mapped = (partners.results || []).map((p: any) => ({
+  const mapped = (partners.results as unknown as PartnerListRow[] || []).map((p) => ({
     id: p.id,
     name: p.name,
     email: p.email,
@@ -97,8 +136,8 @@ partnerAdminRouter.post("/admin/partners", async (c) => {
         now,
       )
       .run();
-  } catch (err: any) {
-    if (err.message?.includes("UNIQUE constraint")) {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message?.includes("UNIQUE constraint")) {
       return c.json({ error: "A partner with this email already exists." }, 409);
     }
     throw err;
@@ -127,7 +166,7 @@ partnerAdminRouter.put("/admin/partners/:id", async (c) => {
   }>();
 
   const sets: string[] = [];
-  const values: any[] = [];
+  const values: (string | number | null)[] = [];
   let idx = 1;
 
   if (body.name !== undefined) {
@@ -225,7 +264,7 @@ partnerAdminRouter.get("/admin/partners/:id/prices", async (c) => {
     .all();
 
   return c.json({
-    prices: (prices.results || []).map((p: any) => ({
+    prices: (prices.results as unknown as PartnerPriceRow[] || []).map((p) => ({
       id: p.id,
       productType: p.product_type,
       priceZar: p.price_zar,
@@ -297,7 +336,7 @@ partnerAdminRouter.get("/admin/partner-payments", async (c) => {
     .all();
 
   return c.json({
-    payments: (payments.results || []).map((p: any) => ({
+    payments: (payments.results as unknown as PartnerPaymentJoinRow[] || []).map((p) => ({
       id: p.id,
       partnerId: p.partner_id,
       partnerName: p.partner_name,
@@ -415,7 +454,7 @@ partnerAdminRouter.get("/admin/partner-analytics", async (c) => {
         LIMIT 10`).all(),
     ]);
 
-  const s: any = summaryRes || {};
+  const s = (summaryRes || {}) as Partial<SummaryRow>;
   const totalOrders = Number(s.total_orders) || 0;
   const ordersCompleted = Number(s.orders_completed) || 0;
   const totalSpend = Number(s.total_spend) || 0;
@@ -437,12 +476,12 @@ partnerAdminRouter.get("/admin/partner-analytics", async (c) => {
       avgFulfillmentHours: Number(s.avg_fulfillment_hours) || 0,
       completionRate: totalOrders > 0 ? (ordersCompleted / totalOrders) * 100 : 0,
     },
-    dailyTimeSeries: (dailyRes.results || []).map((r: any) => ({
+    dailyTimeSeries: (dailyRes.results as unknown as DailyTimeSeriesRow[] || []).map((r) => ({
       day: r.day,
       orderCount: Number(r.order_count) || 0,
       dailySpend: Number(r.daily_spend) || 0,
     })),
-    partnerBreakdown: (partnerRes.results || []).map((r: any) => {
+    partnerBreakdown: (partnerRes.results as unknown as PartnerBreakdownRow[] || []).map((r) => {
       const total = Number(r.total_orders) || 0;
       const completed = Number(r.completed_orders) || 0;
       return {
@@ -456,7 +495,7 @@ partnerAdminRouter.get("/admin/partner-analytics", async (c) => {
         completionRate: total > 0 ? (completed / total) * 100 : 0,
       };
     }),
-    recentOrders: (recentOrdersRes.results || []).map((r: any) => ({
+    recentOrders: (recentOrdersRes.results as unknown as RecentOrderRow[] || []).map((r) => ({
       id: r.id,
       orderId: r.order_id,
       orderRef: r.order_ref,
@@ -468,7 +507,7 @@ partnerAdminRouter.get("/admin/partner-analytics", async (c) => {
       completedAt: r.completed_at,
       notes: r.notes,
     })),
-    recentPayments: (recentPaymentsRes.results || []).map((r: any) => ({
+    recentPayments: (recentPaymentsRes.results as unknown as PartnerPaymentJoinRow[] || []).map((r) => ({
       id: r.id,
       partnerId: r.partner_id,
       partnerName: r.partner_name,

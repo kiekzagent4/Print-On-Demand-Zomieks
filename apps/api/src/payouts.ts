@@ -497,9 +497,62 @@ payoutsRouter.post("/payout_requests", async (context) => {
     return context.json({ error: "Bank details must be provided before payout." }, 400);
   }
 
-  // TODO: Add further logic (Check balance, insert payout request, etc.)
+  // 2. Validate amount
+  const minWithdrawal = Number(context.env.WITHDRAWAL_MIN_ZAR || "100");
+  if (!payload.amount || payload.amount < minWithdrawal) {
+    return context.json({ error: `Minimum withdrawal is R${minWithdrawal}.` }, 400);
+  }
 
-  return context.json({ ok: true, message: "Payout requested successfully." });
+  // 3. Check available balance
+  const balance = await database
+    .prepare(`SELECT available_amount FROM seller_balances WHERE seller_id = ?1`)
+    .bind(user.id)
+    .first<{ available_amount: number }>();
+
+  const available = Number(balance?.available_amount || 0);
+  if (payload.amount > available) {
+    return context.json({ error: `Insufficient balance. Available: R${available.toFixed(2)}` }, 400);
+  }
+
+  // 4. Mask bank details for record
+  let bankDetails: Record<string, string> = {};
+  try {
+    bankDetails = JSON.parse(seller.bank_details as string);
+  } catch { /* use empty */ }
+  const accountNum = bankDetails.account_number || "";
+  const maskedAccount = accountNum.length > 4
+    ? "****" + accountNum.slice(-4)
+    : "****";
+
+  // 5. Insert withdrawal request + deduct balance atomically
+  const withdrawalId = crypto.randomUUID();
+  const newAvailable = Math.round((available - payload.amount) * 100) / 100;
+
+  await database.batch([
+    database
+      .prepare(
+        `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
+         VALUES (?1, ?2, ?3, ?4, 'requested')`,
+      )
+      .bind(withdrawalId, user.id, payload.amount, maskedAccount),
+    database
+      .prepare(
+        `UPDATE seller_balances SET available_amount = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`,
+      )
+      .bind(newAvailable, user.id),
+  ]);
+
+  // 6. Record ledger entry
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "withdrawal",
+    amount: -payload.amount,
+    referenceType: "withdrawal",
+    referenceId: withdrawalId,
+    description: `Withdrawal request of R${payload.amount.toFixed(2)} to ${maskedAccount}`,
+  });
+
+  return context.json({ ok: true, message: "Payout requested successfully.", withdrawalId });
 });
 
 /* ------------------------------------------------------------------ */

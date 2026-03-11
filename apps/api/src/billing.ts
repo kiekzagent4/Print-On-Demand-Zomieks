@@ -283,7 +283,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
   if (seller?.email) {
     const email = subscriptionRenewedEmail(String(seller.name || "there"), payload.billingCycle, amount, restoredCount);
     email.to = String(seller.email);
-    await sendEmail(email, context.env.RESEND_API_KEY).catch(() => {});
+    await sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[billing:subscription] email failed:", err?.message || err));
   }
 
   return context.json({ ok: true, planCode: "pro", listingLimit: 200, billingCycle: payload.billingCycle, restoredProducts: restoredCount });

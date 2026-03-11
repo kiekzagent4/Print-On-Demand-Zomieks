@@ -40,7 +40,7 @@ assetsRouter.post("/seller/assets", async (context) => {
 
   // S17: Rate limit uploads — 10 per minute per user
   const user = getUserContext(context);
-  if (!checkRateLimit(`asset-upload:${user.id}`, 10)) {
+  if (!(await checkRateLimit(`asset-upload:${user.id}`, 10))) {
     return context.json({ error: "Too many uploads. Please wait a moment." }, 429);
   }
 

@@ -206,13 +206,14 @@ function getCardShadowCSS(shadow: string): string {
 /* ------------------------------------------------------------------ */
 /*  Performance: Debounced callback hook (WB-1)                        */
 /* ------------------------------------------------------------------ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function useDebouncedCallback<T extends (...args: any[]) => void>(fn: T, delay: number): T {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fnRef = useRef(fn);
   fnRef.current = fn;
   // Clean up timer on unmount
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
-  return useCallback((...args: any[]) => {
+  return useCallback((...args: Parameters<T>) => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => fnRef.current(...args), delay);
   }, [delay]) as unknown as T;

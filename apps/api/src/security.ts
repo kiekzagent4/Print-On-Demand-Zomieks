@@ -217,18 +217,44 @@ export async function verifyRefreshToken(
 }
 
 /* ------------------------------------------------------------------ */
-/* Rate Limiting (in-memory, per-worker instance)                      */
+/* Rate Limiting (KV-backed with in-memory fallback)                   */
 /* ------------------------------------------------------------------ */
 
 const rateLimitMap = new Map<string, number[]>();
 const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
 const RATE_LIMIT_MAX_KEYS = 10_000; // eviction threshold
 
-export function checkRateLimit(
+/**
+ * KV-backed fixed-window rate limiter with in-memory fallback.
+ * Uses KV for persistence across cold starts when available.
+ * Falls back to in-memory sliding window when KV is not provided.
+ */
+export async function checkRateLimit(
   key: string,
   maxRequests: number = 10,
   windowMs: number = RATE_LIMIT_WINDOW_MS,
-): boolean {
+  kv?: KVNamespace,
+): Promise<boolean> {
+  // Use KV-backed fixed-window counter when available
+  if (kv) {
+    const bucket = Math.floor(Date.now() / windowMs);
+    const kvKey = `rl:${key}:${bucket}`;
+    const ttlSeconds = Math.ceil((windowMs * 2) / 1000); // 2x window for overlap
+
+    const current = await kv.get(kvKey).catch(() => null);
+    const count = current ? parseInt(current, 10) : 0;
+
+    if (count >= maxRequests) {
+      return false; // rate limited
+    }
+
+    // Non-blocking increment
+    kv.put(kvKey, String(count + 1), { expirationTtl: ttlSeconds })
+      .catch((err) => console.error("[rate-limit:kv] put failed:", err?.message || err));
+    return true;
+  }
+
+  // In-memory fallback (per-worker instance)
   const now = Date.now();
 
   // Evict stale keys when map gets too large
@@ -487,13 +513,34 @@ const velocityMap = new Map<string, number[]>();
 /**
  * Sliding-window velocity check: returns false (i.e. too fast) if the IP
  * makes more than maxRequests within windowMs milliseconds.
- * Uses the same in-memory approach as rateLimitMap — per-worker-instance.
+ * Uses KV when available for persistence across cold starts,
+ * falls back to in-memory per-worker-instance.
  */
-export function checkRequestVelocity(
+export async function checkRequestVelocity(
   ip: string,
   windowMs = 5_000,
   maxRequests = 15,
-): boolean {
+  kv?: KVNamespace,
+): Promise<boolean> {
+  // KV-backed burst detection
+  if (kv) {
+    const bucket = Math.floor(Date.now() / windowMs);
+    const kvKey = `vel:${ip}:${bucket}`;
+    const ttlSeconds = Math.ceil((windowMs * 2) / 1000);
+
+    const current = await kv.get(kvKey).catch(() => null);
+    const count = current ? parseInt(current, 10) : 0;
+
+    if (count >= maxRequests) {
+      return false; // velocity exceeded
+    }
+
+    kv.put(kvKey, String(count + 1), { expirationTtl: ttlSeconds })
+      .catch((err) => console.error("[velocity:kv] put failed:", err?.message || err));
+    return true;
+  }
+
+  // In-memory fallback
   const now = Date.now();
   const prev = (velocityMap.get(ip) || []).filter((ts) => now - ts < windowMs);
   prev.push(now);

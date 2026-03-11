@@ -198,7 +198,7 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
 
           const email = subscriptionExpiredEmail(row.name || "there", autoDraftedCount);
           email.to = row.email;
-          await sendEmail(email, resendApiKey).catch(() => {});
+          await sendEmail(email, resendApiKey).catch((err) => console.error("[scheduled:expired] email failed:", err?.message || err));
         }
         expired++;
       } else if (daysLeft <= 7) {
@@ -227,7 +227,7 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
 
           const email = subscriptionExpiringEmail(row.name || "there", daysLeft);
           email.to = row.email;
-          await sendEmail(email, resendApiKey).catch(() => {});
+          await sendEmail(email, resendApiKey).catch((err) => console.error("[scheduled:expiring] email failed:", err?.message || err));
         }
         warned++;
       }

@@ -164,7 +164,7 @@ analyticsRouter.post("/analytics/pageview", async (c) => {
 
   // Rate limit: 60 pageview records per IP per minute
   const ip = c.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`pageview:${ip}`, 60)) {
+  if (!(await checkRateLimit(`pageview:${ip}`, 60))) {
     return c.json({ error: "Too many requests." }, 429);
   }
 
@@ -191,7 +191,7 @@ analyticsRouter.post("/analytics/checkout-event", async (c) => {
 
   // Rate limit: 30 checkout events per IP per minute
   const ip = c.req.header("cf-connecting-ip") || "unknown";
-  if (!checkRateLimit(`checkout-event:${ip}`, 30)) {
+  if (!(await checkRateLimit(`checkout-event:${ip}`, 30))) {
     return c.json({ error: "Too many requests." }, 429);
   }
 

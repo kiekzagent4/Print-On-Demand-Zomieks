@@ -2,6 +2,26 @@ import { Hono } from "hono";
 import { requirePartner } from "./partner-auth";
 import { requireDatabase } from "./db";
 
+interface PartnerProfileRow {
+  id: string; name: string; email: string; phone: string | null;
+  company_name: string | null; is_active: number; contract_signed_at: string | null;
+  contract_version: string | null; nda_signed_at: string | null; created_at: string;
+}
+
+interface PartnerOrderRow {
+  id: string; order_id: string; order_ref: string; product_name: string;
+  tshirt_color: string | null; tshirt_size: string | null; quantity: number;
+  partner_price: number; status: string; assigned_at: string;
+  accepted_at: string | null; completed_at: string | null; notes: string | null;
+  design_image_url: string | null; design_image_url_back: string | null;
+  mockup_image_url_front: string | null; mockup_image_url_back: string | null;
+}
+
+interface PartnerPaymentRow {
+  id: string; amount: number; status: string;
+  reference: string | null; created_at: string; paid_at: string | null;
+}
+
 type PartnerVars = { Variables: { partner: { id: string; email: string; name: string } } };
 const partnerApiRouter = new Hono<PartnerVars>();
 
@@ -24,7 +44,7 @@ partnerApiRouter.get("/partner/profile", async (c) => {
        FROM printing_partners WHERE id = ?1`,
     )
     .bind(partner.id)
-    .first<Record<string, any>>();
+    .first<PartnerProfileRow>();
 
   if (!row) return c.json({ error: "Partner not found." }, 404);
 
@@ -84,7 +104,7 @@ partnerApiRouter.get("/partner/orders", async (c) => {
     .bind(partner.id)
     .all();
 
-  const orders = (rows.results || []).map((r: any) => ({
+  const orders = (rows.results as unknown as PartnerOrderRow[] || []).map((r) => ({
     id: r.id,
     orderId: r.order_id,
     orderRef: r.order_ref,
@@ -137,7 +157,7 @@ partnerApiRouter.put("/partner/orders/:id/status", async (c) => {
 
   const now = new Date().toISOString();
   const updates: string[] = ["status = ?1"];
-  const values: any[] = [body.status];
+  const values: (string | null)[] = [body.status];
   let idx = 2;
 
   if (body.status === "accepted") {
@@ -217,7 +237,7 @@ partnerApiRouter.get("/partner/payments", async (c) => {
     .all();
 
   return c.json({
-    payments: (payments.results || []).map((p: any) => ({
+    payments: (payments.results as unknown as PartnerPaymentRow[] || []).map((p) => ({
       id: p.id,
       amount: p.amount,
       status: p.status,

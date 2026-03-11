@@ -25,25 +25,35 @@ import type {
   ShapeObject,
   SnapGuide,
   SerializedObject,
-  SerializedTextObject,
-  SerializedImageObject,
-  SerializedShapeObject,
-  ObjectId,
-  Fill,
   ShapeType,
 } from "./types";
-import { uid, isGradientFill } from "./types";
-import { getCorners, getAABB } from "./hitTest";
-import { generateProceduralWrinkleMap, generateHDWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
+import { uid } from "./types";
+import { getAABB } from "./hitTest";
+import {
+  renderTextObject as _renderTextObject,
+  measureTextCached as _measureTextCached,
+} from "./TextRenderer";
+import { renderShape as _renderShape } from "./ShapeRenderer";
+import {
+  drawSelection as _drawSelection,
+  drawSnapGuides as _drawSnapGuides,
+  drawSnapAngleTooltip as _drawSnapAngleTooltip,
+  drawMarquee as _drawMarquee,
+  drawGroupBounds as _drawGroupBounds,
+} from "./SelectionRenderer";
+import {
+  serializeObjects,
+  deserializeObjects,
+  exportPrintAreaMainThread as _exportPrintAreaMainThread,
+  exportFullMockup as _exportFullMockup,
+  exportRealisticMockup as _exportRealisticMockup,
+} from "./ExportManager";
 
 /* ------------------------------------------------------------------ *
  *  Constants                                                          *
  * ------------------------------------------------------------------ */
 
-const HANDLE_SIZE = 8;
-const ROTATE_HANDLE_OFFSET = 24;
 const SNAP_THRESHOLD = 5;
-const GUIDE_COLOR = "rgba(236, 72, 153, 0.8)";
 
 /* ------------------------------------------------------------------ *
  *  CanvasEngine                                                       *
@@ -485,19 +495,11 @@ export class CanvasEngine {
       }
 
       if (obj.type === "text") {
-        const textObj = obj as TextObject;
-        const _warpType = textObj.warpType ?? "none";
-        if (_warpType !== "none" && _warpType !== "arc") {
-          this.renderWarpedText(ctx, textObj);
-        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
-          this.renderCurvedText(ctx, textObj);
-        } else {
-          this.renderText(ctx, textObj);
-        }
+        _renderTextObject(ctx, obj as TextObject);
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj, unchanged);
       } else if (obj.type === "shape") {
-        this.renderShape(ctx, obj as ShapeObject);
+        _renderShape(ctx, obj as ShapeObject);
       }
 
       ctx.restore();
@@ -508,285 +510,37 @@ export class CanvasEngine {
       // Draw individual selections for each multi-selected object
       for (const id of this.selectedIds) {
         const obj = this.objects.find(o => o.id === id);
-        if (obj) this.drawSelection(ctx, obj);
+        if (obj) _drawSelection(ctx, obj);
       }
       // Draw group bounding box
       const bounds = this.getMultiSelectionBounds();
       if (bounds) {
-        ctx.save();
-        ctx.strokeStyle = "#4f46e5";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 4]);
-        ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
-        ctx.setLineDash([]);
-        ctx.restore();
+        _drawGroupBounds(ctx, bounds);
       }
     } else if (this.selectedId) {
       const sel = this.objects.find((o) => o.id === this.selectedId);
-      if (sel) this.drawSelection(ctx, sel);
+      if (sel) _drawSelection(ctx, sel);
     }
 
     // Draw marquee selection rectangle
     if (this._marquee) {
-      ctx.save();
-      const { x1, y1, x2, y2 } = this._marquee;
-      ctx.fillStyle = "rgba(79, 70, 229, 0.08)";
-      ctx.strokeStyle = "rgba(79, 70, 229, 0.5)";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-      ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-      ctx.setLineDash([]);
-      ctx.restore();
+      _drawMarquee(ctx, this._marquee);
     }
 
     // Draw snap guides
-    this.drawSnapGuides(ctx);
+    const selectedObj = this.selectedId ? this.objects.find((o) => o.id === this.selectedId) ?? null : null;
+    _drawSnapGuides(ctx, this.snapGuides, this.getActiveSafezone(), selectedObj);
 
     // B10: Draw snap-angle tooltip
     if (this._snapAngleLabel) {
-      this.drawSnapAngleTooltip(ctx);
+      _drawSnapAngleTooltip(ctx, this._snapAngleLabel, this._snapAnglePos);
     }
 
     ctx.restore(); // pop zoom/pan
   }
 
-  /* ---- Text rendering -------------------------------------------- */
-
-  private renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
-    /* F6: Auto-fit — scale fontSize to fill bounding box width */
-    let fontSize = obj.fontSize;
-    if (obj.autoFit && obj.width > 0) {
-      const testFont = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-      ctx.font = testFont;
-      const lines = obj.text.split("\n");
-      let maxWidth = 0;
-      for (const line of lines) {
-        const m = ctx.measureText(line);
-        if (m.width > maxWidth) maxWidth = m.width;
-      }
-      if (maxWidth > 0) {
-        const targetWidth = obj.width * obj.scaleX;
-        const ratio = targetWidth / maxWidth;
-        fontSize = Math.max(8, Math.min(200, Math.round(obj.fontSize * ratio)));
-      }
-    }
-
-    const style = `${obj.fontStyle} ${obj.fontWeight} ${fontSize}px ${obj.fontFamily}`;
-    ctx.font = style;
-    ctx.textAlign = obj.textAlign;
-    ctx.textBaseline = "middle";
-
-    // Enable sub-pixel rendering
-    (ctx as any).imageSmoothingEnabled = true;
-    (ctx as any).imageSmoothingQuality = "high";
-
-    // Letter spacing
-    if (obj.letterSpacing && obj.letterSpacing !== 0) {
-      (ctx as any).letterSpacing = `${obj.letterSpacing}px`;
-    }
-
-    const lines = obj.text.split("\n");
-    const lineHeight = obj.fontSize * 1.25;
-    const totalHeight = lines.length * lineHeight;
-    let startY = -totalHeight / 2 + lineHeight / 2;
-
-    // Alignment x-offset
-    let alignX = 0;
-    if (obj.textAlign === "left") alignX = -obj.width / 2;
-    else if (obj.textAlign === "right") alignX = obj.width / 2;
-
-    for (const line of lines) {
-      // Shadow
-      if (obj.shadow) {
-        ctx.save();
-        ctx.shadowOffsetX = obj.shadow.offsetX;
-        ctx.shadowOffsetY = obj.shadow.offsetY;
-        ctx.shadowBlur = obj.shadow.blur;
-        ctx.shadowColor = obj.shadow.color;
-        ctx.fillStyle = obj.fill;
-        ctx.fillText(line, alignX, startY);
-        ctx.restore();
-      }
-
-      // Outline / stroke
-      if (obj.outline) {
-        ctx.strokeStyle = obj.outline.color;
-        ctx.lineWidth = obj.outline.width;
-        ctx.lineJoin = "round";
-        ctx.strokeText(line, alignX, startY);
-      }
-
-      // Fill
-      ctx.fillStyle = obj.fill;
-      ctx.fillText(line, alignX, startY);
-
-      startY += lineHeight;
-    }
-
-    // Reset letter spacing
-    if (obj.letterSpacing && obj.letterSpacing !== 0) {
-      (ctx as any).letterSpacing = "0px";
-    }
-  }
-
-  /* ---- Curved text rendering ------------------------------------- */
-
-  private renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
-    const radius = Math.abs(obj.arcRadius);
-    const clockwise = obj.arcRadius > 0;
-    const text = obj.text;
-    const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-    ctx.font = style;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-
-    // Measure total arc length needed
-    const charWidths: number[] = [];
-    let totalWidth = 0;
-    for (let i = 0; i < text.length; i++) {
-      const w = ctx.measureText(text[i]).width + (obj.letterSpacing || 0);
-      charWidths.push(w);
-      totalWidth += w;
-    }
-
-    // Calculate the angular span
-    const totalAngle = totalWidth / radius;
-    let startAngle = -totalAngle / 2;
-
-    // If curving upward (positive arcRadius), characters go along top of arc
-    // If curving downward (negative), go along the bottom
-    const direction = clockwise ? 1 : -1;
-
-    for (let i = 0; i < text.length; i++) {
-      const halfCharAngle = (charWidths[i] / 2) / radius;
-      const angle = startAngle + halfCharAngle;
-
-      ctx.save();
-
-      // Position on the arc, centered at object origin
-      const x = radius * Math.sin(angle * direction);
-      const rawY = -radius * Math.cos(angle * direction);
-      // Offset so the arc midpoint sits at y=0 (stable anchor)
-      const arcCenterY = clockwise ? -radius : radius;
-      const y = rawY - arcCenterY;
-
-      ctx.translate(x, y);
-      ctx.rotate(angle * direction);
-
-      // Shadow
-      if (obj.shadow) {
-        ctx.save();
-        ctx.shadowOffsetX = obj.shadow.offsetX;
-        ctx.shadowOffsetY = obj.shadow.offsetY;
-        ctx.shadowBlur = obj.shadow.blur;
-        ctx.shadowColor = obj.shadow.color;
-        ctx.fillStyle = obj.fill;
-        ctx.fillText(text[i], 0, 0);
-        ctx.restore();
-      }
-
-      // Outline
-      if (obj.outline) {
-        ctx.strokeStyle = obj.outline.color;
-        ctx.lineWidth = obj.outline.width;
-        ctx.lineJoin = "round";
-        ctx.strokeText(text[i], 0, 0);
-      }
-
-      ctx.fillStyle = obj.fill;
-      ctx.fillText(text[i], 0, 0);
-
-      ctx.restore();
-
-      startAngle += (charWidths[i] / radius);
-    }
-  }
-
-  /* ---- F5: Warped text rendering --------------------------------- */
-
-  private renderWarpedText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
-    const warpType = obj.warpType ?? "none";
-    const intensity = (obj.warpIntensity ?? 50) / 100;
-    const text = obj.text;
-    const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-    ctx.font = style;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-
-    // Measure characters
-    const charWidths: number[] = [];
-    let totalWidth = 0;
-    for (let i = 0; i < text.length; i++) {
-      const w = ctx.measureText(text[i]).width + (obj.letterSpacing || 0);
-      charWidths.push(w);
-      totalWidth += w;
-    }
-
-    const amplitude = obj.fontSize * intensity * 0.8;
-    let xPos = -totalWidth / 2;
-
-    for (let i = 0; i < text.length; i++) {
-      const halfChar = charWidths[i] / 2;
-      const charCenter = xPos + halfChar;
-      const t = totalWidth > 0 ? (charCenter + totalWidth / 2) / totalWidth : 0.5; // 0-1 across text
-
-      let yOffset = 0;
-      let rotation = 0;
-
-      switch (warpType) {
-        case "wave":
-          yOffset = Math.sin(t * Math.PI * 2) * amplitude;
-          rotation = Math.cos(t * Math.PI * 2) * intensity * 0.3;
-          break;
-        case "flag":
-          yOffset = Math.sin(t * Math.PI * 3) * amplitude * (0.3 + t * 0.7);
-          rotation = Math.cos(t * Math.PI * 3) * intensity * 0.2 * (0.3 + t * 0.7);
-          break;
-        case "inflate": {
-          const dist = Math.abs(t - 0.5) * 2; // 0 at center, 1 at edges
-          yOffset = -(1 - dist * dist) * amplitude;
-          break;
-        }
-        case "bridge":
-          yOffset = -(1 - Math.pow(t * 2 - 1, 2)) * amplitude;
-          break;
-        case "valley":
-          yOffset = (1 - Math.pow(t * 2 - 1, 2)) * amplitude;
-          break;
-      }
-
-      ctx.save();
-      ctx.translate(charCenter, yOffset);
-      ctx.rotate(rotation);
-
-      // Shadow
-      if (obj.shadow) {
-        ctx.save();
-        ctx.shadowOffsetX = obj.shadow.offsetX;
-        ctx.shadowOffsetY = obj.shadow.offsetY;
-        ctx.shadowBlur = obj.shadow.blur;
-        ctx.shadowColor = obj.shadow.color;
-        ctx.fillStyle = obj.fill;
-        ctx.fillText(text[i], 0, 0);
-        ctx.restore();
-      }
-
-      // Outline
-      if (obj.outline) {
-        ctx.strokeStyle = obj.outline.color;
-        ctx.lineWidth = obj.outline.width;
-        ctx.lineJoin = "round";
-        ctx.strokeText(text[i], 0, 0);
-      }
-
-      ctx.fillStyle = obj.fill;
-      ctx.fillText(text[i], 0, 0);
-      ctx.restore();
-
-      xPos += charWidths[i];
-    }
-  }
+  /* ---- Text rendering (delegated to TextRenderer) ---------------- */
+  /* ---- Shape rendering (delegated to ShapeRenderer) -------------- */
 
   /* ---- Image rendering ------------------------------------------- */
 
@@ -875,169 +629,9 @@ export class CanvasEngine {
     return base;
   }
 
-  /* ---- Selection chrome ------------------------------------------ */
-
-  private drawSelection(ctx: CanvasRenderingContext2D, obj: DesignObject): void {
-    const corners = getCorners(obj);
-    const { tl, tr, bl, br, rotateHandle } = corners;
-
-    ctx.save();
-
-    // Selection box
-    ctx.beginPath();
-    ctx.moveTo(tl[0], tl[1]);
-    ctx.lineTo(tr[0], tr[1]);
-    ctx.lineTo(br[0], br[1]);
-    ctx.lineTo(bl[0], bl[1]);
-    ctx.closePath();
-    ctx.strokeStyle = "#4f46e5";
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([]);
-    ctx.stroke();
-
-    // Corner handles
-    const handleR = HANDLE_SIZE / 2;
-    for (const [cx, cy] of [tl, tr, bl, br]) {
-      ctx.fillStyle = "#fff";
-      ctx.strokeStyle = "#4f46e5";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.rect(cx - handleR, cy - handleR, HANDLE_SIZE, HANDLE_SIZE);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Rotation handle line
-    const topMid: [number, number] = [(tl[0] + tr[0]) / 2, (tl[1] + tr[1]) / 2];
-    ctx.beginPath();
-    ctx.moveTo(topMid[0], topMid[1]);
-    ctx.lineTo(rotateHandle[0], rotateHandle[1]);
-    ctx.strokeStyle = "#4f46e5";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Rotation handle circle
-    ctx.beginPath();
-    ctx.arc(rotateHandle[0], rotateHandle[1], 5, 0, Math.PI * 2);
-    ctx.fillStyle = "#fff";
-    ctx.fill();
-    ctx.strokeStyle = "#4f46e5";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Rotation icon (↻)
-    ctx.fillStyle = "#4f46e5";
-    ctx.font = "9px system-ui";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("↻", rotateHandle[0], rotateHandle[1]);
-
-    ctx.restore();
-  }
-
-  /* ---- Snap guides ----------------------------------------------- */
-
-  private drawSnapGuides(ctx: CanvasRenderingContext2D): void {
-    if (this.snapGuides.length === 0) return;
-    const sz = this.getActiveSafezone();
-    const sel = this.selectedId ? this.objects.find((o) => o.id === this.selectedId) : null;
-    ctx.save();
-    ctx.strokeStyle = GUIDE_COLOR;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 3]);
-
-    for (const guide of this.snapGuides) {
-      ctx.beginPath();
-      if (guide.axis === "x") {
-        ctx.moveTo(guide.position, sz.y);
-        ctx.lineTo(guide.position, sz.y + sz.height);
-      } else {
-        ctx.moveTo(sz.x, guide.position);
-        ctx.lineTo(sz.x + sz.width, guide.position);
-      }
-      ctx.stroke();
-    }
-
-    ctx.setLineDash([]);
-
-    // E5: Distance labels — show pixel distance from object edges to safezone
-    if (sel) {
-      const aabb = getAABB(sel);
-      ctx.font = "bold 9px Inter, system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      const distLeft = Math.round(aabb.x - sz.x);
-      const distRight = Math.round((sz.x + sz.width) - (aabb.x + aabb.width));
-      const distTop = Math.round(aabb.y - sz.y);
-      const distBottom = Math.round((sz.y + sz.height) - (aabb.y + aabb.height));
-
-      const drawDistLabel = (x: number, y: number, text: string) => {
-        const tw = ctx.measureText(text).width + 6;
-        ctx.fillStyle = "rgba(79, 70, 229, 0.85)";
-        ctx.beginPath();
-        ctx.roundRect(x - tw / 2, y - 7, tw, 14, 3);
-        ctx.fill();
-        ctx.fillStyle = "#fff";
-        ctx.fillText(text, x, y);
-      };
-
-      // Show distances for snap guides that are active
-      for (const guide of this.snapGuides) {
-        if (guide.axis === "x") {
-          // Vertical guide — show horizontal distances
-          if (distLeft >= 0 && distLeft < 200) {
-            const labelY = aabb.y + aabb.height / 2;
-            drawDistLabel(sz.x + distLeft / 2, labelY, `${distLeft}px`);
-          }
-          if (distRight >= 0 && distRight < 200) {
-            const labelY = aabb.y + aabb.height / 2;
-            drawDistLabel(aabb.x + aabb.width + distRight / 2, labelY, `${distRight}px`);
-          }
-        } else {
-          // Horizontal guide — show vertical distances
-          if (distTop >= 0 && distTop < 200) {
-            const labelX = aabb.x + aabb.width / 2;
-            drawDistLabel(labelX, sz.y + distTop / 2, `${distTop}px`);
-          }
-          if (distBottom >= 0 && distBottom < 200) {
-            const labelX = aabb.x + aabb.width / 2;
-            drawDistLabel(labelX, aabb.y + aabb.height + distBottom / 2, `${distBottom}px`);
-          }
-        }
-      }
-    }
-
-    ctx.restore();
-  }
-
-  /* ---- B10: Snap-angle tooltip ----------------------------------- */
-
-  private drawSnapAngleTooltip(ctx: CanvasRenderingContext2D): void {
-    if (!this._snapAngleLabel) return;
-    const [tx, ty] = this._snapAnglePos;
-    const text = this._snapAngleLabel;
-
-    ctx.save();
-    ctx.font = "bold 11px Inter, system-ui, sans-serif";
-    const w = ctx.measureText(text).width + 12;
-    const h = 22;
-    const x = tx - w / 2;
-    const y = ty - h - 8;
-
-    // Rounded rect background
-    ctx.fillStyle = "rgba(79, 70, 229, 0.9)";
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 4);
-    ctx.fill();
-
-    // Text
-    ctx.fillStyle = "#fff";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, tx, y + h / 2);
-    ctx.restore();
-  }
+  /* ---- Selection chrome (delegated to SelectionRenderer) ---------- */
+  /* ---- Snap guides (delegated to SelectionRenderer) -------------- */
+  /* ---- B10: Snap-angle tooltip (delegated to SelectionRenderer) -- */
 
   /** Called by pointer interaction when rotation snaps to a cardinal angle. */
   showSnapAngle(label: string, pos: [number, number]): void {
@@ -1156,20 +750,9 @@ export class CanvasEngine {
     obj.height = finalHeight;
   }
 
-  /** DT-2: Cached text width measurement to avoid redundant measureText calls */
+  /** DT-2: Cached text width measurement (delegated to TextRenderer) */
   private measureTextCached(ctx: CanvasRenderingContext2D, text: string, fontStyle: string): number {
-    const key = `${fontStyle}|${text}`;
-    const cached = this._textMeasureCache.get(key);
-    if (cached !== undefined) return cached;
-    // Evict oldest entries if cache is too large
-    if (this._textMeasureCache.size >= this._textMeasureCacheLimit) {
-      const firstKey = this._textMeasureCache.keys().next().value;
-      if (firstKey !== undefined) this._textMeasureCache.delete(firstKey);
-    }
-    ctx.font = fontStyle;
-    const width = ctx.measureText(text).width;
-    this._textMeasureCache.set(key, width);
-    return width;
+    return _measureTextCached(ctx, text, fontStyle, this._textMeasureCache, this._textMeasureCacheLimit);
   }
 
   /* ---- Add image ------------------------------------------------- */
@@ -1262,324 +845,6 @@ export class CanvasEngine {
     if (obj.type === "text") this.measureText(obj as TextObject);
     this.selectObject(obj.id);
     this.userDirty = true;
-  }
-
-  /* ---- Shape rendering ------------------------------------------- */
-
-  private createFillStyle(ctx: CanvasRenderingContext2D, fill: Fill, w: number, h: number): string | CanvasGradient {
-    if (!isGradientFill(fill)) return fill;
-    if (fill.type === "radial") {
-      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h) / 2);
-      for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
-      return grad;
-    }
-    // Linear gradient
-    const angle = (fill.angle * Math.PI) / 180;
-    const len = Math.max(w, h) / 2;
-    const dx = Math.cos(angle) * len;
-    const dy = Math.sin(angle) * len;
-    const grad = ctx.createLinearGradient(-dx, -dy, dx, dy);
-    for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
-    return grad;
-  }
-
-  private renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): void {
-    const hw = obj.width / 2;
-    const hh = obj.height / 2;
-
-    // SVG path clipart: scale path from viewBox 0 0 100 100 into object bounds
-    if (obj.svgPath) {
-      ctx.save();
-      ctx.translate(-hw, -hh);
-      ctx.scale(obj.width / 100, obj.height / 100);
-      const path = new Path2D(obj.svgPath);
-      const fillStyle = this.createFillStyle(ctx, obj.fill, 100, 100);
-      ctx.fillStyle = fillStyle as string;
-      ctx.fill(path);
-      if (obj.stroke && obj.strokeWidth > 0) {
-        ctx.strokeStyle = obj.stroke;
-        ctx.lineWidth = obj.strokeWidth * (100 / Math.max(obj.width, obj.height));
-        ctx.stroke(path);
-      }
-      ctx.restore();
-      return;
-    }
-
-    ctx.beginPath();
-    switch (obj.shapeType) {
-      case "rectangle":
-        if (obj.cornerRadius > 0) {
-          this.roundRect(ctx, -hw, -hh, obj.width, obj.height, obj.cornerRadius);
-        } else {
-          ctx.rect(-hw, -hh, obj.width, obj.height);
-        }
-        break;
-
-      case "circle":
-        ctx.ellipse(0, 0, hw, hh, 0, 0, Math.PI * 2);
-        break;
-
-      case "triangle":
-        ctx.moveTo(0, -hh);
-        ctx.lineTo(hw, hh);
-        ctx.lineTo(-hw, hh);
-        ctx.closePath();
-        break;
-
-      case "diamond":
-        ctx.moveTo(0, -hh);
-        ctx.lineTo(hw, 0);
-        ctx.lineTo(0, hh);
-        ctx.lineTo(-hw, 0);
-        ctx.closePath();
-        break;
-
-      case "hexagon": {
-        const sides = 6;
-        for (let i = 0; i < sides; i++) {
-          const angle = (Math.PI * 2 * i) / sides - Math.PI / 2;
-          const px = Math.cos(angle) * hw;
-          const py = Math.sin(angle) * hh;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        break;
-      }
-
-      case "star": {
-        const pts = obj.points || 5;
-        const outerR = Math.min(hw, hh);
-        const innerR = outerR * 0.4;
-        for (let i = 0; i < pts * 2; i++) {
-          const angle = (Math.PI * i) / pts - Math.PI / 2;
-          const r = i % 2 === 0 ? outerR : innerR;
-          const px = Math.cos(angle) * r;
-          const py = Math.sin(angle) * r;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        break;
-      }
-
-      case "heart": {
-        // Heart shape using bezier curves
-        ctx.moveTo(0, hh * 0.4);
-        ctx.bezierCurveTo(-hw, -hh * 0.2, -hw, -hh * 0.9, 0, -hh * 0.4);
-        ctx.bezierCurveTo(hw, -hh * 0.9, hw, -hh * 0.2, 0, hh * 0.4);
-        ctx.closePath();
-        break;
-      }
-
-      case "badge": {
-        // Rounded rectangle with notch at top
-        const r = Math.min(hw, hh) * 0.15;
-        this.roundRect(ctx, -hw, -hh, obj.width, obj.height, r);
-        break;
-      }
-
-      case "pentagon": {
-        const sides5 = 5;
-        for (let i = 0; i < sides5; i++) {
-          const angle = (Math.PI * 2 * i) / sides5 - Math.PI / 2;
-          const px = Math.cos(angle) * hw;
-          const py = Math.sin(angle) * hh;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        break;
-      }
-
-      case "octagon": {
-        const sides8 = 8;
-        for (let i = 0; i < sides8; i++) {
-          const angle = (Math.PI * 2 * i) / sides8 - Math.PI / 2;
-          const px = Math.cos(angle) * hw;
-          const py = Math.sin(angle) * hh;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        break;
-      }
-
-      case "cross": {
-        const arm = 0.3;
-        ctx.moveTo(-hw * arm, -hh);
-        ctx.lineTo(hw * arm, -hh);
-        ctx.lineTo(hw * arm, -hh * arm);
-        ctx.lineTo(hw, -hh * arm);
-        ctx.lineTo(hw, hh * arm);
-        ctx.lineTo(hw * arm, hh * arm);
-        ctx.lineTo(hw * arm, hh);
-        ctx.lineTo(-hw * arm, hh);
-        ctx.lineTo(-hw * arm, hh * arm);
-        ctx.lineTo(-hw, hh * arm);
-        ctx.lineTo(-hw, -hh * arm);
-        ctx.lineTo(-hw * arm, -hh * arm);
-        ctx.closePath();
-        break;
-      }
-
-      case "crescent": {
-        ctx.arc(0, 0, Math.min(hw, hh), 0, Math.PI * 2);
-        ctx.moveTo(hw * 0.5, 0);
-        ctx.arc(hw * 0.3, -hh * 0.15, Math.min(hw, hh) * 0.78, 0, Math.PI * 2, true);
-        break;
-      }
-
-      case "lightning": {
-        ctx.moveTo(-hw * 0.1, -hh);
-        ctx.lineTo(hw * 0.5, -hh);
-        ctx.lineTo(hw * 0.05, -hh * 0.05);
-        ctx.lineTo(hw * 0.5, -hh * 0.05);
-        ctx.lineTo(-hw * 0.3, hh);
-        ctx.lineTo(-hw * 0.05, hh * 0.15);
-        ctx.lineTo(-hw * 0.5, hh * 0.15);
-        ctx.closePath();
-        break;
-      }
-
-      case "cloud": {
-        ctx.moveTo(-hw * 0.4, hh * 0.3);
-        ctx.bezierCurveTo(-hw, hh * 0.3, -hw, -hh * 0.3, -hw * 0.4, -hh * 0.3);
-        ctx.bezierCurveTo(-hw * 0.4, -hh, hw * 0.1, -hh, hw * 0.1, -hh * 0.3);
-        ctx.bezierCurveTo(hw * 0.1, -hh * 0.8, hw * 0.8, -hh * 0.8, hw * 0.7, -hh * 0.15);
-        ctx.bezierCurveTo(hw, -hh * 0.1, hw, hh * 0.3, hw * 0.5, hh * 0.3);
-        ctx.closePath();
-        break;
-      }
-
-      case "speech-bubble": {
-        const bw = hw * 0.95;
-        const bh = hh * 0.7;
-        const cr = Math.min(bw, bh) * 0.25;
-        this.roundRect(ctx, -bw, -hh, bw * 2, bh * 2, cr);
-        // Tail
-        ctx.moveTo(-bw * 0.1, bh);
-        ctx.lineTo(-bw * 0.3, hh);
-        ctx.lineTo(bw * 0.2, bh);
-        break;
-      }
-
-      case "ribbon": {
-        const rh = hh * 0.6;
-        ctx.moveTo(-hw, -rh);
-        ctx.lineTo(hw, -rh);
-        ctx.lineTo(hw, rh);
-        ctx.lineTo(hw * 0.8, rh * 0.6);
-        ctx.lineTo(hw, rh * 0.2);
-        ctx.lineTo(hw, -rh);
-        // right notch
-        ctx.moveTo(-hw, -rh);
-        ctx.lineTo(hw, -rh);
-        ctx.lineTo(hw, rh);
-        ctx.lineTo(0, rh * 0.7);
-        ctx.lineTo(-hw, rh);
-        ctx.closePath();
-        break;
-      }
-
-      case "burst": {
-        const burstPts = 12;
-        const outerBurst = Math.min(hw, hh);
-        const innerBurst = outerBurst * 0.55;
-        for (let i = 0; i < burstPts * 2; i++) {
-          const angle = (Math.PI * i) / burstPts - Math.PI / 2;
-          const br = i % 2 === 0 ? outerBurst : innerBurst;
-          const px = Math.cos(angle) * br;
-          const py = Math.sin(angle) * br;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        break;
-      }
-
-      case "spiral": {
-        const maxR = Math.min(hw, hh) * 0.9;
-        const turns = 3;
-        const steps = turns * 60;
-        for (let i = 0; i <= steps; i++) {
-          const angle = (i / steps) * turns * Math.PI * 2;
-          const sr = (i / steps) * maxR;
-          const sx = Math.cos(angle) * sr;
-          const sy = Math.sin(angle) * sr;
-          if (i === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        }
-        break;
-      }
-
-      case "line":
-        ctx.moveTo(-hw, 0);
-        ctx.lineTo(hw, 0);
-        break;
-
-      case "arrow":
-        ctx.moveTo(-hw, 0);
-        ctx.lineTo(hw, 0);
-        break;
-    }
-
-    // Fill (skip for line/arrow/spiral)
-    if (obj.shapeType !== "line" && obj.shapeType !== "arrow" && obj.shapeType !== "spiral") {
-      const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
-      ctx.fillStyle = fillStyle as string;
-      ctx.fill();
-    }
-
-    // Stroke
-    if (obj.stroke && obj.strokeWidth > 0) {
-      ctx.strokeStyle = obj.stroke;
-      ctx.lineWidth = obj.strokeWidth;
-      ctx.stroke();
-    } else if (obj.shapeType === "line" || obj.shapeType === "arrow" || obj.shapeType === "spiral") {
-      // Lines/spirals always have a stroke
-      const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
-      ctx.strokeStyle = fillStyle as string;
-      ctx.lineWidth = obj.strokeWidth || 3;
-      ctx.stroke();
-    }
-
-    // Arrow heads
-    if (obj.shapeType === "arrow") {
-      const arrowSize = 10;
-      const fillStyle = this.createFillStyle(ctx, obj.fill, obj.width, obj.height);
-      ctx.fillStyle = fillStyle as string;
-      if (obj.arrowHead === "end" || obj.arrowHead === "both") {
-        ctx.beginPath();
-        ctx.moveTo(hw, 0);
-        ctx.lineTo(hw - arrowSize, -arrowSize / 2);
-        ctx.lineTo(hw - arrowSize, arrowSize / 2);
-        ctx.closePath();
-        ctx.fill();
-      }
-      if (obj.arrowHead === "start" || obj.arrowHead === "both") {
-        ctx.beginPath();
-        ctx.moveTo(-hw, 0);
-        ctx.lineTo(-hw + arrowSize, -arrowSize / 2);
-        ctx.lineTo(-hw + arrowSize, arrowSize / 2);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-  }
-
-  private roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-    r = Math.min(r, w / 2, h / 2);
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
   }
 
   /* ---- Selection ------------------------------------------------- */
@@ -2245,137 +1510,14 @@ export class CanvasEngine {
    * ================================================================ */
 
   toJSON(): string {
-    const serialised: SerializedObject[] = this.objects.map((obj) => {
-      if (obj.type === "text") {
-        const t = obj as TextObject;
-        return {
-          type: "text" as const,
-          id: t.id,
-          x: t.x, y: t.y,
-          width: t.width, height: t.height,
-          scaleX: t.scaleX, scaleY: t.scaleY,
-          rotation: t.rotation, zIndex: t.zIndex,
-          opacity: t.opacity ?? 1,
-          text: t.text,
-          fontFamily: t.fontFamily, fontSize: t.fontSize,
-          fill: t.fill,
-          fontWeight: t.fontWeight, fontStyle: t.fontStyle,
-          letterSpacing: t.letterSpacing,
-          textAlign: t.textAlign,
-          shadow: t.shadow,
-          outline: t.outline,
-          arcRadius: t.arcRadius ?? 0,
-          warpType: t.warpType,
-          warpIntensity: t.warpIntensity,
-          autoFit: t.autoFit,
-        } satisfies SerializedTextObject;
-      } else if (obj.type === "image") {
-        const img = obj as ImageObject;
-        return {
-          type: "image" as const,
-          id: img.id,
-          x: img.x, y: img.y,
-          width: img.width, height: img.height,
-          scaleX: img.scaleX, scaleY: img.scaleY,
-          rotation: img.rotation, zIndex: img.zIndex,
-          opacity: img.opacity ?? 1,
-          src: img.src,
-          naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight,
-          filters: img.filters,
-        } satisfies SerializedImageObject;
-      } else {
-        const shape = obj as ShapeObject;
-        return {
-          type: "shape" as const,
-          id: shape.id,
-          x: shape.x, y: shape.y,
-          width: shape.width, height: shape.height,
-          scaleX: shape.scaleX, scaleY: shape.scaleY,
-          rotation: shape.rotation, zIndex: shape.zIndex,
-          opacity: shape.opacity ?? 1,
-          blendMode: shape.blendMode,
-          shapeType: shape.shapeType,
-          fill: shape.fill,
-          stroke: shape.stroke,
-          strokeWidth: shape.strokeWidth,
-          cornerRadius: shape.cornerRadius,
-          points: shape.points,
-          arrowHead: shape.arrowHead,
-          svgPath: shape.svgPath,
-        } satisfies SerializedShapeObject;
-      }
-    });
-    return JSON.stringify({ objects: serialised });
+    return serializeObjects(this.objects);
   }
 
   async loadFromJSON(json: string): Promise<void> {
     try {
-      const parsed = JSON.parse(json);
-      if (!parsed.objects || !Array.isArray(parsed.objects)) return;
-
-      this.objects = [];
-      this.nextZIndex = 1;
-
-      const serialized = parsed.objects as SerializedObject[];
-      const textObjects: TextObject[] = [];
-      const shapeObjects: ShapeObject[] = [];
-      const imageEntries: { s: SerializedImageObject; idx: number }[] = [];
-
-      // A2: Separate text/shape (sync) and image (async) objects
-      for (let i = 0; i < serialized.length; i++) {
-        const s = serialized[i];
-        if (s.zIndex >= this.nextZIndex) this.nextZIndex = s.zIndex + 1;
-
-        if (s.type === "text") {
-          const t = s as SerializedTextObject;
-          const obj: TextObject = { ...t, visible: true, locked: false, opacity: t.opacity ?? 1, arcRadius: t.arcRadius ?? 0, warpType: t.warpType, warpIntensity: t.warpIntensity, autoFit: t.autoFit };
-          this.measureText(obj);
-          textObjects.push(obj);
-        } else if (s.type === "image") {
-          imageEntries.push({ s: s as SerializedImageObject, idx: i });
-        } else if (s.type === "shape") {
-          const sh = s as SerializedShapeObject;
-          shapeObjects.push({
-            ...sh,
-            visible: true,
-            locked: false,
-            opacity: sh.opacity ?? 1,
-            blendMode: sh.blendMode,
-          });
-        }
-      }
-
-      // A2: Load all images in parallel
-      const imageLoadResults = await Promise.allSettled(
-        imageEntries.map(async ({ s }) => {
-          const img = new Image();
-          img.crossOrigin = "anonymous";
-          await new Promise<void>((resolve, reject) => {
-            img.onload = () => resolve();
-            img.onerror = () => reject();
-            img.src = s.src;
-          });
-          let bitmap: ImageBitmap | null = null;
-          try { bitmap = await createImageBitmap(img); } catch { /* ok */ }
-          return { s, bitmap, imageElement: img } as const;
-        }),
-      );
-
-      const imageObjects: ImageObject[] = [];
-      for (const result of imageLoadResults) {
-        if (result.status === "fulfilled") {
-          const { s, bitmap, imageElement } = result.value;
-          imageObjects.push({ ...s, visible: true, locked: false, opacity: s.opacity ?? 1, bitmap, imageElement, filters: s.filters });
-        } else {
-          console.warn("Failed to reload image during parallel load");
-        }
-      }
-
-      // Merge text + shapes + images, sort by original zIndex
-      this.objects = [...textObjects, ...shapeObjects, ...imageObjects].sort(
-        (a, b) => a.zIndex - b.zIndex,
-      );
-
+      const result = await deserializeObjects(json, (obj) => this.measureText(obj));
+      this.objects = result.objects;
+      this.nextZIndex = result.nextZIndex;
       this.selectedId = null;
       this.markDirty();
     } catch {
@@ -2389,7 +1531,7 @@ export class CanvasEngine {
 
   /**
    * Export just the safezone (print area) as a transparent PNG at
-   * the specified DPI.  Default = 300 DPI → A4 (2480 × 3508 px).
+   * the specified DPI.  Default = 300 DPI -> A4 (2480 x 3508 px).
    *
    * A1: Attempts to use a Web Worker for non-blocking export.
    * Falls back to main-thread OffscreenCanvas or HTMLCanvasElement.
@@ -2405,7 +1547,12 @@ export class CanvasEngine {
       }
     }
 
-    return this.exportPrintAreaMainThread(dpi);
+    return _exportPrintAreaMainThread(
+      this.objects,
+      this.getActiveSafezone(),
+      (ctx, obj) => this.renderImage(ctx, obj),
+      dpi,
+    );
   }
 
   /** A1: Export via Web Worker (non-blocking). */
@@ -2426,357 +1573,31 @@ export class CanvasEngine {
     });
   }
 
-  /** Main-thread print-area export (original path). */
-  private async exportPrintAreaMainThread(dpi = 300): Promise<Blob> {
-    const sz = this.getActiveSafezone();
-    const multiplier = (dpi / 300) * 15.5;
-    const exportW = Math.round(sz.width * multiplier);
-    const exportH = Math.round(sz.height * multiplier);
-
-    let canvas: HTMLCanvasElement | OffscreenCanvas;
-    let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
-    if (typeof OffscreenCanvas !== "undefined") {
-      canvas = new OffscreenCanvas(exportW, exportH);
-      ctx = canvas.getContext("2d")!;
-    } else {
-      canvas = document.createElement("canvas");
-      canvas.width = exportW;
-      canvas.height = exportH;
-      ctx = canvas.getContext("2d")!;
-    }
-
-    const scaleX = exportW / sz.width;
-    const scaleY = exportH / sz.height;
-    ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
-
-    const sorted = [...this.objects]
-      .filter((o) => o.visible)
-      .sort((a, b) => a.zIndex - b.zIndex);
-
-    for (const obj of sorted) {
-      ctx.save();
-      ctx.translate(obj.x, obj.y);
-      ctx.rotate(obj.rotation);
-      ctx.scale(obj.scaleX, obj.scaleY);
-
-      if (obj.type === "text") {
-        const textObj = obj as TextObject;
-        const _warpType = textObj.warpType ?? "none";
-        if (_warpType !== "none" && _warpType !== "arc") {
-          this.renderWarpedText(ctx as CanvasRenderingContext2D, textObj);
-        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
-          this.renderCurvedText(ctx as CanvasRenderingContext2D, textObj);
-        } else {
-          this.renderText(ctx as CanvasRenderingContext2D, textObj);
-        }
-      } else if (obj.type === "image") {
-        this.renderImage(ctx as CanvasRenderingContext2D, obj as ImageObject);
-      }
-
-      ctx.restore();
-    }
-
-    if (canvas instanceof OffscreenCanvas) {
-      return canvas.convertToBlob({ type: "image/png" });
-    }
-    return new Promise<Blob>((resolve, reject) => {
-      (canvas as HTMLCanvasElement).toBlob(
-        (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-        "image/png",
-        1.0,
-      );
-    });
-  }
-
   /**
    * Export the full mockup (tshirt + design) as a PNG.
    * Enhanced with realistic shadows, seam stitching, and fabric depth.
    */
   async exportFullMockup(): Promise<Blob> {
-    const scale = 4; // 4× for HD quality
-    const exportW = CANVAS_W * scale;
-    const exportH = CANVAS_H * scale;
-    const canvas = document.createElement("canvas");
-    canvas.width = exportW;
-    canvas.height = exportH;
-    const ctx = canvas.getContext("2d")!;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-
-    // Enable high-quality rendering
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-
-    // Background — soft studio-style gradient
-    const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    grad.addColorStop(0, "#f8faff");
-    grad.addColorStop(0.5, "#f1f5ff");
-    grad.addColorStop(1, "#e8eeff");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-    // Drop shadow beneath shirt for depth
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.12)";
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 8;
-    ctx.beginPath();
-    const [first, ...rest] = TSHIRT_PATH;
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.fillStyle = this.tshirtColor;
-    ctx.fill();
-    ctx.restore();
-
-    // T-shirt body (no shadow layer)
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.fillStyle = this.tshirtColor;
-    ctx.fill();
-
-    // Subtle edge stroke
-    ctx.strokeStyle = "rgba(0,0,0,0.10)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Fabric shading gradient overlay — lighter at chest, darker at sides
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.clip();
-    const fabricGrad = ctx.createRadialGradient(
-      CANVAS_W / 2, CANVAS_H * 0.38, 30,
-      CANVAS_W / 2, CANVAS_H * 0.38, CANVAS_W * 0.5,
+    return _exportFullMockup(
+      this.objects,
+      this.tshirtColor,
+      this.sideView,
+      (ctx, obj) => this.renderImage(ctx, obj),
     );
-    fabricGrad.addColorStop(0, "rgba(255,255,255,0.08)");
-    fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-    fabricGrad.addColorStop(1, "rgba(0,0,0,0.06)");
-    ctx.fillStyle = fabricGrad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.restore();
-
-    // Seam stitching — vertical centre line
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.clip();
-    ctx.setLineDash([3, 4]);
-    ctx.strokeStyle = "rgba(0,0,0,0.05)";
-    ctx.lineWidth = 0.8;
-    const exportSeamTop = COLLAR.cy + COLLAR.ry + 2;
-    const exportSeamBottom = CANVAS_H - 65;
-    ctx.beginPath();
-    ctx.moveTo(CANVAS_W / 2, exportSeamTop);
-    ctx.lineTo(CANVAS_W / 2, exportSeamBottom);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-
-    if (this.sideView === "front") {
-      // Collar with depth
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-      ctx.closePath();
-      const collarGrad = ctx.createRadialGradient(
-        COLLAR.cx, COLLAR.cy - 4, 5,
-        COLLAR.cx, COLLAR.cy, COLLAR.rx,
-      );
-      collarGrad.addColorStop(0, "#f0f4ff");
-      collarGrad.addColorStop(1, "#e2e8f0");
-      ctx.fillStyle = collarGrad;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      // Inner collar shadow
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy + 3, COLLAR.rx - 4, COLLAR.ry - 4, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(0,0,0,0.06)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
-      ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-      ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // Draw user objects
-    const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
-    for (const obj of sorted) {
-      ctx.save();
-      ctx.translate(obj.x, obj.y);
-      ctx.rotate(obj.rotation);
-      ctx.scale(obj.scaleX, obj.scaleY);
-      if (obj.type === "text") {
-        const textObj = obj as TextObject;
-        const _warpType = textObj.warpType ?? "none";
-        if (_warpType !== "none" && _warpType !== "arc") {
-          this.renderWarpedText(ctx as CanvasRenderingContext2D, textObj);
-        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
-          this.renderCurvedText(ctx as CanvasRenderingContext2D, textObj);
-        } else {
-          this.renderText(ctx as CanvasRenderingContext2D, textObj);
-        }
-      } else if (obj.type === "image") {
-        this.renderImage(ctx as CanvasRenderingContext2D, obj as ImageObject);
-      }
-
-      ctx.restore();
-    }
-
-    return new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-        "image/png",
-        1.0,
-      );
-    });
   }
 
   /**
    * Export a realistic mockup with fabric texture displacement applied.
-   * Uses 4× rendering with HD wrinkle maps for professional quality.
+   * Uses 4x rendering with HD wrinkle maps for professional quality.
    */
   async exportRealisticMockup(displacementUrl?: string): Promise<Blob> {
-    const scale = 4; // 4× for HD
-    const exportW = CANVAS_W * scale;
-    const exportH = CANVAS_H * scale;
-    const baseCanvas = document.createElement("canvas");
-    baseCanvas.width = exportW;
-    baseCanvas.height = exportH;
-    const ctx = baseCanvas.getContext("2d")!;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-
-    // Enable high-quality rendering
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-
-    // Studio background
-    const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    grad.addColorStop(0, "#f8faff");
-    grad.addColorStop(0.5, "#f1f5ff");
-    grad.addColorStop(1, "#e8eeff");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-    // Drop shadow beneath shirt
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.12)";
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 8;
-    ctx.beginPath();
-    const [first, ...rest] = TSHIRT_PATH;
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.fillStyle = this.tshirtColor;
-    ctx.fill();
-    ctx.restore();
-
-    // T-shirt body
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.fillStyle = this.tshirtColor;
-    ctx.fill();
-
-    // Fabric shading
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.clip();
-    const fabricGrad = ctx.createRadialGradient(
-      CANVAS_W / 2, CANVAS_H * 0.38, 30,
-      CANVAS_W / 2, CANVAS_H * 0.38, CANVAS_W * 0.5,
+    return _exportRealisticMockup(
+      this.objects,
+      this.tshirtColor,
+      this.sideView,
+      (ctx, obj) => this.renderImage(ctx, obj),
+      displacementUrl,
     );
-    fabricGrad.addColorStop(0, "rgba(255,255,255,0.06)");
-    fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-    fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
-    ctx.fillStyle = fabricGrad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.restore();
-
-    if (this.sideView === "front") {
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-      ctx.closePath();
-      const collarGrad = ctx.createRadialGradient(
-        COLLAR.cx, COLLAR.cy - 4, 5,
-        COLLAR.cx, COLLAR.cy, COLLAR.rx,
-      );
-      collarGrad.addColorStop(0, "#f0f4ff");
-      collarGrad.addColorStop(1, "#e2e8f0");
-      ctx.fillStyle = collarGrad;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
-      ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-      ctx.strokeStyle = "rgba(0,0,0,0.14)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    // Draw user objects
-    const sorted = [...this.objects].filter((o) => o.visible).sort((a, b) => a.zIndex - b.zIndex);
-    for (const obj of sorted) {
-      ctx.save();
-      ctx.translate(obj.x, obj.y);
-      ctx.rotate(obj.rotation);
-      ctx.scale(obj.scaleX, obj.scaleY);
-      if (obj.type === "text") {
-        const textObj = obj as TextObject;
-        const _warpType = textObj.warpType ?? "none";
-        if (_warpType !== "none" && _warpType !== "arc") {
-          this.renderWarpedText(ctx, textObj);
-        } else if (textObj.arcRadius && textObj.arcRadius !== 0) {
-          this.renderCurvedText(ctx, textObj);
-        } else {
-          this.renderText(ctx, textObj);
-        }
-      } else if (obj.type === "image") {
-        this.renderImage(ctx, obj as ImageObject);
-      }
-      ctx.restore();
-    }
-
-    // Apply displacement overlay with HD wrinkle map
-    let resultCanvas: HTMLCanvasElement;
-    if (displacementUrl) {
-      resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.35);
-    } else {
-      // Use HD wrinkle map for better quality
-      const wrinkleMap = generateHDWrinkleMap(exportW, exportH);
-      const wrinkleUrl = wrinkleMap.toDataURL("image/png");
-      resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.28);
-    }
-
-    return new Promise<Blob>((resolve, reject) => {
-      resultCanvas.toBlob(
-        (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-        "image/png",
-        1.0,
-      );
-    });
   }
 
   /* ---- Canvas coordinate helpers --------------------------------- */
