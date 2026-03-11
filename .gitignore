@@ -11,6 +11,8 @@ dist
 test-results
 CREDENTIALS.md
 .dev.vars
+.env.local
+.env.*.local
 /tmp
 .venv/
 .vscode/settings.json
