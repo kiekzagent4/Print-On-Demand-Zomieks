@@ -10,7 +10,7 @@ WITHDRAWAL_MIN_ZAR = "100"
 ENABLE_DEV_HTTP_ROUTES = "false"
 # ── Ozow payment settings (non-secret) ──────────────────────────────────────
 OZOW_IS_TEST = "false"  # Production: real payments enabled
-API_BASE_URL = "https://zomieks-api.workers.dev"
+API_BASE_URL = "https://zomieks-api.example.workers.dev"
 SITE_BASE_URL = "https://zomieks.co.za"
 
 # ── SECRETS — NEVER put secrets in this file ─────────────────────────────────
