@@ -1,0 +1,222 @@
+import { useMemo } from "react";
+import { motion } from "framer-motion";
+import type { ThemeData, SectionSettings, ViewportSize } from "./types";
+import { BG_PATTERNS } from "./constants";
+import { PreviewProductCard } from "./PreviewProductCard";
+
+interface PreviewFrameProps {
+  theme: ThemeData;
+  sections: SectionSettings;
+  viewport: ViewportSize;
+  planCode: string;
+}
+
+export function PreviewFrame({ theme, sections, viewport, planCode }: PreviewFrameProps) {
+  const heroBg = useMemo(() => {
+    const heroType = sections.banner.heroType || "banner";
+    if (heroType === "gradient" || heroType === "video") {
+      return theme.gradientEnabled
+        ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
+        : theme.primaryColor;
+    }
+    return sections.banner.imageUrl
+      ? `url(${sections.banner.imageUrl}) center/cover`
+      : theme.gradientEnabled
+        ? `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor})`
+        : theme.primaryColor;
+  }, [sections.banner.imageUrl, sections.banner.heroType, theme.gradientEnabled, theme.primaryColor, theme.secondaryColor]);
+
+  const patternCss = useMemo(
+    () => BG_PATTERNS.find((p) => p.id === theme.backgroundPattern)?.css || "none",
+    [theme.backgroundPattern],
+  );
+  const viewportWidth = useMemo(
+    () => viewport === "desktop" ? "100%" : viewport === "tablet" ? "768px" : "375px",
+    [viewport],
+  );
+
+  return (
+    <motion.div
+      className="wb-preview__frame"
+      style={{
+        maxWidth: viewportWidth,
+        fontFamily: theme.fontFamily,
+        backgroundImage: patternCss !== "none" ? patternCss : undefined,
+        backgroundSize: theme.backgroundPattern === "dots" ? "12px 12px" : theme.backgroundPattern === "grid" ? "20px 20px" : undefined,
+        minHeight: '80vh',
+        boxShadow: 'var(--shadow-lg)',
+        border: '1px solid var(--color-border)',
+        borderRadius: '16px',
+        backgroundColor: '#ffffff',
+        marginBottom: '4rem',
+        overflow: 'hidden',
+        flexShrink: 0
+      }}
+    >
+      {/* Announcement Bar Preview */}
+      {sections.announcement?.enabled && sections.announcement.text && (
+        <div style={{ background: theme.primaryColor, color: '#fff', padding: '0.35rem 1rem', fontSize: '0.7rem', fontWeight: 500, textAlign: 'center' }}>
+          {sections.announcement.text}
+        </div>
+      )}
+
+      {/* Nav */}
+      <nav className="wb-preview__nav" style={{
+        background: theme.menuStyle === 'transparent' ? 'rgba(0,0,0,0.2)' : theme.menuStyle === 'minimal' ? 'transparent' : (sections.footer.layoutBgColor || theme.primaryColor),
+        backdropFilter: theme.menuStyle === 'transparent' ? 'blur(12px)' : undefined,
+        padding: theme.menuStyle === 'centered' ? '1rem 2rem 0.5rem' : '1rem 2rem',
+        display: 'flex',
+        flexDirection: theme.menuStyle === 'centered' ? 'column' : 'row',
+        alignItems: 'center',
+        justifyContent: theme.menuStyle === 'centered' ? 'center' : 'space-between',
+        gap: theme.menuStyle === 'centered' ? '0.5rem' : undefined,
+        boxShadow: theme.menuStyle === 'minimal' ? 'none' : '0 4px 12px rgba(0,0,0,0.05)',
+        borderBottom: theme.menuStyle === 'minimal' ? `1px solid rgba(0,0,0,0.1)` : undefined,
+      }}>
+        <div className="wb-preview__nav-logo" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {theme.logoUrl ? <img src={theme.logoUrl} alt="Logo" style={{ height: 36, borderRadius: 6, objectFit: 'contain', background: 'rgba(255,255,255,0.9)', padding: '2px' }} /> : <span style={{ color: theme.menuStyle === 'minimal' ? '#1a1a1a' : (sections.footer.layoutTextColor || "#fff"), fontWeight: 800, fontSize: '1.25rem', letterSpacing: '-0.5px' }}>{theme.storeName || "My Store"}</span>}
+        </div>
+        <div className="wb-preview__nav-links" style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
+          {sections.menu.links.map((link, i) => <span key={i} style={{ color: theme.menuStyle === 'minimal' ? '#374151' : (sections.footer.layoutTextColor || "rgba(255,255,255,0.9)"), fontSize: "0.9rem", fontWeight: 500, cursor: 'pointer', transition: 'color 0.2s' }}>{link}</span>)}
+        </div>
+      </nav>
+
+      {/* Hero */}
+      <div className="wb-preview__hero" style={{
+          background: (sections.banner.heroType === 'video' && sections.banner.videoUrl) ? theme.primaryColor : heroBg,
+          padding: viewport === 'mobile' ? '3rem 1rem' : '5rem 2rem',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+          position: 'relative',
+          overflow: 'hidden'
+      }}>
+        {/* Video background for preview */}
+        {sections.banner.heroType === 'video' && sections.banner.videoUrl && (() => {
+          const url = sections.banner.videoUrl;
+          const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]+)/);
+          if (ytMatch) {
+            return <iframe src={`https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&mute=1&loop=1&playlist=${ytMatch[1]}&controls=0&showinfo=0`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0, border: 'none', pointerEvents: 'none' }} allow="autoplay; encrypted-media" title="Hero video" />;
+          }
+          return <video src={url} autoPlay muted loop playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }} />;
+        })()}
+        {theme.bannerOverlay > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${theme.bannerOverlay})`, zIndex: 0 }} />}
+        <div className="wb-preview__hero-content" style={{ position: 'relative', zIndex: 1, maxWidth: '800px' }}>
+          <motion.h2 initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
+            {sections.banner.heading || "Welcome!"}
+          </motion.h2>
+          {theme.heroSubtitle && <motion.p initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.15 }} style={{ color: "rgba(255,255,255,0.9)", fontSize: viewport === 'mobile' ? '1rem' : '1.25rem', margin: "1.25rem 0 0", fontWeight: 400, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>{theme.heroSubtitle}</motion.p>}
+          <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+            {theme.heroCtaText && (
+              <motion.button
+                initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.3 }}
+                whileHover={{ scale: 1.05 }}
+                type="button"
+                style={{ background: "#fff", color: theme.primaryColor, padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: 'none', boxShadow: '0 8px 24px rgba(0,0,0,0.15)' }}
+              >
+                {theme.heroCtaText}
+              </motion.button>
+            )}
+            {theme.heroCtaText2 && (
+              <motion.button
+                initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.4 }}
+                whileHover={{ scale: 1.05 }}
+                type="button"
+                style={{ background: "transparent", color: "#fff", padding: "0.75rem 2rem", borderRadius: 30, fontWeight: 700, fontSize: "1.1rem", marginTop: "2rem", cursor: "pointer", border: '2px solid rgba(255,255,255,0.8)', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+              >
+                {theme.heroCtaText2}
+              </motion.button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Products */}
+      <div className="wb-preview__products" style={{ padding: viewport === 'mobile' ? '2rem 1rem' : '4rem 2rem', background: '#f8f9fa' }}>
+        <h3 style={{ textAlign: "center", marginBottom: "2.5rem", color: '#1a1a1a', fontSize: '2rem', fontWeight: 800 }}>{theme.productsTitle || "Featured Collection"}</h3>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1.25rem", maxWidth: "1200px", margin: "0 auto 1.25rem" }}>
+          <select
+            disabled
+            style={{
+              padding: "6px 14px", borderRadius: 8,
+              border: `1px solid ${theme.primaryColor}40`,
+              background: "#fff", color: "#1a1a1a",
+              fontSize: "0.8rem", fontWeight: 500,
+              cursor: "default", opacity: 0.85,
+            }}
+          >
+            <option>Newest</option>
+          </select>
+        </div>
+        <div style={{
+          display: sections.products.layout === "list" ? "flex" : "grid",
+          gridTemplateColumns: sections.products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))"),
+          flexDirection: "column",
+          gap: "2rem",
+          maxWidth: '1200px',
+          margin: '0 auto'
+        }}>
+          {[1, 2, 3, 4].map((n, i) => (
+            <PreviewProductCard key={n} n={n} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />
+          ))}
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div className="wb-preview__footer" style={{ background: sections.footer.layoutBgColor || '#111827', color: sections.footer.layoutTextColor || '#ffffff', padding: '3rem 2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2rem' }}>
+        {theme.footerStyle === 'minimal' ? (
+          <div style={{ width: '100%', maxWidth: '1200px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ fontSize: "0.85rem", opacity: 0.8 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}</div>
+            <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem' }}>
+              {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
+            </div>
+            {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5 }}>Powered by <span style={{ color: sections.footer.layoutTextColor || '#fff' }}>Zomieks</span></div>}
+          </div>
+        ) : theme.footerStyle === 'centered' ? (
+          <div style={{ textAlign: 'center', width: '100%', maxWidth: '600px' }}>
+            <div style={{ fontSize: "1.5rem", fontWeight: 800, marginBottom: '0.75rem' }}>{theme.storeName || "My Store"}</div>
+            {theme.footerTagline && <p style={{ fontSize: '0.9rem', opacity: 0.8, marginBottom: '1.5rem' }}>{theme.footerTagline}</p>}
+            <div style={{ display: 'flex', gap: '2rem', justifyContent: 'center', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
+              {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
+            </div>
+            <div style={{ borderTop: '1px solid currentColor', opacity: 0.3, marginBottom: '1rem' }} />
+            <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}.{planCode !== "pro" && " Powered by Zomieks"}</div>
+          </div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', flexDirection: viewport === 'mobile' ? 'column' : 'row', gap: '2rem', justifyContent: 'space-between', width: '100%', maxWidth: '1200px' }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: 800, color: sections.footer.layoutTextColor || '#fff', marginBottom: '1rem' }}>{theme.storeName || "My Store"}</div>
+                <p style={{ fontSize: '0.9rem', lineHeight: 1.6, maxWidth: '300px' }}>{theme.footerTagline || "Quality custom apparel designed with passion."}</p>
+              </div>
+
+              <div style={{ display: 'flex', gap: '3rem' }}>
+                <div>
+                  <h4 style={{ color: sections.footer.layoutTextColor || '#fff', marginBottom: '1rem', fontWeight: 600 }}>Shop</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.9rem' }}>
+                    {sections.menu.links.map((l, i) => <span key={i} style={{ cursor: 'pointer' }}>{l}</span>)}
+                  </div>
+                </div>
+                <div>
+                  <h4 style={{ color: sections.footer.layoutTextColor || '#fff', marginBottom: '1rem', fontWeight: 600 }}>Support</h4>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.9rem' }}>
+                    <span style={{ cursor: 'pointer' }}>Track Order</span>
+                    <span style={{ cursor: 'pointer' }}>Contact Us</span>
+                    <span style={{ cursor: 'pointer' }}>FAQ</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ width: '100%', maxWidth: '1200px', borderTop: '1px solid currentColor', opacity: 0.8, paddingTop: '2rem', display: 'flex', flexDirection: viewport === 'mobile' ? 'column' : 'row', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+              <div style={{ fontSize: "0.85rem", opacity: 0.8 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}. All rights reserved.</div>
+              {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5, fontWeight: 500 }}>Powered by <span style={{ color: '#fff' }}>Zomieks</span></div>}
+            </div>
+          </>
+        )}
+      </div>
+    </motion.div>
+  );
+}
