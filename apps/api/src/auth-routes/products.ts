@@ -1,0 +1,257 @@
+import { getUserContext, requireRole } from "../auth";
+import { mapProduct, requireDatabase } from "../db";
+import { createRouter } from "./types";
+
+export const productsRouter = createRouter();
+
+productsRouter.get("/products", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const result = await database
+    .prepare(
+      `
+      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at
+      FROM products
+      WHERE seller_id = ?1
+      ORDER BY updated_at DESC
+      `
+    )
+    .bind(user.id)
+    .all();
+
+  const rows = (result.results || []).map((row) => mapProduct(row as Record<string, unknown>));
+  return context.json({ products: rows });
+});
+
+productsRouter.post("/products", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    name: string;
+    description?: string;
+    basePrice: number;
+    markup: number;
+    designText?: string;
+    designImageUrl?: string | null;
+    designImageUrlBack?: string | null;
+    designJson?: string | null;
+    designJsonBack?: string | null;
+    mockupImageUrlFront?: string | null;
+    mockupImageUrlBack?: string | null;
+    tshirtColor?: string;
+    sellableColors?: string;
+    previewColor?: string;
+    availableSizes?: string;
+    templateId?: string | null;
+    status?: "draft" | "published";
+  };
+
+  // Input validation
+  if (!payload.name || typeof payload.name !== "string" || payload.name.trim().length === 0 || payload.name.length > 200) {
+    return context.json({ error: "Product name must be 1-200 characters." }, 400);
+  }
+  if (typeof payload.basePrice !== "number" || !isFinite(payload.basePrice) || payload.basePrice < 0) {
+    return context.json({ error: "Base price must be a non-negative number." }, 400);
+  }
+  if (typeof payload.markup !== "number" || !isFinite(payload.markup) || payload.markup < 0) {
+    return context.json({ error: "Markup must be a non-negative number." }, 400);
+  }
+  if (payload.status && payload.status !== "draft" && payload.status !== "published") {
+    return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+
+  const id = crypto.randomUUID();
+
+  // P8: Batch upsert writes + reads into fewer round-trips
+  await database.batch([
+    database
+      .prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`)
+      .bind(user.id, `${user.id}@zomieks.local`),
+    database
+      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`)
+      .bind(user.id),
+  ]);
+
+  const [subscription, productCount] = await database.batch([
+    database.prepare(`SELECT listing_limit FROM seller_subscriptions WHERE seller_id = ?1`).bind(user.id),
+    database.prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1`).bind(user.id),
+  ]);
+
+  const listingLimit = Number((subscription.results[0] as Record<string, unknown>)?.listing_limit || 1);
+  if (Number((productCount.results[0] as Record<string, unknown>)?.count || 0) >= listingLimit) {
+    return context.json({ error: `Listing limit reached (${listingLimit}). Upgrade plan to add more.` }, 400);
+  }
+
+  await database
+    .prepare(
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`
+    )
+    .bind(
+      id, user.id, payload.name, payload.description || "",
+      payload.basePrice, payload.markup,
+      payload.designText || "", payload.designImageUrl || null,
+      payload.designImageUrlBack || null,
+      payload.designJson || null, payload.designJsonBack || null,
+      payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
+      payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
+      payload.previewColor || "#1A1A1A",
+      payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
+      payload.templateId || null,
+      payload.status || "draft"
+    )
+    .run();
+
+  return context.json({ id }, 201);
+});
+
+productsRouter.patch("/products/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const id = context.req.param("id");
+  const payload = (await context.req.json()) as {
+    name: string;
+    description?: string;
+    basePrice: number;
+    markup: number;
+    designText?: string;
+    designImageUrl?: string | null;
+    designImageUrlBack?: string | null;
+    designJson?: string | null;
+    designJsonBack?: string | null;
+    mockupImageUrlFront?: string | null;
+    mockupImageUrlBack?: string | null;
+    tshirtColor?: string;
+    sellableColors?: string;
+    previewColor?: string;
+    availableSizes?: string;
+    templateId?: string | null;
+    status?: "draft" | "published";
+  };
+
+  // Input validation
+  if (!payload.name || typeof payload.name !== "string" || payload.name.trim().length === 0 || payload.name.length > 200) {
+    return context.json({ error: "Product name must be 1-200 characters." }, 400);
+  }
+  if (typeof payload.basePrice !== "number" || !isFinite(payload.basePrice) || payload.basePrice < 0) {
+    return context.json({ error: "Base price must be a non-negative number." }, 400);
+  }
+  if (typeof payload.markup !== "number" || !isFinite(payload.markup) || payload.markup < 0) {
+    return context.json({ error: "Markup must be a non-negative number." }, 400);
+  }
+  if (payload.status && payload.status !== "draft" && payload.status !== "published") {
+    return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+
+  // Save previous design_json for version history (Feature 14)
+  if (payload.designJson) {
+    await database
+      .prepare(`UPDATE products SET design_json_previous = design_json WHERE id = ?1 AND seller_id = ?2`)
+      .bind(id, user.id)
+      .run();
+  }
+
+  const result = await database
+    .prepare(
+      `
+      UPDATE products
+      SET name = ?1,
+          description = ?2,
+          base_price = ?3,
+          markup = ?4,
+          design_text = ?5,
+          design_image_url = ?6,
+          design_image_url_back = ?7,
+          design_json = ?8,
+          design_json_back = ?9,
+          mockup_image_url_front = ?10,
+          mockup_image_url_back = ?11,
+          tshirt_color = ?12,
+          sellable_colors = ?13,
+          preview_color = ?14,
+          available_sizes = ?15,
+          template_id = ?16,
+          status = ?17,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?18 AND seller_id = ?19
+      `
+    )
+    .bind(
+      payload.name,
+      payload.description || "",
+      payload.basePrice,
+      payload.markup,
+      payload.designText || "",
+      payload.designImageUrl || null,
+      payload.designImageUrlBack || null,
+      payload.designJson || null,
+      payload.designJsonBack || null,
+      payload.mockupImageUrlFront || null,
+      payload.mockupImageUrlBack || null,
+      payload.tshirtColor || "#1A1A1A",
+      payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
+      payload.previewColor || "#1A1A1A",
+      payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
+      payload.templateId || null,
+      payload.status || "draft",
+      id,
+      user.id
+    )
+    .run();
+
+  if (!result.success) {
+    return context.json({ error: "Unable to update product." }, 400);
+  }
+
+  return context.json({ ok: true });
+});
+
+productsRouter.delete("/products/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const user = getUserContext(context);
+  const id = context.req.param("id");
+
+  const result = await database
+    .prepare(
+      `
+      DELETE FROM products
+      WHERE id = ?1 AND seller_id = ?2
+      `
+    )
+    .bind(id, user.id)
+    .run();
+
+  if (!result.meta.changes) {
+    return context.json({ error: "Product not found or not owned by you." }, 404);
+  }
+
+  return context.json({ ok: true });
+});

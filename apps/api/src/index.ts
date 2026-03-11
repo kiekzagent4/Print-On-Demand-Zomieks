@@ -38,7 +38,7 @@ import {
 import { edgeCacheMiddleware } from "./cache";
 import { staticRoutesRouter } from "./static-routes";
 import { devRoutesRouter } from "./dev-routes";
-import { authRoutesRouter } from "./auth-routes";
+import { authRoutesRouter } from "./auth-routes/index";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
