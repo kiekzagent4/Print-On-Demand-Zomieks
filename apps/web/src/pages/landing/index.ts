@@ -1,0 +1,11 @@
+export { NavbarSection } from "./NavbarSection";
+export { HeroSection } from "./HeroSection";
+export { StatsBarSection } from "./StatsBarSection";
+export { SocialProofSection } from "./SocialProofSection";
+export { FeaturesSection } from "./FeaturesSection";
+export { HowItWorksSection } from "./HowItWorksSection";
+export { TestimonialsSection } from "./TestimonialsSection";
+export { PricingSection } from "./PricingSection";
+export { CtaSection } from "./CtaSection";
+export { FooterSection } from "./FooterSection";
+export { LuluEasterEgg } from "./LuluEasterEgg";
