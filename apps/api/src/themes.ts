@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
-import { buildOzowPaymentForm } from "./ozow";
+import { buildOzowPaymentForm, verifyPaymentWebhookHash } from "./ozow";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -316,11 +316,29 @@ themesRouter.post("/payments/ozow/theme-webhook", async (c) => {
     rawPayload = await c.req.json() as Record<string, unknown>;
   }
 
+  // Verify Ozow SHA-512 hash signature
+  const privateKey = (c.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
+  if (privateKey) {
+    const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
+    if (!hashValid) {
+      console.error("[themes:webhook] Invalid hash — possible tampering");
+      return c.json({ error: "Invalid signature." }, 403);
+    }
+  }
+
   const ref = String(rawPayload.TransactionReference || rawPayload.transactionReference || "");
   const status = String(rawPayload.Status || rawPayload.status || "").toLowerCase();
   const isPaid = status === "complete";
 
   if (!ref) return c.json({ error: "Missing reference" }, 400);
+
+  // Idempotency: prevent duplicate webhook processing
+  const idempotencyKey = `theme:${ref}:${status}`;
+  const alreadyProcessed = await db
+    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
+    .bind(idempotencyKey)
+    .first();
+  if (alreadyProcessed) return c.json({ ok: true, status: "already_processed" });
 
   // Find the pending purchase
   const purchase = await db
@@ -333,26 +351,39 @@ themesRouter.post("/payments/ozow/theme-webhook", async (c) => {
     return c.json({ ok: true, status: "not_found" });
   }
 
-  if (isPaid) {
-    await db
-      .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE id = ?1")
-      .bind(String(purchase.id))
-      .run();
+  try {
+    if (isPaid) {
+      await db
+        .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE id = ?1")
+        .bind(String(purchase.id))
+        .run();
 
-    await addLedgerEntry(db, {
-      sellerId: String(purchase.seller_id),
-      type: "theme_purchase",
-      amount: -Number(purchase.amount_zar),
-      referenceType: "theme_purchase",
-      referenceId: String(purchase.id),
-      description: `Theme purchase confirmed (R${Number(purchase.amount_zar).toFixed(2)})`,
-    });
-  } else {
-    await db
-      .prepare("UPDATE seller_theme_purchases SET status = 'failed' WHERE id = ?1")
-      .bind(String(purchase.id))
-      .run();
+      await addLedgerEntry(db, {
+        sellerId: String(purchase.seller_id),
+        type: "theme_purchase",
+        amount: -Number(purchase.amount_zar),
+        referenceType: "theme_purchase",
+        referenceId: String(purchase.id),
+        description: `Theme purchase confirmed (R${Number(purchase.amount_zar).toFixed(2)})`,
+      });
+    } else {
+      await db
+        .prepare("UPDATE seller_theme_purchases SET status = 'failed' WHERE id = ?1")
+        .bind(String(purchase.id))
+        .run();
+    }
+  } catch (err) {
+    console.error("[themes:webhook] DB operation failed:", (err as Error)?.message || err);
+    return c.json({ error: "Processing failed" }, 500);
   }
+
+  // Record idempotency
+  try {
+    await db
+      .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(idempotencyKey, "/payments/ozow/theme-webhook", 200, JSON.stringify(rawPayload))
+      .run();
+  } catch (err) { console.error("[themes:webhook-log] insert failed:", (err as Error)?.message || err); }
 
   return c.json({ ok: true });
 });

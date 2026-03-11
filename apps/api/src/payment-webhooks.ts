@@ -128,32 +128,36 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
       .first<Record<string, unknown>>();
     if (!order) continue;
 
-    const ledgerId = crypto.randomUUID();
     const fulfillmentId = crypto.randomUUID();
     const sellerAmount = Number(order.seller_amount);
     const sellerId = String(order.seller_id);
 
     // Batch: update order status + credit seller balance + record fulfillment event
-    await database.batch([
-      database
-        .prepare("UPDATE orders SET status = 'paid', fulfillment_status = 'processing', ozow_transaction_id = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2")
-        .bind(ozowTransactionId, orderId),
-      database
-        .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
-        .bind(sellerAmount, sellerId),
-      database
-        .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'ozow', ?3, 'submitted', ?4)")
-        .bind(fulfillmentId, orderId, transactionReference, rawJson),
-    ]);
+    try {
+      await database.batch([
+        database
+          .prepare("UPDATE orders SET status = 'paid', fulfillment_status = 'processing', ozow_transaction_id = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2")
+          .bind(ozowTransactionId, orderId),
+        database
+          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .bind(sellerAmount, sellerId),
+        database
+          .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'ozow', ?3, 'submitted', ?4)")
+          .bind(fulfillmentId, orderId, transactionReference, rawJson),
+      ]);
 
-    await addLedgerEntry(database, {
-      sellerId,
-      type: "order_earning",
-      amount: sellerAmount,
-      referenceType: "order",
-      referenceId: orderId,
-      description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
-    });
+      await addLedgerEntry(database, {
+        sellerId,
+        type: "order_earning",
+        amount: sellerAmount,
+        referenceType: "order",
+        referenceId: orderId,
+        description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
+      });
+    } catch (err) {
+      console.error("[payment-webhooks] batch/ledger failed for order", orderId, ":", (err as Error)?.message || err);
+      return context.json({ error: "Processing failed" }, 500);
+    }
   }
 
   // Record idempotency key

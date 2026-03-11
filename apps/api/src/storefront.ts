@@ -4,7 +4,7 @@ import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
 import { kvCacheGet } from "./kv-cache";
-import { buildOzowPaymentForm } from "./ozow";
+import { buildOzowPaymentForm, verifyPaymentWebhookHash } from "./ozow";
 
 type Env = {
   DB?: D1Database;
@@ -954,6 +954,16 @@ storefrontRouter.post("/payments/ozow/domain-webhook", async (context) => {
     rawPayload = await context.req.json() as Record<string, unknown>;
   }
 
+  // Verify Ozow SHA-512 hash signature
+  const privateKey = (context.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
+  if (privateKey) {
+    const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
+    if (!hashValid) {
+      console.error("[storefront:domain-webhook] Invalid hash — possible tampering");
+      return context.json({ error: "Invalid signature." }, 403);
+    }
+  }
+
   const ref = String(rawPayload.TransactionReference || rawPayload.transactionReference || "");
   const status = String(rawPayload.Status || rawPayload.status || "").toLowerCase();
   const sellerId = String(rawPayload.Optional1 || "");
@@ -961,27 +971,48 @@ storefrontRouter.post("/payments/ozow/domain-webhook", async (context) => {
 
   if (!ref || !sellerId) return context.json({ error: "Missing reference or seller" }, 400);
 
-  if (isPaid) {
-    // Get price from platform settings
-    const priceRow = await database
-      .prepare("SELECT value FROM platform_settings WHERE key = 'custom_domain_price_zar'")
-      .first<Record<string, unknown>>();
-    const price = Number(priceRow?.value || 199);
+  // Idempotency: prevent duplicate webhook processing
+  const idempotencyKey = `domain:${ref}:${status}`;
+  const alreadyProcessed = await database
+    .prepare("SELECT idempotency_key FROM webhook_processed WHERE idempotency_key = ?1")
+    .bind(idempotencyKey)
+    .first();
+  if (alreadyProcessed) return context.json({ ok: true, status: "already_processed" });
 
-    await database
-      .prepare("UPDATE sellers SET custom_domain_purchased = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
-      .bind(sellerId)
-      .run();
+  try {
+    if (isPaid) {
+      // Get price from platform settings
+      const priceRow = await database
+        .prepare("SELECT value FROM platform_settings WHERE key = 'custom_domain_price_zar'")
+        .first<Record<string, unknown>>();
+      const price = Number(priceRow?.value || 199);
 
-    await addLedgerEntry(database, {
-      sellerId,
-      type: "custom_domain_purchase",
-      amount: -price,
-      referenceType: "custom_domain",
-      referenceId: sellerId,
-      description: `Custom domain purchase confirmed (R${price.toFixed(2)})`,
-    });
+      await database
+        .prepare("UPDATE sellers SET custom_domain_purchased = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+        .bind(sellerId)
+        .run();
+
+      await addLedgerEntry(database, {
+        sellerId,
+        type: "custom_domain_purchase",
+        amount: -price,
+        referenceType: "custom_domain",
+        referenceId: sellerId,
+        description: `Custom domain purchase confirmed (R${price.toFixed(2)})`,
+      });
+    }
+  } catch (err) {
+    console.error("[storefront:domain-webhook] DB operation failed:", (err as Error)?.message || err);
+    return context.json({ error: "Processing failed" }, 500);
   }
+
+  // Record idempotency
+  try {
+    await database
+      .prepare("INSERT INTO webhook_processed (idempotency_key, endpoint, status_code, payload_json) VALUES (?1, ?2, ?3, ?4)")
+      .bind(idempotencyKey, "/payments/ozow/domain-webhook", 200, JSON.stringify(rawPayload))
+      .run();
+  } catch (err) { console.error("[storefront:domain-webhook-log] insert failed:", (err as Error)?.message || err); }
 
   return context.json({ ok: true });
 });

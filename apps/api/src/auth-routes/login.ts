@@ -63,7 +63,11 @@ loginRouter.post("/auth/login", async (context) => {
       return context.json({ error: "Invalid email or password." }, 401);
     }
   } else if (body.password) {
-    // No hash stored yet — auto-hash on first login (dev seed compat)
+    // No hash stored — only allow auto-hash in dev (seed compat)
+    const siteUrl = context.env.SITE_BASE_URL || "";
+    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+      return context.json({ error: "Account requires password reset. Please use the forgot password flow." }, 401);
+    }
     const hashed = await hashPassword(body.password);
     await database
       .prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2")
