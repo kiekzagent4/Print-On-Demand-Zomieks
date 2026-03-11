@@ -222,7 +222,9 @@ assetsRouter.get("/assets/:id", async (context) => {
   const cacheKey = new Request(context.req.url, { method: "GET" });
   const cachedResponse = await cache.match(cacheKey);
   if (cachedResponse) {
-    return cachedResponse;
+    // Set on context.res so Hono middleware chain (security headers) still applies
+    context.res = new Response(cachedResponse.body, cachedResponse);
+    return context.res;
   }
 
   const id = context.req.param("id");

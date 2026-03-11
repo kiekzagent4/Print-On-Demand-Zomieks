@@ -59,11 +59,12 @@ export function edgeCacheMiddleware(): MiddlewareHandler {
     const cachedResponse = await cache.match(cacheKey);
 
     if (cachedResponse) {
-      // Clone and return cached response with cache status header
+      // Clone cached response and feed it through Hono's middleware chain
+      // so downstream middleware (security headers, CORS) still applies.
       const response = new Response(cachedResponse.body, cachedResponse);
       response.headers.set("X-Cache-Status", "HIT");
-      // Return cached response directly by setting the response on context
-      return response;
+      context.res = response;
+      return;
     }
 
     // Cache miss — proceed to handler

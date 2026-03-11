@@ -1,6 +1,6 @@
 import { requireDatabase } from "../db";
 import { sendEmail, passwordResetEmail } from "../email";
-import { hashPassword } from "../security";
+import { hashPassword, checkRateLimit } from "../security";
 import { createRouter } from "./types";
 
 export const passwordResetRouter = createRouter();
@@ -9,6 +9,12 @@ passwordResetRouter.post("/auth/forgot-password", async (context) => {
   const database = requireDatabase(context);
   if (!database) {
     return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  // Rate limit: 3 forgot-password requests per IP per 15 minutes
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!(await checkRateLimit(`forgot-pw:${ip}`, 3, 15 * 60 * 1000, context.env.CONFIG_CACHE))) {
+    return context.json({ error: "Too many reset requests. Please wait 15 minutes." }, 429);
   }
 
   const body = (await context.req.json()) as { email?: string };

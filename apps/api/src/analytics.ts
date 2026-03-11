@@ -91,7 +91,7 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
-  const days = parseInt(c.req.query("days") || "30", 10);
+  const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   const timeMod = `-${days} days`;
 
   // Run all 3 daily queries in parallel
@@ -252,7 +252,7 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
   if (authError) return authError;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
-  const days = parseInt(c.req.query("days") || "30", 10);
+  const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   const timeMod = `-${days} days`;
 
   const [views, orders, signups] = await Promise.all([

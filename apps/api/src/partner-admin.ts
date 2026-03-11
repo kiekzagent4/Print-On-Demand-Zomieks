@@ -334,7 +334,8 @@ partnerAdminRouter.get("/admin/partner-payments", async (c) => {
       `SELECT pp.*, p.name AS partner_name
        FROM partner_payments pp
        JOIN printing_partners p ON p.id = pp.partner_id
-       ORDER BY pp.created_at DESC`,
+       ORDER BY pp.created_at DESC
+       LIMIT 200`,
     )
     .all();
 
@@ -371,6 +372,9 @@ partnerAdminRouter.post("/admin/partner-payments", async (c) => {
 
   if (!body.partner_id || !body.amount) {
     return c.json({ error: "partner_id and amount are required." }, 400);
+  }
+  if (typeof body.amount !== "number" || body.amount <= 0 || body.amount > 500000) {
+    return c.json({ error: "Amount must be a positive number (max R500,000)." }, 400);
   }
 
   const id = crypto.randomUUID();
