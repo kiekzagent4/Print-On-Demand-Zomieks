@@ -222,6 +222,26 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
     await database.batch(eventStatements);
   }
 
+  // Reverse seller balance credit when order is cancelled
+  const newStatus = body.status;
+  if (newStatus && (newStatus === "cancelled" || newStatus === "payment_failed") && oldStatus === "paid") {
+    const sellerAmount = Number(currentOrder.seller_amount || 0);
+    if (sellerAmount > 0) {
+      await database
+        .prepare("UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+        .bind(sellerAmount, String(currentOrder.seller_id))
+        .run();
+      await addLedgerEntry(database, {
+        sellerId: String(currentOrder.seller_id),
+        type: "order_cancelled",
+        amount: -sellerAmount,
+        referenceType: "order",
+        referenceId: orderId,
+        description: `Order ${String(currentOrder.order_ref)} cancelled — reversed earning`,
+      });
+    }
+  }
+
   // Fetch product name for emails
   const product = await database
     .prepare(`SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1`)

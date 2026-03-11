@@ -68,6 +68,10 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_generation_log (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, prompt TEXT NOT NULL, credits_used INTEGER NOT NULL, cost_usd REAL NOT NULL, cost_zar REAL NOT NULL, image_width INTEGER, image_height INTEGER, quality TEXT, status TEXT NOT NULL DEFAULT 'completed', error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS ai_credit_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pack_name TEXT NOT NULL, credits INTEGER NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS seller_template_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, template_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'paid', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES product_templates(id), UNIQUE(seller_id, template_id))`,
+  // 0033 - Order management (admin)
+  `CREATE TABLE IF NOT EXISTS order_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, event_type TEXT NOT NULL, old_value TEXT, new_value TEXT, actor_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS order_notes (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, admin_id TEXT, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS refunds (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, ozow_refund_id TEXT, ozow_transaction_id TEXT, amount REAL NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', notify_url TEXT, initiated_by TEXT, payload_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
   // 0032 - Competitions
   `CREATE TABLE IF NOT EXISTS competitions (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), title TEXT NOT NULL, description TEXT, prize_1st REAL NOT NULL, prize_2nd REAL DEFAULT 0, prize_3rd REAL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'ZAR', start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', winner_1st_id TEXT, winner_2nd_id TEXT, winner_3rd_id TEXT, winner_1st_quote TEXT, winner_2nd_quote TEXT, winner_3rd_quote TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS competition_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, task_signup INTEGER NOT NULL DEFAULT 1, task_design INTEGER NOT NULL DEFAULT 0, task_website INTEGER NOT NULL DEFAULT 0, task_share_store INTEGER NOT NULL DEFAULT 0, task_referrals INTEGER NOT NULL DEFAULT 0, task_list_product INTEGER NOT NULL DEFAULT 0, bonus_social_share INTEGER NOT NULL DEFAULT 0, bonus_sale INTEGER NOT NULL DEFAULT 0, bonus_kyc INTEGER NOT NULL DEFAULT 0, total_referrals INTEGER NOT NULL DEFAULT 0, is_qualified INTEGER NOT NULL DEFAULT 0, entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(competition_id, seller_id), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
@@ -166,6 +170,10 @@ const alterStatements: string[] = [
   "ALTER TABLE sellers ADD COLUMN custom_domain_disabled INTEGER DEFAULT 0",
   // Subscription downgrade auto-draft tracking
   "ALTER TABLE products ADD COLUMN auto_drafted_at TEXT DEFAULT NULL",
+  // Subscription theme save/restore
+  "ALTER TABLE sellers ADD COLUMN saved_template_id TEXT DEFAULT NULL",
+  // Ozow transaction tracking for refunds
+  "ALTER TABLE orders ADD COLUMN ozow_transaction_id TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
@@ -233,6 +241,16 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_comp_entries_comp ON competition_entries(competition_id)",
   "CREATE INDEX IF NOT EXISTS idx_comp_entries_seller ON competition_entries(seller_id)",
   "CREATE INDEX IF NOT EXISTS idx_competitions_status ON competitions(status)",
+  // Order management indexes
+  "CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_order_notes_order ON order_notes(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refunds_order ON refunds(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refunds_ozow ON refunds(ozow_refund_id)",
+  // Performance indexes for frequently queried columns
+  "CREATE INDEX IF NOT EXISTS idx_sellers_email ON sellers(email)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_ozow_txn ON orders(ozow_transaction_id)",
+  "CREATE INDEX IF NOT EXISTS idx_payments_provider_ref ON payments(provider_reference)",
 ];
 
 const seedInserts: string[] = [

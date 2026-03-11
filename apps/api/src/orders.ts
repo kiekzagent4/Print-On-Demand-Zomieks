@@ -281,7 +281,10 @@ ordersRouter.post("/cart/checkout", async (context) => {
   let cartSubtotal = 0;
   const batchStatements: D1PreparedStatement[] = [];
 
-  for (const item of payload.items) {
+  const perItemShipping = Math.floor((shippingAmount / payload.items.length) * 100) / 100;
+
+  for (let i = 0; i < payload.items.length; i++) {
+    const item = payload.items[i];
     const qty = Math.min(Math.max(1, Math.floor(item.quantity || 1)), 50);
     const product = await database
       .prepare("SELECT id, seller_id, name, base_price, markup FROM products WHERE id = ?1 AND status = 'published'")
@@ -319,8 +322,11 @@ ordersRouter.post("/cart/checkout", async (context) => {
           qty, unitPrice, subtotal, platformFee, sellerAmount,
           context.env.DEFAULT_CURRENCY || "ZAR",
           item.tshirtColor || "#FFFFFF", tshirtSize,
-          shippingAmount / payload.items.length, // distribute shipping
-          (subtotal + shippingAmount / payload.items.length) * (vatRatePercent / (100 + vatRatePercent)),
+          // Distribute shipping evenly; give remainder to last item to avoid rounding loss
+          i === payload.items.length - 1
+            ? Math.round((shippingAmount - perItemShipping * (payload.items.length - 1)) * 100) / 100
+            : perItemShipping,
+          Math.round((subtotal + perItemShipping) * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100,
         ),
     );
   }

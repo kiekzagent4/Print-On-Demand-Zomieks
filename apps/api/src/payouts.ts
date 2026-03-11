@@ -326,19 +326,32 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     return context.json({ error: "KYC must be verified before withdrawal." }, 400);
   }
 
-  const balance = await database
+  // Duplicate withdrawal prevention: reject if same seller+amount within 60s
+  const recentDup = await database
+    .prepare(
+      "SELECT id FROM withdrawal_requests WHERE seller_id = ?1 AND amount = ?2 AND status = 'requested' AND created_at > datetime('now', '-60 seconds')"
+    )
+    .bind(user.id, payload.amount)
+    .first();
+  if (recentDup) {
+    return context.json({ error: "A similar withdrawal was just submitted. Please wait before retrying." }, 409);
+  }
+
+  // Atomic balance debit: conditional UPDATE only succeeds if sufficient balance
+  const debitResult = await database
     .prepare(
       `
-      SELECT available_amount
-      FROM seller_balances
-      WHERE seller_id = ?1
+      UPDATE seller_balances
+      SET available_amount = available_amount - ?1,
+          pending_amount = pending_amount + ?1,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE seller_id = ?2 AND available_amount >= ?1
       `
     )
-    .bind(user.id)
-    .first<Record<string, unknown>>();
+    .bind(payload.amount, user.id)
+    .run();
 
-  const available = Number(balance?.available_amount || 0);
-  if (available < payload.amount) {
+  if (!debitResult.meta.changes) {
     return context.json({ error: "Insufficient available balance." }, 400);
   }
 
@@ -351,19 +364,6 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
       `
     )
     .bind(withdrawalId, user.id, payload.amount, payload.bankAccountMasked)
-    .run();
-
-  await database
-    .prepare(
-      `
-      UPDATE seller_balances
-      SET available_amount = available_amount - ?1,
-          pending_amount = pending_amount + ?1,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE seller_id = ?2
-      `
-    )
-    .bind(payload.amount, user.id)
     .run();
 
   await addLedgerEntry(database, {

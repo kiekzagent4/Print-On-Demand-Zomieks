@@ -363,7 +363,8 @@ competitionsRouter.get("/competitions/:id/entrants", async (c) => {
        FROM competition_entries ce
        JOIN sellers s ON s.id = ce.seller_id
        WHERE ce.competition_id = ?1
-       ORDER BY ce.entered_at DESC`,
+       ORDER BY ce.entered_at DESC
+       LIMIT 200`,
     )
     .bind(compId)
     .all();
@@ -523,7 +524,8 @@ competitionsRouter.get("/admin/competitions/:id/entrants", attachUserContext, as
        FROM competition_entries ce
        JOIN sellers s ON s.id = ce.seller_id
        WHERE ce.competition_id = ?1
-       ORDER BY ce.entered_at DESC`,
+       ORDER BY ce.entered_at DESC
+       LIMIT 500`,
     )
     .bind(compId)
     .all();
