@@ -24,7 +24,7 @@ export function KycPage() {
 
   const fetchStatus = async () => {
     try {
-      const token = localStorage.getItem("token");
+      const token = localStorage.getItem("zomieks_token");
       const res = await fetch(`${API_BASE}/kyc/status`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -49,7 +49,7 @@ export function KycPage() {
     setMessage("");
 
     try {
-      const token = localStorage.getItem("token");
+      const token = localStorage.getItem("zomieks_token");
       const formData = new FormData();
       formData.append("id_document", idDocFile);
       formData.append("selfie", selfieFile);

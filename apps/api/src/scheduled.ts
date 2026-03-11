@@ -51,7 +51,7 @@ export async function handleScheduled(env: Env): Promise<void> {
 
   for (const table of BACKUP_TABLES) {
     try {
-      const result = await db.prepare(`SELECT * FROM ${table}`).all();
+      const result = await db.prepare(`SELECT * FROM ${table} LIMIT 50000`).all();
       backupData[table] = result.results || [];
       totalRows += backupData[table].length;
     } catch (e) {

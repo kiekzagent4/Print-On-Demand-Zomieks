@@ -78,6 +78,7 @@ export function TestimonialsSection() {
               <button
                 key={i}
                 type="button"
+                aria-label={`Go to testimonial ${i + 1}`}
                 onClick={() => setActiveTestimonial(i)}
                 style={{
                   width: i === activeTestimonial ? 32 : 10,

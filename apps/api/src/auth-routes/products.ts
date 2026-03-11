@@ -64,14 +64,22 @@ productsRouter.post("/products", async (context) => {
   if (!payload.name || typeof payload.name !== "string" || payload.name.trim().length === 0 || payload.name.length > 200) {
     return context.json({ error: "Product name must be 1-200 characters." }, 400);
   }
-  if (typeof payload.basePrice !== "number" || !isFinite(payload.basePrice) || payload.basePrice < 0) {
-    return context.json({ error: "Base price must be a non-negative number." }, 400);
+  if (typeof payload.basePrice !== "number" || !isFinite(payload.basePrice) || payload.basePrice < 0 || payload.basePrice > 50000) {
+    return context.json({ error: "Base price must be 0–50,000." }, 400);
   }
-  if (typeof payload.markup !== "number" || !isFinite(payload.markup) || payload.markup < 0) {
-    return context.json({ error: "Markup must be a non-negative number." }, 400);
+  if (typeof payload.markup !== "number" || !isFinite(payload.markup) || payload.markup < 0 || payload.markup > 50000) {
+    return context.json({ error: "Markup must be 0–50,000." }, 400);
   }
   if (payload.status && payload.status !== "draft" && payload.status !== "published") {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+
+  // Validate image URLs: only allow https or relative paths
+  const urlFields = [payload.designImageUrl, payload.designImageUrlBack, payload.mockupImageUrlFront, payload.mockupImageUrlBack];
+  for (const url of urlFields) {
+    if (url && !url.startsWith("https://") && !url.startsWith("/")) {
+      return context.json({ error: "Image URLs must use HTTPS." }, 400);
+    }
   }
 
   const id = crypto.randomUUID();
@@ -154,14 +162,22 @@ productsRouter.patch("/products/:id", async (context) => {
   if (!payload.name || typeof payload.name !== "string" || payload.name.trim().length === 0 || payload.name.length > 200) {
     return context.json({ error: "Product name must be 1-200 characters." }, 400);
   }
-  if (typeof payload.basePrice !== "number" || !isFinite(payload.basePrice) || payload.basePrice < 0) {
-    return context.json({ error: "Base price must be a non-negative number." }, 400);
+  if (typeof payload.basePrice !== "number" || !isFinite(payload.basePrice) || payload.basePrice < 0 || payload.basePrice > 50000) {
+    return context.json({ error: "Base price must be 0–50,000." }, 400);
   }
-  if (typeof payload.markup !== "number" || !isFinite(payload.markup) || payload.markup < 0) {
-    return context.json({ error: "Markup must be a non-negative number." }, 400);
+  if (typeof payload.markup !== "number" || !isFinite(payload.markup) || payload.markup < 0 || payload.markup > 50000) {
+    return context.json({ error: "Markup must be 0–50,000." }, 400);
   }
   if (payload.status && payload.status !== "draft" && payload.status !== "published") {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+
+  // Validate image URLs: only allow https or relative paths
+  const urlFields = [payload.designImageUrl, payload.designImageUrlBack, payload.mockupImageUrlFront, payload.mockupImageUrlBack];
+  for (const url of urlFields) {
+    if (url && !url.startsWith("https://") && !url.startsWith("/")) {
+      return context.json({ error: "Image URLs must use HTTPS." }, 400);
+    }
   }
 
   // Save previous design_json for version history (Feature 14)

@@ -19,7 +19,7 @@ export function AdminOzowSettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem("token");
+      const token = localStorage.getItem("zomieks_token");
       const res = await fetch(`${API_BASE}/admin/settings/ozow`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -44,7 +44,7 @@ export function AdminOzowSettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const token = localStorage.getItem("token");
+      const token = localStorage.getItem("zomieks_token");
       const res = await fetch(`${API_BASE}/admin/settings/ozow`, {
         method: "POST",
         headers: { 

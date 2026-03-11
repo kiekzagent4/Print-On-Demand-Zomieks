@@ -19,7 +19,7 @@ export function AdminEmailSettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem("token");
+      const token = localStorage.getItem("zomieks_token");
       const res = await fetch(`${API_BASE}/admin/settings/email`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -44,7 +44,7 @@ export function AdminEmailSettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const token = localStorage.getItem("token");
+      const token = localStorage.getItem("zomieks_token");
       const res = await fetch(`${API_BASE}/admin/settings/email`, {
         method: "POST",
         headers: {

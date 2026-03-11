@@ -60,7 +60,7 @@ export function CompetitionModal() {
 
   const handleEnter = useCallback(() => {
     close();
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem("zomieks_token");
     if (token) {
       navigate("/dashboard/competitions");
     } else {

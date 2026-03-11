@@ -446,7 +446,7 @@ export function DesignPage() {
           editMode={!!editProduct}
           availableColors={templateColors}
           aiApiBase={API}
-          aiAuthToken={localStorage.getItem("token") || ""}
+          aiAuthToken={localStorage.getItem("zomieks_token") || ""}
         />
       </Suspense>
 

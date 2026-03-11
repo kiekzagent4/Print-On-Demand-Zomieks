@@ -41,7 +41,7 @@ export function AdminPartnersPage() {
   const [newPrice, setNewPrice] = useState("");
 
   const getHeaders = () => {
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem("zomieks_token");
     return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   };
 
