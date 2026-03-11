@@ -9,7 +9,7 @@ DEFAULT_CURRENCY = "ZAR"
 WITHDRAWAL_MIN_ZAR = "100"
 ENABLE_DEV_HTTP_ROUTES = "false"
 # ── Ozow payment settings (non-secret) ──────────────────────────────────────
-OZOW_IS_TEST = "true"   # Set to "false" in production after testing
+OZOW_IS_TEST = "true"   # ⚠ LAUNCH BLOCKER: Set to "false" before going live with real payments
 API_BASE_URL = "https://zomieks-api.workers.dev"
 SITE_BASE_URL = "https://zomieks.co.za"
 

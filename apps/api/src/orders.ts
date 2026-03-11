@@ -281,7 +281,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
   let cartSubtotal = 0;
   const batchStatements: D1PreparedStatement[] = [];
 
-  const perItemShipping = Math.floor((shippingAmount / payload.items.length) * 100) / 100;
+  const perItemShipping = Math.round((shippingAmount / payload.items.length) * 100) / 100;
 
   for (let i = 0; i < payload.items.length; i++) {
     const item = payload.items[i];
@@ -326,7 +326,13 @@ ordersRouter.post("/cart/checkout", async (context) => {
           i === payload.items.length - 1
             ? Math.round((shippingAmount - perItemShipping * (payload.items.length - 1)) * 100) / 100
             : perItemShipping,
-          Math.round((subtotal + perItemShipping) * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100,
+          // VAT: use actual item shipping (last item gets remainder, not perItemShipping)
+          (() => {
+            const itemShipping = i === payload.items.length - 1
+              ? Math.round((shippingAmount - perItemShipping * (payload.items.length - 1)) * 100) / 100
+              : perItemShipping;
+            return Math.round((subtotal + itemShipping) * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
+          })(),
         ),
     );
   }

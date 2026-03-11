@@ -91,37 +91,33 @@ registerRouter.post("/auth/register", async (context) => {
 
   const id = crypto.randomUUID();
 
-  await database
-    .prepare(
-      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash)
-       VALUES (?1, ?2, 'seller', ?3, ?4, ?5)`
-    )
-    .bind(id, email, name, slug, passwordHash)
-    .run();
-
-  // Auto-create free subscription
-  await database
-    .prepare(
-      `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit)
-       VALUES (?1, 'free', 'active', 'monthly', 0, 5)`
-    )
-    .bind(id)
-    .run();
-
-  // Auto-create default storefront settings so the store page works immediately
-  await database
-    .prepare(
-      `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json)
-       VALUES (?1, ?2, ?3, ?4, ?5)`
-    )
-    .bind(
-      id,
-      JSON.stringify({ title: name, links: ["Home", "Products", "Track Order"] }),
-      JSON.stringify({ heading: "Welcome to " + name + "!", imageUrl: null }),
-      JSON.stringify({ layout: "grid", showReviews: false }),
-      JSON.stringify({ trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff" })
-    )
-    .run();
+  // Batch all registration inserts atomically — prevents orphaned records if any fails
+  await database.batch([
+    database
+      .prepare(
+        `INSERT INTO sellers (id, email, role, name, store_slug, password_hash)
+         VALUES (?1, ?2, 'seller', ?3, ?4, ?5)`
+      )
+      .bind(id, email, name, slug, passwordHash),
+    database
+      .prepare(
+        `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit)
+         VALUES (?1, 'free', 'active', 'monthly', 0, 5)`
+      )
+      .bind(id),
+    database
+      .prepare(
+        `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)`
+      )
+      .bind(
+        id,
+        JSON.stringify({ title: name, links: ["Home", "Products", "Track Order"] }),
+        JSON.stringify({ heading: "Welcome to " + name + "!", imageUrl: null }),
+        JSON.stringify({ layout: "grid", showReviews: false }),
+        JSON.stringify({ trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff" })
+      ),
+  ]);
 
   // Issue JWT + refresh token
   const jwtSecret = context.env.JWT_SECRET;

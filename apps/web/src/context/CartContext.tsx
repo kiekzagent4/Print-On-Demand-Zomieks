@@ -67,11 +67,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // Listen for popstate (back/forward) and pushState/replaceState (SPA navigation)
     window.addEventListener("popstate", checkSlug);
 
-    // Intercept pushState/replaceState so cart detects SPA navigation
-    const origPush = history.pushState.bind(history);
-    const origReplace = history.replaceState.bind(history);
-    history.pushState = (...args) => { origPush(...args); checkSlug(); };
-    history.replaceState = (...args) => { origReplace(...args); checkSlug(); };
+    // Intercept pushState/replaceState so cart detects SPA navigation.
+    // Guard: only patch if not already patched (prevents React strict-mode double-patch)
+    const origPush = (history.pushState as { __cartOrig?: typeof history.pushState }).__cartOrig || history.pushState;
+    const origReplace = (history.replaceState as { __cartOrig?: typeof history.replaceState }).__cartOrig || history.replaceState;
+    const patchedPush = Object.assign(
+      (...args: Parameters<typeof history.pushState>) => { origPush.apply(history, args); checkSlug(); },
+      { __cartOrig: origPush },
+    );
+    const patchedReplace = Object.assign(
+      (...args: Parameters<typeof history.replaceState>) => { origReplace.apply(history, args); checkSlug(); },
+      { __cartOrig: origReplace },
+    );
+    history.pushState = patchedPush as typeof history.pushState;
+    history.replaceState = patchedReplace as typeof history.replaceState;
 
     return () => {
       window.removeEventListener("popstate", checkSlug);
