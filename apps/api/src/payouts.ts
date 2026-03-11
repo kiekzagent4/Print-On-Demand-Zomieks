@@ -300,6 +300,13 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   if (payload.amount < minimum) {
     return context.json({ error: `Minimum withdrawal is R${minimum}.` }, 400);
   }
+  if (payload.amount > 50000) {
+    return context.json({ error: "Maximum single withdrawal is R50,000. For larger amounts, please contact support." }, 400);
+  }
+  // Ensure 2 decimal places max (avoid floating-point oddities)
+  if (Math.round(payload.amount * 100) !== payload.amount * 100) {
+    return context.json({ error: "Amount must have at most 2 decimal places." }, 400);
+  }
 
   // Check email verification
   const seller = await database

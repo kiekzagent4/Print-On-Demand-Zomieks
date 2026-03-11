@@ -22,6 +22,9 @@ export async function sendEmail(
     return { ok: true };
   }
 
+  // Strip control characters from subject to prevent header injection
+  const safeSubject = payload.subject.replace(/[\r\n\0]/g, " ").slice(0, 200);
+
   const doFetch = () =>
     fetch(RESEND_API_URL, {
       method: "POST",
@@ -32,7 +35,7 @@ export async function sendEmail(
       body: JSON.stringify({
         from: FROM_EMAIL,
         to: payload.to,
-        subject: payload.subject,
+        subject: safeSubject,
         html: payload.html,
       }),
     });

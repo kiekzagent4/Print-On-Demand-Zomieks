@@ -1,0 +1,20 @@
+User-agent: *
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /auth
+Disallow: /api/v1/internal/
+Allow: /
+Allow: /store/
+
+User-agent: GPTBot
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /

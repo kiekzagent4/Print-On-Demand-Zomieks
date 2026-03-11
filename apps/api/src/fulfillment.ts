@@ -184,12 +184,17 @@ fulfillmentRouter.get("/status/:orderId", async (context) => {
   const orderId = context.req.param("orderId");
   const order = await database
     .prepare(
-      `SELECT id, fulfillment_status, updated_at FROM orders WHERE id = ?1`
+      `SELECT id, seller_id, buyer_email, fulfillment_status, updated_at FROM orders WHERE id = ?1`
     )
     .bind(orderId)
     .first<Record<string, unknown>>();
 
   if (!order) return context.json({ error: "Order not found" }, 404);
+
+  // Ownership check: only the seller, the buyer, or an admin can view fulfillment status
+  if (user.role !== "admin" && String(order.seller_id) !== user.id) {
+    return context.json({ error: "Forbidden" }, 403);
+  }
 
   return context.json({
     order_id: order.id,

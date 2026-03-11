@@ -3,6 +3,7 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { sendEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
 import { addLedgerEntry } from "./ledger";
+import { sanitizeText } from "./security";
 import {
   getOzowAuthToken,
   submitOzowRefund,
@@ -325,17 +326,21 @@ adminOrdersRouter.post("/admin/orders/:orderId/notes", async (context) => {
   if (!body.note || !body.note.trim()) {
     return context.json({ error: "Note text is required." }, 400);
   }
+  if (body.note.length > 5000) {
+    return context.json({ error: "Note too long (max 5000 characters)." }, 400);
+  }
 
+  const sanitizedNote = sanitizeText(body.note.trim());
   const noteId = crypto.randomUUID();
   await database
     .prepare(`INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1, ?2, ?3, ?4)`)
-    .bind(noteId, orderId, user.id, body.note.trim())
+    .bind(noteId, orderId, user.id, sanitizedNote)
     .run();
 
   // Also log as timeline event
   await database
     .prepare(`INSERT INTO order_events (id, order_id, event_type, new_value, actor_id) VALUES (?1, ?2, 'note_added', ?3, ?4)`)
-    .bind(crypto.randomUUID(), orderId, body.note.trim(), user.id)
+    .bind(crypto.randomUUID(), orderId, sanitizedNote, user.id)
     .run();
 
   return context.json({ ok: true, id: noteId });

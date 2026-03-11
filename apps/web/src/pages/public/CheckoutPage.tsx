@@ -143,9 +143,13 @@ export function CheckoutPage() {
         }
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
+          const url = data.checkout.redirectUrl;
+          if (!url.startsWith("/") && !url.startsWith("https://pay.ozow.com")) {
+            setError("Invalid payment redirect URL."); return;
+          }
           setState("redirecting");
           clearCart();
-          window.location.href = data.checkout.redirectUrl;
+          window.location.href = url;
           return;
         }
       } else {
@@ -186,9 +190,13 @@ export function CheckoutPage() {
         }
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
+          const url = data.checkout.redirectUrl;
+          if (!url.startsWith("/") && !url.startsWith("https://pay.ozow.com")) {
+            setError("Invalid payment redirect URL."); return;
+          }
           setState("redirecting");
           clearCart();
-          window.location.href = data.checkout.redirectUrl;
+          window.location.href = url;
           return;
         }
       }

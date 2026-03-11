@@ -231,7 +231,7 @@ partnerApiRouter.get("/partner/payments", async (c) => {
 
   const payments = await db
     .prepare(
-      "SELECT * FROM partner_payments WHERE partner_id = ?1 ORDER BY created_at DESC",
+      "SELECT * FROM partner_payments WHERE partner_id = ?1 ORDER BY created_at DESC LIMIT 100",
     )
     .bind(partner.id)
     .all();

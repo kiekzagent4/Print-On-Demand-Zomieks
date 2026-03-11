@@ -170,16 +170,19 @@ partnerAdminRouter.put("/admin/partners/:id", async (c) => {
   let idx = 1;
 
   if (body.name !== undefined) {
+    if (body.name.length > 120) return c.json({ error: "Name too long (max 120 chars)." }, 400);
     sets.push(`name = ?${idx}`);
     values.push(body.name);
     idx++;
   }
   if (body.phone !== undefined) {
+    if (body.phone.length > 20) return c.json({ error: "Phone too long (max 20 chars)." }, 400);
     sets.push(`phone = ?${idx}`);
     values.push(body.phone);
     idx++;
   }
   if (body.company_name !== undefined) {
+    if (body.company_name.length > 200) return c.json({ error: "Company name too long (max 200 chars)." }, 400);
     sets.push(`company_name = ?${idx}`);
     values.push(body.company_name);
     idx++;
