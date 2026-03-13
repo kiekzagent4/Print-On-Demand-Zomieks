@@ -27,7 +27,7 @@ import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
 import { StorefrontPreview } from "../preview/StorefrontPreview";
 import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES } from "../templates/designTemplates";
-import { validateDesign } from "../engine/printValidation";
+// printValidation available via export but not used in sidebar UI
 import { getViewportCopy, type EditorViewportMode } from "../viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -191,7 +191,6 @@ export function DesignSidebar({
     { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
     { id: "settings", icon: "\u2699", label: "Settings" },
     { id: "preview", icon: "\u{1F441}", label: "Preview" },
-    ...(aiApiBase ? [{ id: "ai" as SidebarTab, icon: "\u2726", label: "AI Generate" }] : []),
   ];
 
   /* ---- Styling constants -------------------------------------------- */
@@ -206,12 +205,12 @@ export function DesignSidebar({
   /* ---- Render ------------------------------------------------------- */
   return (
     <>
-      {/* ========== LEFT ICON STRIP (56px) ========== */}
+      {/* ========== LEFT ICON STRIP (48px) ========== */}
       <div style={{
-        width: 56, flexShrink: 0,
+        width: 48, flexShrink: 0,
         display: "flex", flexDirection: "column", alignItems: "center",
-        padding: "12px 0", gap: 4,
-        background: "rgba(255,255,255,0.72)",
+        padding: "8px 0", gap: 2,
+        background: "rgba(255,255,255,0.82)",
         backdropFilter: panelBlur,
         borderRight: "1px solid rgba(0,0,0,0.04)",
         zIndex: 30,
@@ -220,8 +219,8 @@ export function DesignSidebar({
         {onBack && (
           <button type="button" onClick={onBack} title="Back to Products"
             style={{
-              width: 40, height: 40, borderRadius: 12, border: "none",
-              background: "transparent", cursor: "pointer", fontSize: "1rem",
+              width: 34, height: 34, borderRadius: 10, border: "none",
+              background: "transparent", cursor: "pointer", fontSize: "0.9rem",
               display: "flex", alignItems: "center", justifyContent: "center",
               color: "#64748b", marginBottom: 8, transition: "all 0.15s",
             }}
@@ -240,17 +239,17 @@ export function DesignSidebar({
             onClick={() => toggleTab(tab.id)}
             title={tab.label}
             style={{
-              width: 42, height: 42, borderRadius: 12, border: "none",
+              width: 36, height: 36, borderRadius: 10, border: "none",
               background: activeTab === tab.id ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
               color: activeTab === tab.id ? "#fff" : "#64748b",
               cursor: "pointer",
-              fontSize: tab.id === "text" ? "1.1rem" : "1rem",
+              fontSize: tab.id === "text" ? "1rem" : "0.9rem",
               fontWeight: tab.id === "text" ? 800 : 400,
               display: "flex", alignItems: "center", justifyContent: "center",
-              transition: "all 0.2s ease",
-              boxShadow: activeTab === tab.id ? "0 4px 12px rgba(124,58,237,0.3)" : "none",
+              transition: "all 0.15s ease",
+              boxShadow: activeTab === tab.id ? "0 2px 8px rgba(124,58,237,0.25)" : "none",
             }}
-            onMouseEnter={(e) => { if (activeTab !== tab.id) e.currentTarget.style.background = "rgba(0,0,0,0.05)"; }}
+            onMouseEnter={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.background = "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
             onMouseLeave={(e) => { if (activeTab !== tab.id) e.currentTarget.style.background = "transparent"; }}
           >
             {tab.icon}
@@ -263,7 +262,7 @@ export function DesignSidebar({
         {/* Export button at bottom */}
         <button type="button" onClick={onExport} disabled={exporting} title="Finish Design"
           style={{
-            width: 42, height: 42, borderRadius: 12, border: "none",
+            width: 36, height: 36, borderRadius: 10, border: "none",
             background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff", cursor: exporting ? "wait" : "pointer",
             fontSize: "0.85rem", fontWeight: 700,
@@ -278,7 +277,7 @@ export function DesignSidebar({
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
       {activeTab && (
         <div style={{
-          position: "absolute", left: 56, top: 0, bottom: 0, width: 280,
+            position: "absolute", left: 48, top: 0, bottom: 0, width: 280,
           background: panelBg, backdropFilter: panelBlur,
           borderRight: panelBorder, boxShadow: panelShadow,
           zIndex: 25, overflowY: "auto", padding: "16px 14px",
@@ -437,36 +436,43 @@ export function DesignSidebar({
                     <button key={template.id} type="button"
                       onClick={async () => {
                         if (!canvasHandle.current) return;
+                        const engine = canvasHandle.current.getEngine();
+                        if (!engine) return;
                         const objs = template.objects;
                         if (objs.length === 0) return;
+                        // Step 1: Load raw template objects (text gets correctly measured by engine)
+                        const rawObjs = objs.map((o) => ({ ...o, id: o.id + "-" + Date.now() }));
+                        await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: rawObjs }));
+                        // Step 2: Compute bounding box from *measured* objects (actual text widths)
+                        const loaded = engine.getObjects();
+                        if (loaded.length === 0) return;
                         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-                        for (const o of objs) {
-                          const hw = (o.width * (o.scaleX ?? 1)) / 2;
-                          const hh = (o.height * (o.scaleY ?? 1)) / 2;
+                        for (const o of loaded) {
+                          const hw = (o.width * o.scaleX) / 2;
+                          const hh = (o.height * o.scaleY) / 2;
                           minX = Math.min(minX, o.x - hw);
                           minY = Math.min(minY, o.y - hh);
                           maxX = Math.max(maxX, o.x + hw);
                           maxY = Math.max(maxY, o.y + hh);
                         }
-                        const bw = maxX - minX;
-                        const bh = maxY - minY;
+                        const bw = maxX - minX || 1;
+                        const bh = maxY - minY || 1;
                         const sz = FRONT_SAFEZONE;
-                        const pad = 6;
+                        const pad = 8;
+                        // Scale to fit within safezone; never enlarge
                         const scale = Math.min((sz.width - pad * 2) / bw, (sz.height - pad * 2) / bh, 1);
                         const szCx = sz.x + sz.width / 2;
                         const szCy = sz.y + sz.height / 2;
                         const bCx = (minX + maxX) / 2;
                         const bCy = (minY + maxY) / 2;
-                        const fitted = objs.map((o) => ({
-                          ...o,
-                          x: szCx + (o.x - bCx) * scale,
-                          y: szCy + (o.y - bCy) * scale,
-                          width: o.width * scale,
-                          height: o.height * scale,
-                          ...(o.type === "text" ? { fontSize: ((o as any).fontSize ?? 24) * scale } : {}),
-                        }));
-                        await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: fitted }));
-                        onColorChange(template.tshirtColor);
+                        // Step 3: Reposition & scale objects in place
+                        for (const o of loaded) {
+                          o.x = szCx + (o.x - bCx) * scale;
+                          o.y = szCy + (o.y - bCy) * scale;
+                          o.scaleX *= scale;
+                          o.scaleY *= scale;
+                        }
+                        engine.markDirty();
                         handleCanvasModified();
                       }}
                       style={{
@@ -525,47 +531,32 @@ export function DesignSidebar({
           {/* SETTINGS PANEL */}
           {activeTab === "settings" && (
             <div style={{ display: "grid", gap: 12 }}>
-              <section style={{ display: "grid", gap: 8, padding: 14, borderRadius: 14, background: editorMode === "focus"
-                ? "linear-gradient(145deg, rgba(123,44,191,0.12), rgba(255,255,255,0.5))"
-                : "rgba(0,0,0,0.02)", border: "1px solid rgba(0,0,0,0.04)" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                    {editorMode === "focus" ? "\u{1F3AF} Focus Mode" : "\u{1F50D} Full Mockup"}
+              <div style={{ padding: "12px 14px", background: "rgba(124,58,237,0.04)", borderRadius: 10, border: "1px solid rgba(124,58,237,0.1)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                  <span style={{ fontSize: "1rem" }}>{editorMode === "focus" ? "\uD83C\uDFAF" : "\uD83D\uDD0D"}</span>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                    {editorMode === "focus" ? "Focus Mode" : "Full Mockup"}
                   </span>
-                  <span style={{ padding: "3px 10px", borderRadius: 999, background: "rgba(0,0,0,0.04)", fontSize: "0.7rem", fontWeight: 700, color: "#64748b" }}>
-                    {currentViewLabel} {"\u00B7"} {viewportCopy.badge}
+                  <span style={{ fontSize: "0.65rem", color: "#94a3b8", marginLeft: "auto" }}>
+                    {currentViewLabel} · {viewportCopy.badge}
                   </span>
                 </div>
-                <p style={{ margin: 0, fontSize: "0.78rem", color: "#64748b", lineHeight: 1.5 }}>{viewportCopy.helper}</p>
+                <p style={{ margin: "0 0 10px", fontSize: "0.72rem", color: "#64748b", lineHeight: 1.5 }}>
+                  {viewportCopy.helper}
+                </p>
                 <button type="button" onClick={onToggleEditorMode}
                   style={{
-                    padding: "10px 14px", borderRadius: 12, border: "none",
-                    background: editorMode === "focus" ? "linear-gradient(135deg, #6d28d9, #9333ea)" : "linear-gradient(135deg, #f8fafc, #eef2ff)",
-                    color: editorMode === "focus" ? "#fff" : "#4c1d95",
-                    fontWeight: 700, fontSize: "0.82rem", cursor: "pointer",
-                    boxShadow: editorMode === "focus" ? "0 4px 12px rgba(123,44,191,0.2)" : "0 2px 8px rgba(0,0,0,0.04)",
+                    width: "100%", padding: "8px 14px", borderRadius: 8, border: "none",
+                    background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff",
+                    fontWeight: 700, fontSize: "0.78rem", cursor: "pointer",
+                    boxShadow: "0 2px 8px rgba(124,58,237,0.25)",
                   }}>
-                  {editorMode === "focus" ? "Show Full Mockup" : "Focus Safe Zone"}
+                  {viewportCopy.toggleLabel}
                 </button>
-              </section>
-
-              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
-
-              {/* F23: Print Validation */}
-              <button type="button" onClick={() => {
-                const engine = canvasHandle.current?.getEngine();
-                if (!engine) return;
-                const results = validateDesign(engine.getObjects(), currentView, tshirtColor);
-                if (results.length === 0) {
-                  alert("Design passes all print checks!");
-                } else {
-                  const msg = results.map((r) => `[${r.severity.toUpperCase()}] ${r.message}`).join("\n");
-                  alert(`Print Validation Results:\n\n${msg}`);
-                }
-              }}
-                style={{ background: "rgba(0,0,0,0.03)", border: "1px solid rgba(0,0,0,0.06)", borderRadius: 12, padding: "9px 14px", cursor: "pointer", fontWeight: 600, fontSize: "0.8rem", color: "#d97706", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                {"\u2713"} Validate for Print
-              </button>
+              </div>
+              <p style={{ margin: 0, fontSize: "0.68rem", color: "#94a3b8", lineHeight: 1.5, fontStyle: "italic" }}>
+                Tip: You can also toggle this from the toolbar above the canvas.
+              </p>
             </div>
           )}
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useAuth, getAuthHeaders } from "../../../context/AuthContext";
+import { useAuth, getAuthHeaders, refreshAccessToken } from "../../../context/AuthContext";
 import { API_BASE } from "../../../lib/api";
 import type { ThemeData, SectionSettings, PaidThemeConfig, HistoryEntry } from "./types";
 import { TEMPLATES, DEFAULT_SECTIONS, FIXED_NAV_LINKS, MAX_HISTORY } from "./constants";
@@ -197,23 +197,24 @@ export function useSave(
 
   const save = useCallback(async () => {
     if (previewingPaidTheme) {
-      setSaveMessage("Purchase this theme to save & publish");
+      setSaveMessage("Subscribe & upgrade to save this theme");
       setTimeout(() => setSaveMessage(""), 3000);
       return false;
     }
     setSaving(true);
     setSaveMessage("");
-    try {
+
+    const doSave = async (authHeaders: Record<string, string>) => {
       const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
       const saveRequests: Promise<Response>[] = [
         fetch(`${API_BASE}/seller/theme`, {
           method: "PUT",
-          headers: { ...headers, "Content-Type": "application/json" },
+          headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify(theme),
         }),
         fetch(`${API_BASE}/seller/storefront`, {
           method: "PUT",
-          headers: { ...headers, "Content-Type": "application/json" },
+          headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify(sections),
         }),
       ];
@@ -221,12 +222,25 @@ export function useSave(
         saveRequests.push(
           fetch(`${API_BASE}/seller/theme-config`, {
             method: "PUT",
-            headers: { ...headers, "Content-Type": "application/json" },
+            headers: { ...authHeaders, "Content-Type": "application/json" },
             body: JSON.stringify(paidThemeConfig),
           })
         );
       }
-      const [themeRes, sectionsRes] = await Promise.all(saveRequests);
+      return Promise.all(saveRequests);
+    };
+
+    try {
+      let [themeRes, sectionsRes] = await doSave(headers);
+
+      // Auto-refresh token on 401/403 and retry once
+      if (themeRes.status === 401 || themeRes.status === 403 || sectionsRes.status === 401 || sectionsRes.status === 403) {
+        const newToken = await refreshAccessToken();
+        if (newToken) {
+          const freshHeaders = { Authorization: `Bearer ${newToken}` };
+          [themeRes, sectionsRes] = await doSave(freshHeaders);
+        }
+      }
 
       if (!themeRes.ok || !sectionsRes.ok) {
         const errors: string[] = [];
@@ -308,52 +322,6 @@ export function useThemeMarketplace(
   const [showPurchaseModal, setShowPurchaseModal] = useState<string | null>(null);
   const [purchasing, setPurchasing] = useState(false);
 
-  const applyTemplate = useCallback((templateId: string) => {
-    const tmpl = TEMPLATES.find((t) => t.id === templateId);
-    if (!tmpl) return;
-
-    const isPaidAndUnowned = !tmpl.isFree && !purchasedThemes.has(tmpl.id);
-
-    if (isPaidAndUnowned) {
-      if (!previewingPaidTheme) {
-        setSavedThemeBeforePreview({ theme: { ...theme }, sections: { ...sections } });
-      }
-      setPreviewingPaidTheme(tmpl.id);
-    } else {
-      setPreviewingPaidTheme(null);
-      setSavedThemeBeforePreview(null);
-    }
-
-    setTheme((prev) => ({
-      ...prev,
-      templateId: tmpl.id,
-      primaryColor: tmpl.defaults.primary,
-      secondaryColor: tmpl.defaults.secondary,
-      fontFamily: tmpl.defaults.font,
-      menuStyle: tmpl.defaults.menuStyle,
-      footerStyle: tmpl.defaults.footerStyle,
-      cardStyle: tmpl.defaults.cardStyle,
-      cardShadow: tmpl.defaults.cardShadow,
-    }));
-    setSections((prev) => ({
-      ...prev,
-      footer: {
-        ...prev.footer,
-        layoutBgColor: tmpl.defaults.layoutBg,
-        layoutTextColor: tmpl.defaults.layoutText
-      }
-    }));
-  }, [theme, sections, purchasedThemes, previewingPaidTheme, setTheme, setSections]);
-
-  const cancelPreview = useCallback(() => {
-    if (savedThemeBeforePreview) {
-      setTheme(savedThemeBeforePreview.theme);
-      setSections(savedThemeBeforePreview.sections);
-    }
-    setPreviewingPaidTheme(null);
-    setSavedThemeBeforePreview(null);
-  }, [savedThemeBeforePreview, setTheme, setSections]);
-
   const handlePurchaseTheme = useCallback(async (themeId: string) => {
     if (planCode !== "pro") {
       setShowPurchaseModal(null);
@@ -390,22 +358,76 @@ export function useThemeMarketplace(
             footer: { ...prev.footer, layoutBgColor: tmpl.defaults.layoutBg, layoutTextColor: tmpl.defaults.layoutText }
           }));
         }
-        setSaveMessage("Theme purchased & applied!");
+        setSaveMessage("Theme activated & applied!");
         setTimeout(() => setSaveMessage(""), 3000);
       } else {
         const data = await res.json() as { error?: string; requiresPro?: boolean };
         if (data.requiresPro) {
           setSaveMessage("Active Pro subscription required for premium themes.");
         } else {
-          setSaveMessage(`Purchase failed: ${data.error || "Unknown error"}`);
+          setSaveMessage(`Activation failed: ${data.error || "Unknown error"}`);
         }
       }
     } catch {
-      setSaveMessage("Purchase failed — check your connection");
+      setSaveMessage("Activation failed — check your connection");
     } finally {
       setPurchasing(false);
     }
   }, [planCode, headers, theme.templateId, setTheme, setSections, setPurchasedThemes, setSaveMessage]);
+
+  const applyTemplate = useCallback((templateId: string) => {
+    const tmpl = TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
+
+    const isPro = planCode === "pro";
+    const isPaidAndUnowned = !tmpl.isFree && !purchasedThemes.has(tmpl.id);
+
+    if (isPaidAndUnowned && !isPro) {
+      // Non-Pro: show preview + purchase modal flow
+      if (!previewingPaidTheme) {
+        setSavedThemeBeforePreview({ theme: { ...theme }, sections: { ...sections } });
+      }
+      setPreviewingPaidTheme(tmpl.id);
+    } else {
+      // Free, owned, or Pro → apply directly
+      setPreviewingPaidTheme(null);
+      setSavedThemeBeforePreview(null);
+      // Pro users clicking a paid theme: auto-grant it
+      if (isPaidAndUnowned && isPro) {
+        handlePurchaseTheme(tmpl.id);
+        return;
+      }
+    }
+
+    setTheme((prev) => ({
+      ...prev,
+      templateId: tmpl.id,
+      primaryColor: tmpl.defaults.primary,
+      secondaryColor: tmpl.defaults.secondary,
+      fontFamily: tmpl.defaults.font,
+      menuStyle: tmpl.defaults.menuStyle,
+      footerStyle: tmpl.defaults.footerStyle,
+      cardStyle: tmpl.defaults.cardStyle,
+      cardShadow: tmpl.defaults.cardShadow,
+    }));
+    setSections((prev) => ({
+      ...prev,
+      footer: {
+        ...prev.footer,
+        layoutBgColor: tmpl.defaults.layoutBg,
+        layoutTextColor: tmpl.defaults.layoutText
+      }
+    }));
+  }, [theme, sections, purchasedThemes, previewingPaidTheme, planCode, setTheme, setSections, handlePurchaseTheme]);
+
+  const cancelPreview = useCallback(() => {
+    if (savedThemeBeforePreview) {
+      setTheme(savedThemeBeforePreview.theme);
+      setSections(savedThemeBeforePreview.sections);
+    }
+    setPreviewingPaidTheme(null);
+    setSavedThemeBeforePreview(null);
+  }, [savedThemeBeforePreview, setTheme, setSections]);
 
   return {
     previewingPaidTheme,

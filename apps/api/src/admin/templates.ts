@@ -25,17 +25,19 @@ templatesRouter.get("/admin/templates", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  const [templatesRes, viewsRes, colorsRes, sizesRes] = await Promise.all([
+  const [templatesRes, viewsRes, colorsRes, sizesRes, mockupsRes] = await Promise.all([
     database.prepare(`SELECT id, name, description, base_price_zar, created_at FROM product_templates ORDER BY created_at DESC`).all(),
     database.prepare(`SELECT id, template_id, view_name, mockup_url, safezone_json, created_at FROM product_views ORDER BY created_at ASC`).all(),
     database.prepare(`SELECT id, template_id, color_name, hex_code, created_at FROM fabric_palettes ORDER BY created_at ASC`).all(),
     database.prepare(`SELECT id, template_id, size_code, display_name, sort_order FROM template_sizes ORDER BY sort_order ASC`).all(),
+    database.prepare(`SELECT id, template_id, view_name, color_id, mockup_url, created_at FROM template_mockups ORDER BY created_at ASC`).all(),
   ]);
 
   const templates = templatesRes.results || [];
   const views = viewsRes.results || [];
   const colors = colorsRes.results || [];
   const sizes = sizesRes.results || [];
+  const mockups = mockupsRes.results || [];
 
   const viewsByTemplate: Record<string, unknown[]> = {};
   for (const v of views) {
@@ -58,9 +60,22 @@ templatesRouter.get("/admin/templates", async (context) => {
     sizesByTemplate[tid].push(s);
   }
 
+  const mockupsByTemplate: Record<string, unknown[]> = {};
+  for (const m of mockups) {
+    const tid = (m as Record<string, unknown>).template_id as string;
+    if (!mockupsByTemplate[tid]) mockupsByTemplate[tid] = [];
+    mockupsByTemplate[tid].push(m);
+  }
+
   const result = templates.map((t) => {
     const tid = (t as Record<string, unknown>).id as string;
-    return { ...(t as object), views: viewsByTemplate[tid] || [], colors: colorsByTemplate[tid] || [], sizes: sizesByTemplate[tid] || [] };
+    return {
+      ...(t as object),
+      views: viewsByTemplate[tid] || [],
+      colors: colorsByTemplate[tid] || [],
+      sizes: sizesByTemplate[tid] || [],
+      mockups: mockupsByTemplate[tid] || [],
+    };
   });
 
   return context.json({ templates: result });
@@ -181,6 +196,37 @@ templatesRouter.post("/admin/templates/:id/views", async (context) => {
   }, 201);
 });
 
+/** PUT /admin/templates/:id/views/:viewId/safezone — update safezone on a view */
+templatesRouter.put("/admin/templates/:id/views/:viewId/safezone", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const viewId = sanitizeText(context.req.param("viewId"));
+
+  const existing = await database
+    .prepare(`SELECT id FROM product_views WHERE id = ?1 AND template_id = ?2`)
+    .bind(viewId, templateId)
+    .first();
+  if (!existing) return context.json({ error: "View not found." }, 404);
+
+  const body = await context.req.json<{ safezone?: { x: number; y: number; width: number; height: number } }>();
+  const sz = body.safezone;
+  if (!sz || !Number.isFinite(sz.x) || !Number.isFinite(sz.y) || !Number.isFinite(sz.width) || !Number.isFinite(sz.height) || sz.width <= 0 || sz.height <= 0) {
+    return context.json({ error: "safezone must have valid x, y, width, height values." }, 400);
+  }
+
+  await database
+    .prepare(`UPDATE product_views SET safezone_json = ?1 WHERE id = ?2`)
+    .bind(JSON.stringify(sz), viewId)
+    .run();
+
+  return context.json({ ok: true });
+});
+
 /** DELETE /admin/templates/:id/views/:viewId — remove a view */
 templatesRouter.delete("/admin/templates/:id/views/:viewId", async (context) => {
   const authError = requireRole(context, ["admin"]);
@@ -265,6 +311,99 @@ templatesRouter.delete("/admin/templates/:id/colors/:colorId", async (context) =
   if (!existing) return context.json({ error: "Color not found." }, 404);
 
   await database.prepare(`DELETE FROM fabric_palettes WHERE id = ?1`).bind(colorId).run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Template Mockups: per-view × per-color mockup images               */
+/* ------------------------------------------------------------------ */
+
+/** POST /admin/templates/:id/mockups — upsert a mockup for a (view_name, color_id) pair */
+templatesRouter.post("/admin/templates/:id/mockups", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const usr = getUserContext(context);
+  if (!(await checkRateLimit(`admin-template-mockups:${usr.id}`, 60))) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const template = await database
+    .prepare(`SELECT id FROM product_templates WHERE id = ?1`)
+    .bind(templateId)
+    .first();
+  if (!template) return context.json({ error: "Template not found." }, 404);
+
+  const body = await context.req.json<{
+    view_name?: string;
+    color_id?: string;
+    mockup_url?: string;
+  }>();
+
+  const viewName = sanitizeText(body.view_name || "").trim().toLowerCase();
+  if (!viewName || !["front", "back"].includes(viewName)) {
+    return context.json({ error: "view_name must be 'front' or 'back'." }, 400);
+  }
+
+  const colorId = sanitizeText(body.color_id || "").trim();
+  if (!colorId) {
+    return context.json({ error: "color_id is required." }, 400);
+  }
+
+  // Verify color belongs to this template
+  const color = await database
+    .prepare(`SELECT id FROM fabric_palettes WHERE id = ?1 AND template_id = ?2`)
+    .bind(colorId, templateId)
+    .first();
+  if (!color) return context.json({ error: "Color not found for this template." }, 404);
+
+  const mockupUrl = sanitizeText(body.mockup_url || "").trim();
+  if (!mockupUrl) {
+    return context.json({ error: "mockup_url is required." }, 400);
+  }
+
+  const mockupId = crypto.randomUUID();
+
+  // Upsert: replace if exists for same template + view + color
+  await database
+    .prepare(
+      `INSERT INTO template_mockups (id, template_id, view_name, color_id, mockup_url)
+       VALUES (?1, ?2, ?3, ?4, ?5)
+       ON CONFLICT(template_id, view_name, color_id)
+       DO UPDATE SET mockup_url = excluded.mockup_url, id = excluded.id`
+    )
+    .bind(mockupId, templateId, viewName, colorId, mockupUrl)
+    .run();
+
+  return context.json({
+    ok: true, id: mockupId, template_id: templateId,
+    view_name: viewName, color_id: colorId, mockup_url: mockupUrl,
+  }, 201);
+});
+
+/** DELETE /admin/templates/:id/mockups/:mockupId — remove a mockup */
+templatesRouter.delete("/admin/templates/:id/mockups/:mockupId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const templateId = sanitizeText(context.req.param("id"));
+  const mockupId = sanitizeText(context.req.param("mockupId"));
+
+  const existing = await database
+    .prepare(`SELECT id FROM template_mockups WHERE id = ?1 AND template_id = ?2`)
+    .bind(mockupId, templateId)
+    .first();
+  if (!existing) return context.json({ error: "Mockup not found." }, 404);
+
+  await database.prepare(`DELETE FROM template_mockups WHERE id = ?1`).bind(mockupId).run();
 
   return context.json({ ok: true });
 });

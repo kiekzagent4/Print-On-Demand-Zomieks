@@ -10,6 +10,7 @@ import {
   BonusEntryTasks,
   EntrantsGrid,
   WinnerSpotlight,
+  SellerStatsCard,
   useCompetitionData,
   useCountdown,
   SHARED_KEYFRAMES,
@@ -67,6 +68,8 @@ export function CompetitionsPage() {
 
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "0 20px" }}>
         <CountdownTimer timeLeft={timeLeft} />
+
+        <SellerStatsCard entrantCount={entrantCount} progress={progress} />
 
         {progress?.entered && (
           <ProgressTracker

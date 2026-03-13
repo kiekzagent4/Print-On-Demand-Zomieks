@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
@@ -6,11 +7,14 @@ import { PasswordStrengthMeter } from "../../components/PasswordStrengthMeter";
 import { ProFeatureGate } from "../../components/ProFeatureGate";
 
 type Tab = "profile" | "security" | "store" | "billing";
+const VALID_TABS: Tab[] = ["profile", "security", "store", "billing"];
 
 export function SettingsPage() {
   const { user } = useAuth();
   const { planCode, currentPeriodEnd, subscriptionStatus } = useDashboard();
-  const [activeTab, setActiveTab] = useState<Tab>("profile");
+  const [searchParams] = useSearchParams();
+  const initialTab = VALID_TABS.includes(searchParams.get("tab") as Tab) ? (searchParams.get("tab") as Tab) : "profile";
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
   const [name, setName] = useState(user?.name || "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");

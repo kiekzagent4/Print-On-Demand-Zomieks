@@ -159,6 +159,7 @@
 
 body {
   margin: 0;
+  background-color: #f4f0fa;
   background: var(--gradient-bg);
   color: var(--color-text);
   line-height: 1.6;

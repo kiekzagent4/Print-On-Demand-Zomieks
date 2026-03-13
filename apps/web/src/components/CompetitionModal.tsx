@@ -96,18 +96,27 @@ export function CompetitionModal() {
               backdropFilter: "blur(6px)",
             }}
           />
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 10002,
+              pointerEvents: "none",
+            }}
+          >
           <motion.div
             initial={{ opacity: 0, scale: 0.85, y: 40 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.85, y: 40 }}
             transition={{ type: "spring", stiffness: 350, damping: 28 }}
             style={{
-              position: "fixed",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
+              position: "relative",
               width: 440,
               maxWidth: "92vw",
+              pointerEvents: "auto",
               background: "linear-gradient(145deg, #1a0533 0%, #2d1b69 40%, #4a1a8a 100%)",
               borderRadius: 20,
               padding: "2rem",
@@ -320,6 +329,7 @@ export function CompetitionModal() {
               Complete simple tasks to qualify. No purchase required.
             </p>
           </motion.div>
+          </div>
         </>
       )}
     </AnimatePresence>

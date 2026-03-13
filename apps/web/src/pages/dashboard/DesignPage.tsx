@@ -12,6 +12,7 @@ const LazyDesignTool = lazy(() =>
 type TemplateView = { id: string; viewName: string; mockupUrl: string; safezoneJson: string | null };
 type TemplateColor = { id: string; colorName: string; hexCode: string };
 type TemplateSize = { id: string; sizeCode: string; displayName: string };
+type TemplateMockup = { id: string; viewName: string; colorId: string; mockupUrl: string };
 type ProductTemplate = {
   id: string;
   name: string;
@@ -20,6 +21,7 @@ type ProductTemplate = {
   views: TemplateView[];
   colors: TemplateColor[];
   sizes: TemplateSize[];
+  mockups?: TemplateMockup[];
 };
 
 export function DesignPage() {
@@ -146,6 +148,38 @@ export function DesignPage() {
     }
     return availableColors;
   }, [selectedTemplate, availableColors]);
+
+  const templateSafezones = useMemo(() => {
+    if (!selectedTemplate) return null;
+    const zones: Record<string, { x: number; y: number; width: number; height: number }> = {};
+    for (const v of selectedTemplate.views) {
+      if (v.safezoneJson) {
+        try {
+          const parsed = JSON.parse(v.safezoneJson);
+          if (parsed && typeof parsed.x === "number") {
+            zones[v.viewName] = parsed;
+          }
+        } catch { /* ignore */ }
+      }
+    }
+    return Object.keys(zones).length > 0 ? zones : null;
+  }, [selectedTemplate]);
+
+  // Build mockup image map: "front|#ffffff" → full URL
+  const templateMockupImages = useMemo(() => {
+    if (!selectedTemplate?.mockups?.length || !selectedTemplate.colors.length) return null;
+    const colorIdToHex: Record<string, string> = {};
+    for (const c of selectedTemplate.colors) colorIdToHex[c.id] = c.hexCode.toLowerCase();
+    const map: Record<string, string> = {};
+    for (const m of selectedTemplate.mockups) {
+      const hex = colorIdToHex[m.colorId];
+      if (hex && m.mockupUrl) {
+        const url = m.mockupUrl.startsWith("data:") ? m.mockupUrl : `${API}${m.mockupUrl}`;
+        map[`${m.viewName}|${hex}`] = url;
+      }
+    }
+    return Object.keys(map).length > 0 ? map : null;
+  }, [selectedTemplate]);
 
   const initialState = useMemo(() => {
     if (!editProduct) return undefined;
@@ -312,16 +346,24 @@ export function DesignPage() {
               onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7b2cbf"; e.currentTarget.style.boxShadow = "0 4px 20px rgba(123,44,191,0.12)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#e2e8f0"; e.currentTarget.style.boxShadow = "none"; }}
             >
-              {/* Mockup preview */}
-              {t.views[0]?.mockupUrl ? (
-                <div style={{ width: "100%", height: 180, borderRadius: 10, overflow: "hidden", marginBottom: 12, background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <img src={t.views[0].mockupUrl} alt={t.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
-                </div>
-              ) : (
-                <div style={{ width: "100%", height: 180, borderRadius: 10, marginBottom: 12, background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "2rem" }}>
-                  T
-                </div>
-              )}
+              {/* Mockup preview — prefer per-color front mockup, fall back to view reference */}
+              {(() => {
+                const frontColorMockup = t.mockups?.find((m: any) => m.viewName === "front");
+                const imgUrl = frontColorMockup?.mockupUrl
+                  ? `${API}${frontColorMockup.mockupUrl}`
+                  : t.views[0]?.mockupUrl
+                    ? (t.views[0].mockupUrl.startsWith("data:") ? t.views[0].mockupUrl : `${API}${t.views[0].mockupUrl}`)
+                    : null;
+                return imgUrl ? (
+                  <div style={{ width: "100%", height: 180, borderRadius: 10, overflow: "hidden", marginBottom: 12, background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <img src={imgUrl} alt={t.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+                  </div>
+                ) : (
+                  <div style={{ width: "100%", height: 180, borderRadius: 10, marginBottom: 12, background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "2rem" }}>
+                    T
+                  </div>
+                );
+              })()}
 
               <h3 style={{ margin: "0 0 4px", fontSize: "1.05rem", fontWeight: 700, color: "#1e293b" }}>{t.name}</h3>
               {t.description && <p style={{ margin: "0 0 8px", fontSize: "0.8rem", color: "#64748b", lineHeight: 1.4 }}>{t.description}</p>}
@@ -356,7 +398,8 @@ export function DesignPage() {
       width: "100%",
       margin: "-var(--space-4, 16px) -var(--space-4, 16px) 0",
       padding: 0,
-      minHeight: "calc(100vh - 64px)",
+      height: "calc(100vh - 64px)",
+      maxHeight: "calc(100vh - 64px)",
       overflow: "hidden",
     }}>
       {/* Auto-save restore prompt */}
@@ -445,6 +488,8 @@ export function DesignPage() {
           onBack={() => navigate("/dashboard/products")}
           editMode={!!editProduct}
           availableColors={templateColors}
+          safezones={templateSafezones}
+          mockupImages={templateMockupImages}
           aiApiBase={API}
           aiAuthToken={localStorage.getItem("zomieks_token") || ""}
         />

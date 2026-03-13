@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { API_BASE } from "../../lib/api";
 
 /* ------------------------------------------------------------------ *
@@ -26,6 +26,15 @@ type PaletteColor = {
 
 type TemplateSize = { id: string; size_code: string; display_name: string; sort_order: number };
 
+type TemplateMockup = {
+  id: string;
+  template_id: string;
+  view_name: string;
+  color_id: string;
+  mockup_url: string;
+  created_at: string;
+};
+
 type ProductTemplate = {
   id: string;
   name: string;
@@ -35,6 +44,7 @@ type ProductTemplate = {
   views: ProductView[];
   colors: PaletteColor[];
   sizes: TemplateSize[];
+  mockups: TemplateMockup[];
 };
 
 /* ------------------------------------------------------------------ *
@@ -98,17 +108,381 @@ function SafezonePreview({
 }
 
 /* ------------------------------------------------------------------ *
- *  Add-View Modal                                                     *
+ *  Add-View Modal with Draggable Safezone                             *
  * ------------------------------------------------------------------ */
 
 const DEFAULT_SAFEZONE: Safezone = { x: 170, y: 110, width: 160, height: 226 };
 
+/** Interactive canvas where you can drag + resize the safezone rectangle. */
+function DraggableSafezoneCanvas({
+  mockupUrl,
+  safezone,
+  onChange,
+  canvasW = 500,
+  canvasH = 600,
+}: {
+  mockupUrl: string;
+  safezone: Safezone;
+  onChange: (sz: Safezone) => void;
+  canvasW?: number;
+  canvasH?: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const dragRef = useRef<{
+    type: "move" | "nw" | "ne" | "sw" | "se" | "n" | "s" | "e" | "w";
+    startX: number;
+    startY: number;
+    startSz: Safezone;
+  } | null>(null);
+
+  // Display size — the canvas is rendered at a smaller CSS size
+  const displayW = 400;
+  const displayH = (displayW / canvasW) * canvasH;
+  const scaleX = canvasW / displayW;
+  const scaleY = canvasH / displayH;
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvasW, canvasH);
+    if (imgRef.current) {
+      ctx.drawImage(imgRef.current, 0, 0, canvasW, canvasH);
+    }
+
+    // Dim area outside safezone
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(0, 0, canvasW, canvasH);
+    ctx.clearRect(safezone.x, safezone.y, safezone.width, safezone.height);
+    ctx.restore();
+
+    // Re-draw the mockup inside safezone (so it's bright)
+    if (imgRef.current) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(safezone.x, safezone.y, safezone.width, safezone.height);
+      ctx.clip();
+      ctx.drawImage(imgRef.current, 0, 0, canvasW, canvasH);
+      ctx.restore();
+    }
+
+    // Dashed safezone border
+    ctx.save();
+    ctx.strokeStyle = "#7c3aed";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(safezone.x, safezone.y, safezone.width, safezone.height);
+
+    // Corner handles
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#7c3aed";
+    const hs = 7;
+    const corners = [
+      [safezone.x, safezone.y],
+      [safezone.x + safezone.width, safezone.y],
+      [safezone.x, safezone.y + safezone.height],
+      [safezone.x + safezone.width, safezone.y + safezone.height],
+    ];
+    for (const [cx, cy] of corners) {
+      ctx.fillRect(cx - hs / 2, cy - hs / 2, hs, hs);
+    }
+
+    // Edge mid-handles
+    ctx.fillStyle = "rgba(124,58,237,0.7)";
+    const midH = 5;
+    const midPoints = [
+      [safezone.x + safezone.width / 2, safezone.y], // N
+      [safezone.x + safezone.width / 2, safezone.y + safezone.height], // S
+      [safezone.x, safezone.y + safezone.height / 2], // W
+      [safezone.x + safezone.width, safezone.y + safezone.height / 2], // E
+    ];
+    for (const [mx, my] of midPoints) {
+      ctx.fillRect(mx - midH / 2, my - midH / 2, midH, midH);
+    }
+
+    // Label
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillStyle = "#7c3aed";
+    ctx.textAlign = "center";
+    ctx.fillText("PRINT AREA", safezone.x + safezone.width / 2, safezone.y - 8);
+    ctx.font = "10px sans-serif";
+    ctx.fillStyle = "rgba(124,58,237,0.7)";
+    ctx.fillText(
+      `${Math.round(safezone.width)}×${Math.round(safezone.height)}`,
+      safezone.x + safezone.width / 2,
+      safezone.y + safezone.height + 16,
+    );
+    ctx.restore();
+  }, [safezone, canvasW, canvasH]);
+
+  useEffect(() => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => { imgRef.current = img; draw(); };
+    img.src = mockupUrl;
+  }, [mockupUrl, draw]);
+
+  useEffect(() => { draw(); }, [draw]);
+
+  const getHitType = (cx: number, cy: number): typeof dragRef.current extends null ? never : NonNullable<typeof dragRef.current>["type"] | null => {
+    const margin = 12;
+    const { x, y, width, height } = safezone;
+    const r = x + width; const b = y + height;
+    // Corners
+    if (Math.abs(cx - x) < margin && Math.abs(cy - y) < margin) return "nw";
+    if (Math.abs(cx - r) < margin && Math.abs(cy - y) < margin) return "ne";
+    if (Math.abs(cx - x) < margin && Math.abs(cy - b) < margin) return "sw";
+    if (Math.abs(cx - r) < margin && Math.abs(cy - b) < margin) return "se";
+    // Edges
+    if (Math.abs(cy - y) < margin && cx > x && cx < r) return "n";
+    if (Math.abs(cy - b) < margin && cx > x && cx < r) return "s";
+    if (Math.abs(cx - x) < margin && cy > y && cy < b) return "w";
+    if (Math.abs(cx - r) < margin && cy > y && cy < b) return "e";
+    // Inside = move
+    if (cx >= x && cx <= r && cy >= y && cy <= b) return "move";
+    return null;
+  };
+
+  const toCanvas = (e: React.MouseEvent) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    const { x, y } = toCanvas(e);
+    const hitType = getHitType(x, y);
+    if (!hitType) return;
+    dragRef.current = { type: hitType, startX: x, startY: y, startSz: { ...safezone } };
+    e.preventDefault();
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!dragRef.current) {
+      // Update cursor
+      const { x, y } = toCanvas(e);
+      const hit = getHitType(x, y);
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const cursorMap: Record<string, string> = {
+        move: "move", nw: "nw-resize", ne: "ne-resize", sw: "sw-resize", se: "se-resize",
+        n: "n-resize", s: "s-resize", e: "e-resize", w: "w-resize",
+      };
+      canvas.style.cursor = hit ? cursorMap[hit] : "default";
+      return;
+    }
+
+    const { x, y } = toCanvas(e);
+    const d = dragRef.current;
+    const dx = x - d.startX;
+    const dy = y - d.startY;
+    const s = d.startSz;
+    const minSize = 30;
+
+    let newSz = { ...safezone };
+    switch (d.type) {
+      case "move":
+        newSz = {
+          ...s,
+          x: Math.max(0, Math.min(canvasW - s.width, s.x + dx)),
+          y: Math.max(0, Math.min(canvasH - s.height, s.y + dy)),
+        };
+        break;
+      case "se":
+        newSz = { ...s, width: Math.max(minSize, s.width + dx), height: Math.max(minSize, s.height + dy) };
+        break;
+      case "nw":
+        newSz = { x: s.x + dx, y: s.y + dy, width: Math.max(minSize, s.width - dx), height: Math.max(minSize, s.height - dy) };
+        break;
+      case "ne":
+        newSz = { ...s, y: s.y + dy, width: Math.max(minSize, s.width + dx), height: Math.max(minSize, s.height - dy) };
+        break;
+      case "sw":
+        newSz = { ...s, x: s.x + dx, width: Math.max(minSize, s.width - dx), height: Math.max(minSize, s.height + dy) };
+        break;
+      case "n":
+        newSz = { ...s, y: s.y + dy, height: Math.max(minSize, s.height - dy) };
+        break;
+      case "s":
+        newSz = { ...s, height: Math.max(minSize, s.height + dy) };
+        break;
+      case "w":
+        newSz = { ...s, x: s.x + dx, width: Math.max(minSize, s.width - dx) };
+        break;
+      case "e":
+        newSz = { ...s, width: Math.max(minSize, s.width + dx) };
+        break;
+    }
+
+    // Clamp to canvas bounds
+    newSz.x = Math.max(0, newSz.x);
+    newSz.y = Math.max(0, newSz.y);
+    if (newSz.x + newSz.width > canvasW) newSz.width = canvasW - newSz.x;
+    if (newSz.y + newSz.height > canvasH) newSz.height = canvasH - newSz.y;
+
+    // Round values
+    newSz = { x: Math.round(newSz.x), y: Math.round(newSz.y), width: Math.round(newSz.width), height: Math.round(newSz.height) };
+    onChange(newSz);
+  };
+
+  const handleMouseUp = () => { dragRef.current = null; };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={canvasW}
+      height={canvasH}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
+      style={{
+        width: displayW, height: displayH,
+        border: "2px solid var(--color-border)", borderRadius: 8,
+        cursor: "default", display: "block",
+      }}
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Safezone Editor Modal — full-screen drag editor                    */
+/* ------------------------------------------------------------------ */
+function SafezoneEditorModal({
+  mockupUrl,
+  viewName,
+  safezone,
+  onChange,
+  onSave,
+  onAutoApply,
+  onClose,
+  saving,
+  applyingAll,
+  zoneMsg,
+}: {
+  mockupUrl: string;
+  viewName: string;
+  safezone: Safezone;
+  onChange: (sz: Safezone) => void;
+  onSave: () => void;
+  onAutoApply: () => void;
+  onClose: () => void;
+  saving: boolean;
+  applyingAll: boolean;
+  zoneMsg: string;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      style={{
+        position: "fixed", inset: 0, zIndex: 9999,
+        background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+      }}
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--color-surface, #fff)", borderRadius: 16,
+          padding: "1.5rem", maxWidth: 740, width: "95vw",
+          maxHeight: "92vh", overflow: "auto",
+          boxShadow: "0 24px 48px rgba(0,0,0,0.3)",
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+          <h3 style={{ margin: 0, fontSize: "1.1rem" }}>
+            ✏️ Edit Safezone — <span style={{ textTransform: "capitalize", color: "#7c3aed" }}>{viewName}</span>
+          </h3>
+          <button type="button" onClick={onClose} style={{ background: "none", border: "none", fontSize: "1.2rem", cursor: "pointer", color: "var(--color-text-muted)" }}>✕</button>
+        </div>
+
+        <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
+          {/* Canvas */}
+          <div style={{ flex: "1 1 400px" }}>
+            <DraggableSafezoneCanvas
+              mockupUrl={mockupUrl}
+              safezone={safezone}
+              onChange={onChange}
+            />
+            <p style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: 8, textAlign: "center" }}>
+              Drag to move · Drag corners/edges to resize
+            </p>
+          </div>
+
+          {/* Controls */}
+          <div style={{ flex: "0 0 200px", display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>X Position</label>
+              <input type="number" className="form-input" value={safezone.x} min={0} max={500}
+                onChange={(e) => onChange({ ...safezone, x: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Y Position</label>
+              <input type="number" className="form-input" value={safezone.y} min={0} max={600}
+                onChange={(e) => onChange({ ...safezone, y: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Width</label>
+              <input type="number" className="form-input" value={safezone.width} min={30} max={500}
+                onChange={(e) => onChange({ ...safezone, width: Math.max(30, parseInt(e.target.value, 10) || 30) })} />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Height</label>
+              <input type="number" className="form-input" value={safezone.height} min={30} max={600}
+                onChange={(e) => onChange({ ...safezone, height: Math.max(30, parseInt(e.target.value, 10) || 30) })} />
+            </div>
+
+            <div style={{ fontSize: "0.72rem", fontFamily: "var(--font-mono)", color: "var(--color-text-muted)", padding: "6px 8px", background: "rgba(0,0,0,0.03)", borderRadius: 6, textAlign: "center" }}>
+              x={safezone.x} y={safezone.y}<br/>w={safezone.width} h={safezone.height}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: "auto" }}>
+              <button type="button" className="btn" onClick={onSave} disabled={saving}
+                style={{ fontSize: "0.82rem", padding: "8px 12px" }}>
+                {saving ? "Saving…" : "💾 Save Safezone"}
+              </button>
+              <button type="button" className="btn" onClick={onAutoApply} disabled={applyingAll}
+                style={{ fontSize: "0.82rem", padding: "8px 12px", background: "#7c3aed", color: "#fff" }}>
+                {applyingAll ? "Applying…" : "⚡ Apply to All Views"}
+              </button>
+              <button type="button" className="btn btn--ghost" onClick={onClose}
+                style={{ fontSize: "0.82rem", padding: "8px 12px" }}>
+                Cancel
+              </button>
+            </div>
+
+            {zoneMsg && (
+              <div style={{ fontSize: "0.78rem", textAlign: "center", padding: "6px", borderRadius: 6,
+                color: zoneMsg.startsWith("✅") || zoneMsg.startsWith("⚡") ? "#059669" : "var(--color-danger)",
+                background: zoneMsg.startsWith("✅") || zoneMsg.startsWith("⚡") ? "rgba(5,150,105,0.08)" : "rgba(239,68,68,0.08)",
+              }}>
+                {zoneMsg}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AddViewModal({
   templateId,
+  existingViews,
   onClose,
   onAdded,
 }: {
   templateId: string;
+  existingViews: ProductView[];
   onClose: () => void;
   onAdded: () => void;
 }) {
@@ -117,7 +491,9 @@ function AddViewModal({
   const [safezone, setSafezone] = useState<Safezone>({ ...DEFAULT_SAFEZONE });
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [applyingAll, setApplyingAll] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (file: File) => {
@@ -162,6 +538,33 @@ function AddViewModal({
     }
   };
 
+  /** Apply this safezone to ALL existing views of the same template */
+  const handleAutoApply = async () => {
+    if (existingViews.length === 0) return;
+    setApplyingAll(true);
+    setError("");
+    setSuccess("");
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      let ok = 0;
+      for (const v of existingViews) {
+        const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ safezone }),
+        });
+        if (res.ok) ok++;
+      }
+      setSuccess(`Safezone applied to ${ok} view${ok !== 1 ? "s" : ""}.`);
+      // Refresh parent data after a short delay
+      setTimeout(() => onAdded(), 800);
+    } catch {
+      setError("Failed to apply safezone to all views.");
+    } finally {
+      setApplyingAll(false);
+    }
+  };
+
   const updateSz = (field: keyof Safezone, raw: string) => {
     const val = Number(raw);
     if (Number.isFinite(val)) setSafezone((prev) => ({ ...prev, [field]: val }));
@@ -172,87 +575,117 @@ function AddViewModal({
       position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)",
       display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000,
     }}>
-      <div className="card" style={{ width: "min(90vw, 680px)", maxHeight: "90vh", overflowY: "auto", padding: "var(--space-6)" }}>
+      <div className="card" style={{ width: "min(95vw, 820px)", maxHeight: "95vh", overflowY: "auto", padding: "var(--space-6)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "var(--space-4)" }}>
           <h3 style={{ margin: 0 }}>➕ Add Product View</h3>
           <button type="button" onClick={onClose} style={{ background: "none", border: "none", fontSize: "1.4rem", cursor: "pointer" }}>✕</button>
         </div>
 
         {error && <div className="alert alert--error" style={{ marginBottom: "var(--space-3)" }}>{error}</div>}
+        {success && <div className="alert alert--success" style={{ marginBottom: "var(--space-3)", background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.3)", borderRadius: "var(--radius-sm)", padding: "var(--space-2) var(--space-3)", color: "#059669", fontSize: "0.85rem" }}>{success}</div>}
 
-        <div className="form-group">
-          <label className="form-label">View Name</label>
-          <input
-            className="form-input"
-            value={viewName}
-            onChange={(e) => setViewName(e.target.value)}
-            placeholder="front / back / sleeve"
-          />
-        </div>
+        <div style={{ display: "grid", gridTemplateColumns: mockupUrl ? "1fr 1fr" : "1fr", gap: "var(--space-4)" }}>
+          {/* Left column: form fields */}
+          <div>
+            <div className="form-group">
+              <label className="form-label">View Name</label>
+              <input
+                className="form-input"
+                value={viewName}
+                onChange={(e) => setViewName(e.target.value)}
+                placeholder="front / back / sleeve"
+              />
+            </div>
 
-        <div className="form-group">
-          <label className="form-label">Mockup Image</label>
-          <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileUpload(f); }}
-            />
-            <button
-              type="button"
-              className="btn btn--secondary"
-              onClick={() => fileRef.current?.click()}
-              disabled={uploading}
-            >
-              {uploading ? "Uploading…" : "📁 Upload Image"}
-            </button>
-            {mockupUrl && (
-              <span style={{ fontSize: "0.8rem", color: "var(--color-text-secondary)", wordBreak: "break-all" }}>
-                ✅ Uploaded
-              </span>
+            <div className="form-group">
+              <label className="form-label">Mockup Image</label>
+              <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileUpload(f); }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                >
+                  {uploading ? "Uploading…" : "📁 Upload Image"}
+                </button>
+                {mockupUrl && (
+                  <span style={{ fontSize: "0.8rem", color: "#059669" }}>✅ Uploaded</span>
+                )}
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Safezone Coordinates</label>
+              <p style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-2)" }}>
+                Drag the purple rectangle on the preview, or type values below.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: "var(--space-2)" }}>
+                {(["x", "y", "width", "height"] as const).map((field) => (
+                  <div key={field} className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: "0.7rem", textTransform: "uppercase" }}>{field}</label>
+                    <input
+                      type="number"
+                      className="form-input"
+                      value={safezone[field]}
+                      onChange={(e) => updateSz(field, e.target.value)}
+                      min={0}
+                      max={field === "x" || field === "width" ? 500 : 600}
+                      style={{ fontSize: "0.82rem" }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Auto-apply button */}
+            {existingViews.length > 0 && (
+              <div style={{
+                marginTop: "var(--space-3)", padding: "var(--space-3)",
+                background: "rgba(124,58,237,0.06)", borderRadius: "var(--radius-md)",
+                border: "1px solid rgba(124,58,237,0.15)",
+              }}>
+                <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", margin: "0 0 var(--space-2) 0" }}>
+                  Apply this safezone position to <strong>all {existingViews.length}</strong> existing view{existingViews.length !== 1 ? "s" : ""} of this product.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={handleAutoApply}
+                  disabled={applyingAll}
+                  style={{ fontSize: "0.82rem" }}
+                >
+                  {applyingAll ? "Applying…" : "⚡ Auto Apply to All Views"}
+                </button>
+              </div>
             )}
           </div>
+
+          {/* Right column: draggable canvas preview */}
           {mockupUrl && (
-            <img
-              src={mockupUrl}
-              alt="Mockup preview"
-              style={{ marginTop: "var(--space-2)", maxWidth: 140, borderRadius: 6, border: "1px solid var(--color-border)" }}
-            />
+            <div>
+              <label className="form-label" style={{ marginBottom: "var(--space-2)", display: "block" }}>
+                Drag to Position Safezone
+              </label>
+              <DraggableSafezoneCanvas
+                mockupUrl={mockupUrl}
+                safezone={safezone}
+                onChange={setSafezone}
+              />
+              <p style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", marginTop: "var(--space-1)" }}>
+                Drag corners/edges to resize • Drag inside to move
+              </p>
+            </div>
           )}
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Safezone (print area — canvas coordinates, 500×600 reference)</label>
-          <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-2)" }}>
-            Define where designs will be placed on this product. Default is the t-shirt chest area.
-          </p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: "var(--space-2)" }}>
-            {(["x", "y", "width", "height"] as const).map((field) => (
-              <div key={field} className="form-group" style={{ margin: 0 }}>
-                <label className="form-label" style={{ fontSize: "0.75rem", textTransform: "uppercase" }}>{field}</label>
-                <input
-                  type="number"
-                  className="form-input"
-                  value={safezone[field]}
-                  onChange={(e) => updateSz(field, e.target.value)}
-                  min={0}
-                  max={field === "x" || field === "width" ? 500 : 600}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {mockupUrl && (
-          <div className="form-group">
-            <label className="form-label">Live Preview</label>
-            <SafezonePreview mockupUrl={mockupUrl} safezone={safezone} />
-          </div>
-        )}
-
-        <div style={{ display: "flex", gap: "var(--space-2)", justifyContent: "flex-end", marginTop: "var(--space-4)" }}>
+        <div style={{ display: "flex", gap: "var(--space-2)", justifyContent: "flex-end", marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
           <button type="button" className="btn" onClick={handleSave} disabled={saving || uploading}>
             {saving ? "Saving…" : "Save View"}
@@ -539,6 +972,470 @@ function BasePriceSection({
 }
 
 /* ------------------------------------------------------------------ *
+ *  Unified Product Views & Mockups Grid                                *
+ *  Shows views as columns, reference mockups + per-color mockups      *
+ *  with safezone overlay on every cell.                                *
+ * ------------------------------------------------------------------ */
+
+function parseSafezoneObj(json: string | null): Safezone | null {
+  if (!json) return null;
+  try { return JSON.parse(json); } catch { return null; }
+}
+
+function MockupGrid({
+  templateId,
+  views,
+  colors,
+  mockups,
+  onRefresh,
+  onAddView,
+  onDeleteView,
+}: {
+  templateId: string;
+  views: ProductView[];
+  colors: PaletteColor[];
+  mockups: TemplateMockup[];
+  onRefresh: () => void;
+  onAddView: () => void;
+  onDeleteView: (viewId: string) => void;
+}) {
+  const [uploading, setUploading] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingCell, setPendingCell] = useState<{ colorId: string; viewName: string } | null>(null);
+
+  // Safezone editor state
+  const [editingViewId, setEditingViewId] = useState<string | null>(null);
+  const [editSafezone, setEditSafezone] = useState<Safezone | null>(null);
+  const [editMockupUrl, setEditMockupUrl] = useState<string | null>(null);
+  const [savingZone, setSavingZone] = useState(false);
+  const [applyingAll, setApplyingAll] = useState(false);
+  const [zoneMsg, setZoneMsg] = useState("");
+
+  const viewNames = views.map((v) => v.view_name);
+
+  const getView = (viewName: string) => views.find((v) => v.view_name === viewName);
+
+  const getMockup = (colorId: string, viewName: string) =>
+    mockups.find((m) => m.color_id === colorId && m.view_name === viewName);
+
+  const isLight = (hex: string) => {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 > 160;
+  };
+
+  const triggerUpload = (colorId: string, viewName: string) => {
+    setPendingCell({ colorId, viewName });
+    fileInputRef.current?.click();
+  };
+
+  /* Save safezone for a single view */
+  const saveSafezone = async (viewId: string, sz: Safezone) => {
+    setSavingZone(true);
+    setZoneMsg("");
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views/${viewId}/safezone`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ safezone: sz }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setZoneMsg((d as { error?: string }).error || "Failed to save safezone.");
+        return;
+      }
+      setZoneMsg("✅ Saved!");
+      onRefresh();
+      setTimeout(() => {
+        setEditingViewId(null);
+        setEditSafezone(null);
+        setEditMockupUrl(null);
+        setZoneMsg("");
+      }, 600);
+    } catch {
+      setZoneMsg("Network error saving safezone.");
+    } finally {
+      setSavingZone(false);
+    }
+  };
+
+  /* Auto-apply safezone to ALL views of this template */
+  const autoApplyToAllViews = async (sz: Safezone) => {
+    setApplyingAll(true);
+    setZoneMsg("");
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      let ok = 0;
+      for (const v of views) {
+        const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ safezone: sz }),
+        });
+        if (res.ok) ok++;
+      }
+      setZoneMsg(`⚡ Applied to ${ok}/${views.length} views!`);
+      onRefresh();
+      setTimeout(() => {
+        setEditingViewId(null);
+        setEditSafezone(null);
+        setEditMockupUrl(null);
+        setZoneMsg("");
+      }, 600);
+    } catch {
+      setZoneMsg("Network error applying safezone.");
+    } finally {
+      setApplyingAll(false);
+    }
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !pendingCell) return;
+    e.target.value = "";
+
+    const cellKey = `${pendingCell.colorId}-${pendingCell.viewName}`;
+    setUploading(cellKey);
+
+    try {
+      const token = localStorage.getItem("zomieks_token");
+
+      const form = new FormData();
+      form.append("file", file);
+      const uploadRes = await fetch(`${API_BASE}/seller/assets`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      if (!uploadRes.ok) {
+        const err = await uploadRes.json().catch(() => ({}));
+        alert((err as { error?: string }).error || "Upload failed.");
+        return;
+      }
+      const { assetUrl } = await uploadRes.json();
+
+      const mockupRes = await fetch(`${API_BASE}/admin/templates/${templateId}/mockups`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          view_name: pendingCell.viewName,
+          color_id: pendingCell.colorId,
+          mockup_url: assetUrl,
+        }),
+      });
+      if (!mockupRes.ok) {
+        const err = await mockupRes.json().catch(() => ({}));
+        alert((err as { error?: string }).error || "Failed to save mockup.");
+        return;
+      }
+
+      onRefresh();
+    } finally {
+      setUploading(null);
+      setPendingCell(null);
+    }
+  };
+
+  const handleDeleteMockup = async (mockupId: string) => {
+    if (!confirm("Remove this mockup image?")) return;
+    const token = localStorage.getItem("zomieks_token");
+    await fetch(`${API_BASE}/admin/templates/${templateId}/mockups/${mockupId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    onRefresh();
+  };
+
+  // --- Empty state: no views defined yet ---
+  if (views.length === 0) {
+    return (
+      <div style={{ marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+        <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.9rem" }}>👕 Product Views & Mockups</h4>
+        <div style={{
+          padding: "var(--space-6)",
+          background: "var(--color-bg-secondary)",
+          borderRadius: "var(--radius-md)",
+          textAlign: "center",
+        }}>
+          <div style={{ fontSize: "2rem", marginBottom: "var(--space-2)" }}>📷</div>
+          <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: "var(--space-3)" }}>
+            No views added yet. Add a view (front, back, etc.) with a mockup image and safezone definition.
+          </p>
+          <button type="button" className="btn btn--secondary" onClick={onAddView}>
+            ➕ Add View
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const colCount = viewNames.length;
+  const gridCols = `140px repeat(${colCount}, 1fr)`;
+
+  const totalColorSlots = colors.length * colCount;
+  const filledColorSlots = mockups.length;
+
+  return (
+    <div style={{ marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+      <input
+        type="file"
+        ref={fileInputRef}
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={handleFileSelected}
+      />
+
+      {/* Section header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-2)" }}>
+        <h4 style={{ margin: 0, fontSize: "0.9rem" }}>👕 Product Views & Mockups</h4>
+        <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
+          {colors.length > 0 && (
+            <span style={{
+              fontSize: "0.75rem",
+              color: filledColorSlots === totalColorSlots && totalColorSlots > 0 ? "#059669" : "var(--color-text-muted)",
+              fontWeight: 500,
+            }}>
+              {filledColorSlots}/{totalColorSlots} color mockups
+            </span>
+          )}
+          <button type="button" className="btn btn--secondary" onClick={onAddView} style={{ fontSize: "0.78rem", padding: "4px 10px" }}>
+            ➕ Add View
+          </button>
+        </div>
+      </div>
+      <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
+        Each column is a product view (front, back, etc.). The reference row shows the base mockup with the safezone (print area) overlay.
+        {colors.length > 0 && " Color rows below show per-color mockup variants — each needs a separate image."}
+      </p>
+
+      {/* Grid header: view name columns */}
+      <div style={{ display: "grid", gridTemplateColumns: gridCols, gap: "var(--space-2)", marginBottom: "var(--space-2)" }}>
+        <div /> {/* empty corner */}
+        {viewNames.map((vn) => {
+          const view = getView(vn)!;
+          return (
+            <div key={vn} style={{
+              display: "flex", justifyContent: "center", alignItems: "center", gap: 6,
+              padding: "var(--space-1) var(--space-2)",
+              background: "rgba(124,58,237,0.06)", borderRadius: "var(--radius-sm)",
+            }}>
+              <span style={{ fontWeight: 600, fontSize: "0.82rem", textTransform: "capitalize" }}>{vn}</span>
+              <button
+                type="button"
+                onClick={() => onDeleteView(view.id)}
+                title={`Delete ${vn} view`}
+                style={{
+                  background: "none", border: "none", cursor: "pointer",
+                  color: "var(--color-danger)", fontSize: "0.75rem", padding: "0 2px",
+                  opacity: 0.6,
+                }}
+              >
+                🗑
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Divider before color rows */}
+      {colors.length > 0 && (
+        <div style={{ borderTop: "1px dashed var(--color-border)", marginBottom: "var(--space-3)", paddingTop: "var(--space-2)" }}>
+          <span style={{ fontSize: "0.78rem", fontWeight: 500, color: "var(--color-text-secondary)" }}>
+            Color Mockups — upload a mockup for each color × view · Click ✏️ to set the safezone print area
+          </span>
+        </div>
+      )}
+
+      {/* Color rows */}
+      {colors.map((color) => (
+        <div
+          key={color.id}
+          style={{
+            display: "grid",
+            gridTemplateColumns: gridCols,
+            gap: "var(--space-2)",
+            marginBottom: "var(--space-2)",
+          }}
+        >
+          {/* Color label */}
+          <div style={{
+            display: "flex", alignItems: "center", gap: 6, padding: "var(--space-2)",
+            borderRadius: "var(--radius-sm)", background: "var(--color-bg-secondary)",
+          }}>
+            <span style={{
+              width: 18, height: 18, borderRadius: "50%", flexShrink: 0,
+              background: color.hex_code,
+              border: isLight(color.hex_code) ? "1px solid #d1d5db" : "1px solid rgba(0,0,0,0.15)",
+            }} />
+            <span style={{ fontSize: "0.8rem", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {color.color_name}
+            </span>
+          </div>
+
+          {/* Mockup cells per view */}
+          {viewNames.map((viewName) => {
+            const mockup = getMockup(color.id, viewName);
+            const view = getView(viewName);
+            const sz = view ? parseSafezoneObj(view.safezone_json) : null;
+            const cellKey = `${color.id}-${viewName}`;
+            const isUploading = uploading === cellKey;
+
+            return (
+              <div
+                key={viewName}
+                style={{
+                  position: "relative",
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "var(--radius-md)",
+                  overflow: "hidden",
+                  background: mockup ? "var(--color-bg-secondary)" : "var(--color-surface)",
+                  minHeight: 120,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {mockup ? (
+                  <>
+                    {sz ? (
+                      <div style={{ padding: 4, width: "100%" }}>
+                        <SafezonePreview
+                          mockupUrl={`${API_BASE}${mockup.mockup_url}`}
+                          safezone={sz}
+                        />
+                      </div>
+                    ) : (
+                      <img
+                        src={`${API_BASE}${mockup.mockup_url}`}
+                        alt={`${color.color_name} ${viewName}`}
+                        style={{ width: "100%", height: 140, objectFit: "contain", padding: 4 }}
+                      />
+                    )}
+                    {/* Top-right: replace / delete */}
+                    <div style={{
+                      position: "absolute", top: 4, right: 4,
+                      display: "flex", gap: 4,
+                    }}>
+                      <button
+                        type="button"
+                        onClick={() => triggerUpload(color.id, viewName)}
+                        title="Replace image"
+                        style={{
+                          background: "rgba(255,255,255,0.9)", border: "1px solid var(--color-border)",
+                          borderRadius: 4, cursor: "pointer", fontSize: "0.7rem", padding: "2px 6px",
+                        }}
+                      >
+                        🔄
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMockup(mockup.id)}
+                        title="Remove image"
+                        style={{
+                          background: "rgba(255,255,255,0.9)", border: "1px solid var(--color-border)",
+                          borderRadius: 4, cursor: "pointer", fontSize: "0.7rem", padding: "2px 6px",
+                          color: "var(--color-danger)",
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {/* Bottom: edit safezone button */}
+                    <div style={{
+                      position: "absolute", bottom: 4, left: 0, right: 0,
+                      display: "flex", justifyContent: "center",
+                    }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!view) return;
+                          setEditingViewId(view.id);
+                          setEditSafezone(sz || DEFAULT_SAFEZONE);
+                          setEditMockupUrl(`${API_BASE}${mockup.mockup_url}`);
+                          setZoneMsg("");
+                        }}
+                        title="Edit safezone print area"
+                        style={{
+                          background: "rgba(124,58,237,0.9)", color: "#fff",
+                          border: "none", borderRadius: 4, cursor: "pointer",
+                          fontSize: "0.68rem", padding: "3px 8px", fontWeight: 600,
+                        }}
+                      >
+                        ✏️ Safezone
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => triggerUpload(color.id, viewName)}
+                    disabled={isUploading}
+                    style={{
+                      background: "none", border: "2px dashed var(--color-border)",
+                      borderRadius: "var(--radius-sm)", cursor: "pointer",
+                      width: "calc(100% - 16px)", height: "calc(100% - 16px)",
+                      margin: 8,
+                      display: "flex", flexDirection: "column",
+                      alignItems: "center", justifyContent: "center", gap: 4,
+                      color: "var(--color-text-muted)", fontSize: "0.78rem",
+                    }}
+                  >
+                    {isUploading ? (
+                      <span>Uploading…</span>
+                    ) : (
+                      <>
+                        <span style={{ fontSize: "1.2rem" }}>📤</span>
+                        <span>Upload</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      {/* Prompt to add colors if none exist */}
+      {colors.length === 0 && (
+        <div style={{
+          padding: "var(--space-3)",
+          background: "var(--color-warning-light)",
+          borderRadius: "var(--radius-sm)",
+          fontSize: "0.8rem",
+          color: "var(--color-text-secondary)",
+          marginTop: "var(--space-2)",
+        }}>
+          Add colors below to upload per-color mockup variants for each view.
+        </div>
+      )}
+
+      {/* Safezone Editor Modal */}
+      {editingViewId && editSafezone && editMockupUrl && (() => {
+        const editView = views.find((v) => v.id === editingViewId);
+        if (!editView) return null;
+        return (
+          <SafezoneEditorModal
+            mockupUrl={editMockupUrl}
+            viewName={editView.view_name}
+            safezone={editSafezone}
+            onChange={setEditSafezone}
+            onSave={() => saveSafezone(editView.id, editSafezone)}
+            onAutoApply={() => autoApplyToAllViews(editSafezone)}
+            onClose={() => { setEditingViewId(null); setEditSafezone(null); setEditMockupUrl(null); setZoneMsg(""); }}
+            saving={savingZone}
+            applyingAll={applyingAll}
+            zoneMsg={zoneMsg}
+          />
+        );
+      })()}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  *  Mockup Generation Guidelines Panel                                  *
  * ------------------------------------------------------------------ */
 
@@ -670,6 +1567,16 @@ export function AdminProductTemplatesPage() {
   // Add-view modal
   const [addViewFor, setAddViewFor] = useState<string | null>(null);
 
+  // Accordion expand/collapse
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const toggleExpand = (id: string) =>
+    setExpandedIds((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
   const fetchTemplates = async () => {
     setLoading(true);
     setError("");
@@ -678,6 +1585,14 @@ export function AdminProductTemplatesPage() {
       const res = await fetch(`${API_BASE}/admin/templates`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (res.status === 401 || res.status === 403) {
+        // Token expired or invalid — clear stale session and redirect to admin login
+        localStorage.removeItem("zomieks_token");
+        localStorage.removeItem("zomieks_refresh_token");
+        localStorage.removeItem("zomieks_user");
+        window.location.href = "/admin/login";
+        return;
+      }
       const data = await res.json();
       if (!res.ok) { setError(data.error || "Failed to load templates."); return; }
       setTemplates(data.templates || []);
@@ -705,6 +1620,7 @@ export function AdminProductTemplatesPage() {
       if (!res.ok) { setError(data.error || "Failed to create template."); return; }
       setNewName("");
       setNewDesc("");
+      if (data.id) setExpandedIds((prev) => new Set(prev).add(data.id));
       fetchTemplates();
     } finally {
       setCreating(false);
@@ -752,11 +1668,6 @@ export function AdminProductTemplatesPage() {
       headers: { Authorization: `Bearer ${token}` },
     });
     fetchTemplates();
-  };
-
-  const parseSafezone = (json: string | null): Safezone | null => {
-    if (!json) return null;
-    try { return JSON.parse(json); } catch { return null; }
   };
 
   return (
@@ -818,131 +1729,119 @@ export function AdminProductTemplatesPage() {
           <p className="empty-state__text">Create your first product above to get started. Once created, sellers can design on it.</p>
         </div>
       ) : (
-        templates.map((tpl) => (
-          <div key={tpl.id} className="card" style={{ marginBottom: "var(--space-5)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "var(--space-3)" }}>
-              <div>
-                <h3 style={{ margin: 0, marginBottom: 4 }}>{tpl.name}</h3>
-                {tpl.description && (
-                  <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--color-text-secondary)" }}>{tpl.description}</p>
-                )}
-                <p style={{ margin: "4px 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
-                  ID: {tpl.id}
-                </p>
+        templates.map((tpl) => {
+          const isOpen = expandedIds.has(tpl.id);
+          const viewCount = tpl.views?.length ?? 0;
+          const colorCount = tpl.colors?.length ?? 0;
+          const sizeCount = tpl.sizes?.length ?? 0;
+          const price = tpl.base_price_zar;
+          return (
+            <div key={tpl.id} className="card" style={{ marginBottom: "var(--space-4)", overflow: "hidden" }}>
+              {/* Accordion Header */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  cursor: "pointer",
+                  userSelect: "none",
+                  gap: "var(--space-3)",
+                }}
+                onClick={() => toggleExpand(tpl.id)}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: "1.1rem", transition: "transform 0.2s", transform: isOpen ? "rotate(90deg)" : "rotate(0deg)" }}>▶</span>
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ margin: 0, fontSize: "1rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tpl.name}</h3>
+                    {tpl.description && (
+                      <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--color-text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 320 }}>
+                        {tpl.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Badges */}
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", flexShrink: 0 }}>
+                  <span className="badge" style={{ fontSize: "0.75rem" }}>📐 {viewCount} view{viewCount !== 1 ? "s" : ""}</span>
+                  <span className="badge" style={{ fontSize: "0.75rem" }}>🎨 {colorCount} color{colorCount !== 1 ? "s" : ""}</span>
+                  <span className="badge" style={{ fontSize: "0.75rem" }}>📏 {sizeCount} size{sizeCount !== 1 ? "s" : ""}</span>
+                  {price != null && (
+                    <span className="badge badge--success" style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                      R{Number(price).toFixed(0)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--danger"
+                    style={{ padding: "4px 10px", fontSize: "0.8rem" }}
+                    onClick={(e) => { e.stopPropagation(); handleDeleteTemplate(tpl.id); }}
+                  >
+                    🗑
+                  </button>
+                </div>
               </div>
-              <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                <button
-                  type="button"
-                  className="btn btn--secondary"
-                  onClick={() => setAddViewFor(tpl.id)}
-                >
-                  ➕ Add View
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--danger"
-                  onClick={() => handleDeleteTemplate(tpl.id)}
-                >
-                  🗑 Delete
-                </button>
-              </div>
+
+              {/* Accordion Body */}
+              {isOpen && (
+                <div style={{ marginTop: "var(--space-4)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+                  <p style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.75rem", color: "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
+                    ID: {tpl.id}
+                  </p>
+
+                  {/* Unified Views & Mockups Grid */}
+                  <MockupGrid
+                    templateId={tpl.id}
+                    views={tpl.views}
+                    colors={tpl.colors}
+                    mockups={tpl.mockups || []}
+                    onRefresh={fetchTemplates}
+                    onAddView={() => setAddViewFor(tpl.id)}
+                    onDeleteView={(viewId) => handleDeleteView(tpl.id, viewId)}
+                  />
+
+                  {/* Color Palette */}
+                  <ColorPaletteSection
+                    colors={tpl.colors}
+                    onAdd={(name, hex) => handleAddColor(tpl.id, name, hex)}
+                    onDelete={(colorId) => handleDeleteColor(tpl.id, colorId)}
+                  />
+
+                  {/* Sizes Management */}
+                  <SizesSection
+                    templateId={tpl.id}
+                    sizes={tpl.sizes || []}
+                    onRefresh={fetchTemplates}
+                  />
+
+                  {/* Base Price */}
+                  <BasePriceSection
+                    templateId={tpl.id}
+                    currentPrice={tpl.base_price_zar ?? null}
+                    onRefresh={fetchTemplates}
+                  />
+                </div>
+              )}
             </div>
-
-            {/* Views */}
-            {tpl.views.length === 0 ? (
-              <div style={{
-                padding: "var(--space-4)",
-                background: "var(--color-bg-secondary)",
-                borderRadius: "var(--radius-md)",
-                textAlign: "center",
-                fontSize: "0.85rem",
-                color: "var(--color-text-muted)",
-              }}>
-                No views added yet. Click "➕ Add View" to upload a mockup and set the safezone.
-              </div>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "var(--space-4)" }}>
-                {tpl.views.map((view) => {
-                  const sz = parseSafezone(view.safezone_json);
-                  return (
-                    <div key={view.id} style={{
-                      border: "1px solid var(--color-border)",
-                      borderRadius: "var(--radius-md)",
-                      padding: "var(--space-3)",
-                      background: "var(--color-bg-secondary)",
-                    }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-2)" }}>
-                        <span style={{ fontWeight: 600, textTransform: "capitalize" }}>{view.view_name}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteView(tpl.id, view.id)}
-                          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-danger)", fontSize: "0.85rem" }}
-                        >
-                          🗑 Remove
-                        </button>
-                      </div>
-
-                      {sz ? (
-                        <SafezonePreview mockupUrl={view.mockup_url} safezone={sz} />
-                      ) : (
-                        <img
-                          src={view.mockup_url}
-                          alt={view.view_name}
-                          style={{ width: "100%", borderRadius: 6, border: "1px solid var(--color-border)" }}
-                        />
-                      )}
-
-                      {sz && (
-                        <div style={{ marginTop: "var(--space-2)", fontSize: "0.75rem", color: "var(--color-text-muted)", fontFamily: "var(--font-mono)" }}>
-                          Safezone: x={sz.x} y={sz.y} w={sz.width} h={sz.height}
-                        </div>
-                      )}
-                      {!sz && (
-                        <div style={{ marginTop: "var(--space-2)", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-                          No safezone defined (uses default)
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Color Palette */}
-            <ColorPaletteSection
-              colors={tpl.colors}
-              onAdd={(name, hex) => handleAddColor(tpl.id, name, hex)}
-              onDelete={(colorId) => handleDeleteColor(tpl.id, colorId)}
-            />
-
-            {/* Sizes Management */}
-            <SizesSection
-              templateId={tpl.id}
-              sizes={tpl.sizes || []}
-              onRefresh={fetchTemplates}
-            />
-
-            {/* Base Price */}
-            <BasePriceSection
-              templateId={tpl.id}
-              currentPrice={tpl.base_price_zar ?? null}
-              onRefresh={fetchTemplates}
-            />
-          </div>
-        ))
+          );
+        })
       )}
 
       {/* Mockup Generation Guidelines */}
       <MockupGuidelinesPanel />
 
       {/* Add-view modal */}
-      {addViewFor && (
-        <AddViewModal
-          templateId={addViewFor}
-          onClose={() => setAddViewFor(null)}
-          onAdded={() => { setAddViewFor(null); fetchTemplates(); }}
-        />
-      )}
+      {addViewFor && (() => {
+        const tpl = templates.find((t) => t.id === addViewFor);
+        return (
+          <AddViewModal
+            templateId={addViewFor}
+            existingViews={tpl?.views || []}
+            onClose={() => setAddViewFor(null)}
+            onAdded={() => { setAddViewFor(null); fetchTemplates(); }}
+          />
+        );
+      })()}
     </>
   );
 }

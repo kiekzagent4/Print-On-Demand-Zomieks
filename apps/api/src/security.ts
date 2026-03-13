@@ -434,20 +434,30 @@ export async function verifyTurnstile(
 const BLOCKED_BOT_PATTERNS = [
   // AI training / content scrapers
   "gptbot", "chatgpt-user", "oai-searchbot", "google-extended",
-  "claudebot", "claude-web", "anthropic-ai",
+  "claudebot", "claude-web", "anthropic-ai", "cohere-ai",
   "ccbot", "commoncrawl",
   "perplexitybot", "youbot", "diffbot",
-  "bytespider", "applebot-extended", "amazonbot",
+  "bytespider", "bytedance", "applebot-extended", "amazonbot",
+  "meta-externalagent", "facebookexternalhit",
+  "ia_archiver", "megabot", "webzio-extended", "imagesiftbot",
   // Scraping SaaS tools
-  "firecrawl",
+  "firecrawl", "scrapingbee", "scrapfly", "brightdata", "oxylabs",
   "ahrefsbot", "semrushbot", "dotbot", "mj12bot",
   "dataforseobot", "serpstatbot", "blexbot",
   "petalbot", "rogerbot",
+  // Additional scrapers & AI tools
+  "crawlbase", "zenrows", "webscrapingapi", "scrapingdog",
+  "spiderbothnl", "baiduspider", "sogou", "yandeximages",
+  "turnitin", "grammarly", "querying",
+  "jinaai", "reader.jina", "fir-",
   // Headless browsers / automation
-  "headlesschrome", "phantomjs",
+  "headlesschrome", "phantomjs", "playwright", "puppeteer",
+  // Selenium / WebDriver markers
+  "selenium", "webdriver",
   // Raw HTTP clients (not real browsers)
-  "python-requests", "python-httpx", "go-http-client",
-  "scrapy", "httpclient",
+  "python-requests", "python-httpx", "python-urllib",
+  "go-http-client", "node-fetch", "axios/", "got/",
+  "scrapy", "httpclient", "wget/", "curl/", "libwww",
 ];
 
 /**
@@ -478,6 +488,11 @@ export function detectBotFingerprint(headers: Headers): boolean {
   if (ua.length < 15) return true; // Suspiciously short UA (e.g. "curl/7.x")
   // Raw HTTP clients typically send Accept: */* with no Accept-Language
   if (accept === "*/*" && !acceptLang) return true;
+  // Headless Chromium / WebDriver markers
+  if (/HeadlessChrome|webdriver|Selenium|Puppeteer|Playwright/i.test(ua)) return true;
+  // SEC-CH-UA header is missing in many bots but present in modern browsers
+  // However, not all legitimate HTTP requests have it (e.g., older browsers)
+  // so we only combine it with other signals — handled above
 
   return false;
 }

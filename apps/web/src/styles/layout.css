@@ -335,6 +335,7 @@
   flex: 1;
   margin-left: var(--sidebar-width);
   min-width: 0;
+  background: var(--gradient-bg);
   transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   will-change: margin-left;
 }
@@ -345,10 +346,10 @@
 
 .dashboard-topbar {
   height: var(--topbar-height);
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+  border-bottom: 1px solid rgba(230, 230, 235, 0.6);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -426,7 +427,7 @@
   margin-bottom: var(--space-8);
   padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-xl);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.48));
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.88));
   border: 1px solid rgba(255, 255, 255, 0.46);
   backdrop-filter: blur(18px) saturate(1.35);
   -webkit-backdrop-filter: blur(18px) saturate(1.35);

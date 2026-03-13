@@ -11,7 +11,9 @@ export type TemplateCategory =
   | "graphic"
   | "retro"
   | "sports"
-  | "streetwear";
+  | "streetwear"
+  | "nature"
+  | "motivational";
 
 export interface DesignTemplate {
   id: string;
@@ -32,6 +34,8 @@ const TEMPLATE_CATEGORIES: { id: TemplateCategory; label: string }[] = [
   { id: "retro", label: "Retro" },
   { id: "sports", label: "Sports" },
   { id: "streetwear", label: "Streetwear" },
+  { id: "nature", label: "Nature" },
+  { id: "motivational", label: "Motivational" },
 ];
 
 export { TEMPLATE_CATEGORIES };
@@ -282,6 +286,349 @@ export const DESIGN_TEMPLATES: DesignTemplate[] = [
     objects: [
       { type: "text", id: "sd-main", x: 250, y: 255, width: 240, height: 45, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "DRIP", fontFamily: "Rubik Mono One", fontSize: 52, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: { width: 2, color: "#EC4899" }, arcRadius: 0 },
       { type: "text", id: "sd-sub", x: 250, y: 300, width: 160, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "CULTURE", fontFamily: "Space Grotesk", fontSize: 14, fill: "#EC4899", fontWeight: "bold", fontStyle: "normal", letterSpacing: 10, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Nature ----
+  {
+    id: "nature-mountain",
+    name: "Mountain Peak",
+    category: "nature",
+    description: "Minimalist mountain silhouette",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "nm-tri1", x: 250, y: 240, width: 120, height: 100, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "triangle", fill: "#94A3B8", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "nm-tri2", x: 220, y: 255, width: 80, height: 70, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "triangle", fill: "#64748B", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "nm-text", x: 250, y: 310, width: 140, height: 20, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "EXPLORE MORE", fontFamily: "Montserrat", fontSize: 14, fill: "#E2E8F0", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+  {
+    id: "nature-sunrise",
+    name: "Sunrise",
+    category: "nature",
+    description: "Warm sunrise colour palette",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "ns-sun", x: 250, y: 230, width: 60, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "circle", fill: "#F59E0B", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "ns-r1", x: 250, y: 265, width: 140, height: 8, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#DC2626", stroke: "", strokeWidth: 0, cornerRadius: 4, points: 5, arrowHead: "none" },
+      { type: "shape", id: "ns-r2", x: 250, y: 278, width: 120, height: 8, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "rectangle", fill: "#F97316", stroke: "", strokeWidth: 0, cornerRadius: 4, points: 5, arrowHead: "none" },
+      { type: "shape", id: "ns-r3", x: 250, y: 291, width: 100, height: 8, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, shapeType: "rectangle", fill: "#FBBF24", stroke: "", strokeWidth: 0, cornerRadius: 4, points: 5, arrowHead: "none" },
+      { type: "text", id: "ns-text", x: 250, y: 320, width: 120, height: 18, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 5, text: "NEW DAY", fontFamily: "Righteous", fontSize: 16, fill: "#F59E0B", fontWeight: "bold", fontStyle: "normal", letterSpacing: 3, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Motivational ----
+  {
+    id: "motiv-hustle",
+    name: "Hustle Hard",
+    category: "motivational",
+    description: "Bold motivational statement",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "text", id: "mh-main", x: 250, y: 220, width: 140, height: 30, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "HUSTLE", fontFamily: "Anton", fontSize: 36, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "shape", id: "mh-line", x: 250, y: 245, width: 80, height: 3, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#F59E0B", stroke: "", strokeWidth: 0, cornerRadius: 2, points: 5, arrowHead: "none" },
+      { type: "text", id: "mh-sub", x: 250, y: 270, width: 140, height: 20, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "until your idols\nbecome your rivals", fontFamily: "Lora", fontSize: 12, fill: "#94A3B8", fontWeight: "normal", fontStyle: "italic", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+  {
+    id: "motiv-grind",
+    name: "Daily Grind",
+    category: "motivational",
+    description: "Clean motivational layout",
+    tshirtColor: "#FFFFFF",
+    objects: [
+      { type: "text", id: "mg-line1", x: 250, y: 210, width: 140, height: 24, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "RISE", fontFamily: "Bebas Neue", fontSize: 28, fill: "#1E293B", fontWeight: "bold", fontStyle: "normal", letterSpacing: 8, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "mg-line2", x: 250, y: 238, width: 140, height: 24, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "GRIND", fontFamily: "Bebas Neue", fontSize: 28, fill: "#7C3AED", fontWeight: "bold", fontStyle: "normal", letterSpacing: 8, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "mg-line3", x: 250, y: 266, width: 140, height: 24, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "SHINE", fontFamily: "Bebas Neue", fontSize: 28, fill: "#1E293B", fontWeight: "bold", fontStyle: "normal", letterSpacing: 8, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+  {
+    id: "motiv-believe",
+    name: "Believe",
+    category: "motivational",
+    description: "Elegant inspirational quote",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "text", id: "mb-quote", x: 250, y: 215, width: 140, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "\"", fontFamily: "Playfair Display", fontSize: 48, fill: "#7C3AED", fontWeight: "bold", fontStyle: "normal", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "mb-text", x: 250, y: 255, width: 130, height: 40, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "believe in\nyourself", fontFamily: "Lora", fontSize: 18, fill: "#E2E8F0", fontWeight: "normal", fontStyle: "italic", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "shape", id: "mb-line", x: 250, y: 290, width: 40, height: 2, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "line", fill: "#7C3AED", stroke: "#7C3AED", strokeWidth: 2, cornerRadius: 0, points: 5, arrowHead: "none" },
+    ],
+  },
+
+  // ---- More Streetwear ----
+  {
+    id: "street-box-logo",
+    name: "Box Logo",
+    category: "streetwear",
+    description: "Supreme-style box logo",
+    tshirtColor: "#FFFFFF",
+    objects: [
+      { type: "shape", id: "bl-box", x: 250, y: 250, width: 130, height: 40, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "rectangle", fill: "#DC2626", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "bl-text", x: 250, y: 250, width: 120, height: 28, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "YOUR BRAND", fontFamily: "Inter", fontSize: 16, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "italic", letterSpacing: 1, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- More Graphics ----
+  {
+    id: "graphic-circles",
+    name: "Overlapping Circles",
+    category: "graphic",
+    description: "Modern circle composition",
+    tshirtColor: "#FFFFFF",
+    objects: [
+      { type: "shape", id: "gc-c1", x: 230, y: 240, width: 60, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "circle", fill: "rgba(124,58,237,0.6)", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "gc-c2", x: 260, y: 240, width: 60, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "circle", fill: "rgba(236,72,153,0.6)", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "gc-c3", x: 245, y: 265, width: 60, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "circle", fill: "rgba(245,158,11,0.6)", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "gc-text", x: 250, y: 315, width: 120, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "CREATIVE", fontFamily: "Space Grotesk", fontSize: 12, fill: "#475569", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- More Vintage ----
+  {
+    id: "vintage-ribbon",
+    name: "Ribbon Banner",
+    category: "vintage",
+    description: "Classic ribbon banner style",
+    tshirtColor: "#2C3E50",
+    objects: [
+      { type: "shape", id: "vr-banner", x: 250, y: 245, width: 140, height: 30, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "rectangle", fill: "#D4A574", stroke: "", strokeWidth: 0, cornerRadius: 2, points: 5, arrowHead: "none" },
+      { type: "text", id: "vr-text", x: 250, y: 245, width: 130, height: 22, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "HAND CRAFTED", fontFamily: "Playfair Display", fontSize: 14, fill: "#2C3E50", fontWeight: "bold", fontStyle: "normal", letterSpacing: 3, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "vr-year", x: 250, y: 275, width: 100, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "Since 2024", fontFamily: "Lora", fontSize: 11, fill: "#D4A574", fontWeight: "normal", fontStyle: "italic", letterSpacing: 1, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- More Minimalist ----
+  {
+    id: "minimal-mono",
+    name: "Mono Stamp",
+    category: "minimalist",
+    description: "Single letter with border",
+    tshirtColor: "#FFFFFF",
+    objects: [
+      { type: "shape", id: "mm-border", x: 250, y: 250, width: 80, height: 80, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "circle", fill: "transparent", stroke: "#1A1A1A", strokeWidth: 2, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "mm-letter", x: 250, y: 250, width: 50, height: 40, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "A", fontFamily: "Playfair Display", fontSize: 36, fill: "#1A1A1A", fontWeight: "bold", fontStyle: "normal", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Afrofuturism ----
+  {
+    id: "afro-future",
+    name: "Afro Future",
+    category: "graphic",
+    description: "Bold Afrofuturism geometric design",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "af-hex", x: 250, y: 220, width: 120, height: 120, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "hexagon", fill: "transparent", stroke: "#FFD700", strokeWidth: 2, cornerRadius: 0, points: 6, arrowHead: "none" },
+      { type: "shape", id: "af-tri", x: 250, y: 220, width: 60, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "triangle", fill: "#FFD700", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 3, arrowHead: "none" },
+      { type: "text", id: "af-text", x: 250, y: 295, width: 140, height: 20, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "AFRO FUTURE", fontFamily: "Orbitron", fontSize: 14, fill: "#FFD700", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Zulu Shield ----
+  {
+    id: "sa-zulu-shield",
+    name: "Zulu Spirit",
+    category: "graphic",
+    description: "Traditional Zulu-inspired pattern",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "zs-diamond1", x: 250, y: 210, width: 80, height: 80, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "diamond", fill: "#DC2626", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 4, arrowHead: "none" },
+      { type: "shape", id: "zs-diamond2", x: 250, y: 210, width: 50, height: 50, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "diamond", fill: "#FFD700", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 4, arrowHead: "none" },
+      { type: "shape", id: "zs-diamond3", x: 250, y: 210, width: 24, height: 24, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "diamond", fill: "#007A4D", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 4, arrowHead: "none" },
+      { type: "text", id: "zs-text", x: 250, y: 275, width: 130, height: 20, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "ZULU SPIRIT", fontFamily: "Oswald", fontSize: 18, fill: "#FFD700", fontWeight: "bold", fontStyle: "normal", letterSpacing: 5, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Coffee Culture ----
+  {
+    id: "typo-coffee",
+    name: "Coffee Club",
+    category: "typography",
+    description: "Cozy coffee-lover layout",
+    tshirtColor: "#2C3E50",
+    objects: [
+      { type: "text", id: "cc-emoji", x: 250, y: 200, width: 40, height: 36, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "☕", fontFamily: "Inter", fontSize: 32, fill: "#D4A574", fontWeight: "normal", fontStyle: "normal", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "cc-main", x: 250, y: 240, width: 140, height: 30, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "BUT FIRST", fontFamily: "Bebas Neue", fontSize: 28, fill: "#E8D5B7", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "cc-sub", x: 250, y: 270, width: 100, height: 22, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "coffee", fontFamily: "Dancing Script", fontSize: 24, fill: "#D4A574", fontWeight: "normal", fontStyle: "normal", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Pixel Art ----
+  {
+    id: "retro-pixel",
+    name: "Pixel Heart",
+    category: "retro",
+    description: "Retro pixel-art heart composition",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "px-r1", x: 235, y: 215, width: 16, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "rectangle", fill: "#EC4899", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "px-r2", x: 265, y: 215, width: 16, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#EC4899", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "px-r3", x: 250, y: 230, width: 48, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "rectangle", fill: "#EC4899", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "px-r4", x: 250, y: 246, width: 32, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, shapeType: "rectangle", fill: "#EC4899", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "px-r5", x: 250, y: 262, width: 16, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 5, shapeType: "rectangle", fill: "#EC4899", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "px-text", x: 250, y: 295, width: 100, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 6, text: "GAME OVER", fontFamily: "JetBrains Mono", fontSize: 12, fill: "#EC4899", fontWeight: "bold", fontStyle: "normal", letterSpacing: 3, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Gradient Stack ----
+  {
+    id: "motiv-power",
+    name: "Power Words",
+    category: "motivational",
+    description: "Gradient stacked power words",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "text", id: "pw-1", x: 250, y: 195, width: 130, height: 28, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "FOCUS", fontFamily: "Anton", fontSize: 30, fill: "#7C3AED", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "pw-2", x: 250, y: 225, width: 130, height: 28, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "BUILD", fontFamily: "Anton", fontSize: 30, fill: "#A855F7", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "pw-3", x: 250, y: 255, width: 130, height: 28, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "WIN", fontFamily: "Anton", fontSize: 30, fill: "#D946EF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Varsity ----
+  {
+    id: "sports-varsity",
+    name: "Varsity Letter",
+    category: "sports",
+    description: "College varsity letter style",
+    tshirtColor: "#1E3A5F",
+    objects: [
+      { type: "text", id: "sv-letter", x: 250, y: 220, width: 80, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "Z", fontFamily: "Archivo Black", fontSize: 64, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 0, textAlign: "center", shadow: null, outline: { width: 3, color: "#F59E0B" }, arcRadius: 0 },
+      { type: "text", id: "sv-sub", x: 250, y: 270, width: 120, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "VARSITY", fontFamily: "Inter", fontSize: 11, fill: "#F59E0B", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Aesthetic Wave ----
+  {
+    id: "street-wave",
+    name: "Wave Aesthetic",
+    category: "streetwear",
+    description: "Vaporwave aesthetic style",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "text", id: "sw-main", x: 250, y: 215, width: 140, height: 36, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "WAVE", fontFamily: "Bungee", fontSize: 36, fill: "#00FFD1", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: { offsetX: 2, offsetY: 2, blur: 0, color: "#FF6B9D" }, outline: null, arcRadius: 0 },
+      { type: "shape", id: "sw-line1", x: 250, y: 245, width: 100, height: 3, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#FF6B9D", stroke: "", strokeWidth: 0, cornerRadius: 2, points: 5, arrowHead: "none" },
+      { type: "shape", id: "sw-line2", x: 250, y: 253, width: 80, height: 3, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "rectangle", fill: "#00FFD1", stroke: "", strokeWidth: 0, cornerRadius: 2, points: 5, arrowHead: "none" },
+      { type: "text", id: "sw-sub", x: 250, y: 280, width: 120, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "永遠に", fontFamily: "Inter", fontSize: 12, fill: "#FF6B9D", fontWeight: "normal", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Mandala ----
+  {
+    id: "nature-mandala",
+    name: "Mandala Circle",
+    category: "nature",
+    description: "Concentric circles mandala pattern",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "md-c1", x: 250, y: 225, width: 120, height: 120, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "circle", fill: "transparent", stroke: "#E2E8F0", strokeWidth: 1, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "md-c2", x: 250, y: 225, width: 90, height: 90, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "circle", fill: "transparent", stroke: "#94A3B8", strokeWidth: 1, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "md-c3", x: 250, y: 225, width: 60, height: 60, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "circle", fill: "transparent", stroke: "#64748B", strokeWidth: 1, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "md-c4", x: 250, y: 225, width: 30, height: 30, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, shapeType: "circle", fill: "#E2E8F0", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "md-text", x: 250, y: 300, width: 100, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 5, text: "PEACE", fontFamily: "Montserrat", fontSize: 12, fill: "#E2E8F0", fontWeight: "bold", fontStyle: "normal", letterSpacing: 8, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Cape Town ----
+  {
+    id: "sa-capetown",
+    name: "Cape Town Love",
+    category: "graphic",
+    description: "Table Mountain silhouette tribute",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "ct-mtn", x: 250, y: 230, width: 140, height: 50, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "rectangle", fill: "#64748B", stroke: "", strokeWidth: 0, cornerRadius: 2, points: 5, arrowHead: "none" },
+      { type: "shape", id: "ct-sun", x: 250, y: 195, width: 40, height: 40, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "circle", fill: "#F59E0B", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "ct-city", x: 250, y: 275, width: 130, height: 20, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "CAPE TOWN", fontFamily: "Oswald", fontSize: 18, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "ct-sub", x: 250, y: 295, width: 100, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "South Africa", fontFamily: "Lora", fontSize: 11, fill: "#94A3B8", fontWeight: "normal", fontStyle: "italic", letterSpacing: 1, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Minimal Arrow ----
+  {
+    id: "minimal-arrow",
+    name: "Arrow Up",
+    category: "minimalist",
+    description: "Minimal upward arrow with text",
+    tshirtColor: "#FFFFFF",
+    objects: [
+      { type: "shape", id: "ma-tri", x: 250, y: 210, width: 30, height: 30, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "triangle", fill: "#1A1A1A", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 3, arrowHead: "none" },
+      { type: "shape", id: "ma-line", x: 250, y: 240, width: 4, height: 40, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#1A1A1A", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "ma-text", x: 250, y: 285, width: 100, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "ONWARD", fontFamily: "Space Grotesk", fontSize: 12, fill: "#1A1A1A", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Joburg ----
+  {
+    id: "sa-joburg",
+    name: "Jozi Vibes",
+    category: "graphic",
+    description: "Johannesburg city pride",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "text", id: "jb-main", x: 250, y: 215, width: 120, height: 40, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, text: "JOZI", fontFamily: "Anton", fontSize: 42, fill: "#FFD700", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "shape", id: "jb-line", x: 250, y: 245, width: 80, height: 3, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#FFD700", stroke: "", strokeWidth: 0, cornerRadius: 2, points: 5, arrowHead: "none" },
+      { type: "text", id: "jb-sub", x: 250, y: 270, width: 130, height: 16, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "City of Gold", fontFamily: "Dancing Script", fontSize: 16, fill: "#F59E0B", fontWeight: "normal", fontStyle: "normal", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Gamer Tag ----
+  {
+    id: "retro-gamer",
+    name: "Gamer Tag",
+    category: "retro",
+    description: "Gaming-inspired neon tag",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "gt-bg", x: 250, y: 225, width: 140, height: 50, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "rectangle", fill: "rgba(124,58,237,0.3)", stroke: "#7C3AED", strokeWidth: 2, cornerRadius: 8, points: 5, arrowHead: "none" },
+      { type: "text", id: "gt-tag", x: 250, y: 220, width: 120, height: 24, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, text: "PLAYER 1", fontFamily: "Orbitron", fontSize: 18, fill: "#00FFD1", fontWeight: "bold", fontStyle: "normal", letterSpacing: 3, textAlign: "center", shadow: { offsetX: 0, offsetY: 0, blur: 10, color: "#00FFD1" }, outline: null, arcRadius: 0 },
+      { type: "text", id: "gt-sub", x: 250, y: 270, width: 100, height: 12, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, text: "PRESS START", fontFamily: "JetBrains Mono", fontSize: 9, fill: "#94A3B8", fontWeight: "normal", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Crown ----
+  {
+    id: "motiv-crown",
+    name: "Crown Royal",
+    category: "motivational",
+    description: "Crown yourself motivation",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "cr-star1", x: 235, y: 195, width: 14, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "star", fill: "#FFD700", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "cr-star2", x: 250, y: 190, width: 18, height: 18, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "star", fill: "#FFD700", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "cr-star3", x: 265, y: 195, width: 14, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "star", fill: "#FFD700", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "cr-main", x: 250, y: 230, width: 130, height: 30, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "KING", fontFamily: "Anton", fontSize: 36, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 8, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "cr-sub", x: 250, y: 265, width: 120, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 5, text: "of my own story", fontFamily: "Lora", fontSize: 11, fill: "#94A3B8", fontWeight: "normal", fontStyle: "italic", letterSpacing: 0, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Durban ----
+  {
+    id: "sa-durban",
+    name: "Durban Surf",
+    category: "graphic",
+    description: "Durban beach vibes design",
+    tshirtColor: "#FFFFFF",
+    objects: [
+      { type: "shape", id: "db-wave1", x: 250, y: 240, width: 140, height: 8, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "rectangle", fill: "#0EA5E9", stroke: "", strokeWidth: 0, cornerRadius: 4, points: 5, arrowHead: "none" },
+      { type: "shape", id: "db-wave2", x: 250, y: 252, width: 120, height: 8, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "rectangle", fill: "#38BDF8", stroke: "", strokeWidth: 0, cornerRadius: 4, points: 5, arrowHead: "none" },
+      { type: "shape", id: "db-wave3", x: 250, y: 264, width: 100, height: 8, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "rectangle", fill: "#7DD3FC", stroke: "", strokeWidth: 0, cornerRadius: 4, points: 5, arrowHead: "none" },
+      { type: "text", id: "db-main", x: 250, y: 210, width: 130, height: 24, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "DURBAN", fontFamily: "Righteous", fontSize: 24, fill: "#0369A1", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+      { type: "text", id: "db-sub", x: 250, y: 290, width: 80, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 5, text: "SURF CO.", fontFamily: "Inter", fontSize: 10, fill: "#0EA5E9", fontWeight: "bold", fontStyle: "normal", letterSpacing: 4, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
+    ],
+  },
+
+  // ---- Crosshair ----
+  {
+    id: "minimal-cross",
+    name: "Crosshair Focus",
+    category: "minimalist",
+    description: "Precise crosshair with word",
+    tshirtColor: "#1A1A1A",
+    objects: [
+      { type: "shape", id: "cx-circ", x: 250, y: 230, width: 80, height: 80, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 1, shapeType: "circle", fill: "transparent", stroke: "#FFFFFF", strokeWidth: 1, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "cx-h", x: 250, y: 230, width: 100, height: 1, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 2, shapeType: "line", fill: "#FFFFFF", stroke: "#FFFFFF", strokeWidth: 1, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "shape", id: "cx-v", x: 250, y: 230, width: 1, height: 100, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 3, shapeType: "rectangle", fill: "#FFFFFF", stroke: "", strokeWidth: 0, cornerRadius: 0, points: 5, arrowHead: "none" },
+      { type: "text", id: "cx-text", x: 250, y: 290, width: 100, height: 14, scaleX: 1, scaleY: 1, rotation: 0, zIndex: 4, text: "LOCKED IN", fontFamily: "Space Grotesk", fontSize: 11, fill: "#FFFFFF", fontWeight: "bold", fontStyle: "normal", letterSpacing: 6, textAlign: "center", shadow: null, outline: null, arcRadius: 0 },
     ],
   },
 ];

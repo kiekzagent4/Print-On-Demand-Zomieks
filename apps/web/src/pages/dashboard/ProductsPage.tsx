@@ -14,14 +14,6 @@ function getMarkupBand(markup: number) {
   return { label: "Premium", color: "#2563eb" };
 }
 
-const cardVariants = {
-  hidden: { opacity: 0, y: 20, scale: 0.97 },
-  visible: (i: number) => ({
-    opacity: 1, y: 0, scale: 1,
-    transition: { delay: i * 0.06, duration: 0.4, ease: [0.22, 1, 0.36, 1] as const },
-  }),
-};
-
 export function ProductsPage() {
   const vm = useDashboard();
   const navigate = useNavigate();
@@ -30,15 +22,18 @@ export function ProductsPage() {
   const { addToast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
+  const [shippingFlat, setShippingFlat] = useState(100);
+  const [vatRatePercent, setVatRatePercent] = useState(15);
 
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (data?.platformFeePercent !== undefined) {
-          setPlatformFeePercent(Number(data.platformFeePercent) || 15);
-        }
+        if (data?.platformFeePercent !== undefined) setPlatformFeePercent(Number(data.platformFeePercent) || 15);
+        if (data?.shippingFlat !== undefined) setShippingFlat(Number(data.shippingFlat) || 100);
+        if (data?.vatRatePercent !== undefined) setVatRatePercent(Number(data.vatRatePercent) || 15);
       })
       .catch(() => {});
   }, []);
@@ -135,17 +130,11 @@ export function ProductsPage() {
         </motion.div>
       )}
 
-      {/* Product Grid */}
+      {/* Product List — Accordion */}
       {vm.loadingProducts ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "1.5rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           {[1, 2, 3].map((i) => (
-            <div key={i} className="card-interactive" style={{ padding: 0, overflow: "hidden" }}>
-              <div style={{ height: 240, background: "linear-gradient(90deg, var(--color-border-light) 25%, var(--color-surface-hover) 50%, var(--color-border-light) 75%)", backgroundSize: "200% 100%", animation: "ana-shimmer 1.5s infinite" }} />
-              <div style={{ padding: "1.5rem" }}>
-                <div style={{ height: 20, width: "60%", borderRadius: 8, background: "var(--color-border-light)", marginBottom: 12 }} />
-                <div style={{ height: 16, width: "40%", borderRadius: 8, background: "var(--color-border-light)" }} />
-              </div>
-            </div>
+            <div key={i} style={{ height: 72, borderRadius: "var(--radius-lg)", background: "linear-gradient(90deg, var(--color-border-light) 25%, var(--color-surface-hover) 50%, var(--color-border-light) 75%)", backgroundSize: "200% 100%", animation: "ana-shimmer 1.5s infinite" }} />
           ))}
         </div>
       ) : vm.products.length === 0 ? (
@@ -171,200 +160,244 @@ export function ProductsPage() {
           </motion.button>
         </motion.div>
       ) : (
-        <div className="product-grid" style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-          gap: "1.5rem"
-        }}>
-          {vm.products.map((product, idx) => {
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          {vm.products.map((product) => {
             const salePrice = product.basePrice + product.markup;
-            const sellerPayout = product.markup * (1 - platformFeePercent / 100);
+            const platformFee = product.markup * (platformFeePercent / 100);
+            const sellerPayout = product.markup - platformFee;
+            const vatAmount = salePrice * (vatRatePercent / 100);
+            const customerPays = salePrice + vatAmount + shippingFlat;
             const markupBand = getMarkupBand(product.markup);
             const insight = vm.productInsights[product.id];
             const isSelected = selected.has(product.id);
+            const isExpanded = expandedId === product.id;
 
             return (
-              <motion.article
+              <motion.div
                 key={product.id}
-                className="product-card-enhanced"
-                custom={idx}
-                initial="hidden"
-                animate="visible"
-                variants={cardVariants}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
                 style={{
-                  outline: isSelected ? "2px solid var(--color-primary)" : "none",
-                  outlineOffset: -2,
-                  transition: "outline 0.15s ease",
+                  borderRadius: "var(--radius-lg)",
+                  border: isSelected ? "2px solid var(--color-primary)" : "1px solid var(--color-border-light)",
+                  background: "var(--color-surface, white)",
+                  overflow: "hidden",
+                  transition: "border 0.15s ease, box-shadow 0.15s ease",
+                  boxShadow: isExpanded ? "0 4px 16px rgba(0,0,0,0.06)" : "none",
                 }}
               >
-                <div className="product-card-enhanced__image-wrap" style={{ padding: "1.5rem", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
-                  {/* Selection checkbox */}
-                  <label
-                    style={{
-                      position: "absolute", top: 12, left: 12, zIndex: 3,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      width: 24, height: 24, borderRadius: 6,
-                      background: isSelected ? "var(--color-primary)" : "rgba(255,255,255,0.9)",
-                      border: isSelected ? "none" : "2px solid var(--color-border)",
-                      cursor: "pointer", transition: "all 0.15s",
-                      boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                {/* Accordion Header — always visible */}
+                <div
+                  onClick={() => setExpandedId(isExpanded ? null : product.id)}
+                  style={{
+                    display: "flex", alignItems: "center", gap: "1rem",
+                    padding: "0.75rem 1rem", cursor: "pointer",
+                    background: isExpanded ? "var(--color-surface-hover)" : "transparent",
+                    transition: "background 0.15s",
+                  }}
+                >
+                  {/* Checkbox */}
+                  <label onClick={(e) => e.stopPropagation()} style={{ cursor: "pointer", flexShrink: 0 }}>
                     <input
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => toggleSelect(product.id)}
-                      style={{ display: "none" }}
+                      style={{ width: 16, height: 16, accentColor: "var(--color-primary)" }}
                     />
-                    {isSelected && (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12"/>
-                      </svg>
-                    )}
                   </label>
 
-                  {product.mockupImageUrlFront ? (
-                    <img
-                      src={product.mockupImageUrlFront}
-                      alt={product.name}
-                      style={{ maxWidth: 220, width: "100%", height: "auto", objectFit: "contain" }}
-                      loading="lazy"
-                    />
-                  ) : (
-                    <MockupPreview
-                      designImageUrl={product.designImageUrl}
-                      tshirtColor={product.tshirtColor || "#FFFFFF"}
-                      width={220}
-                    />
-                  )}
-                  <div className="product-card-enhanced__status">
-                    <span className={`badge badge--${product.status || "draft"}`}>
-                      {product.status || "draft"}
-                    </span>
+                  {/* Thumbnail */}
+                  <div style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--color-surface-hover)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {product.mockupImageUrlFront ? (
+                      <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" />
+                    ) : (
+                      <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.tshirtColor || "#FFFFFF"} width={48} />
+                    )}
                   </div>
-                  <div className="product-card-enhanced__overlay">
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}
-                      style={{ background: "rgba(255,255,255,0.9)", color: "var(--color-primary)", border: "none" }}
+
+                  {/* Name + status */}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: "0.92rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {product.name}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: 2 }}>
+                      <span className={`badge badge--${product.status || "draft"}`} style={{ fontSize: "0.68rem", padding: "1px 8px" }}>
+                        {product.status || "draft"}
+                      </span>
+                      {product.sellableColors && product.sellableColors.length > 0 && (
+                        <div style={{ display: "flex", gap: 2 }}>
+                          {product.sellableColors.slice(0, 4).map((c, i) => (
+                            <div key={i} style={{ width: 10, height: 10, borderRadius: "50%", background: c, border: "1px solid rgba(0,0,0,0.1)" }} />
+                          ))}
+                          {product.sellableColors.length > 4 && <span style={{ fontSize: "0.65rem", color: "var(--color-text-muted)" }}>+{product.sellableColors.length - 4}</span>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sale price */}
+                  <div style={{ textAlign: "right", flexShrink: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "1rem" }}>R{salePrice.toFixed(2)}</div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--color-success)", fontWeight: 600 }}>
+                      You earn: R{sellerPayout.toFixed(2)}
+                    </div>
+                  </div>
+
+                  {/* Chevron */}
+                  <motion.div
+                    animate={{ rotate: isExpanded ? 180 : 0 }}
+                    transition={{ duration: 0.2 }}
+                    style={{ flexShrink: 0, color: "var(--color-text-muted)" }}
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="6 9 12 15 18 9"/>
+                    </svg>
+                  </motion.div>
+                </div>
+
+                {/* Accordion Body — expanded */}
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                      style={{ overflow: "hidden" }}
                     >
-                      Edit Design
-                    </button>
-                  </div>
-                </div>
-                <div className="product-card-enhanced__body">
-                  <div className="product-card-enhanced__name">{product.name}</div>
-                  <div className="product-card-enhanced__price">R{salePrice.toFixed(2)}</div>
+                      <div style={{ padding: "0 1rem 1rem", display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
+                        {/* Product image */}
+                        <div style={{ width: 180, flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
+                          {product.mockupImageUrlFront ? (
+                            <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
+                          ) : (
+                            <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.tshirtColor || "#FFFFFF"} width={180} />
+                          )}
+                        </div>
 
-                  <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", marginTop: "var(--space-2)" }}>
-                    Base: R{product.basePrice.toFixed(2)} · Markup: R{product.markup.toFixed(2)}
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: 2 }}>
-                    <div style={{ fontSize: "0.85rem", color: "var(--color-success)", fontWeight: 700 }}>
-                      Est. seller payout: R{sellerPayout.toFixed(2)}
-                    </div>
-                    <span style={{ display: "inline-flex", alignItems: "center", padding: "0.15rem 0.5rem", borderRadius: 999, background: `${markupBand.color}12`, color: markupBand.color, fontSize: "0.72rem", fontWeight: 700 }}>
-                      {markupBand.label}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: "0.76rem", color: "var(--color-text-muted)", marginTop: 4 }}>
-                    Sellers keep {Math.max(0, 100 - platformFeePercent).toFixed(0)}% of markup after fees.
-                  </div>
+                        {/* Pricing breakdown + Actions */}
+                        <div style={{ flex: 1, minWidth: 240 }}>
+                          {/* Price Breakdown Table */}
+                          <div style={{
+                            background: "var(--color-surface-hover)",
+                            borderRadius: "var(--radius-md)",
+                            padding: "0.75rem 1rem",
+                            marginBottom: "1rem",
+                            fontSize: "0.84rem",
+                          }}>
+                            <div style={{ fontWeight: 700, fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--color-text-muted)", marginBottom: "0.5rem" }}>
+                              Cost Breakdown
+                            </div>
+                            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                <span style={{ color: "var(--color-text-muted)" }}>Product base (shirt + print)</span>
+                                <span style={{ fontWeight: 600 }}>R{product.basePrice.toFixed(2)}</span>
+                              </div>
+                              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                <span style={{ color: "var(--color-text-muted)" }}>Your markup</span>
+                                <span style={{ fontWeight: 600, color: markupBand.color }}>
+                                  R{product.markup.toFixed(2)}
+                                  <span style={{ fontSize: "0.7rem", marginLeft: 4, padding: "1px 6px", borderRadius: 999, background: `${markupBand.color}12` }}>
+                                    {markupBand.label}
+                                  </span>
+                                </span>
+                              </div>
+                              <div style={{ borderTop: "1px dashed var(--color-border)", margin: "0.25rem 0" }} />
+                              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
+                                <span>Sale price</span>
+                                <span>R{salePrice.toFixed(2)}</span>
+                              </div>
+                              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                <span style={{ color: "var(--color-text-muted)" }}>VAT ({vatRatePercent}%)</span>
+                                <span>R{vatAmount.toFixed(2)}</span>
+                              </div>
+                              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                <span style={{ color: "var(--color-text-muted)" }}>Shipping</span>
+                                <span>R{shippingFlat.toFixed(2)}</span>
+                              </div>
+                              <div style={{ borderTop: "1px solid var(--color-border)", margin: "0.25rem 0" }} />
+                              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
+                                <span>Customer pays</span>
+                                <span>R{customerPays.toFixed(2)}</span>
+                              </div>
+                            </div>
 
-                  {/* Color dots */}
-                  {product.sellableColors && product.sellableColors.length > 0 && (
-                    <div style={{ display: "flex", gap: 3, marginTop: 6, flexWrap: "wrap" }}>
-                      {product.sellableColors.slice(0, 6).map((c, i) => (
-                        <div key={i} style={{ width: 14, height: 14, borderRadius: "50%", background: c, border: "1px solid rgba(0,0,0,0.12)" }} title={c} />
-                      ))}
-                      {product.sellableColors.length > 6 && <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", alignSelf: "center" }}>+{product.sellableColors.length - 6}</span>}
-                    </div>
-                  )}
+                            {/* Seller earning highlight */}
+                            <div style={{
+                              marginTop: "0.75rem",
+                              padding: "0.5rem 0.75rem",
+                              borderRadius: "var(--radius-sm)",
+                              background: "linear-gradient(135deg, rgba(16,185,129,0.08), rgba(20,184,166,0.05))",
+                              border: "1px solid rgba(16,185,129,0.15)",
+                              display: "flex", justifyContent: "space-between", alignItems: "center",
+                            }}>
+                              <div>
+                                <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "var(--color-success)" }}>Your payout per sale</div>
+                                <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>
+                                  Markup R{product.markup.toFixed(2)} − {platformFeePercent}% platform fee (R{platformFee.toFixed(2)})
+                                </div>
+                              </div>
+                              <div style={{ fontWeight: 800, fontSize: "1.25rem", color: "var(--color-success)" }}>
+                                R{sellerPayout.toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
 
-                  {insight && insight.order_count > 0 && (
-                    <div style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.4rem",
-                      background: "linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(249, 115, 22, 0.06))",
-                      padding: "4px 10px",
-                      borderRadius: "var(--radius-full)",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      width: "fit-content",
-                      marginTop: "var(--space-2)",
-                      border: "1px solid rgba(245, 158, 11, 0.15)",
-                      color: "#b45309",
-                    }}>
-                      <span>★</span>
-                      {insight.order_count} orders (R{insight.gross_sales.toFixed(2)})
-                    </div>
-                  )}
+                          {insight && insight.order_count > 0 && (
+                            <div style={{
+                              display: "inline-flex", alignItems: "center", gap: "0.4rem",
+                              background: "linear-gradient(135deg, rgba(245,158,11,0.08), rgba(249,115,22,0.06))",
+                              padding: "4px 10px", borderRadius: "var(--radius-full)", fontSize: "0.78rem", fontWeight: 600,
+                              marginBottom: "0.75rem", border: "1px solid rgba(245,158,11,0.15)", color: "#b45309",
+                            }}>
+                              <span>★</span> {insight.order_count} orders (R{insight.gross_sales.toFixed(2)})
+                            </div>
+                          )}
 
-                  <div style={{ marginTop: "var(--space-4)", display: "flex", flexDirection: "column", gap: "var(--space-3)", paddingTop: "var(--space-3)", borderTop: "1px solid var(--color-border-light)" }}>
-                    <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "0.82rem", fontWeight: 600 }}>
-                      Adjust Markup
-                      <div style={{ display: "flex", alignItems: "center" }}>
-                        <span style={{ padding: "0.3rem 0.5rem", background: "var(--color-surface-hover)", borderTopLeftRadius: "var(--radius-sm)", borderBottomLeftRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", borderRight: "none", fontSize: "0.8rem" }}>R</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={5}
-                          value={product.markup}
-                          onChange={(e) => vm.updateProductMarkup(product.id, Number(e.target.value))}
-                          style={{ width: "75px", padding: "0.35rem", border: "1px solid var(--color-border)", borderTopRightRadius: "var(--radius-sm)", borderBottomRightRadius: "var(--radius-sm)", fontSize: "0.85rem" }}
-                        />
+                          {/* Markup adjuster */}
+                          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.75rem" }}>
+                            Adjust Markup
+                            <div style={{ display: "flex", alignItems: "center" }}>
+                              <span style={{ padding: "0.3rem 0.5rem", background: "var(--color-surface-hover)", borderTopLeftRadius: "var(--radius-sm)", borderBottomLeftRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", borderRight: "none", fontSize: "0.8rem" }}>R</span>
+                              <input
+                                type="number" min={0} step={5}
+                                value={product.markup}
+                                onChange={(e) => vm.updateProductMarkup(product.id, Number(e.target.value))}
+                                style={{ width: "75px", padding: "0.35rem", border: "1px solid var(--color-border)", borderTopRightRadius: "var(--radius-sm)", borderBottomRightRadius: "var(--radius-sm)", fontSize: "0.85rem" }}
+                              />
+                            </div>
+                          </label>
+
+                          {/* Action buttons */}
+                          <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
+                            <button type="button" className="btn btn-sm" onClick={() => vm.saveProduct(product)}>Save</button>
+                            <button type="button" className="btn-outline btn-sm" onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>Edit Design</button>
+                            {product.status === "published" ? (
+                              <button type="button" className="btn-outline btn-sm" onClick={() => vm.publishProduct(product, false)}>Unpublish</button>
+                            ) : (
+                              <button type="button" className="btn-success btn-sm" onClick={() => vm.publishProduct(product, true)}>Publish</button>
+                            )}
+                            <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
+                              onClick={async () => {
+                                const newId = await vm.addProduct();
+                                if (!newId) return;
+                                await vm.saveProduct({ ...product, id: newId, name: `${product.name} (Copy)`, status: "draft" });
+                                addToast("Product duplicated as draft", "success");
+                              }}>Duplicate</button>
+                            {product.status === "published" && storeSlug && (
+                              <a href={`/store/${storeSlug}/product/${product.id}`} target="_blank" rel="noopener noreferrer"
+                                className="btn-outline btn-sm" style={{ textDecoration: "none", fontSize: "0.78rem" }}>
+                                Live Preview
+                              </a>
+                            )}
+                            <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>Delete</button>
+                          </div>
+                        </div>
                       </div>
-                    </label>
-                    <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                      <button type="button" className="btn btn-sm" style={{ flex: 1 }} onClick={() => vm.saveProduct(product)}>
-                        Save
-                      </button>
-                      <button type="button" className="btn-outline btn-sm" onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>
-                        Edit
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                      {product.status === "published" ? (
-                        <button type="button" className="btn-outline btn-sm" onClick={() => vm.publishProduct(product, false)}>
-                          Unpublish
-                        </button>
-                      ) : (
-                        <button type="button" className="btn-success btn-sm" style={{ flex: 1 }} onClick={() => vm.publishProduct(product, true)}>
-                          Publish to Store
-                        </button>
-                      )}
-                      <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>
-                        Delete
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                      {product.status === "published" && storeSlug && (
-                        <a href={`/store/${storeSlug}/product/${product.id}`} target="_blank" rel="noopener noreferrer"
-                          className="btn-outline btn-sm" style={{ textDecoration: "none", textAlign: "center", flex: 1, fontSize: "0.78rem" }}>
-                          Live Preview
-                        </a>
-                      )}
-                      <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                        onClick={async () => {
-                          const newId = await vm.addProduct();
-                          if (!newId) return;
-                          await vm.saveProduct({
-                            ...product,
-                            id: newId,
-                            name: `${product.name} (Copy)`,
-                            status: "draft",
-                          });
-                          addToast("Product duplicated as draft", "success");
-                        }}>
-                        Duplicate
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </motion.article>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
             );
           })}
         </div>

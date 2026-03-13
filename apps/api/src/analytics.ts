@@ -289,6 +289,111 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  SELLER: Advanced analytics (peak hours, traffic, repeat customers)*/
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/seller/analytics/advanced", async (c) => {
+  const authError = requireRole(c, ["seller"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(c);
+
+  const period = c.req.query("period") || "30d";
+  const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
+  const timeMod = `-${days} days`;
+  const prevTimeMod = `-${days * 2} days`;
+
+  const [hourly, topPages, referrers, customerStats, prevKpis, currKpis] = await Promise.all([
+    // 1. Orders by hour of day
+    db.prepare(
+      `SELECT CAST(strftime('%H', created_at) AS INTEGER) AS hour, COUNT(*) AS orders, COALESCE(SUM(subtotal), 0) AS revenue
+       FROM orders
+       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
+       GROUP BY hour ORDER BY hour`
+    ).bind(user.id, timeMod).all(),
+    // 2. Top pages by views
+    db.prepare(
+      `SELECT path, COUNT(*) AS views
+       FROM page_views
+       WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)
+       GROUP BY path ORDER BY views DESC LIMIT 10`
+    ).bind(user.id, timeMod).all(),
+    // 3. Traffic referrers
+    db.prepare(
+      `SELECT COALESCE(referrer, 'Direct') AS source, COUNT(*) AS views
+       FROM page_views
+       WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)
+       GROUP BY source ORDER BY views DESC LIMIT 8`
+    ).bind(user.id, timeMod).all(),
+    // 4. Repeat vs new customers
+    db.prepare(
+      `SELECT
+         COUNT(DISTINCT buyer_email) AS unique_customers,
+         COUNT(*) AS total_orders,
+         (SELECT COUNT(*) FROM (
+           SELECT buyer_email FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
+           GROUP BY buyer_email HAVING COUNT(*) > 1
+         )) AS repeat_customers
+       FROM orders
+       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)`
+    ).bind(user.id, timeMod).first<Record<string, number>>(),
+    // 5. Previous period KPIs (for comparison)
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(subtotal), 0) AS revenue,
+         COUNT(*) AS orders,
+         (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?3) AND viewed_at < DATE('now', ?2)) AS views
+       FROM orders
+       WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered')
+         AND created_at >= DATE('now', ?3) AND created_at < DATE('now', ?2)`
+    ).bind(user.id, timeMod, prevTimeMod).first<Record<string, number>>(),
+    // 6. Current period KPIs (for comparison)
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(subtotal), 0) AS revenue,
+         COUNT(*) AS orders,
+         (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)) AS views
+       FROM orders
+       WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered')
+         AND created_at >= DATE('now', ?2)`
+    ).bind(user.id, timeMod).first<Record<string, number>>(),
+  ]);
+
+  // Fill all 24 hours with zeros
+  const hourlyData = Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: 0, revenue: 0 }));
+  for (const row of (hourly.results || []) as Array<{ hour: number; orders: number; revenue: number }>) {
+    hourlyData[row.hour] = { hour: row.hour, orders: row.orders, revenue: row.revenue };
+  }
+
+  const unique = Number(customerStats?.unique_customers || 0);
+  const repeat = Number(customerStats?.repeat_customers || 0);
+
+  return c.json({
+    hourlyOrders: hourlyData,
+    topPages: (topPages.results || []) as Array<{ path: string; views: number }>,
+    referrers: (referrers.results || []) as Array<{ source: string; views: number }>,
+    customers: {
+      unique,
+      repeat,
+      newCustomers: unique - repeat,
+      repeatRate: unique > 0 ? ((repeat / unique) * 100) : 0,
+    },
+    periodComparison: {
+      current: {
+        revenue: Number(currKpis?.revenue || 0),
+        orders: Number(currKpis?.orders || 0),
+        views: Number(currKpis?.views || 0),
+      },
+      previous: {
+        revenue: Number(prevKpis?.revenue || 0),
+        orders: Number(prevKpis?.orders || 0),
+        views: Number(prevKpis?.views || 0),
+      },
+    },
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  PUBLIC: Platform stats for homepage (no auth required)             */
 /* ------------------------------------------------------------------ */
 analyticsRouter.get("/public/stats", async (c) => {

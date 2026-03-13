@@ -48,11 +48,11 @@ export function TemplatePanel({
               <div className="wb-template-card__preview" style={{ background: t.preview, position: "relative" }}>
                 <span style={{
                   position: "absolute", top: 4, right: 4,
-                  background: isPreviewing ? "#8b5cf6" : t.isFree ? "#10b981" : owned ? "#3b82f6" : planCode !== "pro" && !t.isFree ? "#6b7581" : "#f59e0b",
+                  background: isPreviewing ? "#8b5cf6" : t.isFree ? "#10b981" : owned ? "#3b82f6" : planCode === "pro" && !t.isFree ? "#7b2cbf" : "#6b7581",
                   color: "#fff", fontSize: "0.6rem", fontWeight: 700,
                   padding: "2px 6px", borderRadius: 8,
                 }}>
-                  {isPreviewing ? "PREVIEWING" : t.isFree ? "FREE" : owned ? "OWNED" : planCode !== "pro" ? "PRO" : `R${t.priceZar}`}
+                  {isPreviewing ? "PREVIEWING" : t.isFree ? "FREE" : owned ? "OWNED" : planCode === "pro" ? "✨ INCLUDED" : "PRO"}
                 </span>
                 {!t.isFree && planCode !== "pro" && (
                   <span style={{
@@ -61,7 +61,7 @@ export function TemplatePanel({
                     fontSize: "0.55rem", fontWeight: 700,
                     padding: "2px 6px", borderRadius: 6,
                   }}>
-                    🔒 R{t.priceZar} · Pro Plan
+                    🔒 Pro Only · Subscribe
                   </span>
                 )}
               </div>

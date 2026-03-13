@@ -95,7 +95,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               storeUser(null);
               storeToken(null);
               storeRefreshToken(null);
+              return;
             }
+            return res.json().then((data: { user?: { role?: string } }) => {
+              // If the server says we're a guest/buyer but we think we're admin/seller,
+              // the JWT has expired — clear the stale session
+              if (stored.role && data.user?.role !== stored.role) {
+                console.warn("Token expired (role mismatch). Logging out.");
+                setUser(null);
+                storeUser(null);
+                storeToken(null);
+                storeRefreshToken(null);
+              }
+            });
           })
           .catch(() => {
             // Network error — keep the stored session for now
@@ -214,4 +226,29 @@ export function getAuthHeaders(_user?: AuthUser | null): Record<string, string> 
     return { Authorization: `Bearer ${token}` };
   }
   return {};
+}
+
+/**
+ * Try to refresh the access token using the stored refresh token.
+ * Returns the new access token on success, or null on failure.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!refreshToken) return null;
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { token?: string };
+    if (data.token) {
+      localStorage.setItem(TOKEN_KEY, data.token);
+      return data.token;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

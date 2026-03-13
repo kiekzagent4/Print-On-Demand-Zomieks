@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import type { RecentEntrant } from "./types";
 import { useCountUp } from "./hooks";
+import { anonymizeName } from "./helpers";
 
 export function SocialProofCounter({
   entrantCount,
@@ -41,7 +42,7 @@ export function SocialProofCounter({
           >
             {[...recentEntrants, ...recentEntrants].map((e, i) => (
               <span key={i} style={{ fontSize: 14, color: "#78350f", fontWeight: 500 }}>
-                {e.name} just joined!
+                {anonymizeName(e.name)} just joined!
               </span>
             ))}
           </div>

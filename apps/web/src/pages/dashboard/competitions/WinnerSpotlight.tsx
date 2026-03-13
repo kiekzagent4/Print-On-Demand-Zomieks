@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { motion } from "framer-motion";
 import type { NavigateFunction } from "react-router-dom";
 import type { Winner } from "./types";
-import { pastelColor, initials, formatDate } from "./helpers";
+import { pastelColor, initials, formatDate, anonymizeName } from "./helpers";
 
 export function WinnerSpotlight({
   winners,
@@ -111,7 +111,7 @@ export function WinnerSpotlight({
                 </div>
 
                 <div style={{ fontSize: 18, fontWeight: 700, color: "#111827", marginBottom: 4 }}>
-                  {w.name}
+                  {anonymizeName(w.name)}
                 </div>
 
                 <div

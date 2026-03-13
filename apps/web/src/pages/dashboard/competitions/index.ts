@@ -7,6 +7,7 @@ export { ReferralLeaderboard } from "./ReferralLeaderboard";
 export { BonusEntryTasks } from "./BonusEntryTasks";
 export { EntrantsGrid } from "./EntrantsGrid";
 export { WinnerSpotlight } from "./WinnerSpotlight";
+export { SellerStatsCard } from "./SellerStatsCard";
 export { useCompetitionData } from "./useCompetitionData";
 export { useCountdown } from "./hooks";
 export { SHARED_KEYFRAMES } from "./helpers";

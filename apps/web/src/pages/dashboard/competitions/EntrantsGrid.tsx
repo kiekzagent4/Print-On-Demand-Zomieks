@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Entrant } from "./types";
-import { pastelColor, initials, formatDate } from "./helpers";
+import { pastelColor, initials, formatDate, anonymizeName } from "./helpers";
 
 export function EntrantsGrid({ entrants }: { entrants: Entrant[] }) {
   const [showAll, setShowAll] = useState(false);
@@ -72,7 +72,7 @@ export function EntrantsGrid({ entrants }: { entrants: Entrant[] }) {
                 {initials(e.name)}
               </div>
               <div style={{ fontSize: 14, fontWeight: 600, color: "#111827", marginBottom: 4 }}>
-                {e.name}
+                {anonymizeName(e.name)}
               </div>
               <div style={{ fontSize: 12, color: "#9ca3af", marginBottom: 8 }}>
                 Joined {formatDate(e.entered_at)}

@@ -14,7 +14,7 @@ import {
   useState,
   useCallback,
 } from "react";
-import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE } from "../templates/tshirt";
+import { CANVAS_W, CANVAS_H, CHEST_SAFEZONE, type Rect } from "../templates/tshirt";
 import { CanvasEngine } from "../engine/CanvasEngine";
 import { usePointerInteraction } from "../engine/usePointerInteraction";
 import type { DesignObject, TextObject, ShapeType } from "../engine/types";
@@ -71,6 +71,8 @@ type DesignCanvasProps = {
   sideView?: "front" | "back";
   presentationMode?: EditorViewportMode;
   maxDisplayWidth?: number;
+  safezones?: Record<string, Rect> | null;
+  mockupImages?: Record<string, string> | null;
   onSelectionChange?: (hasSelection: boolean, obj: DesignObject | null) => void;
   onModified?: () => void;
   onZoomChange?: (zoom: number) => void;
@@ -154,6 +156,8 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
     sideView = "front",
     presentationMode = "mockup",
     maxDisplayWidth,
+    safezones,
+    mockupImages,
     onSelectionChange,
     onModified,
     onZoomChange,
@@ -224,6 +228,18 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
           engine.setSideView(sideView);
         }
       }, [engine, sideView]);
+
+    useEffect(() => {
+      if (engine) {
+        engine.setCustomSafezones(safezones ?? null);
+      }
+    }, [engine, safezones]);
+
+    useEffect(() => {
+      if (engine) {
+        engine.setMockupImages(mockupImages ?? null);
+      }
+    }, [engine, mockupImages]);
 
     useEffect(() => {
       presentationModeRef.current = presentationMode;

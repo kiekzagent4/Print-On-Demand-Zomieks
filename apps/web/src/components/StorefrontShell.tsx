@@ -419,7 +419,7 @@ export function StorefrontShell({
                 <Link key={ll.to} to={ll.to} style={{ color: "inherit", textDecoration: "none", opacity: 0.8 }}>{ll.label}</Link>
               ))}
             </div>
-            {themeIsFree && sellerPlanCode !== "pro" && (
+            {sellerPlanCode !== "pro" && (
               <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>Powered by <a href="/" style={{ color: "inherit", textDecoration: "none", fontWeight: 700 }}>Zomieks</a></div>
             )}
           </div>
@@ -440,7 +440,7 @@ export function StorefrontShell({
             <div style={{ borderTop: "1px solid currentColor", opacity: 0.3, marginBottom: "1rem" }} />
             <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>
               &copy; {new Date().getFullYear()} {storeName}.
-              {themeIsFree && sellerPlanCode !== "pro" && <> Powered by <a href="/" style={{ color: "inherit", textDecoration: "none", fontWeight: 700 }}>Zomieks</a></>}
+              {sellerPlanCode !== "pro" && <> Powered by <a href="/" style={{ color: "inherit", textDecoration: "none", fontWeight: 700 }}>Zomieks</a></>}
             </div>
           </div>
         ) : (
@@ -555,7 +555,7 @@ export function StorefrontShell({
               <div style={{ fontSize: "0.9rem", opacity: 0.7 }}>
                 &copy; {new Date().getFullYear()} {storeName}. All rights reserved.
               </div>
-              {themeIsFree && sellerPlanCode !== "pro" && (
+              {sellerPlanCode !== "pro" && (
                 <div style={{ fontSize: "0.85rem", opacity: 0.6, fontWeight: 500 }}>
                   Powered by <a href="/" style={{ color: "inherit", textDecoration: "none", fontWeight: 700, opacity: 1 }}>Zomieks</a>
                 </div>

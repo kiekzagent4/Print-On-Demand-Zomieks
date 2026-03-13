@@ -1,17 +1,31 @@
 import { useMemo } from "react";
 import { motion } from "framer-motion";
-import type { ThemeData, SectionSettings, ViewportSize } from "./types";
-import { BG_PATTERNS } from "./constants";
+import type { ThemeData, SectionSettings, ViewportSize, PaidThemeConfig } from "./types";
+import { BG_PATTERNS, TEMPLATES } from "./constants";
 import { PreviewProductCard } from "./PreviewProductCard";
+import {
+  CountdownTimer,
+  MarqueeTicker,
+  SeasonalParticles,
+  ConversionBar,
+  ScrollAnimationWrapper,
+} from "../../../components/premium-elements";
+
+function previewHasFeature(templateId: string, feature: string): boolean {
+  const tmpl = TEMPLATES.find((t) => t.id === templateId);
+  return (tmpl?.features || []).includes(feature);
+}
 
 interface PreviewFrameProps {
   theme: ThemeData;
   sections: SectionSettings;
   viewport: ViewportSize;
   planCode: string;
+  paidThemeConfig?: PaidThemeConfig;
 }
 
-export function PreviewFrame({ theme, sections, viewport, planCode }: PreviewFrameProps) {
+export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeConfig }: PreviewFrameProps) {
+  const config = paidThemeConfig || {};
   const heroBg = useMemo(() => {
     const heroType = sections.banner.heroType || "banner";
     if (heroType === "gradient" || heroType === "video") {
@@ -58,6 +72,16 @@ export function PreviewFrame({ theme, sections, viewport, planCode }: PreviewFra
         <div style={{ background: theme.primaryColor, color: '#fff', padding: '0.35rem 1rem', fontSize: '0.7rem', fontWeight: 500, textAlign: 'center' }}>
           {sections.announcement.text}
         </div>
+      )}
+
+      {/* Premium: Conversion Bar */}
+      {previewHasFeature(theme.templateId, "conversion-bar") && config.conversionBarEnabled && (
+        <ConversionBar text={config.conversionBarText || "Limited time offer!"} countdownEndDate={config.countdownEndDate} primaryColor={theme.primaryColor} />
+      )}
+
+      {/* Premium: Particles */}
+      {previewHasFeature(theme.templateId, "particles") && config.particleType && (
+        <SeasonalParticles type={config.particleType} density={config.particleDensity} />
       )}
 
       {/* Nav */}
@@ -133,6 +157,16 @@ export function PreviewFrame({ theme, sections, viewport, planCode }: PreviewFra
         </div>
       </div>
 
+      {/* Premium: Countdown Timer */}
+      {previewHasFeature(theme.templateId, "countdown") && config.countdownEnabled && config.countdownEndDate && (
+        <CountdownTimer endDate={config.countdownEndDate} label={config.countdownLabel} primaryColor={theme.primaryColor} secondaryColor={theme.secondaryColor} />
+      )}
+
+      {/* Premium: Marquee Ticker */}
+      {previewHasFeature(theme.templateId, "marquee") && config.marqueeText && (
+        <MarqueeTicker text={config.marqueeText} speed={config.marqueeSpeed} bgColor={theme.primaryColor} textColor="#fff" />
+      )}
+
       {/* Products */}
       <div className="wb-preview__products" style={{ padding: viewport === 'mobile' ? '2rem 1rem' : '4rem 2rem', background: '#f8f9fa' }}>
         <h3 style={{ textAlign: "center", marginBottom: "2.5rem", color: '#1a1a1a', fontSize: '2rem', fontWeight: 800 }}>{theme.productsTitle || "Featured Collection"}</h3>
@@ -158,9 +192,13 @@ export function PreviewFrame({ theme, sections, viewport, planCode }: PreviewFra
           maxWidth: '1200px',
           margin: '0 auto'
         }}>
-          {[1, 2, 3, 4].map((n, i) => (
-            <PreviewProductCard key={n} n={n} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />
-          ))}
+          {[1, 2, 3, 4].map((n, i) => {
+            const useAnim = previewHasFeature(theme.templateId, "scroll-animations");
+            const card = <PreviewProductCard key={n} n={n} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />;
+            return useAnim ? (
+              <ScrollAnimationWrapper key={n} animation={config.animationStyle || "fadeUp"} delay={i * 0.1}>{card}</ScrollAnimationWrapper>
+            ) : card;
+          })}
         </div>
       </div>
 

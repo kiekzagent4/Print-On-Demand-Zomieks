@@ -69,6 +69,12 @@ export function initials(name: string): string {
     .slice(0, 2);
 }
 
+/** Anonymize a name — show only first 3 letters + ellipsis */
+export function anonymizeName(name: string): string {
+  if (!name || name.trim().length <= 3) return name ? name.trim() : "???";
+  return name.trim().slice(0, 3) + "...";
+}
+
 export function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("en-ZA", {
     day: "numeric",

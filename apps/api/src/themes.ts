@@ -80,18 +80,24 @@ themesRouter.get("/seller/themes", async (c) => {
 
   return c.json({
     hasActivePro,
-    themes: (rows.results || []).map((r: Record<string, unknown>) => ({
-      id: r.id,
-      name: r.name,
-      description: r.description,
-      isFree: r.is_free === 1,
-      priceZar: Number(r.price_zar),
-      previewGradient: r.preview_gradient,
-      features: JSON.parse(String(r.features_json || "[]")),
-      sortOrder: r.sort_order,
-      purchased: r.purchased === 1,
-      requiresPro: r.is_free !== 1,
-    })),
+    themes: (rows.results || []).map((r: Record<string, unknown>) => {
+      const isFree = r.is_free === 1;
+      const alreadyPurchased = r.purchased === 1;
+      const includedWithPro = !isFree && !!hasActivePro;
+      return {
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        isFree,
+        priceZar: Number(r.price_zar),
+        previewGradient: r.preview_gradient,
+        features: JSON.parse(String(r.features_json || "[]")),
+        sortOrder: r.sort_order,
+        purchased: alreadyPurchased || includedWithPro,
+        includedWithPro,
+        requiresPro: !isFree,
+      };
+    }),
   });
 });
 
@@ -114,7 +120,7 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
     .first<Record<string, unknown>>();
 
   if (!sub || String(sub.plan_code) !== "pro" || String(sub.status) !== "active") {
-    return c.json({ error: "Active Pro subscription required to purchase premium themes.", requiresPro: true }, 403);
+    return c.json({ error: "Active Pro subscription required to access premium themes.", requiresPro: true }, 403);
   }
 
   // Check theme exists and is paid
@@ -136,95 +142,36 @@ themesRouter.post("/seller/themes/:themeId/purchase", async (c) => {
     return c.json({ error: "Theme already purchased" }, 400);
   }
 
+  // Pro subscribers get all premium themes free — auto-grant
   const purchaseId = crypto.randomUUID();
-  const amount = Number(theme.price_zar);
-  const paymentRef = `THEME-${purchaseId.slice(0, 8).toUpperCase()}`;
+  const paymentRef = `PRO-THEME-${purchaseId.slice(0, 8).toUpperCase()}`;
 
-  // Upsert purchase record
   await db
     .prepare(`
       INSERT INTO seller_theme_purchases (id, seller_id, theme_id, amount_zar, payment_ref, status)
-      VALUES (?1, ?2, ?3, ?4, ?5, 'pending')
+      VALUES (?1, ?2, ?3, 0, ?4, 'paid')
       ON CONFLICT(seller_id, theme_id) DO UPDATE SET
-        amount_zar = ?4, payment_ref = ?5, status = 'pending', purchased_at = CURRENT_TIMESTAMP
+        amount_zar = 0, payment_ref = ?4, status = 'paid', purchased_at = CURRENT_TIMESTAMP
     `)
-    .bind(purchaseId, user.id, themeId, amount, paymentRef)
-    .run();
-
-  // Build Ozow payment if credentials configured
-  const ozowSiteCode = (c.env as Record<string, unknown>).OZOW_SITE_CODE as string | undefined;
-  const ozowPrivateKey = (c.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
-  const siteBaseUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "https://zomieks.co.za";
-  const apiBaseUrl = ((c.env as Record<string, unknown>).API_BASE_URL as string) || "https://api.zomieks.co.za";
-  const isTest = (c.env as Record<string, unknown>).OZOW_IS_TEST !== "false" ? "true" : "false";
-
-  if (ozowSiteCode && ozowPrivateKey) {
-    const ozowFields = {
-      SiteCode: ozowSiteCode,
-      CountryCode: "ZA",
-      CurrencyCode: "ZAR",
-      Amount: amount.toFixed(2),
-      TransactionReference: paymentRef,
-      BankReference: paymentRef.slice(0, 20),
-      Optional1: user.id,
-      Optional2: themeId,
-      Optional3: "theme_purchase",
-      Optional4: "",
-      Optional5: "",
-      Customer: "",
-      CancelUrl: `${siteBaseUrl}/dashboard/storefront?tab=themes&payment=cancelled`,
-      ErrorUrl: `${siteBaseUrl}/dashboard/storefront?tab=themes&payment=error`,
-      SuccessUrl: `${siteBaseUrl}/dashboard/storefront?tab=themes&payment=success`,
-      NotifyUrl: `${apiBaseUrl}/payments/ozow/theme-webhook`,
-      IsTest: isTest,
-    };
-    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
-
-    return c.json({
-      ok: true,
-      purchaseId,
-      paymentRef,
-      amount,
-      status: "pending",
-      requiresPayment: true,
-      checkout: {
-        provider: "ozow",
-        method: "form_post",
-        action: "https://pay.ozow.com/",
-        fields: formFields,
-      },
-    });
-  }
-
-  // Production guard: block simulated payments in production
-  const siteUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
-    return c.json({ error: "Payment gateway not configured. Please contact support." }, 503);
-  }
-
-  // Dev fallback: auto-mark as paid
-  console.warn("[themes:purchase] OZOW credentials not configured — auto-marking theme as paid");
-  await db
-    .prepare("UPDATE seller_theme_purchases SET status = 'paid' WHERE seller_id = ?1 AND theme_id = ?2")
-    .bind(user.id, themeId)
+    .bind(purchaseId, user.id, themeId, paymentRef)
     .run();
 
   await addLedgerEntry(db, {
     sellerId: user.id,
     type: "theme_purchase",
-    amount: -amount,
+    amount: 0,
     referenceType: "theme_purchase",
     referenceId: purchaseId,
-    description: `Theme purchase: ${String(theme.name)} (R${amount.toFixed(2)})`,
+    description: `Theme granted with Pro: ${String(theme.name)}`,
   });
 
   return c.json({
     ok: true,
     purchaseId,
     paymentRef,
-    amount,
+    amount: 0,
     status: "paid",
-    message: `Theme "${theme.name}" purchased successfully!`,
+    message: `Theme "${theme.name}" included with your Pro subscription!`,
   });
 });
 

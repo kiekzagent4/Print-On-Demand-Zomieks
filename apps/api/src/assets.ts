@@ -68,15 +68,17 @@ assetsRouter.post("/seller/assets", async (context) => {
     return context.json({ error: "Only image uploads are supported." }, 400);
   }
 
-  // S15: Per-seller storage quota (50MB default)
-  const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
-  const storageUsed = await database
-    .prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM seller_assets WHERE seller_id = ?1`)
-    .bind(user.id)
-    .first<{ total: number }>();
+  // S15: Per-seller storage quota (50MB default) — admins are exempt
+  if (user.role !== "admin") {
+    const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
+    const storageUsed = await database
+      .prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM seller_assets WHERE seller_id = ?1`)
+      .bind(user.id)
+      .first<{ total: number }>();
 
-  if ((storageUsed?.total || 0) + fileValue.size > MAX_STORAGE_BYTES) {
-    return context.json({ error: `Storage quota exceeded. You have used ${Math.round((storageUsed?.total || 0) / 1024 / 1024)}MB of ${MAX_STORAGE_BYTES / 1024 / 1024}MB.` }, 400);
+    if ((storageUsed?.total || 0) + fileValue.size > MAX_STORAGE_BYTES) {
+      return context.json({ error: `Storage quota exceeded. You have used ${Math.round((storageUsed?.total || 0) / 1024 / 1024)}MB of ${MAX_STORAGE_BYTES / 1024 / 1024}MB.` }, 400);
+    }
   }
 
   const assetId = crypto.randomUUID();

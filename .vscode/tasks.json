@@ -4,7 +4,7 @@
     {
       "label": "db-reset-and-start",
       "type": "shell",
-      "command": "echo 'Killing API...' && kill $(lsof -i :8787 -t 2>/dev/null) 2>/dev/null; kill $(lsof -i :43641 -t 2>/dev/null) 2>/dev/null; sleep 3; echo 'Wiping DB...' && rm -rf apps/api/.wrangler/state && echo 'DB wiped.' && cd apps/api && echo y | npx wrangler d1 migrations apply zomieks-pod --local 2>&1 && echo '--- Migrations done ---' && echo y | npx wrangler d1 execute zomieks-pod --local --file=seed.sql 2>&1 && echo '=== DB seeded ===' && npm run dev",
+      "command": "echo 'Killing API...' && kill $(lsof -i :8787 -t 2>/dev/null) 2>/dev/null; kill $(lsof -i :43641 -t 2>/dev/null) 2>/dev/null; sleep 3; echo 'Wiping DB...' && rm -rf apps/api/.wrangler/state && echo 'DB wiped.' && cd apps/api && yes | npx wrangler d1 migrations apply zomieks-pod --local 2>&1 && echo '--- Migrations done ---' && yes | npx wrangler d1 execute zomieks-pod --local --file=seed.sql 2>&1 && echo '=== DB seeded ===' && npm run dev",
       "options": {
         "cwd": "${workspaceFolder}"
       },

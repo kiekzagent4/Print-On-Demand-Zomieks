@@ -5,7 +5,7 @@
  */
 
 const RESEND_API_URL = "https://api.resend.com/emails";
-const FROM_EMAIL = "Zomieks <info@zomieks.com>";
+const DEFAULT_FROM_EMAIL = "Zomieks <info@zomieks.com>";
 
 interface EmailPayload {
   to: string;
@@ -16,6 +16,7 @@ interface EmailPayload {
 export async function sendEmail(
   payload: EmailPayload,
   resendApiKey?: string,
+  fromEmail?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!resendApiKey) {
     console.log(`[EMAIL] (no API key) Would send to ${payload.to}: ${payload.subject}`);
@@ -33,7 +34,7 @@ export async function sendEmail(
         Authorization: `Bearer ${resendApiKey}`,
       },
       body: JSON.stringify({
-        from: FROM_EMAIL,
+        from: fromEmail || DEFAULT_FROM_EMAIL,
         to: payload.to,
         subject: safeSubject,
         html: payload.html,

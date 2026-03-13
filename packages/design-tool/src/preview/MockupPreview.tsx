@@ -12,6 +12,7 @@ import {
   TSHIRT_PATH,
   COLLAR,
   type TshirtSide,
+  type Rect,
 } from "../templates/tshirt";
 
 type MockupPreviewProps = {
@@ -23,6 +24,10 @@ type MockupPreviewProps = {
   width?: number;
   /** Garment side to render. Defaults to front. */
   sideView?: TshirtSide;
+  /** Custom safezone override. Falls back to built-in constants if omitted. */
+  safezone?: Rect | null;
+  /** Admin-uploaded mockup image URL. When provided, renders photo instead of programmatic t-shirt. */
+  mockupImageUrl?: string | null;
 };
 
 /**
@@ -160,9 +165,12 @@ export function MockupPreview({
   tshirtColor = "#FFFFFF",
   width = 180,
   sideView = "front",
+  safezone: customSafezone,
+  mockupImageUrl,
 }: MockupPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null!);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [mockupImg, setMockupImg] = useState<HTMLImageElement | null>(null);
 
   // Load the design image when URL changes
   useEffect(() => {
@@ -177,6 +185,20 @@ export function MockupPreview({
     );
     return cleanup;
   }, [designImageUrl]);
+
+  // Load the mockup background image when URL changes
+  useEffect(() => {
+    if (!mockupImageUrl) {
+      setMockupImg(null);
+      return;
+    }
+    const cleanup = loadImage(
+      mockupImageUrl,
+      (image) => setMockupImg(image),
+      () => setMockupImg(null),
+    );
+    return cleanup;
+  }, [mockupImageUrl]);
 
   // Paint
   useEffect(() => {
@@ -198,8 +220,21 @@ export function MockupPreview({
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    const safezone = getSafezoneForSide(sideView);
-    drawRealisticTshirt(ctx, tshirtColor, w, h, sideView);
+    const safezone = customSafezone ?? getSafezoneForSide(sideView);
+
+    // Draw mockup: prefer uploaded photo, fall back to programmatic t-shirt
+    if (mockupImg) {
+      const mw = mockupImg.naturalWidth;
+      const mh = mockupImg.naturalHeight;
+      const scale = Math.min(w / mw, h / mh);
+      const dw = mw * scale;
+      const dh = mh * scale;
+      const dx = (w - dw) / 2;
+      const dy = (h - dh) / 2;
+      ctx.drawImage(mockupImg, dx, dy, dw, dh);
+    } else {
+      drawRealisticTshirt(ctx, tshirtColor, w, h, sideView);
+    }
 
     if (img) {
       const dx = safezone.x * sx;
@@ -224,7 +259,7 @@ export function MockupPreview({
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
     }
-  }, [img, sideView, tshirtColor]);
+  }, [img, mockupImg, sideView, tshirtColor, customSafezone]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 

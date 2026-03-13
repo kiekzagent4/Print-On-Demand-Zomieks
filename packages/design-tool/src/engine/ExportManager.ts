@@ -405,12 +405,14 @@ export async function exportPrintAreaMainThread(
  * @param tshirtColor - The t-shirt fill color.
  * @param sideView - "front" or "back".
  * @param renderImageFn - A callback for rendering image objects.
+ * @param adminMockup - Optional admin-uploaded mockup image to use as background.
  */
 export async function exportFullMockup(
   objects: DesignObject[],
   tshirtColor: string,
   sideView: "front" | "back",
   renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
+  adminMockup?: HTMLImageElement | ImageBitmap | null,
 ): Promise<Blob> {
   const scale = 4; // 4x for HD quality
   const exportW = CANVAS_W * scale;
@@ -425,7 +427,11 @@ export async function exportFullMockup(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  drawMockupTshirt(ctx, tshirtColor, sideView);
+  if (adminMockup) {
+    ctx.drawImage(adminMockup as CanvasImageSource, 0, 0, CANVAS_W, CANVAS_H);
+  } else {
+    drawMockupTshirt(ctx, tshirtColor, sideView);
+  }
   renderUserObjects(ctx, objects, renderImageFn);
 
   return new Promise<Blob>((resolve, reject) => {

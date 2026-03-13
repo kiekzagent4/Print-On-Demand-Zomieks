@@ -4,6 +4,7 @@
  * ------------------------------------------------------------------ */
 
 import { ToolBar } from "../controls/ToolBar";
+import type { EditorViewportMode } from "../viewModes";
 
 const BRAND_COLOR = "#7b2cbf";
 
@@ -11,6 +12,10 @@ export type DesignToolbarProps = {
   /* View toggle */
   currentView: "front" | "back";
   onSwitchView: (view: "front" | "back") => void;
+
+  /* Editor mode */
+  editorMode: EditorViewportMode;
+  onToggleEditorMode: () => void;
 
   /* ToolBar passthrough */
   hasSelection: boolean;
@@ -39,6 +44,8 @@ export type DesignToolbarProps = {
 export function DesignToolbar({
   currentView,
   onSwitchView,
+  editorMode,
+  onToggleEditorMode,
   hasSelection,
   canUndo,
   canRedo,
@@ -61,23 +68,23 @@ export function DesignToolbar({
 }: DesignToolbarProps) {
   return (
     <div style={{
-      position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
-      zIndex: 20, display: "flex", alignItems: "center", gap: 8,
-      padding: "6px 10px",
+      position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)",
+      zIndex: 20, display: "flex", alignItems: "center", gap: 6,
+      padding: "4px 8px",
       background: panelBg, backdropFilter: panelBlur,
-      borderRadius: panelRadius, border: panelBorder, boxShadow: panelShadow,
+      borderRadius: 12, border: panelBorder, boxShadow: panelShadow,
     }}>
       {/* Front/Back toggle */}
-      <div style={{ display: "flex", gap: 0, background: "rgba(0,0,0,0.03)", padding: 3, borderRadius: 10 }}>
+      <div style={{ display: "flex", gap: 0, background: "rgba(0,0,0,0.03)", padding: 2, borderRadius: 8 }}>
         {(["front", "back"] as const).map((side) => (
           <button key={side} type="button" onClick={() => onSwitchView(side)}
             style={{
-              padding: "6px 14px", borderRadius: 8, border: "none",
+              padding: "4px 12px", borderRadius: 6, border: "none",
               background: currentView === side ? "#fff" : "transparent",
               fontWeight: currentView === side ? 700 : 500,
               color: currentView === side ? "#1e293b" : "#94a3b8",
-              cursor: "pointer", fontSize: "0.78rem", transition: "all 0.2s",
-              boxShadow: currentView === side ? "0 1px 4px rgba(0,0,0,0.06)" : "none",
+              cursor: "pointer", fontSize: "0.75rem", transition: "all 0.15s",
+              boxShadow: currentView === side ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
               textTransform: "capitalize",
             }}>
             {side}
@@ -85,7 +92,25 @@ export function DesignToolbar({
         ))}
       </div>
 
-      <div style={{ width: 1, height: 20, background: "rgba(0,0,0,0.06)" }} />
+      <div style={{ width: 1, height: 18, background: "rgba(0,0,0,0.08)" }} />
+
+      {/* Full Mockup / Focus toggle */}
+      <button type="button" onClick={onToggleEditorMode}
+        title={editorMode === "focus" ? "Show Full Mockup" : "Focus Safe Zone"}
+        style={{
+          padding: "4px 10px", borderRadius: 6, border: "none",
+          background: editorMode === "focus"
+            ? "linear-gradient(135deg, #7c3aed, #a855f7)"
+            : "rgba(0,0,0,0.04)",
+          color: editorMode === "focus" ? "#fff" : "#64748b",
+          cursor: "pointer", fontSize: "0.68rem", fontWeight: 700,
+          transition: "all 0.15s",
+          whiteSpace: "nowrap",
+        }}>
+        {editorMode === "focus" ? "\uD83D\uDD0D Full Mockup" : "\uD83C\uDFAF Focus Zone"}
+      </button>
+
+      <div style={{ width: 1, height: 18, background: "rgba(0,0,0,0.08)" }} />
 
       {/* Toolbar buttons */}
       <ToolBar

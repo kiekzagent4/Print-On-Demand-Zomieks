@@ -213,6 +213,7 @@ export function WebsiteBuilderPage() {
           sections={sections}
           viewport={viewport}
           planCode={planCode}
+          paidThemeConfig={paidThemeConfig}
         />
       </div>
 

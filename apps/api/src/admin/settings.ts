@@ -31,14 +31,13 @@ settingsRouter.get("/admin/settings", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const rows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'base_price_zar', 'shipping_flat_zar', 'vat_rate_percent')`)
+    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'shipping_flat_zar', 'vat_rate_percent')`)
     .all();
 
   const defaults: Record<string, number> = {
     hold_period_days: 7,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
-    base_price_zar: 231,
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
   };
@@ -68,7 +67,6 @@ settingsRouter.put("/admin/settings", async (context) => {
     hold_period_days?: number;
     platform_fee_percent?: number;
     withdrawal_min_zar?: number;
-    base_price_zar?: number;
     shipping_flat_zar?: number;
     vat_rate_percent?: number;
   }>();
@@ -89,11 +87,6 @@ settingsRouter.put("/admin/settings", async (context) => {
       return context.json({ error: `withdrawal_min_zar must be between 0 and ${MAX_WITHDRAWAL_ZAR}.` }, 400);
     }
   }
-  if (body.base_price_zar !== undefined) {
-    if (!Number.isFinite(body.base_price_zar) || body.base_price_zar <= 0 || body.base_price_zar > MAX_BASE_PRICE_ZAR) {
-      return context.json({ error: `base_price_zar must be greater than 0 and at most ${MAX_BASE_PRICE_ZAR}.` }, 400);
-    }
-  }
   if (body.shipping_flat_zar !== undefined) {
     if (!Number.isFinite(body.shipping_flat_zar) || body.shipping_flat_zar < 0 || body.shipping_flat_zar > MAX_SHIPPING_ZAR) {
       return context.json({ error: `shipping_flat_zar must be between 0 and ${MAX_SHIPPING_ZAR}.` }, 400);
@@ -109,7 +102,6 @@ settingsRouter.put("/admin/settings", async (context) => {
   if (body.hold_period_days !== undefined) updates.push({ key: "hold_period_days", value: String(body.hold_period_days) });
   if (body.platform_fee_percent !== undefined) updates.push({ key: "platform_fee_percent", value: String(body.platform_fee_percent) });
   if (body.withdrawal_min_zar !== undefined) updates.push({ key: "withdrawal_min_zar", value: String(body.withdrawal_min_zar) });
-  if (body.base_price_zar !== undefined) updates.push({ key: "base_price_zar", value: String(body.base_price_zar) });
   if (body.shipping_flat_zar !== undefined) updates.push({ key: "shipping_flat_zar", value: String(body.shipping_flat_zar) });
   if (body.vat_rate_percent !== undefined) updates.push({ key: "vat_rate_percent", value: String(body.vat_rate_percent) });
 
@@ -180,7 +172,73 @@ settingsRouter.put("/admin/policies", async (context) => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  Email Settings                                                    */
+/*  Push Cloudflare Worker Secret                                     */
+/* ------------------------------------------------------------------ */
+async function pushCloudflareSecret(
+  env: Record<string, unknown>,
+  secretName: string,
+  secretValue: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const apiToken = env.CF_API_TOKEN as string | undefined;
+  const accountId = env.CF_ACCOUNT_ID as string | undefined;
+  if (!apiToken || !accountId) {
+    return { ok: false, error: "CF_API_TOKEN and CF_ACCOUNT_ID must be set as worker secrets." };
+  }
+  const scriptName = "zomieks-api";
+  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${scriptName}/secrets`;
+  try {
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: secretName, text: secretValue, type: "secret_text" }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      return { ok: false, error: `Cloudflare API error: ${res.status} — ${body}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: `Network error pushing secret: ${(err as Error).message}` };
+  }
+}
+
+settingsRouter.post("/admin/settings/push-secrets", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const usr = getUserContext(context);
+  if (!(await checkRateLimit(`admin-push-secrets:${usr.id}`, 5))) {
+    return context.json({ error: "Too many requests. Please wait." }, 429);
+  }
+
+  const body = await context.req.json<{ secrets: { name: string; value: string }[] }>();
+  if (!Array.isArray(body.secrets) || body.secrets.length === 0) {
+    return context.json({ error: "No secrets provided." }, 400);
+  }
+  if (body.secrets.length > 10) {
+    return context.json({ error: "Too many secrets in one request." }, 400);
+  }
+
+  const env = context.env as Record<string, unknown>;
+  const results: { name: string; ok: boolean; error?: string }[] = [];
+  for (const s of body.secrets) {
+    if (!s.name || !s.value || s.value === "••••••••") {
+      results.push({ name: s.name, ok: false, error: "Skipped (masked or empty)" });
+      continue;
+    }
+    const r = await pushCloudflareSecret(env, s.name, s.value);
+    results.push({ name: s.name, ...r });
+  }
+
+  const allOk = results.every((r) => r.ok);
+  return context.json({ ok: allOk, results }, allOk ? 200 : 207);
+});
+
+/* ------------------------------------------------------------------ */
+/*  Email Settings (Resend)                                           */
 /* ------------------------------------------------------------------ */
 settingsRouter.get("/admin/settings/email", async (context) => {
   const authError = requireRole(context, ["admin"]);
@@ -189,22 +247,23 @@ settingsRouter.get("/admin/settings/email", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const row = await database
-    .prepare(`SELECT value FROM sys_settings WHERE key = 'smtp_config'`)
+    .prepare(`SELECT value FROM sys_settings WHERE key = 'resend_config'`)
     .first();
 
-  let settings = { smtp_host: "", smtp_port: "", smtp_user: "", smtp_pass: "" };
+  let settings = { from_email: "Zomieks <info@zomieks.com>", api_key: "" };
   if (row && row.value) {
     try {
       settings = JSON.parse(row.value as string);
-    } catch (e) {
-      console.error("[admin:email-settings] JSON parse failed:", (e as Error)?.message || e);
-    }
+    } catch { /* ignore */ }
   }
 
-  // Mask credentials — never return plaintext secrets in API responses
+  // Check if RESEND_API_KEY env is set (either from DB push or wrangler secret)
+  const envKeySet = !!(context.env as Record<string, unknown>).RESEND_API_KEY;
+
   return context.json({
-    ...settings,
-    smtp_pass: settings.smtp_pass ? "••••••••" : "",
+    from_email: settings.from_email || "Zomieks <info@zomieks.com>",
+    api_key_set: !!(settings.api_key) || envKeySet,
+    api_key_masked: settings.api_key ? "••••••••" : "",
   });
 });
 
@@ -212,7 +271,6 @@ settingsRouter.post("/admin/settings/email", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
 
-  // Rate limit: 10 email config changes per minute
   const usr = getUserContext(context);
   if (!(await checkRateLimit(`admin-email-settings:${usr.id}`, 10))) {
     return context.json({ error: "Too many requests. Please wait." }, 429);
@@ -222,35 +280,41 @@ settingsRouter.post("/admin/settings/email", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const body = await context.req.json<{
-    smtp_host?: string;
-    smtp_port?: string;
-    smtp_user?: string;
-    smtp_pass?: string;
+    from_email?: string;
+    api_key?: string;
   }>();
 
-  // If pass is the mask placeholder, preserve the existing value from DB
-  let existingPass = "";
-  if (body.smtp_pass === "••••••••") {
-    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'smtp_config'`).first();
+  // Preserve existing API key if masked placeholder sent
+  let existingKey = "";
+  if (body.api_key === "••••••••") {
+    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'resend_config'`).first();
     if (existing?.value) {
-      try { existingPass = JSON.parse(existing.value as string).smtp_pass || ""; } catch { /* ignore */ }
+      try { existingKey = JSON.parse(existing.value as string).api_key || ""; } catch { /* ignore */ }
     }
   }
 
+  const apiKey = body.api_key === "••••••••" ? existingKey : (body.api_key || "");
+
   const value = JSON.stringify({
-    smtp_host: body.smtp_host || "",
-    smtp_port: body.smtp_port || "",
-    smtp_user: body.smtp_user || "",
-    smtp_pass: body.smtp_pass === "••••••••" ? existingPass : (body.smtp_pass || ""),
+    from_email: body.from_email || "Zomieks <info@zomieks.com>",
+    api_key: apiKey,
   });
 
   await database
     .prepare(
-      `INSERT INTO sys_settings (key, value) VALUES ('smtp_config', ?1)
+      `INSERT INTO sys_settings (key, value) VALUES ('resend_config', ?1)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
     )
     .bind(value)
     .run();
+
+  // Also push to Cloudflare ENV if a real key was provided
+  if (apiKey && body.api_key !== "••••••••") {
+    const env = context.env as Record<string, unknown>;
+    if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID) {
+      await pushCloudflareSecret(env, "RESEND_API_KEY", apiKey);
+    }
+  }
 
   return context.json({ ok: true });
 });
@@ -334,6 +398,20 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
     )
     .bind(value)
     .run();
+
+  // Auto-push secrets to Cloudflare ENV if CF credentials are configured
+  const env = context.env as Record<string, unknown>;
+  if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID) {
+    const realSiteCode = isMasked(body.ozow_site_code) ? "" : (body.ozow_site_code || "");
+    const realPrivateKey = isMasked(body.ozow_private_key) ? "" : (body.ozow_private_key || "");
+    const realApiKey = isMasked(body.ozow_api_key) ? "" : (body.ozow_api_key || "");
+    const pushes: Promise<{ ok: boolean }>[] = [];
+    if (realSiteCode) pushes.push(pushCloudflareSecret(env, "OZOW_SITE_CODE", realSiteCode));
+    if (realPrivateKey) pushes.push(pushCloudflareSecret(env, "OZOW_PRIVATE_KEY", realPrivateKey));
+    if (realApiKey) pushes.push(pushCloudflareSecret(env, "OZOW_API_KEY", realApiKey));
+    if (body.ozow_is_test !== undefined) pushes.push(pushCloudflareSecret(env, "OZOW_IS_TEST", body.ozow_is_test ? "true" : "false"));
+    await Promise.all(pushes);
+  }
 
   return context.json({ ok: true });
 });

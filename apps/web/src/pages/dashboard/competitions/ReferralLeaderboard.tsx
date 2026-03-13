@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import type { LeaderboardEntry } from "./types";
+import { anonymizeName } from "./helpers";
 
 export function ReferralLeaderboard({
   leaderboard,
@@ -54,7 +55,7 @@ export function ReferralLeaderboard({
                     {rankEmojis[idx] ?? idx + 1}
                   </td>
                   <td style={{ padding: "10px 12px" }}>
-                    {entry.name}
+                    {anonymizeName(entry.name)}
                     {isMe && (
                       <span
                         style={{

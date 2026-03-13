@@ -51,15 +51,27 @@ export function PurchaseModal({
             <span style={{ fontSize: "0.8rem", color: "#5a189a", fontWeight: 600 }}>Active Pro plan required. <a href="/dashboard/settings" style={{ color: "#7b2cbf", fontWeight: 700 }}>Upgrade now {"\u2192"}</a></span>
           </div>
         )}
+        {planCode === "pro" && (
+          <div style={{ background: "linear-gradient(135deg, rgba(16,185,129,0.06), rgba(99,102,241,0.06))", border: "1px solid rgba(16,185,129,0.15)", borderRadius: 10, padding: "0.75rem 1rem", marginBottom: "1rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <span style={{ fontSize: "1rem" }}>{"\u2728"}</span>
+            <span style={{ fontSize: "0.8rem", color: "#059669", fontWeight: 600 }}>Included with your Pro subscription — no extra charge!</span>
+          </div>
+        )}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
-          <span style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--color-primary)" }}>R{tmpl.priceZar}</span>
+          <span style={{ fontSize: "1.5rem", fontWeight: 800, color: planCode === "pro" ? "#059669" : "var(--color-primary)" }}>
+            {planCode === "pro" ? "FREE" : "Pro Plan"}
+          </span>
           <div style={{ display: "flex", gap: "0.5rem" }}>
             <button type="button" className="btn-outline" onClick={() => setShowPurchaseModal(null)} disabled={purchasing}>Cancel</button>
-            <button type="button" className="btn" onClick={() => handlePurchaseTheme(tmpl.id)} disabled={purchasing || planCode !== "pro"}
-              style={planCode !== "pro" ? { opacity: 0.5, cursor: "not-allowed" } : {}}
-            >
-              {purchasing ? "Processing\u2026" : planCode !== "pro" ? "Pro Required" : "Purchase"}
-            </button>
+            {planCode !== "pro" ? (
+              <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", textAlign: "center" }}>
+                Upgrade to Pro
+              </a>
+            ) : (
+              <button type="button" className="btn" onClick={() => handlePurchaseTheme(tmpl.id)} disabled={purchasing}>
+                {purchasing ? "Activating\u2026" : "Activate Theme"}
+              </button>
+            )}
           </div>
         </div>
       </motion.div>

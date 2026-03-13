@@ -6,7 +6,7 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TSHIRT_COLORS, FRONT_SAFEZONE } from "./templates/tshirt";
+import { TSHIRT_COLORS, FRONT_SAFEZONE, type Rect } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
 import type { DesignObject, TextObject, ImageObject, ShapeObject, ShapeType, ImageFilters, DesignState, DesignExportPayload } from "./engine/types";
 import { isGradientFill } from "./engine/types";
@@ -52,6 +52,10 @@ export type DesignToolProps = {
   aiApiBase?: string;
   /** AI generation: auth token for API calls */
   aiAuthToken?: string;
+  /** Custom safezones per view (e.g. { front: { x, y, width, height }, back: { ... } }). Overrides defaults when provided. */
+  safezones?: Record<string, Rect> | null;
+  /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
+  mockupImages?: Record<string, string> | null;
 };
 
 /* ------------------------------------------------------------------ *
@@ -71,6 +75,8 @@ export function DesignTool({
   availableColors,
   aiApiBase,
   aiAuthToken,
+  safezones,
+  mockupImages,
 }: DesignToolProps) {
   /* ---- Refs ------------------------------------------------------- */
 
@@ -797,6 +803,8 @@ export function DesignTool({
         <DesignToolbar
           currentView={currentView}
           onSwitchView={switchView}
+          editorMode={editorMode}
+          onToggleEditorMode={toggleEditorMode}
           hasSelection={hasSelection}
           canUndo={canUndo}
           canRedo={canRedo}
@@ -826,12 +834,13 @@ export function DesignTool({
           visible={splitViewVisible}
           onToggle={() => setSplitViewVisible((v) => !v)}
           renderTick={previewTickRef.current}
+          mockupImageUrl={mockupImages?.[`${currentView}|${tshirtColor.toLowerCase()}`] ?? null}
         />
 
         {/* CANVAS — fills available space */}
         <div style={{
-          flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: "48px 24px 24px",
+          flex: 1, display: "flex", alignItems: "flex-start", justifyContent: "center",
+          padding: "48px 4px 0",
           overflow: "hidden",
         }}
           onClick={(e) => {
@@ -844,16 +853,22 @@ export function DesignTool({
             tshirtColor={tshirtColor}
             sideView={currentView}
             presentationMode={editorMode}
+            safezones={safezones}
+            mockupImages={mockupImages}
             maxDisplayWidth={(() => {
-              // B3: Dynamic scaling — fill ~75% of viewport height
+              // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
               const vh = window.innerHeight - 64; // subtract header
-              const targetHeight = vh * 0.75;
+              const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
+              const bottomBarHeight = 36; // bottom pricing bar
+              const canvasPadding = 56; // top padding on canvas container (48px) + margin
+              const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
+              const targetHeight = available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // Also constrain to available horizontal space (minus sidebars)
-              const sidebarWidth = 56 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0);
-              const availableWidth = window.innerWidth - sidebarWidth - 48;
-              return Math.min(widthFromHeight, availableWidth, 1200);
+              const sidebarWidth = 48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0);
+              const availableWidth = window.innerWidth - sidebarWidth - 16;
+              return Math.min(widthFromHeight, availableWidth, 2000);
             })()}
             onSelectionChange={handleSelectionChange}
             onModified={handleCanvasModified}
@@ -861,34 +876,32 @@ export function DesignTool({
           />
         </div>
 
-        {/* BOTTOM BAR — pricing summary + finish */}
+        {/* BOTTOM BAR — pricing summary + finish (centered) */}
         <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "10px 20px",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          padding: "4px 12px",
           background: panelBg, backdropFilter: panelBlur,
           borderTop: panelBorder,
-          gap: 16, flexWrap: "wrap",
+          gap: 16, flexWrap: "nowrap", flexShrink: 0,
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: "0.8rem", color: "#64748b" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.72rem", color: "#64748b" }}>
             <span>Sale: <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(2)}</strong></span>
             <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
             <span style={{ color: "#94a3b8" }}>+ R{pricing.shipping.toFixed(2)} shipping</span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: "0.72rem", color: "#94a3b8", fontStyle: "italic" }}>
-              {currentViewLabel} · {viewportCopy.badge}
-            </span>
-            <button type="button" onClick={handleExport} disabled={exporting}
-              style={{
-                background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
-                color: "#fff", border: "none", borderRadius: 12,
-                padding: "9px 24px", cursor: exporting ? "wait" : "pointer",
-                fontWeight: 700, fontSize: "0.85rem",
-                boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
-              }}>
-              {exporting ? "Exporting..." : editMode ? "Save Design" : "Finish Design"}
-            </button>
-          </div>
+          <span style={{ fontSize: "0.68rem", color: "#94a3b8", fontStyle: "italic" }}>
+            {currentViewLabel} · {viewportCopy.badge}
+          </span>
+          <button type="button" onClick={handleExport} disabled={exporting}
+            style={{
+              background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
+              color: "#fff", border: "none", borderRadius: 12,
+              padding: "6px 18px", cursor: exporting ? "wait" : "pointer",
+              fontWeight: 700, fontSize: "0.78rem",
+              boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
+            }}>
+            {exporting ? "Exporting..." : editMode ? "Save Design" : "Finish Design"}
+          </button>
         </div>
       </div>
 

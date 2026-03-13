@@ -291,7 +291,10 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   }
 
   const user = getUserContext(context);
-  const minimum = Number(context.env.WITHDRAWAL_MIN_ZAR || "100");
+  const minRow = await database
+    .prepare(`SELECT value FROM platform_settings WHERE key = 'withdrawal_min_zar'`)
+    .first<{ value: string }>();
+  const minimum = Number(minRow?.value || "100");
   const payload = (await context.req.json()) as {
     amount: number;
     bankAccountMasked: string;
@@ -560,7 +563,10 @@ payoutsRouter.post("/payout_requests", async (context) => {
   }
 
   // 2. Validate amount
-  const minWithdrawal = Number(context.env.WITHDRAWAL_MIN_ZAR || "100");
+  const minRow = await database
+    .prepare(`SELECT value FROM platform_settings WHERE key = 'withdrawal_min_zar'`)
+    .first<{ value: string }>();
+  const minWithdrawal = Number(minRow?.value || "100");
   if (!payload.amount || payload.amount < minWithdrawal) {
     return context.json({ error: `Minimum withdrawal is R${minWithdrawal}.` }, 400);
   }

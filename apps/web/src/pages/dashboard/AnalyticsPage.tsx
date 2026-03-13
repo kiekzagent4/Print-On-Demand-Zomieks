@@ -25,6 +25,17 @@ type DailyData = {
   checkouts: Array<{ day: string; event_type: string; cnt: number }>;
 };
 
+type AdvancedData = {
+  hourlyOrders: Array<{ hour: number; orders: number; revenue: number }>;
+  topPages: Array<{ path: string; views: number }>;
+  referrers: Array<{ source: string; views: number }>;
+  customers: { unique: number; repeat: number; newCustomers: number; repeatRate: number };
+  periodComparison: {
+    current: { revenue: number; orders: number; views: number };
+    previous: { revenue: number; orders: number; views: number };
+  };
+};
+
 /* ---------- Palette ---------- */
 const ACCENT = "#7b2cbf";
 const ACCENT2 = "#a855f7";
@@ -98,6 +109,7 @@ export function AnalyticsPage() {
   const { user } = useAuth();
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [daily, setDaily] = useState<DailyData | null>(null);
+  const [advanced, setAdvanced] = useState<AdvancedData | null>(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState<"7d" | "30d" | "90d">("30d");
 
@@ -109,13 +121,15 @@ export function AnalyticsPage() {
       setLoading(true);
       try {
         const headers = getAuthHeaders(user);
-        const [mainRes, dailyRes] = await Promise.all([
+        const [mainRes, dailyRes, advRes] = await Promise.all([
           fetch(`${API_BASE}/seller/analytics?period=${period}`, { headers }),
           fetch(`${API_BASE}/seller/analytics/daily?days=${days}`, { headers }),
+          fetch(`${API_BASE}/seller/analytics/advanced?period=${period}`, { headers }),
         ]);
         if (active) {
           if (mainRes.ok) setData(await mainRes.json() as AnalyticsData);
           if (dailyRes.ok) setDaily(await dailyRes.json() as DailyData);
+          if (advRes.ok) setAdvanced(await advRes.json() as AdvancedData);
         }
       } catch {
         /* network error – keep empty state */
@@ -507,6 +521,205 @@ export function AnalyticsPage() {
           </table>
         </div>
       </div>
+
+      {/* ============================================================ */}
+      {/*  ADVANCED ANALYTICS                                          */}
+      {/* ============================================================ */}
+      {advanced && (
+        <>
+          {/* ---- Period-over-Period Comparison ---- */}
+          <div className="ana-card ana-card--full">
+            <div className="ana-card__head">
+              <h3 className="ana-card__title">Period Comparison</h3>
+              <span className="ana-card__badge">vs previous {days} days</span>
+            </div>
+            <div className="ana-compare-grid">
+              {([
+                { label: "Revenue", curr: advanced.periodComparison.current.revenue, prev: advanced.periodComparison.previous.revenue, fmt: fmtMoney },
+                { label: "Orders", curr: advanced.periodComparison.current.orders, prev: advanced.periodComparison.previous.orders, fmt: fmtNum },
+                { label: "Page Views", curr: advanced.periodComparison.current.views, prev: advanced.periodComparison.previous.views, fmt: fmtNum },
+              ] as const).map((m) => {
+                const delta = m.prev > 0 ? ((m.curr - m.prev) / m.prev) * 100 : m.curr > 0 ? 100 : 0;
+                const up = delta >= 0;
+                return (
+                  <div className="ana-compare" key={m.label}>
+                    <span className="ana-compare__label">{m.label}</span>
+                    <span className="ana-compare__value">{m.fmt(m.curr)}</span>
+                    <span className={`ana-compare__delta ${up ? "ana-compare__delta--up" : "ana-compare__delta--down"}`}>
+                      {up ? "↑" : "↓"} {Math.abs(delta).toFixed(1)}%
+                    </span>
+                    <span className="ana-compare__prev">prev: {m.fmt(m.prev)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ---- Row: Peak Hours + Traffic Sources ---- */}
+          <div className="ana-row">
+            {/* Peak Sales Hours */}
+            <div className="ana-card ana-card--half">
+              <div className="ana-card__head">
+                <h3 className="ana-card__title">Peak Sales Hours</h3>
+              </div>
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={advanced.hourlyOrders} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" vertical={false} />
+                  <XAxis
+                    dataKey="hour"
+                    stroke="var(--color-text-muted)"
+                    tick={{ fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(h: number) => `${h.toString().padStart(2, "0")}:00`}
+                    interval={2}
+                  />
+                  <YAxis stroke="var(--color-text-muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={TT_STYLE}
+                    labelFormatter={(h: number) => `${h.toString().padStart(2, "0")}:00 – ${((h + 1) % 24).toString().padStart(2, "0")}:00`}
+                    formatter={(val: number, name: string) => [name === "revenue" ? fmtMoney(val) : val, name === "revenue" ? "Revenue" : "Orders"]}
+                  />
+                  <Bar dataKey="orders" fill={ACCENT} radius={[4, 4, 0, 0]} name="Orders" barSize={14} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Traffic Sources */}
+            <div className="ana-card ana-card--half">
+              <div className="ana-card__head">
+                <h3 className="ana-card__title">Traffic Sources</h3>
+              </div>
+              {advanced.referrers.length > 0 ? (
+                <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
+                  <div style={{ width: "50%", minWidth: 140 }}>
+                    <ResponsiveContainer width="100%" height={220}>
+                      <PieChart>
+                        <Pie
+                          data={advanced.referrers}
+                          dataKey="views"
+                          nameKey="source"
+                          cx="50%"
+                          cy="50%"
+                          outerRadius={85}
+                          innerRadius={50}
+                          strokeWidth={0}
+                          paddingAngle={2}
+                        >
+                          {advanced.referrers.map((_, i) => (
+                            <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={TT_STYLE} formatter={(val: number) => [fmtNum(val), "Views"]} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="ana-legend">
+                    {advanced.referrers.map((r, i) => {
+                      const total = advanced.referrers.reduce((s, x) => s + x.views, 0);
+                      const pct = total > 0 ? ((r.views / total) * 100).toFixed(1) : "0.0";
+                      return (
+                        <div key={r.source} className="ana-legend__item">
+                          <span className="ana-legend__dot" style={{ background: COLORS[i % COLORS.length] }} />
+                          <span className="ana-legend__name" style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.source}</span>
+                          <span className="ana-legend__val">{fmtNum(r.views)}</span>
+                          <span className="ana-legend__pct">{pct}%</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0" }}>No traffic data yet</p>
+              )}
+            </div>
+          </div>
+
+          {/* ---- Row: Top Pages + Customer Insights ---- */}
+          <div className="ana-row">
+            {/* Top Pages */}
+            <div className="ana-card ana-card--half">
+              <div className="ana-card__head">
+                <h3 className="ana-card__title">Top Pages</h3>
+              </div>
+              {advanced.topPages.length > 0 ? (
+                <ResponsiveContainer width="100%" height={Math.max(200, advanced.topPages.length * 32)}>
+                  <BarChart data={advanced.topPages} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" horizontal={false} />
+                    <XAxis type="number" stroke="var(--color-text-muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                    <YAxis
+                      dataKey="path"
+                      type="category"
+                      width={110}
+                      stroke="var(--color-text-muted)"
+                      tick={{ fontSize: 11 }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <Tooltip contentStyle={TT_STYLE} formatter={(val: number) => [fmtNum(val), "Views"]} />
+                    <Bar dataKey="views" fill={PINK} radius={[0, 6, 6, 0]} barSize={16} name="Views" />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0" }}>No page view data yet</p>
+              )}
+            </div>
+
+            {/* Customer Insights */}
+            <div className="ana-card ana-card--half">
+              <div className="ana-card__head">
+                <h3 className="ana-card__title">Customer Insights</h3>
+              </div>
+              <div className="ana-customer-grid">
+                <div className="ana-customer-stat">
+                  <span className="ana-customer-stat__num" style={{ color: ACCENT }}>{fmtNum(advanced.customers.unique)}</span>
+                  <span className="ana-customer-stat__label">Unique Customers</span>
+                </div>
+                <div className="ana-customer-stat">
+                  <span className="ana-customer-stat__num" style={{ color: TEAL }}>{fmtNum(advanced.customers.newCustomers)}</span>
+                  <span className="ana-customer-stat__label">New Customers</span>
+                </div>
+                <div className="ana-customer-stat">
+                  <span className="ana-customer-stat__num" style={{ color: PINK }}>{fmtNum(advanced.customers.repeat)}</span>
+                  <span className="ana-customer-stat__label">Repeat Customers</span>
+                </div>
+                <div className="ana-customer-stat">
+                  <span className="ana-customer-stat__num" style={{ color: ORANGE }}>{fmtPct(advanced.customers.repeatRate)}</span>
+                  <span className="ana-customer-stat__label">Repeat Rate</span>
+                </div>
+              </div>
+              {/* Mini donut for new vs repeat */}
+              {advanced.customers.unique > 0 && (
+                <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
+                  <ResponsiveContainer width={180} height={160}>
+                    <PieChart>
+                      <Pie
+                        data={[
+                          { name: "New", value: advanced.customers.newCustomers },
+                          { name: "Repeat", value: advanced.customers.repeat },
+                        ]}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={60}
+                        innerRadius={38}
+                        strokeWidth={0}
+                        paddingAngle={3}
+                      >
+                        <Cell fill={TEAL} />
+                        <Cell fill={PINK} />
+                      </Pie>
+                      <Tooltip contentStyle={TT_STYLE} />
+                      <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 11 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

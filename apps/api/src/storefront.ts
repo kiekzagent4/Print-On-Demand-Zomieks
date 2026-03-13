@@ -75,11 +75,15 @@ storefrontRouter.get("/seller/storefront", async (context) => {
     return context.json(defaultSettings);
   }
 
+  const parsedBanner = safeParse(row.banner_json, defaultSettings.banner) as Record<string, unknown>;
+  const announcement = parsedBanner._announcement ?? null;
+  delete parsedBanner._announcement;
   return context.json({
     menu: safeParse(row.menu_json, defaultSettings.menu),
-    banner: safeParse(row.banner_json, defaultSettings.banner),
+    banner: parsedBanner,
     products: safeParse(row.products_json, defaultSettings.products),
-    footer: safeParse(row.footer_json, defaultSettings.footer)
+    footer: safeParse(row.footer_json, defaultSettings.footer),
+    announcement,
   });
 });
 
@@ -273,7 +277,7 @@ storefrontRouter.put("/seller/storefront", async (context) => {
     .bind(
       user.id,
       JSON.stringify(payload.menu),
-      JSON.stringify(payload.banner),
+      JSON.stringify({ ...(payload.banner || {}), _announcement: payload.announcement ?? null }),
       JSON.stringify(payload.products),
       JSON.stringify(payload.footer)
     )
@@ -465,13 +469,19 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       bannerOverlay: Number(sellerInfo.banner_overlay || 0),
     } : null,
     settings: settings
-      ? {
-          menu: safeParse(settings.menu_json, defaultSettings.menu),
-          banner: safeParse(settings.banner_json, defaultSettings.banner),
-          products: safeParse(settings.products_json, defaultSettings.products),
-          footer: safeParse(settings.footer_json, defaultSettings.footer),
-          updatedAt: String(settings.updated_at)
-        }
+      ? (() => {
+          const parsedBannerPublic = safeParse(settings.banner_json, defaultSettings.banner) as Record<string, unknown>;
+          const announcementPublic = parsedBannerPublic._announcement ?? null;
+          delete parsedBannerPublic._announcement;
+          return {
+            menu: safeParse(settings.menu_json, defaultSettings.menu),
+            banner: parsedBannerPublic,
+            products: safeParse(settings.products_json, defaultSettings.products),
+            footer: safeParse(settings.footer_json, defaultSettings.footer),
+            announcement: announcementPublic,
+            updatedAt: String(settings.updated_at),
+          };
+        })()
       : defaultSettings,
     products,
     pagination: {

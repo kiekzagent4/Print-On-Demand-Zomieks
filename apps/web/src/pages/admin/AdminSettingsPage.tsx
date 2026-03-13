@@ -6,18 +6,21 @@ interface PlatformSettings {
   hold_period_days: number;
   platform_fee_percent: number;
   withdrawal_min_zar: number;
-  base_price_zar: number;
   shipping_flat_zar: number;
   vat_rate_percent: number;
 }
 
 type SimulatorState = {
+  base_price_zar: number;
   markup: number;
   quantity: number;
   production_cost_zar: number;
   shipping_cost_zar: number;
   gateway_percent: number;
   gateway_fixed_zar: number;
+  monthly_subs: number;
+  yearly_subs: number;
+  est_orders_monthly: number;
 };
 
 function getMarkupBand(markup: number) {
@@ -33,17 +36,20 @@ export function AdminSettingsPage() {
     hold_period_days: 7,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
-    base_price_zar: 231,
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
   });
   const [simulator, setSimulator] = useState<SimulatorState>({
+    base_price_zar: 231,
     markup: 120,
     quantity: 1,
     production_cost_zar: 160,
     shipping_cost_zar: 75,
     gateway_percent: 2.9,
     gateway_fixed_zar: 2,
+    monthly_subs: 10,
+    yearly_subs: 2,
+    est_orders_monthly: 50,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,7 +57,7 @@ export function AdminSettingsPage() {
 
   const band = getMarkupBand(simulator.markup);
   const simulation = useMemo(() => {
-    const unitPrice = settings.base_price_zar + simulator.markup;
+    const unitPrice = simulator.base_price_zar + simulator.markup;
     const subtotal = unitPrice * simulator.quantity;
     const shippingCharged = settings.shipping_flat_zar;
     const checkoutTotal = subtotal + shippingCharged;
@@ -66,6 +72,11 @@ export function AdminSettingsPage() {
       - productionTotal
       - simulator.shipping_cost_zar;
 
+    const subscriptionRevMonthly = (simulator.monthly_subs * 299) + (simulator.yearly_subs * (2990 / 12));
+    const shippingProfitPerOrder = settings.shipping_flat_zar - simulator.shipping_cost_zar;
+    const platformProfitPerOrder = platformNetEstimate;
+    const platformMonthlyPL = (platformProfitPerOrder * simulator.est_orders_monthly) + subscriptionRevMonthly;
+
     return {
       unitPrice,
       subtotal,
@@ -77,6 +88,10 @@ export function AdminSettingsPage() {
       productionTotal,
       platformNetEstimate,
       sellerKeepPercentOfMarkup: simulator.markup > 0 ? (sellerPayout / (simulator.markup * simulator.quantity)) * 100 : 0,
+      subscriptionRevMonthly,
+      shippingProfitPerOrder,
+      platformProfitPerOrder,
+      platformMonthlyPL,
     };
   }, [settings, simulator]);
 
@@ -124,16 +139,7 @@ export function AdminSettingsPage() {
 
   const settingFields = [
     {
-      icon: "👕",
-      label: "Base Price (ZAR)",
-      description: "Manufacturing cost + platform margin. This is the minimum price sellers can charge.",
-      type: "number" as const,
-      min: 100, max: 1000, step: 1,
-      value: settings.base_price_zar,
-      onChange: (v: number) => setSettings({ ...settings, base_price_zar: v }),
-    },
-    {
-      icon: "🚚",
+      icon: "",
       label: "Shipping Flat Rate (ZAR)",
       description: "Flat shipping fee added at checkout. Buyer pays this separately.",
       type: "number" as const,
@@ -251,6 +257,10 @@ export function AdminSettingsPage() {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "var(--space-3)" }}>
           <label className="form-label" style={{ margin: 0 }}>
+            Base Price (ZAR)
+            <input className="form-input" type="number" min={100} step={1} value={simulator.base_price_zar} onChange={(e) => setSimulator({ ...simulator, base_price_zar: parseFloat(e.target.value) || 0 })} />
+          </label>
+          <label className="form-label" style={{ margin: 0 }}>
             Markup (ZAR)
             <input className="form-input" type="number" min={0} step={5} value={simulator.markup} onChange={(e) => setSimulator({ ...simulator, markup: parseFloat(e.target.value) || 0 })} />
           </label>
@@ -305,6 +315,45 @@ export function AdminSettingsPage() {
           <div>VAT included in total: <strong>R{simulation.vatIncluded.toFixed(2)}</strong></div>
           <div>Seller keeps: <strong>{simulation.sellerKeepPercentOfMarkup.toFixed(1)}%</strong> of markup after platform fee</div>
           <div>Platform cost base in this simulation: <strong>production + shipping actual + payment gateway</strong></div>
+        </div>
+
+        {/* Subscription & Platform P&L */}
+        <div style={{ marginTop: "var(--space-6)", borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-4)" }}>
+          <h4 style={{ margin: "0 0 var(--space-3) 0" }}>📊 Subscription &amp; Platform P&amp;L</h4>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "var(--space-3)" }}>
+            <label className="form-label" style={{ margin: 0 }}>
+              Monthly Subscribers
+              <input className="form-input" type="number" min={0} step={1} value={simulator.monthly_subs} onChange={(e) => setSimulator({ ...simulator, monthly_subs: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+            </label>
+            <label className="form-label" style={{ margin: 0 }}>
+              Yearly Subscribers
+              <input className="form-input" type="number" min={0} step={1} value={simulator.yearly_subs} onChange={(e) => setSimulator({ ...simulator, yearly_subs: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+            </label>
+            <label className="form-label" style={{ margin: 0 }}>
+              Est. Orders / Month
+              <input className="form-input" type="number" min={0} step={5} value={simulator.est_orders_monthly} onChange={(e) => setSimulator({ ...simulator, est_orders_monthly: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+            </label>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "var(--space-3)", marginTop: "var(--space-4)" }}>
+            {[
+              ["Subscription Rev / Month", simulation.subscriptionRevMonthly],
+              ["Shipping Profit / Order", simulation.shippingProfitPerOrder],
+              ["Platform Profit / Order", simulation.platformProfitPerOrder],
+              ["Platform Monthly P&L", simulation.platformMonthlyPL],
+            ].map(([label, value]) => (
+              <div key={String(label)} style={{ padding: "var(--space-3)", borderRadius: "var(--radius-md)", background: "var(--color-surface-hover)" }}>
+                <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginBottom: 4 }}>{label}</div>
+                <div style={{ fontWeight: 800, fontSize: "1.15rem", color: Number(value) < 0 ? "var(--color-danger)" : "var(--color-text)" }}>
+                  R{Number(value).toFixed(2)}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ marginTop: "var(--space-3)", color: "var(--color-text-muted)", fontSize: "0.82rem" }}>
+            Monthly P&amp;L = (per-order platform profit × est. orders) + subscription revenue. Pro: R299/mo or R2 990/yr.
+          </div>
         </div>
       </div>
 

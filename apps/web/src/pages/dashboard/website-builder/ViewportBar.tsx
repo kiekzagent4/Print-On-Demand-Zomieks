@@ -1,4 +1,5 @@
 import { motion, AnimatePresence } from "framer-motion";
+import { useNavigate } from "react-router-dom";
 import type { ThemeData, ViewportSize } from "./types";
 import { TEMPLATES } from "./constants";
 
@@ -31,6 +32,7 @@ export function ViewportBar({
   cancelPreview,
   handlePurchaseTheme,
 }: ViewportBarProps) {
+  const navigate = useNavigate();
   return (
     <>
       <div className="wb-viewport-bar" style={{ display: 'flex', gap: '8px', background: 'var(--color-surface)', padding: '8px 12px', borderRadius: '12px', boxShadow: 'var(--shadow-sm)', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -98,7 +100,7 @@ export function ViewportBar({
                   Previewing: {tmpl.name}
                 </div>
                 <div style={{ opacity: 0.85, fontSize: '0.8rem' }}>
-                  R{tmpl.priceZar} — Purchase this theme to save &amp; publish your store
+                  Subscribe &amp; upgrade your plan to unlock premium themes
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
@@ -120,8 +122,7 @@ export function ViewportBar({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePurchaseTheme(tmpl.id)}
-                  disabled={purchasing}
+                  onClick={() => navigate("/dashboard/settings?tab=billing")}
                   style={{
                     background: '#fff',
                     color: '#7c3aed',
@@ -134,7 +135,7 @@ export function ViewportBar({
                     boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
                   }}
                 >
-                  {purchasing ? 'Processing\u2026' : `Purchase R${tmpl.priceZar}`}
+                  {purchasing ? 'Processing\u2026' : 'Upgrade to Pro'}
                 </button>
               </div>
             </motion.div>

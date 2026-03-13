@@ -65,12 +65,11 @@ INSERT OR IGNORE INTO storefront_settings (
 -- Product template: Classic T-Shirt (admin-managed POD base product)
 -- ---------------------------------------------------------------
 
-INSERT OR IGNORE INTO product_templates (id, name, description, base_price_zar, created_at, updated_at)
+INSERT OR IGNORE INTO product_templates (id, name, description, created_at, updated_at)
 VALUES (
   'tpl-classic-tshirt',
   'Classic T-Shirt',
   'Unisex crew neck t-shirt, 100% cotton, 180gsm. Available in White and Black.',
-  120.00,
   '2026-01-01T08:00:00Z',
   '2026-01-01T08:00:00Z'
 );
@@ -211,59 +210,7 @@ INSERT OR IGNORE INTO products (
   '2026-02-01T08:00:00Z'
 );
 
--- Link all seeded products to the Classic T-Shirt template
-UPDATE products SET template_id = 'tpl-classic-tshirt' WHERE id IN (
-  'prod-seed-white-01', 'prod-seed-black-01', 'prod-seed-white-02', 'prod-seed-black-02', 'prod-seed-white-draft'
-);
-
--- ---------------------------------------------------------------
--- Sample orders for demo seller
--- ---------------------------------------------------------------
-
-INSERT OR IGNORE INTO orders (
-  id, order_ref, product_id, seller_id, buyer_email, quantity,
-  unit_price, subtotal, platform_fee, seller_amount,
-  currency, status, fulfillment_status, created_at, updated_at
-) VALUES (
-  'order-seed-001',
-  'ZPD-000001',
-  'prod-seed-white-01',
-  'seed-seller-001',
-  'customer1@example.com',
-  1, 200.00, 200.00, 30.00, 170.00,
-  'ZAR', 'paid', 'fulfilled',
-  '2026-02-05T09:30:00Z', '2026-02-05T09:30:00Z'
-),
-(
-  'order-seed-002',
-  'ZPD-000002',
-  'prod-seed-black-01',
-  'seed-seller-001',
-  'customer2@example.com',
-  2, 210.00, 420.00, 63.00, 357.00,
-  'ZAR', 'paid', 'in_production',
-  '2026-02-10T14:00:00Z', '2026-02-10T14:00:00Z'
-),
-(
-  'order-seed-003',
-  'ZPD-000003',
-  'prod-seed-white-02',
-  'seed-seller-001',
-  'customer3@example.com',
-  1, 220.00, 220.00, 33.00, 187.00,
-  'ZAR', 'paid', 'shipped',
-  '2026-02-18T10:15:00Z', '2026-02-18T10:15:00Z'
-),
-(
-  'order-seed-004',
-  'ZPD-000004',
-  'prod-seed-black-02',
-  'seed-seller-001',
-  'customer4@example.com',
-  1, 225.00, 225.00, 33.75, 191.25,
-  'ZAR', 'pending_payment', 'awaiting_payment',
-  '2026-02-28T16:45:00Z', '2026-02-28T16:45:00Z'
-);
+-- (template_id column does not exist on products; linking removed)
 
 -- ---------------------------------------------------------------
 -- Platform settings (idempotent)

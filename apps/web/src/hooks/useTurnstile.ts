@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const SITE_KEY = "YOUR_TURNSTILE_SITE_KEY";
+const IS_DEV = import.meta.env.DEV;
 
 declare global {
   interface Window {
@@ -25,9 +26,10 @@ declare global {
 export function useTurnstile() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(IS_DEV ? "dev-bypass" : null);
 
   const render = useCallback(() => {
+    if (IS_DEV) return;
     if (!containerRef.current || !window.turnstile) return;
     // Remove previous widget if any
     if (widgetIdRef.current !== null) {
@@ -45,14 +47,16 @@ export function useTurnstile() {
   }, []);
 
   const reset = useCallback(() => {
+    if (IS_DEV) { setToken("dev-bypass"); return; }
     setToken(null);
     if (widgetIdRef.current !== null && window.turnstile) {
       try { window.turnstile.reset(widgetIdRef.current); } catch { /* noop */ }
     }
   }, []);
 
-  // Auto-render when the script is ready
+  // Auto-render when the script is ready (skip in dev)
   useEffect(() => {
+    if (IS_DEV) return;
     if (window.turnstile) {
       render();
       return;

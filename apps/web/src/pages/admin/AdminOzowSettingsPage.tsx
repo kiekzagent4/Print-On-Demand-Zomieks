@@ -4,6 +4,7 @@ import { API_BASE } from "../../lib/api";
 export function AdminOzowSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [pushing, setPushing] = useState(false);
   const [message, setMessage] = useState("");
   const [settings, setSettings] = useState({
     ozow_site_code: "",
@@ -54,12 +55,51 @@ export function AdminOzowSettingsPage() {
         body: JSON.stringify(settings)
       });
       if (!res.ok) throw new Error("Failed to save");
-      setMessage("Settings saved successfully.");
+      setMessage("Settings saved successfully. Keys auto-pushed to Cloudflare if CF credentials are set.");
+      fetchSettings();
     } catch (err) {
       console.error("Failed to save Ozow settings", err);
       setMessage("Failed to save settings.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handlePushToCF = async () => {
+    const secrets: { name: string; value: string }[] = [];
+    if (settings.ozow_site_code && settings.ozow_site_code !== "••••••••") secrets.push({ name: "OZOW_SITE_CODE", value: settings.ozow_site_code });
+    if (settings.ozow_private_key && settings.ozow_private_key !== "••••••••") secrets.push({ name: "OZOW_PRIVATE_KEY", value: settings.ozow_private_key });
+    if (settings.ozow_api_key && settings.ozow_api_key !== "••••••••") secrets.push({ name: "OZOW_API_KEY", value: settings.ozow_api_key });
+    secrets.push({ name: "OZOW_IS_TEST", value: settings.ozow_is_test ? "true" : "false" });
+
+    if (secrets.length <= 1) {
+      setMessage("Enter real key values first (not masked).");
+      return;
+    }
+
+    setPushing(true);
+    setMessage("");
+    try {
+      const token = localStorage.getItem("zomieks_token");
+      const res = await fetch(`${API_BASE}/admin/settings/push-secrets`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ secrets })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setMessage(`Pushed ${secrets.length} secret(s) to Cloudflare successfully.`);
+      } else {
+        const errors = (data.results || []).filter((r: { ok: boolean }) => !r.ok).map((r: { name: string; error?: string }) => `${r.name}: ${r.error}`).join("; ");
+        setMessage(`Push issues: ${errors || "Unknown error"}`);
+      }
+    } catch {
+      setMessage("Network error pushing to Cloudflare.");
+    } finally {
+      setPushing(false);
     }
   };
 
@@ -70,6 +110,8 @@ export function AdminOzowSettingsPage() {
       </div>
     );
   }
+
+  const keysConfigured = !!(settings.ozow_site_code && settings.ozow_private_key && settings.ozow_api_key);
 
   const fields = [
     { icon: "🏷️", key: "ozow_site_code" as const, label: "Site Code", placeholder: "e.g. TST-SIT-0000", type: "text" },
@@ -100,6 +142,20 @@ export function AdminOzowSettingsPage() {
 
       <form onSubmit={handleSave}>
         <div className="card" style={{ maxWidth: 640 }}>
+          {/* Status indicator */}
+          <div style={{
+            display: "flex", alignItems: "center", gap: "var(--space-2)",
+            padding: "var(--space-3)", marginBottom: "var(--space-4)",
+            borderRadius: "var(--radius-md)",
+            background: keysConfigured ? "rgba(5,150,105,0.08)" : "rgba(220,38,38,0.08)",
+            border: `1px solid ${keysConfigured ? "rgba(5,150,105,0.2)" : "rgba(220,38,38,0.2)"}`,
+          }}>
+            <span style={{ fontSize: "1.1rem" }}>{keysConfigured ? "✅" : "❌"}</span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 500 }}>
+              {keysConfigured ? "Ozow credentials are configured" : "Missing Ozow credentials — payments will not process"}
+            </span>
+          </div>
+
           {fields.map((field) => (
             <div key={field.key} className="form-group" style={{
               display: "flex", gap: "var(--space-4)", alignItems: "flex-start",
@@ -163,11 +219,23 @@ export function AdminOzowSettingsPage() {
             </label>
           </div>
 
-          <div style={{ marginTop: "var(--space-5)" }}>
+          <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-5)", flexWrap: "wrap" }}>
             <button type="submit" className="btn" disabled={saving}>
               {saving ? "Saving…" : "Save Settings"}
             </button>
+            <button
+              type="button"
+              className="btn btn--secondary"
+              disabled={pushing}
+              onClick={handlePushToCF}
+            >
+              {pushing ? "Pushing…" : "🚀 Push to Cloudflare"}
+            </button>
           </div>
+          <p style={{ color: "var(--color-text-muted)", fontSize: "0.75rem", marginTop: "var(--space-2)" }}>
+            "Save" stores settings in the database and auto-pushes secrets to Cloudflare.
+            Use "Push to Cloudflare" to manually push secrets if needed.
+          </p>
         </div>
       </form>
     </>

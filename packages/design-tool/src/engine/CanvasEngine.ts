@@ -17,6 +17,7 @@ import {
   getSafezoneForSide,
   TSHIRT_PATH,
   COLLAR,
+  type Rect,
 } from "../templates/tshirt";
 import type {
   DesignObject,
@@ -72,6 +73,13 @@ export class CanvasEngine {
   private nextZIndex = 1;
   private tshirtColor = "#FFFFFF";
   private sideView: "front" | "back" = "front";
+  private _customSafezones: Record<string, Rect> | null = null;
+  /** Mockup image URLs keyed by "viewName|#hexcolor" */
+  private _mockupImages: Record<string, string> | null = null;
+  /** Loaded mockup bitmaps keyed by URL */
+  private _loadedMockups = new Map<string, HTMLImageElement | ImageBitmap>();
+  /** URLs currently being loaded */
+  private _loadingMockups = new Set<string>();
   private scaffoldDirty = true;
   private userDirty = true;
   private animFrameId = 0;
@@ -223,7 +231,60 @@ export class CanvasEngine {
   }
 
   private getActiveSafezone() {
+    if (this._customSafezones?.[this.sideView]) return this._customSafezones[this.sideView];
     return getSafezoneForSide(this.sideView);
+  }
+
+  setCustomSafezones(safezones: Record<string, Rect> | null): void {
+    this._customSafezones = safezones;
+    this._scaffoldCache = null;
+    this.scaffoldDirty = true;
+    this.markDirty();
+  }
+
+  setMockupImages(images: Record<string, string> | null): void {
+    this._mockupImages = images;
+    this._scaffoldCache = null;
+    this.scaffoldDirty = true;
+    // Preload all mockup images
+    if (images) {
+      for (const url of Object.values(images)) {
+        this.loadMockupImage(url);
+      }
+    }
+  }
+
+  private loadMockupImage(url: string): void {
+    if (this._loadedMockups.has(url) || this._loadingMockups.has(url)) return;
+    this._loadingMockups.add(url);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      this._loadingMockups.delete(url);
+      createImageBitmap(img).then((bitmap) => {
+        this._loadedMockups.set(url, bitmap);
+        this._scaffoldCache = null;
+        this.scaffoldDirty = true;
+      }).catch(() => {
+        // Fallback to HTMLImageElement
+        this._loadedMockups.set(url, img);
+        this._scaffoldCache = null;
+        this.scaffoldDirty = true;
+      });
+    };
+    img.onerror = () => {
+      this._loadingMockups.delete(url);
+    };
+    img.src = url;
+  }
+
+  /** Get the loaded mockup for the current view + color, or null. */
+  private getCurrentMockup(): HTMLImageElement | ImageBitmap | null {
+    if (!this._mockupImages) return null;
+    const key = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
+    const url = this._mockupImages[key];
+    if (!url) return null;
+    return this._loadedMockups.get(url) ?? null;
   }
 
   /* ---- Scaffold layer (background + tshirt + safezone) ------------ */
@@ -258,102 +319,118 @@ export class CanvasEngine {
     ctx.translate(this._panX, this._panY);
     ctx.scale(this._zoom, this._zoom);
 
-    // Background — studio-style gradient
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#f8faff");
-    grad.addColorStop(0.5, "#f1f5ff");
-    grad.addColorStop(1, "#e8eeff");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
+    // Check for uploaded mockup image for this view+color
+    const mockupDrawable = this.getCurrentMockup();
 
-    // Drop shadow for 3D depth
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.10)";
-    ctx.shadowBlur = 18;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 6;
-    ctx.beginPath();
-    const [first, ...rest] = TSHIRT_PATH;
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.fillStyle = this.tshirtColor;
-    ctx.fill();
-    ctx.restore();
-
-    // T-shirt body (clean fill without shadow)
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.fillStyle = this.tshirtColor;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.10)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Fabric shading — radial gradient for natural highlight/shadow
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(first[0], first[1]);
-    for (const [px, py] of rest) ctx.lineTo(px, py);
-    ctx.closePath();
-    ctx.clip();
-    const fabricGrad = ctx.createRadialGradient(
-      w / 2, h * 0.38, 25,
-      w / 2, h * 0.38, w * 0.48,
-    );
-    fabricGrad.addColorStop(0, "rgba(255,255,255,0.07)");
-    fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-    fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
-    ctx.fillStyle = fabricGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle centre seam stitch (from collar to hem)
-    const seamTop = COLLAR.cy + COLLAR.ry + 2;  // just below collar
-    const seamBottom = CANVAS_H - 65;            // just above hem
-    ctx.setLineDash([2.5, 3.5]);
-    ctx.strokeStyle = "rgba(0,0,0,0.04)";
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(w / 2, seamTop);
-    ctx.lineTo(w / 2, seamBottom);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-
-    // Collar (only on front view)
-    if (this.sideView === "front") {
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-      ctx.closePath();
-      // Collar gradient for depth
-      const collarGrad = ctx.createRadialGradient(
-        COLLAR.cx, COLLAR.cy - 3, 4,
-        COLLAR.cx, COLLAR.cy, COLLAR.rx,
-      );
-      collarGrad.addColorStop(0, "#f0f4ff");
-      collarGrad.addColorStop(1, "#e0e6f0");
-      ctx.fillStyle = collarGrad;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.14)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      // Inner collar ring
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy + 2, COLLAR.rx - 3, COLLAR.ry - 3, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(0,0,0,0.05)";
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
+    if (mockupDrawable) {
+      // Neutral background for mockup photos
+      ctx.fillStyle = "#e8eaf0";
+      ctx.fillRect(0, 0, w, h);
+      // Draw mockup image, cover-fill the canvas (no white margins)
+      const mw = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalWidth : mockupDrawable.width;
+      const mh = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalHeight : mockupDrawable.height;
+      const scale = Math.max(w / mw, h / mh);
+      const dw = mw * scale;
+      const dh = mh * scale;
+      const dx = (w - dw) / 2;
+      const dy = (h - dh) / 2;
+      ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
-      // Back neck
+      // Background — studio-style gradient (only for programmatic t-shirt)
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, "#f8faff");
+      grad.addColorStop(0.5, "#f1f5ff");
+      grad.addColorStop(1, "#e8eeff");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Fallback: programmatic t-shirt shape
+      // Drop shadow for 3D depth
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.10)";
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 6;
       ctx.beginPath();
-      ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
-      ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-      ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2;
+      const [first, ...rest] = TSHIRT_PATH;
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.fillStyle = this.tshirtColor;
+      ctx.fill();
+      ctx.restore();
+
+      // T-shirt body (clean fill without shadow)
+      ctx.beginPath();
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.fillStyle = this.tshirtColor;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.10)";
+      ctx.lineWidth = 1.5;
       ctx.stroke();
+
+      // Fabric shading — radial gradient for natural highlight/shadow
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.clip();
+      const fabricGrad = ctx.createRadialGradient(
+        w / 2, h * 0.38, 25,
+        w / 2, h * 0.38, w * 0.48,
+      );
+      fabricGrad.addColorStop(0, "rgba(255,255,255,0.07)");
+      fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
+      fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
+      ctx.fillStyle = fabricGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle centre seam stitch (from collar to hem)
+      const seamTop = COLLAR.cy + COLLAR.ry + 2;
+      const seamBottom = CANVAS_H - 65;
+      ctx.setLineDash([2.5, 3.5]);
+      ctx.strokeStyle = "rgba(0,0,0,0.04)";
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(w / 2, seamTop);
+      ctx.lineTo(w / 2, seamBottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Collar (only on front view)
+      if (this.sideView === "front") {
+        ctx.beginPath();
+        ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+        ctx.closePath();
+        const collarGrad = ctx.createRadialGradient(
+          COLLAR.cx, COLLAR.cy - 3, 4,
+          COLLAR.cx, COLLAR.cy, COLLAR.rx,
+        );
+        collarGrad.addColorStop(0, "#f0f4ff");
+        collarGrad.addColorStop(1, "#e0e6f0");
+        ctx.fillStyle = collarGrad;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.14)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(COLLAR.cx, COLLAR.cy + 2, COLLAR.rx - 3, COLLAR.ry - 3, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(0,0,0,0.05)";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
+        ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
+        ctx.strokeStyle = "rgba(0,0,0,0.15)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     }
 
     // Safezone overlay
@@ -390,17 +467,10 @@ export class CanvasEngine {
     const sz = this.getActiveSafezone();
     ctx.save();
 
-    // Dim non-printable area
-    ctx.fillStyle = "rgba(0,0,0,0.04)";
-    ctx.beginPath();
-    ctx.rect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.rect(sz.x + sz.width, sz.y, -sz.width, sz.height);
-    ctx.fill("evenodd");
-
-    // Dashed border
+    // Dashed border — guideline only, no background fill
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = "rgba(79, 70, 229, 0.85)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(79, 70, 229, 0.55)";
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(sz.x, sz.y, sz.width, sz.height);
     ctx.setLineDash([]);
 
@@ -473,6 +543,13 @@ export class CanvasEngine {
       .filter((o) => o.visible)
       .sort((a, b) => a.zIndex - b.zIndex);
 
+    // Clip design objects to safezone so content beyond the print area is hidden
+    const sz = this.getActiveSafezone();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sz.x, sz.y, sz.width, sz.height);
+    ctx.clip();
+
     for (const obj of sorted) {
       ctx.save();
       ctx.translate(obj.x, obj.y);
@@ -504,6 +581,9 @@ export class CanvasEngine {
 
       ctx.restore();
     }
+
+    // End safezone clipping — selection handles & guides draw outside clip
+    ctx.restore();
 
     // Draw selection & guides on top
     if (this.selectedIds.size > 1) {
@@ -1583,6 +1663,7 @@ export class CanvasEngine {
       this.tshirtColor,
       this.sideView,
       (ctx, obj) => this.renderImage(ctx, obj),
+      this.getCurrentMockup(),
     );
   }
 

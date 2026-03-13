@@ -33,6 +33,10 @@ sellerProfileRouter.get("/seller/templates", async (context) => {
     .prepare(`SELECT id, template_id, size_code, display_name, sort_order FROM template_sizes ORDER BY sort_order ASC`)
     .all()).results || [];
 
+  const mockups = (await database
+    .prepare(`SELECT id, template_id, view_name, color_id, mockup_url FROM template_mockups ORDER BY created_at ASC`)
+    .all()).results || [];
+
   const result = (templates as Record<string, unknown>[]).map((t) => ({
     id: String(t.id),
     name: String(t.name),
@@ -59,6 +63,14 @@ sellerProfileRouter.get("/seller/templates", async (context) => {
         id: String(s.id),
         sizeCode: String(s.size_code),
         displayName: String(s.display_name),
+      })),
+    mockups: (mockups as Record<string, unknown>[])
+      .filter((m) => m.template_id === t.id)
+      .map((m) => ({
+        id: String(m.id),
+        viewName: String(m.view_name),
+        colorId: String(m.color_id),
+        mockupUrl: String(m.mockup_url),
       })),
   }));
 

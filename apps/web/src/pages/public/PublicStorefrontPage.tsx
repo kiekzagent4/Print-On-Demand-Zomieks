@@ -652,9 +652,7 @@ export function PublicStorefrontPage() {
                       }
                     }}
                     onClick={() => {
-                      setQuickViewProduct(p);
-                      setQuickViewColor(p.previewColor || p.tshirtColor || "#1A1A1A");
-                      setQuickViewSize("M");
+                      navigate(`/store/${storeSlug}/product/${p.id}${referralCode ? `?ref=${encodeURIComponent(referralCode)}` : ""}`);
                     }}
                   >
                     <div
@@ -870,13 +868,16 @@ export function PublicStorefrontPage() {
                 display: "flex", alignItems: "center", justifyContent: "center",
                 margin: "0 auto", maxWidth: 360,
               }}>
-                {quickViewProduct.mockupImageUrlFront ? (
-                  <img src={quickViewProduct.mockupImageUrlFront} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                ) : quickViewProduct.designImageUrl ? (
-                  <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || quickViewProduct.tshirtColor || "#1A1A1A"} width={320} />
-                ) : (
-                  <span style={{ fontSize: "5rem" }}>👕</span>
-                )}
+                {(() => {
+                  const heroColor = quickViewProduct.previewColor || quickViewProduct.tshirtColor;
+                  const isHero = !quickViewColor || quickViewColor === heroColor;
+                  if (isHero && quickViewProduct.mockupImageUrlFront) {
+                    return <img src={quickViewProduct.mockupImageUrlFront} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
+                  } else if (quickViewProduct.designImageUrl) {
+                    return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || heroColor || "#1A1A1A"} width={320} />;
+                  }
+                  return <span style={{ fontSize: "5rem" }}>👕</span>;
+                })()}
               </div>
 
               {/* Product info */}

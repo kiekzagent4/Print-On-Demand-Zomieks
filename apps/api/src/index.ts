@@ -55,6 +55,8 @@ type Env = {
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
   TURNSTILE_SECRET_KEY?: string;
+  CF_API_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
   CONFIG_CACHE?: KVNamespace;
@@ -290,18 +292,13 @@ app.use("*", async (context, next) => {
       const database = context.env.DB as D1Database | undefined;
       if (!database) { autoMigrationDone = true; return; }
       try {
-        await database.prepare("SELECT 1 FROM sellers LIMIT 1").first();
+        console.log("[auto-migrate] Running idempotent migrations...");
+        await runAutoMigrations(database, context.env as unknown as Record<string, string>);
+        console.log("[auto-migrate] Done.");
         autoMigrationDone = true;
-      } catch {
-        console.log("[auto-migrate] Tables missing, applying migrations...");
-        try {
-          await runAutoMigrations(database, context.env as unknown as Record<string, string>);
-          console.log("[auto-migrate] Done.");
-          autoMigrationDone = true;
-        } catch (e) {
-          console.error("[auto-migrate] Failed:", e);
-          autoMigrationPromise = null; // allow retry on next request
-        }
+      } catch (e) {
+        console.error("[auto-migrate] Failed:", e);
+        autoMigrationPromise = null; // allow retry on next request
       }
     })();
   }
