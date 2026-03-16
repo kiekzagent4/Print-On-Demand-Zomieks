@@ -870,7 +870,6 @@ export function DesignTool({
             maxDisplayWidth={(() => {
               // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
               const vh = window.innerHeight - 64; // subtract header
-              const isMobile = window.innerWidth <= 768;
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
               const bottomBarHeight = isMobile ? 60 : 36; // bottom pricing bar or mobile bar
               const canvasPadding = isMobile ? 48 : 56; // top padding on canvas container

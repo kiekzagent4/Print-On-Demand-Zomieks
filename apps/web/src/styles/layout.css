@@ -619,7 +619,6 @@
 
   .dashboard-content--full-bleed {
     padding: 0;
-    padding-bottom: 0;
     height: calc(100vh - 60px);
     overflow: hidden;
   }
