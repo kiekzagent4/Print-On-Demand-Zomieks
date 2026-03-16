@@ -206,7 +206,7 @@ export function DesignSidebar({
   return (
     <>
       {/* ========== LEFT ICON STRIP (48px) ========== */}
-      <div style={{
+      <div className="dt-icon-strip" style={{
         width: 48, flexShrink: 0,
         display: "flex", flexDirection: "column", alignItems: "center",
         padding: "8px 0", gap: 2,
@@ -276,7 +276,7 @@ export function DesignSidebar({
 
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
       {activeTab && (
-        <div style={{
+        <div className="dt-left-panel" style={{
             position: "absolute", left: 48, top: 0, bottom: 0, width: 280,
           background: panelBg, backdropFilter: panelBlur,
           borderRight: panelBorder, boxShadow: panelShadow,

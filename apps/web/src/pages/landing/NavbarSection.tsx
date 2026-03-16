@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 
 export function NavbarSection() {
   const { user } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <nav style={{
@@ -11,7 +13,7 @@ export function NavbarSection() {
       borderBottom: "1px solid rgba(0,0,0,0.06)",
     }}>
       <div style={{
-        maxWidth: 1280, margin: "0 auto", padding: "0.75rem 2rem",
+        maxWidth: 1280, margin: "0 auto", padding: "0.75rem 1.25rem",
         display: "flex", justifyContent: "space-between", alignItems: "center",
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: "2.5rem" }}>
@@ -19,7 +21,7 @@ export function NavbarSection() {
             <div style={{ width: 32, height: 32, borderRadius: 8, background: "linear-gradient(135deg,#7c3aed,#c084fc)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 16 }}>Z</div>
             <span style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em" }}>Zomieks</span>
           </Link>
-          <div style={{ display: "flex", gap: "1.75rem" }}>
+          <div className="landing-nav-links" style={{ display: "flex", gap: "1.75rem" }}>
             {[
               { label: "Features", href: "#features" },
               { label: "How It Works", href: "#how-it-works" },
@@ -32,7 +34,7 @@ export function NavbarSection() {
             ))}
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+        <div className="landing-nav-actions" style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
           {user ? (
             <Link to="/dashboard" style={{
               padding: "0.6rem 1.5rem", background: "linear-gradient(135deg,#7c3aed,#a855f7)", color: "#fff",
@@ -50,7 +52,59 @@ export function NavbarSection() {
             </>
           )}
         </div>
+        {/* Mobile hamburger button */}
+        <button
+          type="button"
+          className="landing-mobile-menu-btn"
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          aria-label="Toggle menu"
+          style={{
+            display: "none", background: "none", border: "none", cursor: "pointer",
+            padding: "0.5rem", fontSize: "1.5rem", color: "#0f172a", lineHeight: 1,
+          }}
+        >
+          {mobileMenuOpen ? "✕" : "☰"}
+        </button>
       </div>
+
+      {/* Mobile dropdown menu */}
+      {mobileMenuOpen && (
+        <div className="landing-mobile-menu" style={{
+          display: "none", flexDirection: "column", gap: "0.5rem",
+          padding: "1rem 1.25rem 1.25rem", background: "rgba(255,255,255,0.97)",
+          borderTop: "1px solid rgba(0,0,0,0.06)", backdropFilter: "blur(20px)",
+        }}>
+          {[
+            { label: "Features", href: "#features" },
+            { label: "How It Works", href: "#how-it-works" },
+            { label: "Pricing", href: "#pricing" },
+          ].map((link) => (
+            <a key={link.label} href={link.href} onClick={() => setMobileMenuOpen(false)}
+              style={{ textDecoration: "none", color: "#475569", fontWeight: 600, fontSize: "1rem", padding: "0.6rem 0" }}>
+              {link.label}
+            </a>
+          ))}
+          <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.5rem" }}>
+            {user ? (
+              <Link to="/dashboard" onClick={() => setMobileMenuOpen(false)} style={{
+                flex: 1, textAlign: "center", padding: "0.7rem 1.5rem", background: "linear-gradient(135deg,#7c3aed,#a855f7)",
+                color: "#fff", borderRadius: 10, textDecoration: "none", fontWeight: 600, fontSize: "0.9rem",
+              }}>Dashboard</Link>
+            ) : (
+              <>
+                <Link to="/login" onClick={() => setMobileMenuOpen(false)} style={{
+                  flex: 1, textAlign: "center", textDecoration: "none", color: "#475569", fontWeight: 600,
+                  fontSize: "0.9rem", padding: "0.7rem 1rem", borderRadius: 10, border: "1px solid rgba(0,0,0,0.1)",
+                }}>Log in</Link>
+                <Link to="/register" onClick={() => setMobileMenuOpen(false)} style={{
+                  flex: 1, textAlign: "center", padding: "0.7rem 1.5rem", background: "linear-gradient(135deg,#7c3aed,#a855f7)",
+                  color: "#fff", borderRadius: 10, textDecoration: "none", fontWeight: 600, fontSize: "0.9rem",
+                }}>Sign up free</Link>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

@@ -67,7 +67,7 @@ export function DesignToolbar({
   panelShadow,
 }: DesignToolbarProps) {
   return (
-    <div style={{
+    <div className="dt-top-toolbar" style={{
       position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)",
       zIndex: 20, display: "flex", alignItems: "center", gap: 6,
       padding: "4px 8px",

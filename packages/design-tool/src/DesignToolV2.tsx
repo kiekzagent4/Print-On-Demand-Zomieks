@@ -719,7 +719,7 @@ export function DesignTool({
   const panelRadius = 16;
 
   return (
-    <div style={{
+    <div className="dt-root" style={{
       position: "relative",
       width: "100%",
       height: "calc(100vh - 64px)",
@@ -838,7 +838,7 @@ export function DesignTool({
         />
 
         {/* CANVAS — fills available space */}
-        <div style={{
+        <div className="dt-canvas-area" style={{
           flex: 1, display: "flex", alignItems: "flex-start", justifyContent: "center",
           padding: "48px 4px 0",
           overflow: "hidden",
@@ -858,15 +858,16 @@ export function DesignTool({
             maxDisplayWidth={(() => {
               // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
               const vh = window.innerHeight - 64; // subtract header
+              const isMobile = window.innerWidth <= 768;
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
-              const bottomBarHeight = 36; // bottom pricing bar
-              const canvasPadding = 56; // top padding on canvas container (48px) + margin
+              const bottomBarHeight = isMobile ? 60 : 36; // bottom pricing bar or mobile bar
+              const canvasPadding = isMobile ? 48 : 56; // top padding on canvas container
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
               const targetHeight = available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
-              // Also constrain to available horizontal space (minus sidebars)
-              const sidebarWidth = 48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0);
+              // On mobile, sidebars are overlays, so full width is available
+              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
               const availableWidth = window.innerWidth - sidebarWidth - 16;
               return Math.min(widthFromHeight, availableWidth, 2000);
             })()}
@@ -876,8 +877,8 @@ export function DesignTool({
           />
         </div>
 
-        {/* BOTTOM BAR — pricing summary + finish (centered) */}
-        <div style={{
+        {/* BOTTOM BAR — pricing summary + finish (centered, desktop only) */}
+        <div className="dt-bottom-bar" style={{
           display: "flex", alignItems: "center", justifyContent: "center",
           padding: "4px 12px",
           background: panelBg, backdropFilter: panelBlur,
@@ -907,7 +908,7 @@ export function DesignTool({
 
       {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
       {hasSelection && selectedObject && (
-        <div style={{
+        <div className="dt-right-panel" style={{
           width: 260, flexShrink: 0,
           background: panelBg, backdropFilter: panelBlur,
           borderLeft: panelBorder, boxShadow: panelShadow,
@@ -1242,13 +1243,106 @@ export function DesignTool({
         </div>
       )}
 
+      {/* ========== MOBILE BOTTOM ACTION BAR (hidden on desktop) ========== */}
+      <div className="dt-mobile-bar" style={{
+        display: "none", /* shown via media query */
+        position: "fixed", bottom: 0, left: 0, right: 0, height: 60,
+        background: panelBg, backdropFilter: panelBlur,
+        borderTop: panelBorder, boxShadow: "0 -4px 16px rgba(0,0,0,0.06)",
+        alignItems: "center", justifyContent: "space-around", zIndex: 40,
+        padding: "0 4px",
+      }}>
+        {/* Core tools */}
+        {[
+          { icon: "🎨", label: "Colors", tab: "colors" as SidebarTab },
+          { icon: "T", label: "Text", tab: "text" as SidebarTab },
+          { icon: "🖼", label: "Images", tab: "images" as SidebarTab },
+          { icon: "◇", label: "Shapes", tab: "shapes" as SidebarTab },
+          { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
+        ].map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            onClick={() => setActiveTab(activeTab === item.tab ? null : item.tab)}
+            style={{
+              display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+              background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+              color: activeTab === item.tab ? "#fff" : "#64748b",
+              border: "none", cursor: "pointer", borderRadius: 10,
+              padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
+              minWidth: 48, transition: "all 0.15s",
+            }}
+          >
+            <span style={{ fontSize: item.tab === "text" ? "1rem" : "0.9rem", fontWeight: item.tab === "text" ? 800 : 400 }}>
+              {item.icon}
+            </span>
+            <span style={{ fontSize: "0.6rem" }}>{item.label}</span>
+          </button>
+        ))}
+        {/* Finish button */}
+        <button type="button" onClick={handleExport} disabled={exporting}
+          style={{
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+            background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
+            color: "#fff", border: "none", cursor: exporting ? "wait" : "pointer",
+            borderRadius: 10, padding: "6px 10px", fontSize: "0.7rem", fontWeight: 700,
+            minWidth: 48,
+          }}
+        >
+          <span style={{ fontSize: "0.9rem" }}>✓</span>
+          <span style={{ fontSize: "0.6rem" }}>{exporting ? "..." : "Done"}</span>
+        </button>
+      </div>
+
       {/* F11: Shortcuts overlay */}
       {showShortcuts && <ShortcutsOverlay onClose={() => setShowShortcuts(false)} />}
 
-      {/* Close sidebar panel when clicking canvas */}
+      {/* Mobile responsive styles for the design tool */}
       <style>{`
         @media (max-width: 768px) {
-          /* On mobile, panels take full width */
+          /* Hide left icon strip on mobile — replaced by bottom mobile bar */
+          .dt-icon-strip { display: none !important; }
+          /* Left floating panel becomes full-width overlay */
+          .dt-left-panel {
+            left: 0 !important;
+            width: 100% !important;
+            top: 0 !important;
+            bottom: 60px !important;
+            border-right: none !important;
+            z-index: 50 !important;
+          }
+          /* Right properties panel becomes bottom sheet overlay */
+          .dt-right-panel {
+            position: fixed !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 60px !important;
+            top: auto !important;
+            width: 100% !important;
+            max-height: 50vh !important;
+            border-left: none !important;
+            border-top: 1px solid rgba(0,0,0,0.08) !important;
+            border-radius: 16px 16px 0 0 !important;
+            z-index: 45 !important;
+          }
+          /* Top floating toolbar: compact on mobile */
+          .dt-top-toolbar {
+            left: 8px !important;
+            right: 8px !important;
+            transform: none !important;
+            max-width: 100% !important;
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+          }
+          /* Canvas container: add bottom space for mobile bar */
+          .dt-canvas-area {
+            padding-top: 44px !important;
+            padding-bottom: 0 !important;
+          }
+          /* Bottom pricing bar: hide on mobile (replaced by mobile bar) */
+          .dt-bottom-bar { display: none !important; }
+          /* Mobile bottom action bar */
+          .dt-mobile-bar { display: flex !important; }
         }
       `}</style>
     </div>
