@@ -1300,6 +1300,7 @@ export function DesignTool({
       {/* Mobile responsive styles for the design tool */}
       <style>{`
         @media (max-width: 768px) {
+          .dt-root { --dt-mobile-bar-h: 60px; }
           /* Hide left icon strip on mobile — replaced by bottom mobile bar */
           .dt-icon-strip { display: none !important; }
           /* Left floating panel becomes full-width overlay */
@@ -1307,7 +1308,7 @@ export function DesignTool({
             left: 0 !important;
             width: 100% !important;
             top: 0 !important;
-            bottom: 60px !important;
+            bottom: var(--dt-mobile-bar-h) !important;
             border-right: none !important;
             z-index: 50 !important;
           }
@@ -1316,7 +1317,7 @@ export function DesignTool({
             position: fixed !important;
             left: 0 !important;
             right: 0 !important;
-            bottom: 60px !important;
+            bottom: var(--dt-mobile-bar-h) !important;
             top: auto !important;
             width: 100% !important;
             max-height: 50vh !important;
@@ -1334,7 +1335,7 @@ export function DesignTool({
             overflow-x: auto !important;
             -webkit-overflow-scrolling: touch !important;
           }
-          /* Canvas container: add bottom space for mobile bar */
+          /* Canvas container: reduced top padding to fit compact mobile toolbar */
           .dt-canvas-area {
             padding-top: 44px !important;
             padding-bottom: 0 !important;
