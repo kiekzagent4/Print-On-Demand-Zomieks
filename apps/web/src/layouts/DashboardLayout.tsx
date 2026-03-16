@@ -324,6 +324,8 @@ export function DashboardLayout() {
   };
   const pageMeta = PAGE_META[location.pathname] ?? { title: "Dashboard" };
   const isDesignToolPage = location.pathname === "/dashboard/products/design";
+  const isWebsiteBuilderPage = location.pathname === "/dashboard/storefront";
+  const isFullBleedPage = isDesignToolPage || isWebsiteBuilderPage;
   const isOverview = location.pathname === "/dashboard" || location.pathname === "/admin";
 
   return (
@@ -664,7 +666,7 @@ export function DashboardLayout() {
         <EmailVerifyBanner />
         <SubscriptionBanner />
 
-        <div className={`dashboard-content${isDesignToolPage ? " dashboard-content--full-bleed" : ""}`}>
+        <div className={`dashboard-content${isFullBleedPage ? " dashboard-content--full-bleed" : ""}`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}

@@ -111,6 +111,17 @@ export function DesignTool({
   const [previewDesignUrl, setPreviewDesignUrl] = useState<string | null>(null);
   const previewTickRef = useRef(0);
 
+  /* ---- Mobile detection ------------------------------------------- */
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(max-width: 768px)");
+    const handler = (e: MediaQueryListEvent | MediaQueryList) => setIsMobile(e.matches);
+    handler(mql); // sync on mount
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, []);
+
   /* ---- Sidebar tab state ------------------------------------------ */
   const [activeTab, setActiveTab] = useState<SidebarTab>(null);
 
@@ -794,6 +805,7 @@ export function DesignTool({
         onBack={onBack}
         aiApiBase={aiApiBase}
         aiAuthToken={aiAuthToken}
+        isMobile={isMobile}
       />
 
       {/* ========== CENTER — Canvas area (fills remaining space) ========== */}
@@ -877,7 +889,8 @@ export function DesignTool({
           />
         </div>
 
-        {/* BOTTOM BAR — pricing summary + finish (centered, desktop only) */}
+        {/* BOTTOM BAR — pricing summary + finish (hidden on mobile, replaced by mobile bar) */}
+        {!isMobile && (
         <div className="dt-bottom-bar" style={{
           display: "flex", alignItems: "center", justifyContent: "center",
           padding: "4px 12px",
@@ -904,16 +917,22 @@ export function DesignTool({
             {exporting ? "Exporting..." : editMode ? "Save Design" : "Finish Design"}
           </button>
         </div>
+        )}
       </div>
 
       {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
       {hasSelection && selectedObject && (
         <div className="dt-right-panel" style={{
-          width: 260, flexShrink: 0,
+          width: isMobile ? "100%" : 260, flexShrink: 0,
           background: panelBg, backdropFilter: panelBlur,
-          borderLeft: panelBorder, boxShadow: panelShadow,
+          borderLeft: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
           overflowY: "auto", padding: "16px 14px",
           display: "flex", flexDirection: "column", gap: 12,
+          ...(isMobile ? {
+            position: "fixed" as const, left: 0, right: 0, bottom: 60, top: "auto",
+            maxHeight: "50vh", borderTop: "1px solid rgba(0,0,0,0.08)",
+            borderRadius: "16px 16px 0 0", zIndex: 45,
+          } : {}),
         }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1e293b" }}>
@@ -1243,9 +1262,10 @@ export function DesignTool({
         </div>
       )}
 
-      {/* ========== MOBILE BOTTOM ACTION BAR (hidden on desktop) ========== */}
+      {/* ========== MOBILE BOTTOM ACTION BAR (shown on mobile only) ========== */}
+      {isMobile && (
       <div className="dt-mobile-bar" style={{
-        display: "none", /* shown via media query */
+        display: "flex",
         position: "fixed", bottom: 0, left: 0, right: 0, height: 60,
         background: panelBg, backdropFilter: panelBlur,
         borderTop: panelBorder, boxShadow: "0 -4px 16px rgba(0,0,0,0.06)",
@@ -1293,6 +1313,7 @@ export function DesignTool({
           <span style={{ fontSize: "0.6rem" }}>{exporting ? "..." : "Done"}</span>
         </button>
       </div>
+      )}
 
       {/* F11: Shortcuts overlay */}
       {showShortcuts && <ShortcutsOverlay onClose={() => setShowShortcuts(false)} />}

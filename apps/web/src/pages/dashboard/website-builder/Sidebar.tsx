@@ -45,6 +45,7 @@ interface SidebarProps {
   handleBannerUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   savePaidThemeConfig: (config: PaidThemeConfig) => void;
   save: () => void;
+  className?: string;
 }
 
 export function Sidebar({
@@ -76,6 +77,7 @@ export function Sidebar({
   handleBannerUpload,
   savePaidThemeConfig,
   save,
+  className,
 }: SidebarProps) {
   const tabs: { id: ActivePanel & string; icon: string; label: string }[] = [
     { id: "template", icon: "\uD83C\uDFA8", label: "Theme" },
@@ -93,7 +95,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="wb-sidebar">
+    <aside className={`wb-sidebar${className ? ` ${className}` : ""}`}>
       <div className="wb-sidebar__tabs">
         {tabs.map((tab) => (
           <button

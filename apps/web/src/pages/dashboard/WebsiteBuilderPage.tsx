@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
@@ -52,6 +52,20 @@ export function WebsiteBuilderPage() {
   const [sections, setSections] = useState<SectionSettings>(DEFAULT_SECTIONS);
   const [activePanel, setActivePanel] = useState<ActivePanel>("template");
   const [viewport, setViewport] = useState<ViewportSize>("desktop");
+
+  /* ---- Mobile detection ---- */
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 768px)");
+    const handler = (e: MediaQueryListEvent | MediaQueryList) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setMobileSidebarOpen(false);
+    };
+    handler(mql);
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, []);
 
   /* ---- Upload state ---- */
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -157,10 +171,33 @@ export function WebsiteBuilderPage() {
     );
   }
 
+  /* ---- Mobile panel opener for website builder ---- */
+  const handleMobileTab = useCallback((panel: ActivePanel) => {
+    if (mobileSidebarOpen && activePanel === panel) {
+      // Tapping the same tab closes the sidebar
+      setMobileSidebarOpen(false);
+    } else {
+      setActivePanel(panel);
+      setMobileSidebarOpen(true);
+    }
+  }, [mobileSidebarOpen, activePanel]);
+
   return (
     <div className="website-builder">
+      {/* ====== Mobile overlay backdrop ====== */}
+      {isMobile && mobileSidebarOpen && (
+        <div
+          onClick={() => setMobileSidebarOpen(false)}
+          style={{
+            position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+            background: "rgba(0,0,0,0.3)", zIndex: 99,
+          }}
+        />
+      )}
+
       {/* ====== Sidebar ====== */}
       <Sidebar
+        className={isMobile && mobileSidebarOpen ? "wb-sidebar--open" : undefined}
         theme={theme}
         sections={sections}
         activePanel={activePanel}
@@ -227,6 +264,40 @@ export function WebsiteBuilderPage() {
           handlePurchaseTheme={marketplace.handlePurchaseTheme}
         />
       </AnimatePresence>
+
+      {/* ====== Mobile Bottom Tab Bar ====== */}
+      {isMobile && (
+        <div className="wb-mobile-tabs">
+          {[
+            { id: "template" as ActivePanel, icon: "🎨", label: "Theme" },
+            { id: "colors" as ActivePanel, icon: "🎯", label: "Colors" },
+            { id: "hero" as ActivePanel, icon: "🖼️", label: "Hero" },
+            { id: "products" as ActivePanel, icon: "👕", label: "Products" },
+            { id: "footer" as ActivePanel, icon: "📋", label: "Footer" },
+            { id: "seo" as ActivePanel, icon: "🔍", label: "SEO" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`wb-mobile-tab${mobileSidebarOpen && activePanel === tab.id ? " wb-mobile-tab--active" : ""}`}
+              onClick={() => handleMobileTab(tab.id)}
+            >
+              <span className="wb-mobile-tab__icon">{tab.icon}</span>
+              <span>{tab.label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="wb-mobile-tab"
+            onClick={save}
+            disabled={saving}
+            style={saving ? { opacity: 0.5 } : {}}
+          >
+            <span className="wb-mobile-tab__icon">{saving ? "⏳" : "💾"}</span>
+            <span>{saving ? "..." : "Save"}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

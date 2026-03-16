@@ -618,7 +618,10 @@
   }
 
   .dashboard-content--full-bleed {
-    padding: var(--space-4) var(--space-4) calc(70px + var(--space-4));
+    padding: 0;
+    padding-bottom: 0;
+    height: calc(100vh - 60px);
+    overflow: hidden;
   }
 
   .dashboard-topbar {
