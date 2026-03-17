@@ -30,7 +30,7 @@ interface StatsBarSectionProps {
 export function StatsBarSection({ heroStats }: StatsBarSectionProps) {
   return (
     <section style={{ padding: "3rem 1.5rem", background: "#fff", borderBottom: "1px solid rgba(0,0,0,0.04)" }}>
-      <div style={{ maxWidth: 900, margin: "0 auto", display: "flex", justifyContent: "center", gap: "4rem", flexWrap: "wrap" }}>
+      <div className="landing-stats-bar" style={{ maxWidth: 900, margin: "0 auto", display: "flex", justifyContent: "center", gap: "4rem", flexWrap: "wrap" }}>
         {heroStats.map((stat, i) => (
           <HeroStat key={stat.label} stat={stat} delay={i * 0.15} />
         ))}

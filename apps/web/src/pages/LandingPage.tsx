@@ -93,6 +93,61 @@ export function LandingPage() {
     .lulu-heart:active {
       transform: scale(0.9);
     }
+
+    /* ------------------------------------------------------------ */
+    /*  LANDING PAGE — Mobile Responsive                             */
+    /* ------------------------------------------------------------ */
+
+    /* Navbar mobile */
+    @media (max-width: 768px) {
+      .landing-nav-links { display: none !important; }
+      .landing-nav-actions { display: none !important; }
+      .landing-mobile-menu-btn { display: flex !important; }
+      .landing-mobile-menu { display: flex !important; }
+    }
+
+    /* Footer grid stacking */
+    @media (max-width: 768px) {
+      .landing-footer-grid {
+        grid-template-columns: 1fr 1fr !important;
+        gap: 2rem !important;
+      }
+    }
+    @media (max-width: 480px) {
+      .landing-footer-grid {
+        grid-template-columns: 1fr !important;
+        gap: 1.5rem !important;
+      }
+    }
+
+    /* General mobile adjustments for all landing sections */
+    @media (max-width: 768px) {
+      /* Reduce section padding */
+      #features, #pricing {
+        padding: 3rem 1rem !important;
+      }
+      #how-it-works section {
+        padding: 3rem 1rem !important;
+        min-height: auto !important;
+      }
+
+      /* Stats bar: reduce gap */
+      .landing-stats-bar {
+        gap: 2rem !important;
+      }
+
+      /* CTA section: reduce padding */
+      .landing-cta-inner {
+        padding: 3rem 1.5rem !important;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .landing-stats-bar {
+        gap: 1.25rem !important;
+        flex-direction: column !important;
+      }
+    }
   `, []);
 
   return (

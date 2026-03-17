@@ -113,6 +113,9 @@ export type DesignSidebarProps = {
   /* AI */
   aiApiBase?: string;
   aiAuthToken?: string;
+
+  /* Mobile */
+  isMobile?: boolean;
 };
 
 /* ------------------------------------------------------------------ */
@@ -161,6 +164,7 @@ export function DesignSidebar({
   onBack,
   aiApiBase,
   aiAuthToken,
+  isMobile = false,
 }: DesignSidebarProps) {
   /* ---- Local state -------------------------------------------------- */
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
@@ -205,8 +209,9 @@ export function DesignSidebar({
   /* ---- Render ------------------------------------------------------- */
   return (
     <>
-      {/* ========== LEFT ICON STRIP (48px) ========== */}
-      <div style={{
+      {/* ========== LEFT ICON STRIP (48px) — hidden on mobile ========== */}
+      {!isMobile && (
+      <div className="dt-icon-strip" style={{
         width: 48, flexShrink: 0,
         display: "flex", flexDirection: "column", alignItems: "center",
         padding: "8px 0", gap: 2,
@@ -273,15 +278,17 @@ export function DesignSidebar({
           {"\u2713"}
         </button>
       </div>
+      )}
 
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
       {activeTab && (
-        <div style={{
-            position: "absolute", left: 48, top: 0, bottom: 0, width: 280,
+        <div className="dt-left-panel" style={{
+            position: "absolute", left: isMobile ? 0 : 48, top: 0, bottom: isMobile ? 60 : 0, width: isMobile ? "100%" : 280,
           background: panelBg, backdropFilter: panelBlur,
-          borderRight: panelBorder, boxShadow: panelShadow,
-          zIndex: 25, overflowY: "auto", padding: "16px 14px",
+          borderRight: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
+          zIndex: isMobile ? 50 : 25, overflowY: "auto", padding: "16px 14px",
           display: "flex", flexDirection: "column", gap: 12,
+          borderRadius: isMobile ? "0" : undefined,
         }}>
           {/* Panel header */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>

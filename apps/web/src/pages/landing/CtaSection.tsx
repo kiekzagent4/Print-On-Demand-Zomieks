@@ -7,6 +7,7 @@ export function CtaSection() {
     <section style={{ padding: "6rem 1.5rem", background: "#fff" }}>
       <motion.div
         initial="hidden" whileInView="visible" viewport={{ once: true }} variants={fadeIn}
+        className="landing-cta-inner"
         style={{
           maxWidth: 900, margin: "0 auto", borderRadius: 32,
           background: "linear-gradient(135deg,#7c3aed 0%,#a855f7 30%,#ec4899 70%,#f59e0b 100%)",

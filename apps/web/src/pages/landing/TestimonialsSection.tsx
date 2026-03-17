@@ -96,7 +96,7 @@ export function TestimonialsSection() {
         </div>
 
         {/* Small testimonial cards */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1.25rem" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: "1.25rem" }}>
           {TESTIMONIALS.filter((_, i) => i !== activeTestimonial).slice(0, 3).map((t, i) => (
             <motion.div
               key={t.name}

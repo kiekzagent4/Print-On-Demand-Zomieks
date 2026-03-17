@@ -394,3 +394,154 @@
   font-size: 0.85rem;
 }
 
+/* ------------------------------------------------------------------ */
+/*  Website Builder — Mobile Responsive                                */
+/* ------------------------------------------------------------------ */
+
+/* Mobile bottom tabs bar for website builder (hidden on desktop) */
+.wb-mobile-tabs {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* Switch from side-by-side grid to stacked layout */
+  .website-builder {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: 1fr auto;
+    height: calc(100vh - 60px);
+    position: relative;
+  }
+
+  /* Sidebar: hidden by default on mobile — shown as full-screen overlay when active */
+  .wb-sidebar {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 56px; /* space for mobile tab bar */
+    z-index: 100;
+    height: auto;
+    width: 100%;
+    flex-direction: column;
+  }
+  .wb-sidebar--open {
+    display: flex;
+  }
+
+  .wb-sidebar__tabs {
+    flex-direction: row;
+    width: 100%;
+    padding: 0.5rem;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 0.25rem;
+    border-right: none;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.04);
+  }
+
+  .wb-sidebar__tab {
+    flex-direction: row;
+    padding: 0.5rem 0.75rem;
+    gap: 0.3rem;
+    font-size: 1rem;
+    flex-shrink: 0;
+    min-width: auto;
+  }
+
+  .wb-sidebar__tab--active::after {
+    display: none;
+  }
+
+  .wb-sidebar__tab-label {
+    font-size: 0.7rem;
+  }
+
+  .wb-sidebar__panel {
+    width: 100%;
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 5rem;
+  }
+
+  .wb-sidebar__save {
+    left: 0;
+    width: 100%;
+    bottom: 0;
+  }
+
+  /* Preview takes full width */
+  .wb-preview {
+    padding: var(--space-2);
+    overflow-y: auto;
+    height: 100%;
+  }
+
+  .wb-preview__frame {
+    border-radius: var(--radius-md);
+  }
+
+  /* Viewport bar: compact on mobile */
+  .wb-viewport-bar {
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    gap: 4px;
+    font-size: 0.7rem;
+  }
+
+  .wb-viewport-btn {
+    padding: 0.2rem 0.4rem;
+    font-size: 0.7rem;
+  }
+
+  .wb-viewport-link {
+    padding: 4px 8px !important;
+    font-size: 0.7rem !important;
+  }
+
+  /* Mobile bottom tabs for website builder */
+  .wb-mobile-tabs {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 56px;
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+    z-index: 101;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 4px;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+  }
+
+  .wb-mobile-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 0.6rem;
+    font-weight: 600;
+    color: #64748b;
+    min-width: 48px;
+    transition: all 0.15s;
+  }
+
+  .wb-mobile-tab--active {
+    background: linear-gradient(135deg, #7c3aed, #a855f7);
+    color: #fff;
+  }
+
+  .wb-mobile-tab__icon {
+    font-size: 1rem;
+  }
+}
+
