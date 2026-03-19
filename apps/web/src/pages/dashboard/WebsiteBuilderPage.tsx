@@ -9,7 +9,7 @@ import { PreviewFrame } from "./website-builder/PreviewFrame";
 import { ViewportBar } from "./website-builder/ViewportBar";
 import { PurchaseModal } from "./website-builder/PurchaseModal";
 import type { ThemeData, SectionSettings, PaidThemeConfig, ActivePanel, ViewportSize } from "./website-builder/types";
-import { DEFAULT_SECTIONS } from "./website-builder/constants";
+import { DEFAULT_SECTIONS, TEMPLATES } from "./website-builder/constants";
 import {
   useDebouncedCallback,
   useUndoRedo,
@@ -184,12 +184,15 @@ export function WebsiteBuilderPage() {
   }, [mobileSidebarOpen, activePanel]);
 
   /* ---- Mobile swipe between settings tabs ---- */
+  const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+  const hasPaidEffects = activeTmpl != null && !activeTmpl.isFree;
   const mobileTabs: Array<{ id: ActivePanel; icon: string; label: string }> = [
     { id: "template", icon: "🎨", label: "Theme" },
     { id: "colors", icon: "🎯", label: "Colors" },
     { id: "hero", icon: "🖼️", label: "Hero" },
     { id: "products", icon: "👕", label: "Products" },
     { id: "footer", icon: "📋", label: "Footer" },
+    ...(hasPaidEffects ? [{ id: "effects" as ActivePanel, icon: "✨", label: "Effects" }] : []),
   ];
   const mobileSwipeRef = useRef({ x: 0, y: 0 });
 

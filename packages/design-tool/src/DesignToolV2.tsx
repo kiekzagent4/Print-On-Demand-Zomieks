@@ -896,8 +896,8 @@ export function DesignTool({
               // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
               const vh = window.innerHeight - 64; // subtract header
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
-              const bottomBarHeight = isMobile ? 60 : 36; // bottom pricing bar or mobile bar
-              const canvasPadding = isMobile ? 48 : 56; // top padding on canvas container
+              const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
+              const canvasPadding = isMobile ? 44 : 56; // matches CSS @media override (44px on mobile)
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
               const targetHeight = available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
