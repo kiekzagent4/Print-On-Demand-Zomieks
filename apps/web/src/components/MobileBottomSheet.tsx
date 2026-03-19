@@ -36,7 +36,7 @@ export function MobileBottomSheet({
   initialSnap = 0,
   title,
   children,
-  zIndex = 100,
+  zIndex = 300,
   showBackdrop = true,
 }: BottomSheetProps) {
   const [currentSnap, setCurrentSnap] = useState(initialSnap);

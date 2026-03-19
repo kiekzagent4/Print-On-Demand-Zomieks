@@ -60,7 +60,8 @@ export function NavbarSection() {
           aria-label="Toggle menu"
           style={{
             background: "none", border: "none", cursor: "pointer",
-            padding: "0.5rem", fontSize: "1.5rem", color: "#0f172a", lineHeight: 1,
+            padding: "0.75rem", fontSize: "1.5rem", color: "#0f172a", lineHeight: 1,
+            minWidth: 44, minHeight: 44,
           }}
         >
           {mobileMenuOpen ? "✕" : "☰"}

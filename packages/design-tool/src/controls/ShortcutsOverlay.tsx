@@ -58,7 +58,7 @@ export function ShortcutsOverlay({ onClose }: ShortcutsOverlayProps) {
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div style={{
-        width: 520, maxHeight: "80vh", overflowY: "auto",
+        maxWidth: 520, width: "90vw", maxHeight: "80vh", overflowY: "auto",
         background: "#fff", borderRadius: 20, padding: 28,
         boxShadow: "0 24px 80px rgba(0,0,0,0.25)",
       }}>

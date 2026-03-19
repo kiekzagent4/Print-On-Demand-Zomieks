@@ -154,3 +154,8 @@ button:disabled {
 .btn-lg { padding: 0.8rem 1.6rem; font-size: 1rem; }
 .btn-full { width: 100%; }
 
+/* Mobile: ensure small/ghost buttons meet 44px touch target */
+@media (max-width: 768px) {
+  .btn-sm, .btn-ghost, .btn--ghost { min-height: 44px; min-width: 44px; }
+}
+

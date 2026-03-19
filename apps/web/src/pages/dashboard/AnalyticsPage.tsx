@@ -412,7 +412,7 @@ export function AnalyticsPage() {
           </ResponsiveContainer>
           {a.topProducts.length > 0 && (
             <div className="ana-table-wrap">
-              <table className="ana-table">
+              <table className="ana-table responsive-table">
                 <thead>
                   <tr>
                     <th>Product</th>
@@ -499,7 +499,7 @@ export function AnalyticsPage() {
           <h3 className="ana-card__title">Daily Revenue Breakdown</h3>
         </div>
         <div className="ana-table-wrap">
-          <table className="ana-table">
+          <table className="ana-table responsive-table">
             <thead>
               <tr>
                 <th>Date</th>

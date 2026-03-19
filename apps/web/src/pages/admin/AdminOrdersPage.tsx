@@ -311,8 +311,8 @@ export function AdminOrdersPage() {
 
   // ---- Modal backdrop helper ----
   const Modal = ({ onClose, title, children }: { onClose: () => void; title: string; children: React.ReactNode }) => (
-    <div style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)" }} onClick={onClose} />
+    <div style={{ position: "fixed", inset: 0, zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)", zIndex: 200 }} onClick={onClose} />
       <div style={{
         position: "relative", background: "var(--color-bg, white)", borderRadius: "var(--radius-lg)", padding: "24px",
         maxWidth: 560, width: "90%", maxHeight: "80vh", overflow: "auto",
@@ -442,7 +442,7 @@ export function AdminOrdersPage() {
         <div style={{
           display: "flex", alignItems: "center", gap: "var(--space-3)", padding: "10px 16px",
           marginBottom: "var(--space-3)", background: "var(--color-primary)", borderRadius: "var(--radius-md)",
-          color: "white", fontSize: "0.85rem",
+          color: "white", fontSize: "0.85rem", flexWrap: "wrap" as const,
         }}>
           <strong>{selectedIds.size} selected</strong>
           <select value={batchStatus} onChange={(e) => setBatchStatus(e.target.value)}
@@ -485,7 +485,7 @@ export function AdminOrdersPage() {
         </div>
       ) : (
         <div className="card" style={{ overflow: "auto" }}>
-          <table className="order-table">
+          <table className="order-table responsive-table">
             <thead>
               <tr>
                 <th style={{ width: 36 }}>

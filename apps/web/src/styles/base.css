@@ -175,3 +175,18 @@ h2 { font-size: 1.5rem; }
 h3 { font-size: 1.15rem; }
 p { margin: 0 0 var(--space-3); }
 
+/* Disable hover effects on touch devices */
+@media (hover: none) {
+  .btn:hover, .btn-primary:hover, .btn-outline:hover, .btn-ghost:hover,
+  .btn--secondary:hover, .btn--ghost:hover, .btn--danger:hover,
+  .sidebar__link:hover, .product-card:hover, .feature-card:hover,
+  .step-card:hover, .pricing-card:hover, .ana-card:hover {
+    transform: none !important;
+  }
+}
+
+/* Small mobile text adjustments */
+@media (max-width: 480px) {
+  body { font-size: 15px; }
+}
+

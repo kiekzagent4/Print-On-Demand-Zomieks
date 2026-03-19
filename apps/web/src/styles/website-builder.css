@@ -88,6 +88,10 @@
   padding-bottom: 5rem; /* space for save button */
 }
 
+@media (max-width: 1024px) {
+  .wb-sidebar__panel { width: 280px; }
+}
+
 @keyframes slideIn {
   from { opacity: 0; transform: translateX(-8px); }
   to { opacity: 1; transform: translateX(0); }
@@ -303,6 +307,10 @@
   padding: 0;
 }
 
+@media (max-width: 768px) {
+  .wb-color-input { width: 48px; height: 44px; }
+}
+
 .wb-palette-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -464,10 +472,10 @@
   }
 
   .wb-viewport-btn {
-    padding: 0.3rem 0.5rem;
+    padding: 0.4rem 0.6rem;
     font-size: 0.75rem;
-    min-width: 36px;
-    min-height: 32px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .wb-viewport-link {

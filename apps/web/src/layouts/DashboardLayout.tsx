@@ -716,7 +716,7 @@ export function DashboardLayout() {
             onDismiss={() => setMoreSheetOpen(false)}
             snapPoints={[0.45, 0.75]}
             title="More"
-            zIndex={1100}
+            zIndex={300}
           >
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               {navItems

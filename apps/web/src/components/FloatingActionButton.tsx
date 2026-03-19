@@ -45,7 +45,7 @@ export function FloatingActionButton({
       transition={{ type: "spring", damping: 15, stiffness: 300, delay: 0.3 }}
       style={{
         position: "fixed",
-        bottom,
+        bottom: `calc(${bottom}px + env(safe-area-inset-bottom, 0px))`,
         right,
         zIndex: 90,
         width: label ? "auto" : 56,

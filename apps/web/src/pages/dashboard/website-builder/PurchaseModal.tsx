@@ -30,7 +30,7 @@ export function PurchaseModal({
       <motion.div
         initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
         onClick={(e) => e.stopPropagation()}
-        style={{ background: "var(--color-surface)", borderRadius: 16, padding: "2rem", maxWidth: 400, width: "90%", boxShadow: "0 24px 48px rgba(0,0,0,0.2)" }}
+        style={{ background: "var(--color-surface)", borderRadius: 16, padding: "2rem", maxWidth: 400, width: "95vw", boxShadow: "0 24px 48px rgba(0,0,0,0.2)" }}
       >
         <div style={{ background: tmpl.preview, height: 80, borderRadius: 12, marginBottom: "1.5rem" }} />
         <h3 style={{ margin: "0 0 0.5rem", fontSize: "1.25rem", fontWeight: 700 }}>{tmpl.name}</h3>

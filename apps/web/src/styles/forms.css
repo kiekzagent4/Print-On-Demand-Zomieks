@@ -34,3 +34,11 @@ input::placeholder, textarea::placeholder {
   color: var(--color-text-muted);
 }
 
+/* Mobile: ensure form inputs meet 44px touch target & prevent iOS zoom */
+@media (max-width: 768px) {
+  input, select, textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+

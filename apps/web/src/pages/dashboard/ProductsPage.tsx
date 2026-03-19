@@ -267,7 +267,7 @@ export function ProductsPage() {
                     >
                       <div style={{ padding: "0 1rem 1rem", display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
                         {/* Product image */}
-                        <div style={{ width: 180, flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
+                        <div style={{ width: "min(180px, 40%)", flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
                           {product.mockupImageUrlFront ? (
                             <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
                           ) : (

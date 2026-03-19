@@ -311,6 +311,44 @@
   background: radial-gradient(ellipse at 50% 0%, rgba(99, 102, 241, 0.14) 0%, transparent 65%);
 }
 
+@media (max-width: 768px) {
+  .hero {
+    padding: 4rem 1.25rem 2rem;
+  }
+}
+
+/* Auth card mobile padding */
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 1.5rem 1.25rem !important;
+    max-width: 100% !important;
+  }
+}
+
+/* Overview charts grid: 1-column on mobile */
+@media (max-width: 768px) {
+  .overview-charts-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Bank form grid: 1-column on mobile */
+@media (max-width: 600px) {
+  .bank-form-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Footer grid intermediate breakpoint */
+@media (max-width: 767px) and (min-width: 481px) {
+  .landing-footer__links {
+    gap: var(--space-6);
+  }
+  .landing-footer__inner {
+    gap: var(--space-6);
+  }
+}
+
 .hero__badge {
   display: inline-flex;
   align-items: center;
@@ -714,9 +752,19 @@
   color: var(--color-text);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .checkout-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Responsive tables: hide non-essential columns on mobile */
+@media (max-width: 600px) {
+  .responsive-table th:nth-child(n+4),
+  .responsive-table td:nth-child(n+4) { display: none; }
+  .responsive-table th, .responsive-table td {
+    padding: 0.5rem 0.4rem;
+    font-size: 0.78rem;
   }
 }
 

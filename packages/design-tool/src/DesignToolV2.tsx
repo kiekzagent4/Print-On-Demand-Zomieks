@@ -1294,7 +1294,7 @@ export function DesignTool({
         background: "rgba(255,255,255,0.97)", backdropFilter: panelBlur,
         WebkitBackdropFilter: panelBlur,
         borderTop: "1px solid rgba(0,0,0,0.06)", boxShadow: "0 -4px 20px rgba(0,0,0,0.06)",
-        alignItems: "center", justifyContent: "space-around", zIndex: 40,
+        alignItems: "center", justifyContent: "space-around", zIndex: 100,
         padding: "0 4px",
         paddingBottom: "env(safe-area-inset-bottom, 0)",
       }}>
@@ -1473,11 +1473,11 @@ export function DesignTool({
             bottom: var(--dt-mobile-bar-h) !important;
             top: auto !important;
             width: 100% !important;
-            max-height: 50vh !important;
+            max-height: 60vh !important;
             border-left: none !important;
             border-top: 1px solid rgba(0,0,0,0.08) !important;
             border-radius: 16px 16px 0 0 !important;
-            z-index: 45 !important;
+            z-index: 50 !important;
             animation: dtSlideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) !important;
           }
           .dt-right-panel::before {

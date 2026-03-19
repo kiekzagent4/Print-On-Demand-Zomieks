@@ -102,7 +102,7 @@ export function SettingsPage() {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: "0.25rem", marginBottom: "var(--space-6)", borderBottom: "1px solid var(--color-border)", paddingBottom: 0 }}>
+      <div style={{ display: "flex", gap: "0.25rem", marginBottom: "var(--space-6)", borderBottom: "1px solid var(--color-border)", paddingBottom: 0, overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
         {tabs.map((tab) => (
           <button key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); setMessage(""); }}
             style={{

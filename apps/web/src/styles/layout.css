@@ -548,7 +548,7 @@
 
   .dashboard-main {
     margin-left: 0 !important;
-    padding-bottom: 72px; /* Space for mobile bottom nav */
+    padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     width: 100%;
   }
 
@@ -605,7 +605,7 @@
     -webkit-backdrop-filter: blur(20px) saturate(1.4);
     border-top: 1px solid rgba(15, 23, 42, 0.06);
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06);
-    z-index: 1000;
+    z-index: 100;
     align-items: center;
     justify-content: space-around;
     padding: 0 4px;

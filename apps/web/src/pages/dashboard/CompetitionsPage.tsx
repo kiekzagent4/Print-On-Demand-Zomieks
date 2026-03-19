@@ -56,7 +56,7 @@ export function CompetitionsPage() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", paddingBottom: 60 }}>
+    <div style={{ minHeight: "100vh", paddingBottom: 80 }}>
       <style>{SHARED_KEYFRAMES}</style>
 
       <HeroSection

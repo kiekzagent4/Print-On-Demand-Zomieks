@@ -24,6 +24,7 @@ interface RadialMenuProps {
 
 const RADIUS = 70; // Distance from center to items
 const ITEM_SIZE = 44;
+const SMALL_RADIUS = 55; // Narrower viewports
 
 export function RadialMenu({ x, y, items, onClose }: RadialMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -47,13 +48,16 @@ export function RadialMenu({ x, y, items, onClose }: RadialMenuProps) {
     };
   }, [onClose]);
 
+  // Use smaller radius on narrow viewports
+  const effectiveRadius = window.innerWidth < 400 ? SMALL_RADIUS : RADIUS;
+
   // Calculate positions around the center
   const angleStep = (2 * Math.PI) / Math.max(items.length, 1);
   const startAngle = -Math.PI / 2; // Start at top
 
   // Clamp position so menu doesn't overflow screen
-  const cx = Math.max(RADIUS + 20, Math.min(window.innerWidth - RADIUS - 20, x));
-  const cy = Math.max(RADIUS + 20, Math.min(window.innerHeight - RADIUS - 20, y));
+  const cx = Math.max(effectiveRadius + 20, Math.min(window.innerWidth - effectiveRadius - 20, x));
+  const cy = Math.max(effectiveRadius + 20, Math.min(window.innerHeight - effectiveRadius - 20, y));
 
   return (
     <div
@@ -94,8 +98,8 @@ export function RadialMenu({ x, y, items, onClose }: RadialMenuProps) {
       {/* Menu items */}
       {items.map((item, i) => {
         const angle = startAngle + i * angleStep;
-        const ix = cx + Math.cos(angle) * RADIUS - ITEM_SIZE / 2;
-        const iy = cy + Math.sin(angle) * RADIUS - ITEM_SIZE / 2;
+        const ix = cx + Math.cos(angle) * effectiveRadius - ITEM_SIZE / 2;
+        const iy = cy + Math.sin(angle) * effectiveRadius - ITEM_SIZE / 2;
 
         return (
           <button

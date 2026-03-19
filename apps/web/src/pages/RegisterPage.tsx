@@ -266,7 +266,7 @@ export function RegisterPage() {
             borderRadius: 28,
             border: "1px solid rgba(255,255,255,0.6)",
             boxShadow: "0 25px 60px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.6)",
-            padding: "2.5rem 2.5rem 3rem",
+            padding: window.innerWidth <= 480 ? "1.5rem 1.25rem 2rem" : "2.5rem 2.5rem 3rem",
             position: "relative",
             overflow: "hidden",
           }}
