@@ -55,15 +55,33 @@ export function usePointerInteraction(
     const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
     const result = hitTest(cx, cy, engine.getObjects(), engine.getSelectedId(), engine.getDpr());
 
-    // Double-click detection for text editing
+    // Double-click / double-tap detection
     const now = Date.now();
     if (result.objectId && result.objectId === lastClickId.current && now - lastClickTime.current < 350) {
       const obj = engine.getObject(result.objectId);
       if (obj?.type === "text") {
+        // Text: inline edit
         onTextEdit?.(result.objectId);
         lastClickTime.current = 0;
         return;
       }
+      // Non-text object: double-tap zoom to element
+      if (obj) {
+        const objCx = obj.x + (obj.width * obj.scaleX) / 2;
+        const objCy = obj.y + (obj.height * obj.scaleY) / 2;
+        const targetZoom = engine.getZoom() < 1.8 ? 2.5 : 1;
+        engine.setZoom(targetZoom);
+        engine.setPan(objCx, objCy);
+        lastClickTime.current = 0;
+        return;
+      }
+    }
+    // Double-tap empty space → toggle zoom
+    if (!result.objectId && lastClickId.current === null && now - lastClickTime.current < 350) {
+      const targetZoom = engine.getZoom() > 1.2 ? 1 : 2;
+      engine.setZoom(targetZoom);
+      lastClickTime.current = 0;
+      return;
     }
     lastClickTime.current = now;
     lastClickId.current = result.objectId;
@@ -278,31 +296,82 @@ export function usePointerInteraction(
     const preventCtx = (e: Event) => e.preventDefault();
     canvas.addEventListener("contextmenu", preventCtx);
 
-    // F16: Pinch-to-zoom (touch)
+    // F16: Pinch-to-zoom + two-finger rotate (touch)
     let lastTouchDist = 0;
+    let lastTouchAngle = 0;
+    let twoFingerRotating = false;
+
+    // Long-press detection for contextual actions
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+    let longPressTriggered = false;
+
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
         e.preventDefault();
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         lastTouchDist = Math.hypot(dx, dy);
+        lastTouchAngle = Math.atan2(dy, dx);
+        // Check if a single object is selected → two-finger rotate it
+        if (engine) {
+          const selected = engine.getSelectedObjects();
+          twoFingerRotating = selected.length === 1;
+        }
+      } else if (e.touches.length === 1 && engine) {
+        // Start long-press timer (500ms)
+        longPressTriggered = false;
+        const touch = e.touches[0];
+        const rect = canvas.getBoundingClientRect();
+        const cx = touch.clientX - rect.left;
+        const cy = touch.clientY - rect.top;
+        longPressTimer = setTimeout(() => {
+          longPressTriggered = true;
+          // Dispatch custom long-press event with canvas coordinates
+          canvas.dispatchEvent(new CustomEvent("dt-longpress", {
+            detail: { clientX: touch.clientX, clientY: touch.clientY, canvasX: cx, canvasY: cy },
+          }));
+        }, 500);
       }
     };
     const handleTouchMove = (e: TouchEvent) => {
+      // Cancel long-press if finger moves
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+
       if (e.touches.length === 2 && engine) {
         e.preventDefault();
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+
+        // Pinch-to-zoom
         if (lastTouchDist > 0) {
           const scale = dist / lastTouchDist;
           const currentZoom = engine.getZoom();
           engine.setZoom(Math.max(0.2, Math.min(5, currentZoom * scale)));
         }
         lastTouchDist = dist;
+
+        // Two-finger rotate: rotate selected object
+        if (twoFingerRotating && lastTouchAngle !== 0) {
+          const deltaAngle = angle - lastTouchAngle;
+          const selected = engine.getSelectedObjects();
+          if (selected.length === 1) {
+            const obj = selected[0];
+            const newRotation = (obj.rotation || 0) + (deltaAngle * 180) / Math.PI;
+            engine.updateObject(obj.id, { rotation: newRotation });
+          }
+        }
+        lastTouchAngle = angle;
       }
     };
-    const handleTouchEnd = () => { lastTouchDist = 0; };
+    const handleTouchEnd = () => {
+      lastTouchDist = 0;
+      lastTouchAngle = 0;
+      twoFingerRotating = false;
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+      if (longPressTriggered && onModified) onModified();
+    };
 
     canvas.addEventListener("touchstart", handleTouchStart, { passive: false });
     canvas.addEventListener("touchmove", handleTouchMove, { passive: false });
