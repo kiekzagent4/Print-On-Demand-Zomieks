@@ -52,6 +52,7 @@ const AdminCompetitionsPage = React.lazy(() => import("./pages/admin/AdminCompet
 const AdminLedgerPage = React.lazy(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
 const AdminWithdrawalsPage = React.lazy(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
 const CheckoutReturnPage = React.lazy(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
+const VerifyEmailPage = React.lazy(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -101,6 +102,7 @@ export function App() {
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
           <Route path="/partner/contract" element={<PartnerAuthProvider><PartnerContractPage /></PartnerAuthProvider>} />
           <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardPage /></PartnerAuthProvider>} />

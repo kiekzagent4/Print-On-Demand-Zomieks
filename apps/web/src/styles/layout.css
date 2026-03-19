@@ -628,6 +628,20 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
+    flex-wrap: wrap;
+  }
+
+  .dashboard-topbar__actions {
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .dashboard-topbar__actions > span {
+    display: none;
+  }
+
+  .dashboard-content {
+    padding: var(--space-4);
   }
 
   .stats-grid {
@@ -635,4 +649,22 @@
     gap: 0.5rem;
   }
 
+}
+
+@media (max-width: 480px) {
+  .dashboard-content {
+    padding: var(--space-3) var(--space-2);
+  }
+
+  .dashboard-topbar {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .dashboard-topbar__title {
+    font-size: 1rem;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
 }

@@ -27,7 +27,7 @@ const COLOR_NAMES: Record<string, string> = {
 };
 
 export function CheckoutPage() {
-  const { items, subtotal, clearCart } = useCart();
+  const { items, subtotal, clearCart, storeSlug } = useCart();
   const [state, setState] = useState<CheckoutState>("form");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -223,8 +223,8 @@ export function CheckoutPage() {
           <p style={{ color: "var(--color-text-secondary)" }}>
             Add items from a store to begin checkout.
           </p>
-          <Link to="/" className="btn" style={{ textDecoration: "none", marginTop: "var(--space-4)", display: "inline-block" }}>
-            Go Home
+          <Link to={storeSlug ? `/store/${storeSlug}` : "/"} className="btn" style={{ textDecoration: "none", marginTop: "var(--space-4)", display: "inline-block" }}>
+            {storeSlug ? "Back to Store" : "Go Home"}
           </Link>
         </div>
       </div>

@@ -62,10 +62,18 @@ export function useTurnstile() {
       return;
     }
     // Poll for turnstile to load (script is async)
+    let attempts = 0;
+    const maxAttempts = 50; // 10 seconds max wait
     const interval = setInterval(() => {
+      attempts++;
       if (window.turnstile) {
         clearInterval(interval);
         render();
+      } else if (attempts >= maxAttempts) {
+        // Turnstile script failed to load — bypass to avoid blocking the user
+        clearInterval(interval);
+        console.warn("[Turnstile] Script failed to load after 10s — bypassing verification");
+        setToken("turnstile-timeout");
       }
     }, 200);
     return () => {

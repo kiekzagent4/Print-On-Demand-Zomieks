@@ -98,7 +98,10 @@ export function LandingPage() {
     /*  LANDING PAGE — Mobile Responsive                             */
     /* ------------------------------------------------------------ */
 
-    /* Navbar mobile */
+    /* Navbar — hide hamburger on desktop (>768px) */
+    .landing-mobile-menu-btn { display: none !important; }
+
+    /* Navbar — show hamburger, hide desktop links on mobile */
     @media (max-width: 768px) {
       .landing-nav-links { display: none !important; }
       .landing-nav-actions { display: none !important; }

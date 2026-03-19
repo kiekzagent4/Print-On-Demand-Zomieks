@@ -173,6 +173,27 @@ const divider = `<div style="height:1px;background:linear-gradient(90deg,transpa
    EMAIL TEMPLATES
    ================================================================ */
 
+export function emailVerificationEmail(name: string, verifyUrl: string): EmailPayload {
+  return {
+    to: "",
+    subject: "Verify Your Email — Zomieks",
+    html: baseTemplate(`
+      <div style="text-align:center;margin-bottom:32px;">
+        <div style="font-size:52px;line-height:1;margin-bottom:16px;">✉️</div>
+        <h1 style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0e1318;letter-spacing:-0.5px;">Verify Your Email</h1>
+        <p style="margin:0;font-size:15px;color:#6b7581;">One quick step to unlock all features.</p>
+      </div>
+
+      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 24px;">Hi <strong style="color:#0e1318;">${escHtml(name)}</strong>, please click the button below to verify your email address. This link is valid for <strong>24 hours</strong>.</p>
+
+      ${ctaButton("Verify My Email", verifyUrl)}
+
+      ${divider}
+      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">If the button doesn't work, copy this link into your browser:<br><span style="color:#7b2cbf;font-size:12px;word-break:break-all;">${escHtml(verifyUrl)}</span></p>
+    `),
+  };
+}
+
 export function welcomeEmail(name: string): EmailPayload {
   return {
     to: "",
