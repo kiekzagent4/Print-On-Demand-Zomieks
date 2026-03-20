@@ -214,6 +214,7 @@ export function StorefrontShell({
 
       {/* ---- Nav ---- */}
       <nav
+        aria-label="Store navigation"
         style={{
           background: menuStyle === "transparent" ? "rgba(0,0,0,0.2)" : menuStyle === "minimal" ? "transparent" : (settings.footer.layoutBgColor || theme.primaryColor),
           backdropFilter: menuStyle === "transparent" ? "blur(12px)" : undefined,
@@ -306,6 +307,8 @@ export function StorefrontShell({
             type="button"
             className="shell-mobile-toggle"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
             style={{
               display: "none",
               background: "none",
@@ -343,7 +346,7 @@ export function StorefrontShell({
           top: 0,
           right: 0,
           width: "280px",
-          maxWidth: "80vw",
+          maxWidth: "min(80vw, 320px)",
           height: "100vh",
           background: settings.footer.layoutBgColor || theme.primaryColor,
           zIndex: 99,

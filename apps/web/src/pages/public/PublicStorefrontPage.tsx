@@ -305,8 +305,9 @@ export function PublicStorefrontPage() {
 
   if (loading) {
     return (
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#f8f9fa" }}>
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#f8f9fa", gap: "1rem" }} aria-live="polite">
         <div className="spinner" />
+        <p style={{ color: "#6b7280", fontSize: "0.95rem", margin: 0 }}>Loading store...</p>
       </div>
     );
   }
@@ -364,7 +365,7 @@ export function PublicStorefrontPage() {
     <div
       style={{
         background: hasFeature(templateId, "parallax") ? undefined : ((heroType === "video" && settings.banner.videoUrl && !themeIsFree) ? gradientBg : heroBg),
-        padding: "6rem 2rem",
+        padding: "clamp(3rem, 8vw, 6rem) clamp(1rem, 4vw, 2rem)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -405,7 +406,7 @@ export function PublicStorefrontPage() {
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
-              style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: "3.5rem", margin: 0, fontWeight: 800, lineHeight: 1.1 }}
+              style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: "clamp(1.75rem, 5vw, 3.5rem)", margin: 0, fontWeight: 800, lineHeight: 1.1 }}
             >
               {settings.banner.heading || "Welcome!"}
             </motion.h1>
@@ -414,7 +415,7 @@ export function PublicStorefrontPage() {
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.15 }}
-                style={{ color: "rgba(255,255,255,0.9)", fontSize: "1.25rem", marginTop: "1.25rem", maxWidth: 600, fontWeight: 400, marginLeft: "auto", marginRight: "auto" }}
+                style={{ color: "rgba(255,255,255,0.9)", fontSize: "clamp(0.95rem, 2.5vw, 1.25rem)", marginTop: "1.25rem", maxWidth: 600, fontWeight: 400, marginLeft: "auto", marginRight: "auto" }}
               >
                 {theme.heroSubtitle}
               </motion.p>
@@ -601,9 +602,7 @@ export function PublicStorefrontPage() {
             <div
               style={{
                 display: settings.products.layout === "list" ? "flex" : "grid",
-                gridTemplateColumns: isEditorial
-                  ? "repeat(auto-fill, minmax(280px, 1fr))"
-                  : "repeat(auto-fill, minmax(280px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))",
                 flexDirection: "column",
                 gap: "2rem",
               }}
@@ -840,8 +839,8 @@ export function PublicStorefrontPage() {
               transition={{ duration: 0.25 }}
               onClick={(e) => e.stopPropagation()}
               style={{
-                background: "#fff", borderRadius: 20, maxWidth: 520, width: "100%",
-                maxHeight: "90vh", overflow: "auto",
+                background: "#fff", borderRadius: 20, maxWidth: "min(520px, calc(100vw - 2rem))", width: "100%",
+                maxHeight: "90vh", overflow: "auto", margin: "auto 1rem",
                 boxShadow: "0 24px 48px rgba(0,0,0,0.2)",
                 fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
               }}
@@ -851,6 +850,7 @@ export function PublicStorefrontPage() {
                 <button
                   type="button"
                   onClick={() => setQuickViewProduct(null)}
+                  aria-label="Close quick view"
                   style={{
                     width: 32, height: 32, borderRadius: "50%",
                     background: "#f3f4f6", border: "none", cursor: "pointer",

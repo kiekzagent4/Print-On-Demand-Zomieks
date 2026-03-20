@@ -49,6 +49,8 @@ loginRouter.post("/auth/login", async (context) => {
     .first<Record<string, unknown>>();
 
   if (!seller) {
+    // Timing-safe: run a dummy hash to equalize response time with valid-user path
+    await verifyPassword(body.password || "", "$pbkdf2-sha256$i=100000$ZHVtbXlzYWx0$dummyhashtoequalizetiming000000000000000000000=");
     return context.json({ error: "Invalid email or password." }, 401);
   }
 
@@ -122,6 +124,8 @@ loginRouter.post("/admin/auth/login", async (context) => {
     .first<Record<string, unknown>>();
 
   if (!admin) {
+    // Timing-safe: run a dummy verify to equalize response time with valid-user path
+    await verifyPassword(body.passphrase || "", "$pbkdf2-sha256$i=100000$ZHVtbXlzYWx0$dummyhashtoequalizetiming000000000000000000000=");
     return context.json({ error: "Invalid admin credentials." }, 401);
   }
 
@@ -130,16 +134,21 @@ loginRouter.post("/admin/auth/login", async (context) => {
   if (storedHash) {
     authenticated = await verifyPassword(body.passphrase, storedHash);
   } else {
-    // Auto-migrate: verify against plaintext passphrase, then hash and store
+    // Auto-migrate: hash the stored plaintext first, then verify securely
     const plaintext = admin.passphrase ? String(admin.passphrase) : null;
-    if (plaintext && plaintext === body.passphrase) {
-      authenticated = true;
-      // Hash the passphrase and persist so plaintext is never needed again
-      const hashed = await hashPassword(body.passphrase);
-      await database
-        .prepare("UPDATE admin_users SET passphrase_hash = ?1, passphrase = '' WHERE id = ?2")
-        .bind(hashed, String(admin.id))
-        .run();
+    if (plaintext) {
+      // Hash the stored plaintext to compare securely (never compare plaintext directly)
+      const hashedPlaintext = await hashPassword(plaintext);
+      authenticated = await verifyPassword(body.passphrase, hashedPlaintext);
+      if (authenticated) {
+        // Persist the hash and clear plaintext so this migration only happens once
+        const permanentHash = await hashPassword(body.passphrase);
+        await database
+          .prepare("UPDATE admin_users SET passphrase_hash = ?1, passphrase = '' WHERE id = ?2")
+          .bind(permanentHash, String(admin.id))
+          .run();
+        console.warn(`[security] Auto-migrated admin ${String(admin.id)} from plaintext to hashed passphrase`);
+      }
     }
   }
 

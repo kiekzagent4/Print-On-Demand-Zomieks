@@ -52,7 +52,7 @@ export function CartDrawer() {
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 400, damping: 35 }}
             style={{
-              position: "fixed", top: 0, right: 0, bottom: 0, width: 400, maxWidth: window.innerWidth <= 480 ? "100vw" : "92vw",
+              position: "fixed", top: 0, right: 0, bottom: 0, width: "min(400px, 100vw)",
               background: "var(--color-surface, white)", zIndex: 9999,
               display: "flex", flexDirection: "column",
               boxShadow: "-8px 0 32px rgba(0,0,0,0.12)",

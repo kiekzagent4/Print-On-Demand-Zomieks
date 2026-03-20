@@ -18,6 +18,7 @@ type Env = {
   API_BASE_URL?: string;
   SITE_BASE_URL?: string;
   RESEND_API_KEY?: string;
+  CONFIG_CACHE?: KVNamespace;
 };
 
 type Variables = {
@@ -80,13 +81,26 @@ ordersRouter.post("/checkout", async (context) => {
     return context.json({ error: "Product not found." }, 404);
   }
 
-  // Fetch platform settings for shipping, VAT
-  const settingsRows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'vat_rate_percent', 'platform_fee_percent')`)
-    .all();
-  const settings: Record<string, string> = {};
-  for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
-    settings[r.key] = r.value;
+  // Fetch platform settings for shipping, VAT — with KV edge cache
+  const kvCache = context.env.CONFIG_CACHE as KVNamespace | undefined;
+  const cacheKey = "platform-settings:checkout";
+  let settings: Record<string, string> = {};
+  if (kvCache) {
+    const cached = await kvCache.get(cacheKey, "json") as Record<string, string> | null;
+    if (cached) {
+      settings = cached;
+    }
+  }
+  if (!settings.shipping_flat_zar) {
+    const settingsRows = await database
+      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'vat_rate_percent', 'platform_fee_percent')`)
+      .all();
+    for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
+      settings[r.key] = r.value;
+    }
+    if (kvCache) {
+      await kvCache.put(cacheKey, JSON.stringify(settings), { expirationTtl: 3600 });
+    }
   }
   const shippingAmount = Number(settings.shipping_flat_zar || "100");
   const vatRatePercent = Number(settings.vat_rate_percent || "15");

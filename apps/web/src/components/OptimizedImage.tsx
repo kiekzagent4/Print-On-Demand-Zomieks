@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties } from "react";
 
 interface OptimizedImageProps {
   src: string;
@@ -18,7 +18,7 @@ interface OptimizedImageProps {
  * - Responsive srcset when using Cloudflare Image Resizing
  * - Explicit dimensions for CLS prevention
  */
-export function OptimizedImage({
+export const OptimizedImage = memo(function OptimizedImage({
   src,
   alt,
   width,
@@ -34,17 +34,16 @@ export function OptimizedImage({
   // Generate Cloudflare Image Resizing URLs if the image is from our domain or R2
   const isResizable = src.startsWith("/") || src.includes("r2.dev") || src.includes("zomieks");
 
-  const getSrcSet = () => {
+  const srcSet = useMemo(() => {
     if (!isResizable) return undefined;
     const widths = [400, 800, 1200];
     return widths
       .map((w) => {
-        // Cloudflare Image Resizing: /cdn-cgi/image/width=W,format=auto/original-url
         const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=80/${src}`;
         return `${resizedUrl} ${w}w`;
       })
       .join(", ");
-  };
+  }, [src, isResizable]);
 
   if (error) {
     return (
@@ -93,7 +92,7 @@ export function OptimizedImage({
       )}
       <img
         src={src}
-        srcSet={getSrcSet()}
+        srcSet={srcSet}
         sizes={isResizable ? sizes : undefined}
         alt={alt}
         width={width}
@@ -113,4 +112,4 @@ export function OptimizedImage({
       <style>{`@keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }`}</style>
     </div>
   );
-}
+});

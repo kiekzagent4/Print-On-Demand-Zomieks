@@ -115,6 +115,21 @@ app.use("*", cors({
 // Security headers on all responses
 app.use("*", securityHeaders());
 
+// Content-Type validation: reject POST/PUT/PATCH without proper Content-Type
+// (skip multipart form-data for file uploads and webhook endpoints)
+app.use("*", async (context, next) => {
+  const method = context.req.method;
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
+    const ct = context.req.header("content-type") || "";
+    const path = context.req.path;
+    // Allow multipart (file uploads), form-urlencoded (webhooks), and CSP reports
+    if (!ct.includes("application/json") && !ct.includes("multipart/form-data") && !ct.includes("application/x-www-form-urlencoded") && !ct.includes("application/csp-report") && path !== "/csp-report") {
+      return context.json({ error: "Content-Type must be application/json." }, 415);
+    }
+  }
+  return next();
+});
+
 // Edge cache for public GET routes (Cloudflare Workers Cache API)
 app.use("*", edgeCacheMiddleware());
 
