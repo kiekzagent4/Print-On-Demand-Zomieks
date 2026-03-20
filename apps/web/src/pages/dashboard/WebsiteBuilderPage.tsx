@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from "react";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE } from "../../lib/api";
@@ -9,7 +9,7 @@ import { PreviewFrame } from "./website-builder/PreviewFrame";
 import { ViewportBar } from "./website-builder/ViewportBar";
 import { PurchaseModal } from "./website-builder/PurchaseModal";
 import type { ThemeData, SectionSettings, PaidThemeConfig, ActivePanel, ViewportSize } from "./website-builder/types";
-import { DEFAULT_SECTIONS } from "./website-builder/constants";
+import { DEFAULT_SECTIONS, TEMPLATES } from "./website-builder/constants";
 import {
   useDebouncedCallback,
   useUndoRedo,
@@ -183,51 +183,174 @@ export function WebsiteBuilderPage() {
     }
   }, [mobileSidebarOpen, activePanel]);
 
+  /* ---- Mobile swipe between settings tabs ---- */
+  const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+  const hasPaidEffects = activeTmpl != null && !activeTmpl.isFree;
+  const mobileTabs: Array<{ id: ActivePanel; icon: string; label: string }> = [
+    { id: "template", icon: "🎨", label: "Theme" },
+    { id: "colors", icon: "🎯", label: "Colors" },
+    { id: "hero", icon: "🖼️", label: "Hero" },
+    { id: "products", icon: "👕", label: "Products" },
+    { id: "footer", icon: "📋", label: "Footer" },
+    ...(hasPaidEffects ? [{ id: "effects" as ActivePanel, icon: "✨", label: "Effects" }] : []),
+  ];
+  const mobileSwipeRef = useRef({ x: 0, y: 0 });
+
+  const handleMobileSwipeStart = useCallback((e: React.TouchEvent) => {
+    mobileSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, []);
+
+  const handleMobileSwipeEnd = useCallback((e: React.TouchEvent) => {
+    const dx = e.changedTouches[0].clientX - mobileSwipeRef.current.x;
+    const dy = Math.abs(e.changedTouches[0].clientY - mobileSwipeRef.current.y);
+    if (dy > 50 || Math.abs(dx) < 70) return;
+    const idx = mobileTabs.findIndex((t) => t.id === activePanel);
+    if (idx === -1) return;
+    if (dx > 0 && idx > 0) setActivePanel(mobileTabs[idx - 1].id);
+    else if (dx < 0 && idx < mobileTabs.length - 1) setActivePanel(mobileTabs[idx + 1].id);
+  }, [activePanel, mobileTabs]);
+
   return (
     <div className="website-builder">
-      {/* ====== Mobile overlay backdrop ====== */}
+      {/* ====== Mobile: draggable bottom sheet for settings ====== */}
       {isMobile && mobileSidebarOpen && (
-        <div
-          onClick={() => setMobileSidebarOpen(false)}
-          style={{
-            position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
-            background: "rgba(0,0,0,0.3)", zIndex: 99,
-          }}
-        />
+        <>
+          {/* Semi-transparent backdrop (tap to dismiss) */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setMobileSidebarOpen(false)}
+            style={{
+              position: "fixed", inset: 0,
+              background: "rgba(0,0,0,0.2)", zIndex: 99,
+            }}
+          />
+          {/* Bottom sheet with settings (60vh so preview stays visible) */}
+          <motion.div
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ type: "spring", damping: 28, stiffness: 300, mass: 0.8 }}
+            onTouchStart={handleMobileSwipeStart}
+            onTouchEnd={handleMobileSwipeEnd}
+            style={{
+              position: "fixed",
+              bottom: 56, // above mobile tab bar
+              left: 0,
+              right: 0,
+              maxHeight: "60vh",
+              background: "#fff",
+              borderRadius: "16px 16px 0 0",
+              boxShadow: "0 -8px 32px rgba(0,0,0,0.12)",
+              zIndex: 100,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
+            {/* Drag handle */}
+            <div style={{ display: "flex", justifyContent: "center", padding: "10px 0 4px", flexShrink: 0 }}>
+              <div style={{ width: 36, height: 5, borderRadius: 3, background: "rgba(0,0,0,0.15)" }} />
+            </div>
+            {/* Swipe indicator: tab name */}
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+              padding: "0 16px 8px", flexShrink: 0,
+            }}>
+              {mobileTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActivePanel(t.id)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 12,
+                    border: "none",
+                    fontSize: "0.7rem",
+                    fontWeight: activePanel === t.id ? 700 : 400,
+                    background: activePanel === t.id ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "rgba(0,0,0,0.04)",
+                    color: activePanel === t.id ? "#fff" : "#64748b",
+                    cursor: "pointer",
+                    transition: "all 0.15s",
+                    WebkitTapHighlightColor: "transparent",
+                  }}
+                >
+                  {t.icon} {t.label}
+                </button>
+              ))}
+            </div>
+            {/* Panel content */}
+            <div style={{ flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
+              <Sidebar
+                className="wb-sidebar--mobile-sheet"
+                theme={theme}
+                sections={sections}
+                activePanel={activePanel}
+                setActivePanel={setActivePanel}
+                planCode={planCode}
+                purchasedThemes={purchasedThemes}
+                previewingPaidTheme={marketplace.previewingPaidTheme}
+                saving={saving}
+                saveMessage={saveMessage}
+                paidThemeConfig={paidThemeConfig}
+                uploadingLogo={uploadingLogo}
+                setUploadingLogo={setUploadingLogo}
+                uploadingBanner={uploadingBanner}
+                uploadingOg={uploadingOg}
+                setUploadingOg={setUploadingOg}
+                uploadingFavicon={uploadingFavicon}
+                setUploadingFavicon={setUploadingFavicon}
+                updateTheme={updateTheme}
+                debouncedUpdateTheme={debouncedUpdateTheme}
+                updateSection={updateSection}
+                debouncedUpdateSection={debouncedUpdateSection}
+                setSections={setSections}
+                applyTemplate={marketplace.applyTemplate}
+                applyPalette={applyPalette}
+                handleFileUpload={handleFileUpload}
+                handleBannerUpload={handleBannerUpload}
+                savePaidThemeConfig={savePaidThemeConfig}
+                save={save}
+              />
+            </div>
+          </motion.div>
+        </>
       )}
 
-      {/* ====== Sidebar ====== */}
-      <Sidebar
-        className={isMobile && mobileSidebarOpen ? "wb-sidebar--open" : undefined}
-        theme={theme}
-        sections={sections}
-        activePanel={activePanel}
-        setActivePanel={setActivePanel}
-        planCode={planCode}
-        purchasedThemes={purchasedThemes}
-        previewingPaidTheme={marketplace.previewingPaidTheme}
-        saving={saving}
-        saveMessage={saveMessage}
-        paidThemeConfig={paidThemeConfig}
-        uploadingLogo={uploadingLogo}
-        setUploadingLogo={setUploadingLogo}
-        uploadingBanner={uploadingBanner}
-        uploadingOg={uploadingOg}
-        setUploadingOg={setUploadingOg}
-        uploadingFavicon={uploadingFavicon}
-        setUploadingFavicon={setUploadingFavicon}
-        updateTheme={updateTheme}
-        debouncedUpdateTheme={debouncedUpdateTheme}
-        updateSection={updateSection}
-        debouncedUpdateSection={debouncedUpdateSection}
-        setSections={setSections}
-        applyTemplate={marketplace.applyTemplate}
-        applyPalette={applyPalette}
-        handleFileUpload={handleFileUpload}
-        handleBannerUpload={handleBannerUpload}
-        savePaidThemeConfig={savePaidThemeConfig}
-        save={save}
-      />
+      {/* ====== Desktop Sidebar (hidden on mobile) ====== */}
+      {!isMobile && (
+        <Sidebar
+          theme={theme}
+          sections={sections}
+          activePanel={activePanel}
+          setActivePanel={setActivePanel}
+          planCode={planCode}
+          purchasedThemes={purchasedThemes}
+          previewingPaidTheme={marketplace.previewingPaidTheme}
+          saving={saving}
+          saveMessage={saveMessage}
+          paidThemeConfig={paidThemeConfig}
+          uploadingLogo={uploadingLogo}
+          setUploadingLogo={setUploadingLogo}
+          uploadingBanner={uploadingBanner}
+          uploadingOg={uploadingOg}
+          setUploadingOg={setUploadingOg}
+          uploadingFavicon={uploadingFavicon}
+          setUploadingFavicon={setUploadingFavicon}
+          updateTheme={updateTheme}
+          debouncedUpdateTheme={debouncedUpdateTheme}
+          updateSection={updateSection}
+          debouncedUpdateSection={debouncedUpdateSection}
+          setSections={setSections}
+          applyTemplate={marketplace.applyTemplate}
+          applyPalette={applyPalette}
+          handleFileUpload={handleFileUpload}
+          handleBannerUpload={handleBannerUpload}
+          savePaidThemeConfig={savePaidThemeConfig}
+          save={save}
+        />
+      )}
 
       {/* ====== Live Preview ====== */}
       <div className="wb-preview">
@@ -266,33 +389,50 @@ export function WebsiteBuilderPage() {
         />
       </AnimatePresence>
 
-      {/* ====== Mobile Bottom Tab Bar ====== */}
+      {/* ====== Mobile Bottom Tab Bar — native-feel ====== */}
       {isMobile && (
         <div className="wb-mobile-tabs">
-          {[
-            { id: "template" as ActivePanel, icon: "🎨", label: "Theme" },
-            { id: "colors" as ActivePanel, icon: "🎯", label: "Colors" },
-            { id: "hero" as ActivePanel, icon: "🖼️", label: "Hero" },
-            { id: "products" as ActivePanel, icon: "👕", label: "Products" },
-            { id: "footer" as ActivePanel, icon: "📋", label: "Footer" },
-            { id: "seo" as ActivePanel, icon: "🔍", label: "SEO" },
-          ].map((tab) => (
+          {mobileTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               className={`wb-mobile-tab${mobileSidebarOpen && activePanel === tab.id ? " wb-mobile-tab--active" : ""}`}
               onClick={() => handleMobileTab(tab.id)}
+              style={{ WebkitTapHighlightColor: "transparent" }}
             >
-              <span className="wb-mobile-tab__icon">{tab.icon}</span>
+              <motion.div
+                animate={{
+                  scale: mobileSidebarOpen && activePanel === tab.id ? 1 : 0.9,
+                  backgroundColor: mobileSidebarOpen && activePanel === tab.id
+                    ? "rgba(124, 58, 237, 0.12)" : "transparent",
+                }}
+                transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  width: 36, height: 28, borderRadius: 14,
+                }}
+              >
+                <span className="wb-mobile-tab__icon">{tab.icon}</span>
+              </motion.div>
               <span>{tab.label}</span>
             </button>
           ))}
+          {/* SEO + Save grouped as "More" */}
           <button
             type="button"
-            className="wb-mobile-tab"
+            className={`wb-mobile-tab${mobileSidebarOpen && activePanel === "seo" ? " wb-mobile-tab--active" : ""}`}
+            onClick={() => handleMobileTab("seo" as ActivePanel)}
+            style={{ WebkitTapHighlightColor: "transparent" }}
+          >
+            <span className="wb-mobile-tab__icon">🔍</span>
+            <span>SEO</span>
+          </button>
+          <button
+            type="button"
+            className="wb-mobile-tab wb-mobile-tab--save"
             onClick={save}
             disabled={saving}
-            style={saving ? { opacity: 0.5 } : {}}
+            style={{ WebkitTapHighlightColor: "transparent", ...(saving ? { opacity: 0.5 } : {}) }}
           >
             <span className="wb-mobile-tab__icon">{saving ? "⏳" : "💾"}</span>
             <span>{saving ? "..." : "Save"}</span>

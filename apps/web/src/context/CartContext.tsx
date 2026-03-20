@@ -54,14 +54,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const checkSlug = () => {
       const newSlug = getStoreSlugFromUrl();
-      setStoreSlug((prev) => {
-        if (prev !== newSlug) {
-          // Load cart for new store
-          setItems(loadCart(newSlug));
-          return newSlug;
-        }
-        return prev;
-      });
+      // Only update if we're navigating TO a store page (non-null slug).
+      // When navigating to /checkout or other non-store pages, keep the
+      // current store's cart intact so checkout can access the items.
+      if (newSlug !== null) {
+        setStoreSlug((prev) => {
+          if (prev !== newSlug) {
+            setItems(loadCart(newSlug));
+            return newSlug;
+          }
+          return prev;
+        });
+      }
     };
 
     // Listen for popstate (back/forward) and pushState/replaceState (SPA navigation)

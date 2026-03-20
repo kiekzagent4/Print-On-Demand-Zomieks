@@ -21,6 +21,7 @@ import { useDesignHistory } from "./hooks/useDesignHistory";
 import { useAutoSave, clearAutoSave } from "./hooks/useAutoSave";
 import { DesignSidebar, type SidebarTab } from "./components/DesignSidebar";
 import { DesignToolbar } from "./components/DesignToolbar";
+import { RadialMenu, type RadialMenuItem } from "./components/RadialMenu";
 
 const BRAND_COLOR = "#7b2cbf";
 
@@ -121,6 +122,30 @@ export function DesignTool({
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);
   }, []);
+
+  /* ---- Radial context menu for long-press (mobile) ------------------- */
+  const [radialMenu, setRadialMenu] = useState<{ x: number; y: number } | null>(null);
+
+  // Listen for long-press custom event from pointer interaction
+  useEffect(() => {
+    if (!isMobile) return;
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) {
+        setRadialMenu({ x: detail.clientX, y: detail.clientY });
+      }
+    };
+    // We need the canvas element — find it after mount
+    const timer = setTimeout(() => {
+      const canvas = document.querySelector(".dt-canvas-area canvas:last-child");
+      canvas?.addEventListener("dt-longpress", handler);
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+      const canvas = document.querySelector(".dt-canvas-area canvas:last-child");
+      canvas?.removeEventListener("dt-longpress", handler);
+    };
+  }, [isMobile]);
 
   /* ---- Sidebar tab state ------------------------------------------ */
   const [activeTab, setActiveTab] = useState<SidebarTab>(null);
@@ -871,8 +896,8 @@ export function DesignTool({
               // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
               const vh = window.innerHeight - 64; // subtract header
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
-              const bottomBarHeight = isMobile ? 60 : 36; // bottom pricing bar or mobile bar
-              const canvasPadding = isMobile ? 48 : 56; // top padding on canvas container
+              const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
+              const canvasPadding = isMobile ? 44 : 56; // matches CSS @media override (44px on mobile)
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
               const targetHeight = available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
@@ -1261,51 +1286,118 @@ export function DesignTool({
         </div>
       )}
 
-      {/* ========== MOBILE BOTTOM ACTION BAR (shown on mobile only) ========== */}
+      {/* ========== MOBILE BOTTOM ACTION BAR — contextual + native-feel ========== */}
       {isMobile && (
       <div className="dt-mobile-bar" style={{
         display: "flex",
-        position: "fixed", bottom: 0, left: 0, right: 0, height: 60,
-        background: panelBg, backdropFilter: panelBlur,
-        borderTop: panelBorder, boxShadow: "0 -4px 16px rgba(0,0,0,0.06)",
-        alignItems: "center", justifyContent: "space-around", zIndex: 40,
+        position: "fixed", bottom: 0, left: 0, right: 0, height: 64,
+        background: "rgba(255,255,255,0.97)", backdropFilter: panelBlur,
+        WebkitBackdropFilter: panelBlur,
+        borderTop: "1px solid rgba(0,0,0,0.06)", boxShadow: "0 -4px 20px rgba(0,0,0,0.06)",
+        alignItems: "center", justifyContent: "space-around", zIndex: 100,
         padding: "0 4px",
+        paddingBottom: "env(safe-area-inset-bottom, 0)",
       }}>
-        {/* Core tools */}
-        {[
-          { icon: "🎨", label: "Colors", tab: "colors" as SidebarTab },
-          { icon: "T", label: "Text", tab: "text" as SidebarTab },
-          { icon: "🖼", label: "Images", tab: "images" as SidebarTab },
-          { icon: "◇", label: "Shapes", tab: "shapes" as SidebarTab },
-          { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-        ].map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            onClick={() => setActiveTab(activeTab === item.tab ? null : item.tab)}
-            style={{
-              display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-              background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-              color: activeTab === item.tab ? "#fff" : "#64748b",
-              border: "none", cursor: "pointer", borderRadius: 10,
-              padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-              minWidth: 48, transition: "all 0.15s",
-            }}
-          >
-            <span style={{ fontSize: item.tab === "text" ? "1rem" : "0.9rem", fontWeight: item.tab === "text" ? 800 : 400 }}>
-              {item.icon}
-            </span>
-            <span style={{ fontSize: "0.6rem" }}>{item.label}</span>
-          </button>
-        ))}
+        {/* Contextual tabs: adapt based on selected object type */}
+        {(() => {
+          // When an object is selected, show contextual actions
+          const contextualTabs: Array<{ icon: string; label: string; tab: SidebarTab }> = (() => {
+            if (hasSelection && selectedObject) {
+              switch (selectedObject.type) {
+                case "text":
+                  return [
+                    { icon: "T", label: "Text", tab: "text" as SidebarTab },
+                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
+                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
+                  ];
+                case "image":
+                  return [
+                    { icon: "🖼", label: "Image", tab: "images" as SidebarTab },
+                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
+                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
+                  ];
+                case "shape":
+                  return [
+                    { icon: "◇", label: "Shape", tab: "shapes" as SidebarTab },
+                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
+                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
+                  ];
+                default:
+                  break;
+              }
+            }
+            // Default tabs (nothing selected)
+            return [
+              { icon: "🎨", label: "Colors", tab: "colors" as SidebarTab },
+              { icon: "T", label: "Text", tab: "text" as SidebarTab },
+              { icon: "🖼", label: "Images", tab: "images" as SidebarTab },
+              { icon: "◇", label: "Shapes", tab: "shapes" as SidebarTab },
+              { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
+            ];
+          })();
+
+          return contextualTabs.map((item) => (
+            <button
+              key={item.label + item.tab}
+              type="button"
+              onClick={() => setActiveTab(activeTab === item.tab ? null : item.tab)}
+              style={{
+                display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+                background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+                color: activeTab === item.tab ? "#fff" : "#64748b",
+                border: "none", cursor: "pointer", borderRadius: 12,
+                padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
+                minWidth: 48, transition: "all 0.15s",
+                WebkitTapHighlightColor: "transparent",
+              }}
+            >
+              <span style={{
+                fontSize: item.tab === "text" ? "1rem" : "0.9rem",
+                fontWeight: item.tab === "text" ? 800 : 400,
+              }}>
+                {item.icon}
+              </span>
+              <span style={{ fontSize: "0.6rem" }}>{item.label}</span>
+            </button>
+          ));
+        })()}
+
+        {/* More button — access Templates, History, Pricing, etc. */}
+        <button
+          type="button"
+          onClick={() => {
+            // Cycle through extra tabs
+            const extraTabs: SidebarTab[] = ["templates", "clipart", "history", "pricing", "settings", "preview"];
+            const currentIdx = extraTabs.indexOf(activeTab as SidebarTab);
+            if (currentIdx >= 0) {
+              setActiveTab(null);
+            } else {
+              setActiveTab("templates");
+            }
+          }}
+          style={{
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+            background: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
+              ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+            color: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
+              ? "#fff" : "#64748b",
+            border: "none", cursor: "pointer", borderRadius: 12,
+            padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
+            minWidth: 48, WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          <span style={{ fontSize: "0.9rem" }}>⋯</span>
+          <span style={{ fontSize: "0.6rem" }}>More</span>
+        </button>
+
         {/* Finish button */}
         <button type="button" onClick={handleExport} disabled={exporting}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
             background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff", border: "none", cursor: exporting ? "wait" : "pointer",
-            borderRadius: 10, padding: "6px 10px", fontSize: "0.7rem", fontWeight: 700,
-            minWidth: 48,
+            borderRadius: 12, padding: "6px 12px", fontSize: "0.7rem", fontWeight: 700,
+            minWidth: 48, WebkitTapHighlightColor: "transparent",
           }}
         >
           <span style={{ fontSize: "0.9rem" }}>✓</span>
@@ -1317,22 +1409,63 @@ export function DesignTool({
       {/* F11: Shortcuts overlay */}
       {showShortcuts && <ShortcutsOverlay onClose={() => setShowShortcuts(false)} />}
 
+      {/* Mobile radial context menu (triggered by long-press) */}
+      {isMobile && radialMenu && (() => {
+        const menuItems: RadialMenuItem[] = [];
+        if (hasSelection && selectedObject) {
+          menuItems.push(
+            { icon: "🗑", label: "Delete", action: () => {
+              if (canvasHandle.current) { canvasHandle.current.deleteSelected(); handleCanvasModified(); setSelectedObject(null); setHasSelection(false); }
+            }, color: "#fee2e2" },
+            { icon: "📋", label: "Duplicate", action: () => {
+              if (canvasHandle.current) { canvasHandle.current.duplicateSelected(); handleCanvasModified(); }
+            } },
+            { icon: "⬆", label: "Forward", action: () => {
+              if (canvasHandle.current) { canvasHandle.current.bringForward(); handleCanvasModified(); }
+            } },
+            { icon: "⬇", label: "Backward", action: () => {
+              if (canvasHandle.current) { canvasHandle.current.sendBackward(); handleCanvasModified(); }
+            } },
+          );
+        } else {
+          menuItems.push(
+            { icon: "↩", label: "Undo", action: () => { onUndo(); } },
+            { icon: "↪", label: "Redo", action: () => { onRedo(); } },
+            { icon: "T", label: "Text", action: () => { setActiveTab("text"); } },
+            { icon: "🖼", label: "Image", action: () => { setActiveTab("images"); } },
+          );
+        }
+        return (
+          <RadialMenu
+            x={radialMenu.x}
+            y={radialMenu.y}
+            items={menuItems}
+            onClose={() => setRadialMenu(null)}
+          />
+        );
+      })()}
+
       {/* Mobile responsive styles for the design tool */}
       <style>{`
         @media (max-width: 768px) {
-          .dt-root { --dt-mobile-bar-h: 60px; }
+          .dt-root { --dt-mobile-bar-h: 64px; }
           /* Hide left icon strip on mobile — replaced by bottom mobile bar */
           .dt-icon-strip { display: none !important; }
-          /* Left floating panel becomes full-width overlay */
+          /* Left floating panel: slide-up bottom sheet overlay */
           .dt-left-panel {
             left: 0 !important;
+            right: 0 !important;
             width: 100% !important;
-            top: 0 !important;
+            top: auto !important;
             bottom: var(--dt-mobile-bar-h) !important;
+            max-height: 65vh !important;
             border-right: none !important;
+            border-top: 1px solid rgba(0,0,0,0.08) !important;
+            border-radius: 16px 16px 0 0 !important;
             z-index: 50 !important;
+            animation: dtSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) !important;
           }
-          /* Right properties panel becomes bottom sheet overlay */
+          /* Right properties panel: bottom sheet with drag handle */
           .dt-right-panel {
             position: fixed !important;
             left: 0 !important;
@@ -1340,13 +1473,23 @@ export function DesignTool({
             bottom: var(--dt-mobile-bar-h) !important;
             top: auto !important;
             width: 100% !important;
-            max-height: 50vh !important;
+            max-height: 60vh !important;
             border-left: none !important;
             border-top: 1px solid rgba(0,0,0,0.08) !important;
             border-radius: 16px 16px 0 0 !important;
-            z-index: 45 !important;
+            z-index: 50 !important;
+            animation: dtSlideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) !important;
           }
-          /* Top floating toolbar: compact on mobile */
+          .dt-right-panel::before {
+            content: '';
+            display: block;
+            width: 36px;
+            height: 5px;
+            border-radius: 3px;
+            background: rgba(0,0,0,0.15);
+            margin: 8px auto 4px;
+          }
+          /* Top floating toolbar: scrollable with gradient indicators */
           .dt-top-toolbar {
             left: 8px !important;
             right: 8px !important;
@@ -1354,8 +1497,11 @@ export function DesignTool({
             max-width: 100% !important;
             overflow-x: auto !important;
             -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
           }
-          /* Canvas container: reduced top padding to fit compact mobile toolbar */
+          .dt-top-toolbar::-webkit-scrollbar { display: none !important; }
+          /* Canvas container */
           .dt-canvas-area {
             padding-top: 44px !important;
             padding-bottom: 0 !important;
@@ -1364,6 +1510,14 @@ export function DesignTool({
           .dt-bottom-bar { display: none !important; }
           /* Mobile bottom action bar */
           .dt-mobile-bar { display: flex !important; }
+          /* Mobile active tab press effect */
+          .dt-mobile-bar button:active {
+            transform: scale(0.9);
+          }
+        }
+        @keyframes dtSlideUp {
+          from { transform: translateY(100%); opacity: 0.8; }
+          to { transform: translateY(0); opacity: 1; }
         }
       `}</style>
     </div>

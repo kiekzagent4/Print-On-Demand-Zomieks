@@ -92,8 +92,8 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   // Without credentials (dev mode), we activate immediately (simulated).
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://zomieks.co.za";
-  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.co.za";
+  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   if (ozowSiteCode && ozowPrivateKey) {
@@ -142,7 +142,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
 
   // Production guard: block simulated payments in production
   const siteUrl = context.env.SITE_BASE_URL || "";
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+  if (siteUrl.includes("zomieks.com")) {
     return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
 
@@ -455,7 +455,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
   // Verify hash — mandatory in production
   const privateKey = context.env.OZOW_PRIVATE_KEY;
   const siteUrl = context.env.SITE_BASE_URL || "";
-  const isProduction = siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com");
+  const isProduction = siteUrl.includes("zomieks.com");
   if (!privateKey && isProduction) {
     console.error("[Ozow Sub Webhook] OZOW_PRIVATE_KEY not configured in production — rejecting");
     return context.json({ error: "Server misconfiguration" }, 500);

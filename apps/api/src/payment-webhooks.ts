@@ -54,7 +54,7 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   const privateKey = context.env.OZOW_PRIVATE_KEY;
   if (!privateKey) {
     const siteUrl = context.env.SITE_BASE_URL || "";
-    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    if (siteUrl.includes("zomieks.com")) {
       console.error("[Ozow Webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
       return context.json({ error: "Server misconfiguration." }, 503);
     }
@@ -226,7 +226,7 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
   const privateKey = context.env.OZOW_PRIVATE_KEY;
   if (!privateKey) {
     const siteUrl = context.env.SITE_BASE_URL || "";
-    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    if (siteUrl.includes("zomieks.com")) {
       console.error("[Ozow Refund Webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
       return context.json({ error: "Server misconfiguration." }, 503);
     }

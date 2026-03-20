@@ -40,7 +40,7 @@ test.describe("API Health", () => {
     request,
   }) => {
     const res = await request.post(API_BASE + "/auth/login", {
-      data: { email: "demo@zomieks.co.za", password: "seller123" },
+      data: { email: "demo@zomieks.com", password: "seller123" },
     });
     expect(res.ok()).toBeTruthy();
 
@@ -62,7 +62,7 @@ test.describe("API Health", () => {
     request,
   }) => {
     const res = await request.post(API_BASE + "/admin/auth/login", {
-      data: { email: "admin@zomieks.co.za", passphrase: "wrong" },
+      data: { email: "admin@zomieks.com", passphrase: "wrong" },
     });
     expect(res.status()).toBe(401);
   });
@@ -72,7 +72,7 @@ test.describe("API Health", () => {
   }) => {
     const res = await request.post(API_BASE + "/admin/auth/login", {
       data: {
-        email: "admin@zomieks.co.za",
+        email: "admin@zomieks.com",
         passphrase: "zomieks-admin-2026",
       },
     });

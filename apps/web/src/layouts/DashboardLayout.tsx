@@ -1,11 +1,13 @@
-import { useState, useEffect, useMemo, type ReactNode, type SVGProps } from "react";
-import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
+import { useState, useEffect, useMemo, useCallback, type ReactNode, type SVGProps } from "react";
+import { NavLink, Outlet, useLocation, Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { useDashboard } from "../context/DashboardContext";
 import { NotificationBell } from "../components/NotificationBell";
 import { SubscriptionBanner } from "../components/SubscriptionBanner";
 import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
+import { MobileBottomSheet } from "../components/MobileBottomSheet";
+import { FloatingActionButton } from "../components/FloatingActionButton";
 import { initTheme } from "../lib/theme";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
@@ -246,6 +248,39 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
 ];
 
+/* ---- Mobile: 4 primary tabs + "More" -------------------------------- */
+const MoreIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none" />
+  </SidebarGlyph>
+);
+
+/** Primary tabs shown in the mobile bottom bar (max 4 + More) */
+const SELLER_PRIMARY_PATHS = ["/dashboard", "/dashboard/products", "/dashboard/storefront", "/dashboard/finances"];
+const ADMIN_PRIMARY_PATHS = ["/admin", "/admin/orders", "/admin/users", "/admin/settings"];
+
+/** Pages for swipe navigation (ordered) */
+const SELLER_SWIPE_PAGES = [
+  "/dashboard",
+  "/dashboard/competitions",
+  "/dashboard/products",
+  "/dashboard/storefront",
+  "/dashboard/analytics",
+  "/dashboard/finances",
+  "/dashboard/kyc",
+  "/dashboard/settings",
+];
+const ADMIN_SWIPE_PAGES = [
+  "/admin",
+  "/admin/templates",
+  "/admin/kyc",
+  "/admin/users",
+  "/admin/orders",
+  "/admin/settings",
+];
+
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard": { title: "Overview" },
   "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
@@ -285,16 +320,50 @@ function getGreeting(name: string): string {
 export function DashboardLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
   const shortcuts = useKeyboardShortcuts(() => setShowShortcuts(true));
   useEffect(() => { initTheme(); }, []);
 
-  // Close mobile sidebar on route change
+  // Mobile detection
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 768px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setMoreSheetOpen(false);
+    };
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+
+  // Close mobile sidebar + more sheet on route change
   useEffect(() => {
     setMobileOpen(false);
+    setMoreSheetOpen(false);
   }, [location.pathname]);
+
+  // Swipe navigation for mobile
+  const swipeStartRef = { x: 0, y: 0 };
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (!isMobile) return;
+    swipeStartRef.x = e.touches[0].clientX;
+    swipeStartRef.y = e.touches[0].clientY;
+  }, [isMobile]);
+  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
+    if (!isMobile) return;
+    const dx = e.changedTouches[0].clientX - swipeStartRef.x;
+    const dy = Math.abs(e.changedTouches[0].clientY - swipeStartRef.y);
+    if (dy > 60 || Math.abs(dx) < 80) return;
+    const pages = user?.role === "admin" ? ADMIN_SWIPE_PAGES : SELLER_SWIPE_PAGES;
+    const idx = pages.findIndex((p) => location.pathname === p);
+    if (idx === -1) return;
+    if (dx > 0 && idx > 0) navigate(pages[idx - 1]);
+    else if (dx < 0 && idx < pages.length - 1) navigate(pages[idx + 1]);
+  }, [isMobile, location.pathname, navigate, user?.role]);
 
   const greeting = useMemo(() => user ? getGreeting(user.name) : "", [user?.name]);
 
@@ -525,8 +594,221 @@ export function DashboardLayout() {
         </div>
       </aside>
 
+      {/* ============= Mobile Native Bottom Nav ============= */}
+      {isMobile && (
+        <>
+          <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+            {(() => {
+              const primaryPaths = isAdmin ? ADMIN_PRIMARY_PATHS : SELLER_PRIMARY_PATHS;
+              const primaryItems = navItems.filter((item) => primaryPaths.includes(item.to));
+              const moreItems = navItems.filter((item) => !primaryPaths.includes(item.to));
+              const isMoreActive = moreItems.some(
+                (item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"),
+              );
+              return (
+                <>
+                  {primaryItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = item.end
+                      ? location.pathname === item.to
+                      : location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.end}
+                        className="mobile-bottom-nav__tab"
+                        style={{ WebkitTapHighlightColor: "transparent" }}
+                      >
+                        <motion.div
+                          className="mobile-bottom-nav__icon-wrap"
+                          animate={{
+                            scale: isActive ? 1 : 0.9,
+                            backgroundColor: isActive
+                              ? "rgba(124, 58, 237, 0.12)"
+                              : "transparent",
+                          }}
+                          transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            width: 40,
+                            height: 32,
+                            borderRadius: 16,
+                          }}
+                        >
+                          <Icon
+                            style={{
+                              width: 22,
+                              height: 22,
+                              color: isActive ? "#7c3aed" : "#94a3b8",
+                              transition: "color 0.15s",
+                            }}
+                          />
+                        </motion.div>
+                        <span
+                          style={{
+                            fontSize: "0.65rem",
+                            fontWeight: isActive ? 700 : 500,
+                            color: isActive ? "#7c3aed" : "#94a3b8",
+                            marginTop: 2,
+                            transition: "color 0.15s, font-weight 0.15s",
+                          }}
+                        >
+                          {item.label.length > 10 ? item.label.split(" ")[0] : item.label}
+                        </span>
+                      </NavLink>
+                    );
+                  })}
+                  {/* More tab */}
+                  <button
+                    type="button"
+                    className="mobile-bottom-nav__tab"
+                    onClick={() => setMoreSheetOpen(true)}
+                    style={{ WebkitTapHighlightColor: "transparent" }}
+                  >
+                    <motion.div
+                      className="mobile-bottom-nav__icon-wrap"
+                      animate={{
+                        scale: isMoreActive || moreSheetOpen ? 1 : 0.9,
+                        backgroundColor: isMoreActive || moreSheetOpen
+                          ? "rgba(124, 58, 237, 0.12)"
+                          : "transparent",
+                      }}
+                      transition={{ type: "spring", stiffness: 400, damping: 20 }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 40,
+                        height: 32,
+                        borderRadius: 16,
+                      }}
+                    >
+                      <MoreIcon
+                        style={{
+                          width: 22,
+                          height: 22,
+                          color: isMoreActive || moreSheetOpen ? "#7c3aed" : "#94a3b8",
+                        }}
+                      />
+                    </motion.div>
+                    <span
+                      style={{
+                        fontSize: "0.65rem",
+                        fontWeight: isMoreActive || moreSheetOpen ? 700 : 500,
+                        color: isMoreActive || moreSheetOpen ? "#7c3aed" : "#94a3b8",
+                        marginTop: 2,
+                      }}
+                    >
+                      More
+                    </span>
+                  </button>
+                </>
+              );
+            })()}
+          </nav>
+
+          {/* More sheet */}
+          <MobileBottomSheet
+            open={moreSheetOpen}
+            onDismiss={() => setMoreSheetOpen(false)}
+            snapPoints={[0.45, 0.75]}
+            title="More"
+            zIndex={300}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              {navItems
+                .filter((item) => !(isAdmin ? ADMIN_PRIMARY_PATHS : SELLER_PRIMARY_PATHS).includes(item.to))
+                .map((item) => {
+                  const Icon = item.icon;
+                  const isActive = item.end
+                    ? location.pathname === item.to
+                    : location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      onClick={() => setMoreSheetOpen(false)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 12,
+                        padding: "12px 8px",
+                        borderRadius: 12,
+                        textDecoration: "none",
+                        color: isActive ? "#7c3aed" : "#334155",
+                        background: isActive ? "rgba(124,58,237,0.06)" : "transparent",
+                        fontWeight: isActive ? 600 : 400,
+                        fontSize: "0.95rem",
+                        transition: "background 0.15s",
+                      }}
+                    >
+                      <Icon style={{ width: 22, height: 22, flexShrink: 0 }} />
+                      <span>{item.label}</span>
+                      {isActive && (
+                        <div
+                          style={{
+                            marginLeft: "auto",
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            background: "#7c3aed",
+                          }}
+                        />
+                      )}
+                    </NavLink>
+                  );
+                })}
+              {/* Sign Out in More sheet */}
+              <div style={{ borderTop: "1px solid rgba(0,0,0,0.06)", marginTop: 8, paddingTop: 8 }}>
+                <button
+                  type="button"
+                  onClick={logout}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: "12px 8px",
+                    borderRadius: 12,
+                    border: "none",
+                    background: "transparent",
+                    color: "#ef4444",
+                    fontSize: "0.95rem",
+                    fontWeight: 500,
+                    cursor: "pointer",
+                    width: "100%",
+                  }}
+                >
+                  <LogoutIcon style={{ width: 22, height: 22 }} />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          </MobileBottomSheet>
+
+          {/* FAB for sellers */}
+          {!isAdmin && !isDesignToolPage && (
+            <FloatingActionButton
+              onClick={() => navigate("/dashboard/products/design")}
+              icon={<PlusIcon style={{ width: 24, height: 24 }} />}
+              bottom={80}
+              right={20}
+            />
+          )}
+        </>
+      )}
+
       {/* Main */}
-      <div className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`} role="main" id="main-content">
+      <div
+        className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`}
+        role="main"
+        id="main-content"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
             <button

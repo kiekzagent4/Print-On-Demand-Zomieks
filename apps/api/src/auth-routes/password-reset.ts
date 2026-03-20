@@ -37,7 +37,7 @@ passwordResetRouter.post("/auth/forgot-password", async (context) => {
       .bind(token, expires, seller.id)
       .run();
 
-    const origin = new URL(context.req.header("origin") || context.req.header("referer") || "https://zomieks.co.za").origin;
+    const origin = new URL(context.req.header("origin") || context.req.header("referer") || "https://www.zomieks.com").origin;
     const resetUrl = `${origin}/reset-password?token=${token}`;
     const resetEmail = passwordResetEmail(seller.name || "there", resetUrl);
     resetEmail.to = email;

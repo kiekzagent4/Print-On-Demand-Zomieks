@@ -1,5 +1,5 @@
 import { requireDatabase } from "../db";
-import { sendEmail, welcomeEmail } from "../email";
+import { sendEmail, welcomeEmail, emailVerificationEmail } from "../email";
 import {
   hashPassword,
   createJWT,
@@ -93,15 +93,16 @@ registerRouter.post("/auth/register", async (context) => {
   const passwordHash = await hashPassword(body.password);
 
   const id = crypto.randomUUID();
+  const emailVerificationToken = crypto.randomUUID() + "-" + crypto.randomUUID();
 
   // Batch all registration inserts atomically — prevents orphaned records if any fails
   await database.batch([
     database
       .prepare(
-        `INSERT INTO sellers (id, email, role, name, store_slug, password_hash)
-         VALUES (?1, ?2, 'seller', ?3, ?4, ?5)`
+        `INSERT INTO sellers (id, email, role, name, store_slug, password_hash, email_verification_token)
+         VALUES (?1, ?2, 'seller', ?3, ?4, ?5, ?6)`
       )
-      .bind(id, email, name, slug, passwordHash),
+      .bind(id, email, name, slug, passwordHash, emailVerificationToken),
     database
       .prepare(
         `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit)
@@ -132,6 +133,13 @@ registerRouter.post("/auth/register", async (context) => {
   const welcome = welcomeEmail(name);
   welcome.to = email;
   sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err));
+
+  // Send verification email (fire and forget)
+  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(emailVerificationToken)}`;
+  const verifyEmail = emailVerificationEmail(name, verifyUrl);
+  verifyEmail.to = email;
+  sendEmail(verifyEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] verify email failed:", err?.message || err));
 
   return context.json({
     user: { id, email, role: "seller", name, storeSlug: slug },

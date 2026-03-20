@@ -5,6 +5,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
+import { CartIcon } from "./CartIcon";
 
 /* ---- Types ------------------------------------------------------- */
 
@@ -257,7 +258,7 @@ export function StorefrontShell({
           ))}
 
           {/* Search icon (desktop) */}
-          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+          <div className="shell-nav-link" style={{ position: "relative", display: "flex", alignItems: "center" }}>
             {searchOpen ? (
               <form onSubmit={handleSearch} style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
                 <input
@@ -296,6 +297,9 @@ export function StorefrontShell({
               </button>
             )}
           </div>
+
+          {/* Cart icon */}
+          <CartIcon />
 
           {/* Mobile hamburger */}
           <button

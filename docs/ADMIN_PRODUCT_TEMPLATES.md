@@ -44,7 +44,7 @@ high-DPI export (4× for print = 2000 × 2400 px at 300 DPI).
 ### 1 — Log in as Admin
 
 Navigate to `/admin/login` and enter:
-- **Email:** `admin@zomieks.co.za`
+- **Email:** `admin@zomieks.com`
 - **Passphrase:** *(set during platform setup — default dev value: `zomieks-admin-2026`)*
 
 ### 2 — Go to Product Templates

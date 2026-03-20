@@ -421,7 +421,7 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
   // Attempt real Ozow refund if credentials & transaction ID are available
   const ozowApiKey = context.env.OZOW_API_KEY;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.co.za";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const refundId = crypto.randomUUID();
   const refundAmount = Number(body.amount || order.seller_amount || 0);
 

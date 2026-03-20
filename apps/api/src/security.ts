@@ -407,23 +407,36 @@ export async function verifyTurnstile(
   }
   if (!token) return false;
 
+  // If the frontend couldn't load the Turnstile widget, allow through
+  // with a warning (better UX than blocking the user entirely)
+  if (token === "turnstile-timeout") {
+    console.warn("[security] Turnstile widget timed out on client — allowing through");
+    return true;
+  }
+
   try {
     const formData = new URLSearchParams();
     formData.append("secret", secretKey);
     formData.append("response", token);
     if (remoteIp) formData.append("remoteip", remoteIp);
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+
     const response = await fetch(TURNSTILE_VERIFY_URL, {
       method: "POST",
       body: formData,
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: controller.signal,
     });
 
+    clearTimeout(timeout);
     const result = (await response.json()) as { success: boolean };
     return result.success === true;
   } catch (err) {
-    console.error("[Turnstile] Verification failed:", err);
-    return false;
+    // On timeout or network error, allow through to avoid blocking users
+    console.error("[Turnstile] Verification failed (allowing through):", err);
+    return true;
   }
 }
 

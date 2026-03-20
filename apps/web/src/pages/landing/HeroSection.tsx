@@ -7,7 +7,7 @@ export function HeroSection() {
     <section style={{
       position: "relative", minHeight: "100vh", display: "flex", flexDirection: "column",
       alignItems: "center", justifyContent: "center", textAlign: "center",
-      padding: "8rem 1.25rem 4rem", overflow: "hidden",
+      padding: window.innerWidth <= 768 ? "4rem 1.25rem 2rem" : "8rem 1.25rem 4rem", overflow: "hidden",
       background: "radial-gradient(ellipse 80% 60% at 50% -20%, rgba(124,58,237,0.12) 0%, transparent 70%)",
     }}>
       {/* Animated mesh gradient background */}

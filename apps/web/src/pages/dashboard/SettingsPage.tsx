@@ -102,7 +102,7 @@ export function SettingsPage() {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: "0.25rem", marginBottom: "var(--space-6)", borderBottom: "1px solid var(--color-border)", paddingBottom: 0 }}>
+      <div style={{ display: "flex", gap: "0.25rem", marginBottom: "var(--space-6)", borderBottom: "1px solid var(--color-border)", paddingBottom: 0, overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
         {tabs.map((tab) => (
           <button key={tab.id} type="button" onClick={() => { setActiveTab(tab.id); setMessage(""); }}
             style={{
@@ -242,7 +242,7 @@ export function SettingsPage() {
                 }}>
                   <strong style={{ color: "var(--color-text)" }}>DNS Setup Instructions:</strong><br />
                   1. Go to your domain registrar's DNS settings<br />
-                  2. Add a CNAME record pointing to <code style={{ background: "rgba(0,0,0,0.05)", padding: "1px 4px", borderRadius: "3px" }}>zomieks.co.za</code><br />
+                  2. Add a CNAME record pointing to <code style={{ background: "rgba(0,0,0,0.05)", padding: "1px 4px", borderRadius: "3px" }}>zomieks.com</code><br />
                   3. Save the domain here and allow up to 24 hours for propagation
                 </div>
                 <button

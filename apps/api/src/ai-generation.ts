@@ -422,7 +422,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   const siteCode = c.env.OZOW_SITE_CODE;
   const privateKey = c.env.OZOW_PRIVATE_KEY;
   const apiBase = c.env.API_BASE_URL || "https://zomieks-api.workers.dev";
-  const siteBase = c.env.SITE_BASE_URL || "https://zomieks.co.za";
+  const siteBase = c.env.SITE_BASE_URL || "https://www.zomieks.com";
   const isTest = c.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   if (siteCode && privateKey) {
@@ -457,7 +457,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
 
   // Production guard: block simulated payments in production
   const siteUrl = ((c.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+  if (siteUrl.includes("zomieks.com")) {
     return c.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
 

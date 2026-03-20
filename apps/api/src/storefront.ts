@@ -887,8 +887,8 @@ storefrontRouter.post("/seller/custom-domain/purchase", async (context) => {
   // Build Ozow payment if credentials configured
   const ozowSiteCode = (context.env as Record<string, unknown>).OZOW_SITE_CODE as string | undefined;
   const ozowPrivateKey = (context.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
-  const siteBaseUrl = ((context.env as Record<string, unknown>).SITE_BASE_URL as string) || "https://zomieks.co.za";
-  const apiBaseUrl = ((context.env as Record<string, unknown>).API_BASE_URL as string) || "https://api.zomieks.co.za";
+  const siteBaseUrl = ((context.env as Record<string, unknown>).SITE_BASE_URL as string) || "https://www.zomieks.com";
+  const apiBaseUrl = ((context.env as Record<string, unknown>).API_BASE_URL as string) || "https://api.zomieks.com";
   const isTest = (context.env as Record<string, unknown>).OZOW_IS_TEST !== "false" ? "true" : "false";
 
   if (ozowSiteCode && ozowPrivateKey) {
@@ -929,7 +929,7 @@ storefrontRouter.post("/seller/custom-domain/purchase", async (context) => {
 
   // Production guard: block simulated payments in production
   const siteUrl = ((context.env as Record<string, unknown>).SITE_BASE_URL as string) || "";
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+  if (siteUrl.includes("zomieks.com")) {
     return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
 

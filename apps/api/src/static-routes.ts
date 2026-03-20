@@ -32,7 +32,7 @@ export const staticRoutesRouter = new Hono<{ Bindings: Env; Variables: Variables
 
 // Public: robots.txt — with per-AI-crawler blocks and honeypot path disallow
 staticRoutesRouter.get("/robots.txt", (context) => {
-  const host = context.req.header("host") || "zomieks.co.za";
+  const host = context.req.header("host") || "zomieks.com";
   const body = [
     "# General crawlers",
     "User-agent: *",
@@ -105,7 +105,7 @@ staticRoutesRouter.get("/robots.txt", (context) => {
 // Public: sitemap.xml (dynamic from database)
 staticRoutesRouter.get("/sitemap.xml", async (context) => {
   const database = requireDatabase(context);
-  const host = context.req.header("host") || "zomieks.co.za";
+  const host = context.req.header("host") || "zomieks.com";
   const baseUrl = `https://${host}`;
 
   let urls = `  <url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n`;

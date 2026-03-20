@@ -50,8 +50,8 @@ echo "→ Starting Web dev server on port 5173..."
 echo "  (API calls are proxied through Vite → localhost:8787)"
 echo ""
 echo "=== Login credentials ==="
-echo "  Seller: demo@zomieks.co.za / seller123"
-echo "  Admin:  admin@zomieks.co.za / zomieks-admin-2026"
+echo "  Seller: demo@zomieks.com / seller123"
+echo "  Admin:  admin@zomieks.com / zomieks-admin-2026"
 echo ""
 cd apps/web
 npm run dev

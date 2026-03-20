@@ -209,7 +209,7 @@ export function OverviewPage() {
         <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} />
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
+      <div className="overview-charts-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
         <motion.div
           className="card card-interactive"
@@ -275,7 +275,7 @@ export function OverviewPage() {
         </motion.div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "var(--space-6)" }}>
+      <div className="overview-charts-grid" style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "var(--space-6)" }}>
         {/* Actions & Status */}
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
           {/* Subscription & Plan */}
@@ -372,7 +372,7 @@ export function OverviewPage() {
             </div>
           ) : (
             <div style={{ overflowX: "auto" }}>
-              <table className="order-table">
+              <table className="order-table responsive-table">
                 <thead>
                   <tr>
                     <th>Product</th>

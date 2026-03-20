@@ -52,7 +52,7 @@ export function CartDrawer() {
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 400, damping: 35 }}
             style={{
-              position: "fixed", top: 0, right: 0, bottom: 0, width: 400, maxWidth: "92vw",
+              position: "fixed", top: 0, right: 0, bottom: 0, width: 400, maxWidth: window.innerWidth <= 480 ? "100vw" : "92vw",
               background: "var(--color-surface, white)", zIndex: 9999,
               display: "flex", flexDirection: "column",
               boxShadow: "-8px 0 32px rgba(0,0,0,0.12)",
@@ -181,7 +181,7 @@ export function CartDrawer() {
                           <button type="button" onClick={() => updateQuantity(item.productId, item.tshirtColor, item.quantity - 1)}
                             aria-label="Decrease quantity"
                             style={{
-                              width: 28, height: 28, borderRadius: 6,
+                              width: 36, height: 36, borderRadius: 6,
                               border: "1px solid var(--color-border, #e5e7eb)",
                               background: "var(--color-surface, white)", cursor: "pointer",
                               fontSize: "0.9rem", display: "flex", alignItems: "center", justifyContent: "center",
@@ -195,7 +195,7 @@ export function CartDrawer() {
                           <button type="button" onClick={() => updateQuantity(item.productId, item.tshirtColor, item.quantity + 1)}
                             aria-label="Increase quantity"
                             style={{
-                              width: 28, height: 28, borderRadius: 6,
+                              width: 36, height: 36, borderRadius: 6,
                               border: "1px solid var(--color-border, #e5e7eb)",
                               background: "var(--color-surface, white)", cursor: "pointer",
                               fontSize: "0.9rem", display: "flex", alignItems: "center", justifyContent: "center",

@@ -151,8 +151,8 @@ ordersRouter.post("/checkout", async (context) => {
   // Build real Ozow payment form if credentials are configured
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://zomieks.co.za";
-  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.co.za";
+  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   if (ozowSiteCode && ozowPrivateKey) {
@@ -201,7 +201,7 @@ ordersRouter.post("/checkout", async (context) => {
 
   // Production guard: block simulated payments in production
   const siteUrl = context.env.SITE_BASE_URL || "";
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+  if (siteUrl.includes("zomieks.com")) {
     return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
   // Dev fallback: simulated payment
@@ -357,8 +357,8 @@ ordersRouter.post("/cart/checkout", async (context) => {
   // Build Ozow form or return simulated
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://zomieks.co.za";
-  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.co.za";
+  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   if (ozowSiteCode && ozowPrivateKey) {
@@ -402,7 +402,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
 
   // Production guard: block simulated payments in production
   const siteUrl = context.env.SITE_BASE_URL || "";
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+  if (siteUrl.includes("zomieks.com")) {
     return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
   // Dev fallback: simulated payment

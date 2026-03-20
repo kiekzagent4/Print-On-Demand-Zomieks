@@ -52,25 +52,26 @@ export function NavbarSection() {
             </>
           )}
         </div>
-        {/* Mobile hamburger button */}
+        {/* Mobile hamburger button — hidden on desktop via CSS */}
         <button
           type="button"
           className="landing-mobile-menu-btn"
           onClick={() => setMobileMenuOpen((v) => !v)}
           aria-label="Toggle menu"
           style={{
-            display: "none", background: "none", border: "none", cursor: "pointer",
-            padding: "0.5rem", fontSize: "1.5rem", color: "#0f172a", lineHeight: 1,
+            background: "none", border: "none", cursor: "pointer",
+            padding: "0.75rem", fontSize: "1.5rem", color: "#0f172a", lineHeight: 1,
+            minWidth: 44, minHeight: 44,
           }}
         >
           {mobileMenuOpen ? "✕" : "☰"}
         </button>
       </div>
 
-      {/* Mobile dropdown menu */}
+      {/* Mobile dropdown menu — hidden on desktop via CSS, controlled by state on mobile */}
       {mobileMenuOpen && (
         <div className="landing-mobile-menu" style={{
-          display: "none", flexDirection: "column", gap: "0.5rem",
+          flexDirection: "column", gap: "0.5rem",
           padding: "1rem 1.25rem 1.25rem", background: "rgba(255,255,255,0.97)",
           borderTop: "1px solid rgba(0,0,0,0.06)", backdropFilter: "blur(20px)",
         }}>

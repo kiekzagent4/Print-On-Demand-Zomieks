@@ -11,7 +11,7 @@ ENABLE_DEV_HTTP_ROUTES = "false"
 # ── Ozow payment settings (non-secret) ──────────────────────────────────────
 OZOW_IS_TEST = "false"  # Production: real payments enabled
 API_BASE_URL = "https://zomieks-api.example.workers.dev"
-SITE_BASE_URL = "https://zomieks.co.za"
+SITE_BASE_URL = "https://www.zomieks.com"
 
 # ── SECRETS — NEVER put secrets in this file ─────────────────────────────────
 # Run these commands once per environment to set secrets:
@@ -20,8 +20,10 @@ SITE_BASE_URL = "https://zomieks.co.za"
 #   wrangler secret put OZOW_PRIVATE_KEY      # Ozow private key (SHA-512 hash input)
 #   wrangler secret put OZOW_API_KEY          # Ozow API key (for refund bearer token)
 #   wrangler secret put OZOW_CALLBACK_SECRET  # Optional extra HMAC secret for webhooks
-#   wrangler secret put RESEND_API_KEY        # Email sending
-#   wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile
+#   wrangler secret put RESEND_API_KEY        # Email sending (Resend)
+#   wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile CAPTCHA
+#   wrangler secret put CF_API_TOKEN          # Cloudflare API token (for admin R2/KV ops)
+#   wrangler secret put CF_ACCOUNT_ID         # Cloudflare account ID (for admin API calls)
 #
 # For LOCAL development, create apps/api/.dev.vars (git-ignored) with:
 #   JWT_SECRET=dev-only-change-in-production-32chars!
@@ -31,6 +33,8 @@ SITE_BASE_URL = "https://zomieks.co.za"
 #   OZOW_IS_TEST=true
 #   RESEND_API_KEY=re_...
 #   TURNSTILE_SECRET_KEY=...
+#   CF_API_TOKEN=...
+#   CF_ACCOUNT_ID=...
 # ─────────────────────────────────────────────────────────────────────────────
 
 [[d1_databases]]

@@ -207,7 +207,7 @@ export function FinancesPage() {
         <div className="card" style={{ marginBottom: "var(--space-6)" }}>
           <h3 style={{ marginBottom: "var(--space-4)" }}>Monthly Summary</h3>
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+            <table className="responsive-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid var(--color-border)" }}>
                   <th style={{ textAlign: "left", padding: "0.65rem 0.5rem" }}>Month</th>
@@ -279,7 +279,7 @@ export function FinancesPage() {
           <div style={{ padding: "1rem", textAlign: "center" }}><div className="spinner" /></div>
         ) : (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+            <div className="bank-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
               <div>
                 <label htmlFor="bank-name">Bank Name</label>
                 <select id="bank-name" className="form-input" value={bankDetails.bank_name}
@@ -359,7 +359,7 @@ export function FinancesPage() {
           </div>
         ) : (
           <>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+            <table className="responsive-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid var(--color-border)" }}>
                   <th style={{ textAlign: "left", padding: "0.65rem 0.5rem" }}>Date</th>

@@ -93,8 +93,6 @@ app.use("*", cors({
       "http://127.0.0.1:4173",
       "https://zomieks.com",
       "https://www.zomieks.com",
-      "https://zomieks.co.za",
-      "https://www.zomieks.co.za",
       "https://zomieks-pod.pages.dev",
     ];
     if (allowed.includes(origin)) return origin;
@@ -267,7 +265,7 @@ app.use("*", async (context, next) => {
       "JWT_SECRET",
     ];
     const siteUrl = String(env.SITE_BASE_URL || "");
-    const isProduction = siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com");
+    const isProduction = siteUrl.includes("zomieks.com");
     for (const key of critical) {
       if (!env[key]) {
         if (isProduction) {

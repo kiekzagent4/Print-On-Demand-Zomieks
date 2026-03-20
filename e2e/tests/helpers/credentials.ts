@@ -2,14 +2,14 @@
  * Test credentials — mirrors CREDENTIALS.md
  */
 export const SELLER = {
-  email: "demo@zomieks.co.za",
+  email: "demo@zomieks.com",
   password: "seller123",
   name: "Demo Seller",
   dashboardUrl: "/dashboard",
 } as const;
 
 export const ADMIN = {
-  email: "admin@zomieks.co.za",
+  email: "admin@zomieks.com",
   passphrase: "zomieks-admin-2026",
   name: "Admin",
   dashboardUrl: "/admin",
