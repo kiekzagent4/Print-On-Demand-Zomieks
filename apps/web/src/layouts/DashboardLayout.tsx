@@ -923,7 +923,7 @@ export function DashboardLayout() {
               </div>
             )}
             <NotificationBell />
-            <span style={{
+            <span className="dashboard-topbar__email" style={{
               fontSize: "0.82rem",
               color: "var(--color-text-muted)",
               padding: "4px 10px",
@@ -932,7 +932,7 @@ export function DashboardLayout() {
             }}>
               {user.email}
             </span>
-            <button type="button" className="btn-ghost btn-sm" onClick={logout}>
+            <button type="button" className="btn-ghost btn-sm dashboard-topbar__signout" onClick={logout}>
               Sign Out
             </button>
           </div>

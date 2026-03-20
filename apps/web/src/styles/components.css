@@ -99,6 +99,24 @@
   background: rgba(99, 102, 241, 0.06);
 }
 
+/* Stats grid mobile scaling */
+@media (max-width: 768px) {
+  .stat-card {
+    padding: var(--space-3);
+  }
+  .stat-card__value {
+    font-size: 1.3rem;
+  }
+  .stat-card__label {
+    font-size: 0.72rem;
+  }
+}
+@media (max-width: 480px) {
+  .stat-card__value {
+    font-size: 1.15rem;
+  }
+}
+
 /* Mobile card layout for admin order tables */
 @media (max-width: 768px) {
   .order-table thead { display: none; }

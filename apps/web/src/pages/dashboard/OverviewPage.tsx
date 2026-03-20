@@ -200,7 +200,7 @@ export function OverviewPage() {
       </motion.div>
 
       {/* KPI Cards */}
-      <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: "var(--space-6)" }}>
+      <div className="stats-grid" style={{ marginBottom: "var(--space-6)" }}>
         <StatCard label="Page Views (30d)" value={String(summary.views_30d ?? 0)} numericValue={summary.views_30d ?? 0} accentColor={PINK} delay={0.05} />
         <StatCard label="Orders (30d)" value={String(summary.orders_30d ?? 0)} numericValue={summary.orders_30d ?? 0} accentColor={TEAL} delay={0.1} />
         <StatCard label="Revenue (30d)" value={`R${Number(summary.revenue_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.revenue_30d ?? 0)} accentColor={ACCENT} delay={0.15} />
@@ -209,7 +209,7 @@ export function OverviewPage() {
         <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} />
       </div>
 
-      <div className="overview-charts-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
+      <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
         <motion.div
           className="card card-interactive"
@@ -275,7 +275,7 @@ export function OverviewPage() {
         </motion.div>
       </div>
 
-      <div className="overview-charts-grid" style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "var(--space-6)" }}>
+      <div className="overview-charts-grid overview-charts-grid--sidebar" style={{ display: "grid", gap: "var(--space-6)" }}>
         {/* Actions & Status */}
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
           {/* Subscription & Plan */}

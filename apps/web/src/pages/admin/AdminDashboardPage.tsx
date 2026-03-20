@@ -114,7 +114,7 @@ export function AdminDashboardPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+      <div className="stats-grid">
         {kpiCards.map((kpi) => (
           <div className="stat-card" key={kpi.label} style={{ position: "relative", overflow: "hidden" }}>
             <div style={{
