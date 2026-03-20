@@ -232,7 +232,7 @@ export function PublicStorefrontPage() {
         if (!res.ok) throw new Error("Store not found");
         const data = await res.json() as StoreData;
         if (!cancelled) {
-          setStore(data);
+          setStore({ ...data, products: data.products || [] });
           // Check competition badge
           fetch(`${API_BASE}/competitions/badge/${data.sellerId}`)
             .then(r => r.json())

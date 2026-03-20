@@ -173,9 +173,9 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
       await refreshTemplates();
     };
 
-    void loadSession();
-    void refreshProducts();
-    void loadDashboard();
+    void loadSession().catch(() => { /* silent — use defaults */ });
+    void refreshProducts().catch(() => { /* silent — use defaults */ });
+    void loadDashboard().catch(() => { /* silent — use defaults */ });
   }, [apiBaseUrl, sessionHeaders, onStorefrontLoaded]);
 
   return {

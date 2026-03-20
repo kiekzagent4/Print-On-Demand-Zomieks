@@ -150,7 +150,15 @@ export function useLoadWebsiteData(
         }
         if (sectionsRes.ok) {
           const data = await sectionsRes.json() as SectionSettings;
-          setSections({ ...data, menu: { ...data.menu, links: FIXED_NAV_LINKS } });
+          // Defensively merge with defaults to prevent crashes on missing sub-objects
+          setSections({
+            ...DEFAULT_SECTIONS,
+            ...data,
+            menu: { ...DEFAULT_SECTIONS.menu, ...data.menu, links: FIXED_NAV_LINKS },
+            banner: { ...DEFAULT_SECTIONS.banner, ...data.banner },
+            products: { ...DEFAULT_SECTIONS.products, ...data.products },
+            footer: { ...DEFAULT_SECTIONS.footer, ...data.footer },
+          });
         }
         if (themesRes.ok) {
           const data = await themesRes.json() as { themes: Array<{ id: string; isFree: boolean; purchased: boolean }> };
