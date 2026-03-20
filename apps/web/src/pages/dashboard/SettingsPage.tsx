@@ -347,8 +347,26 @@ export function SettingsPage() {
                         headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                         body: JSON.stringify({ billingCycle: "monthly" }),
                       });
-                      if (res.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
-                      else { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Renewal failed."); }
+                      const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                      if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                        const action = checkout.action;
+                        if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                          setMessage("Invalid payment URL."); return;
+                        }
+                        const form = document.createElement("form");
+                        form.method = "POST"; form.action = action; form.style.display = "none";
+                        for (const [k, v] of Object.entries(checkout.fields)) {
+                          const inp = document.createElement("input");
+                          inp.type = "hidden"; inp.name = k; inp.value = v;
+                          form.appendChild(inp);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                        return;
+                      }
+                      if (data.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
+                      else setMessage((data as { error?: string }).error || "Renewal failed.");
                     } catch { setMessage("Network error."); }
                     finally { setSaving(false); }
                   }}
@@ -366,8 +384,26 @@ export function SettingsPage() {
                         headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                         body: JSON.stringify({ billingCycle: "yearly" }),
                       });
-                      if (res.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
-                      else { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Renewal failed."); }
+                      const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                      if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                        const action = checkout.action;
+                        if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                          setMessage("Invalid payment URL."); return;
+                        }
+                        const form = document.createElement("form");
+                        form.method = "POST"; form.action = action; form.style.display = "none";
+                        for (const [k, v] of Object.entries(checkout.fields)) {
+                          const inp = document.createElement("input");
+                          inp.type = "hidden"; inp.name = k; inp.value = v;
+                          form.appendChild(inp);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                        return;
+                      }
+                      if (data.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
+                      else setMessage((data as { error?: string }).error || "Renewal failed.");
                     } catch { setMessage("Network error."); }
                     finally { setSaving(false); }
                   }}
@@ -440,8 +476,26 @@ export function SettingsPage() {
                           headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                           body: JSON.stringify({ planCode: "pro", billingCycle: "monthly" }),
                         });
-                        if (res.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
-                        else setMessage("Upgrade failed.");
+                        const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                        if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                          const action = checkout.action;
+                          if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                            setMessage("Invalid payment URL."); return;
+                          }
+                          const form = document.createElement("form");
+                          form.method = "POST"; form.action = action; form.style.display = "none";
+                          for (const [k, v] of Object.entries(checkout.fields)) {
+                            const inp = document.createElement("input");
+                            inp.type = "hidden"; inp.name = k; inp.value = v;
+                            form.appendChild(inp);
+                          }
+                          document.body.appendChild(form);
+                          form.submit();
+                          return;
+                        }
+                        if (data.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
+                        else setMessage((data as { error?: string }).error || "Upgrade failed.");
                       } catch { setMessage("Network error."); }
                       finally { setSaving(false); }
                     }}
@@ -462,8 +516,26 @@ export function SettingsPage() {
                           headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                           body: JSON.stringify({ planCode: "pro", billingCycle: "yearly" }),
                         });
-                        if (res.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
-                        else setMessage("Upgrade failed.");
+                        const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                        if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                          const action = checkout.action;
+                          if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                            setMessage("Invalid payment URL."); return;
+                          }
+                          const form = document.createElement("form");
+                          form.method = "POST"; form.action = action; form.style.display = "none";
+                          for (const [k, v] of Object.entries(checkout.fields)) {
+                            const inp = document.createElement("input");
+                            inp.type = "hidden"; inp.name = k; inp.value = v;
+                            form.appendChild(inp);
+                          }
+                          document.body.appendChild(form);
+                          form.submit();
+                          return;
+                        }
+                        if (data.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
+                        else setMessage((data as { error?: string }).error || "Upgrade failed.");
                       } catch { setMessage("Network error."); }
                       finally { setSaving(false); }
                     }}

@@ -228,9 +228,68 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
   }
 
   const amount = payload.billingCycle === "yearly" ? 2990 : 299;
+
+  // Build real Ozow payment form if credentials are configured.
+  // Renewal is activated ONLY after Ozow confirms payment via webhook.
+  const ozowSiteCode = context.env.OZOW_SITE_CODE;
+  const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
+  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
+  const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
+
+  if (ozowSiteCode && ozowPrivateKey) {
+    const seller = await database
+      .prepare("SELECT email FROM sellers WHERE id = ?1")
+      .bind(user.id)
+      .first<Record<string, unknown>>();
+
+    const subRef = `REN-${user.id.slice(0, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+    const ozowFields = {
+      SiteCode: ozowSiteCode,
+      CountryCode: "ZA",
+      CurrencyCode: "ZAR",
+      Amount: amount.toFixed(2),
+      TransactionReference: subRef,
+      BankReference: subRef.slice(0, 20),
+      Optional1: user.id,
+      Optional2: payload.billingCycle,
+      Optional3: "subscription_renewal",
+      Optional4: "",
+      Optional5: "",
+      Customer: seller?.email ? String(seller.email) : "",
+      CancelUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=cancelled`,
+      ErrorUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=error`,
+      SuccessUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=success`,
+      NotifyUrl: `${apiBaseUrl}/payments/ozow/subscription-webhook`,
+      IsTest: isTest,
+    };
+    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+    return context.json({
+      ok: true,
+      requiresPayment: true,
+      checkout: {
+        provider: "ozow",
+        method: "form_post",
+        action: "https://pay.ozow.com/",
+        fields: formFields,
+        amount,
+        planCode: "pro",
+        billingCycle: payload.billingCycle,
+        reference: subRef,
+      },
+    });
+  }
+
+  // Production guard: block simulated payments in production
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+
+  // DEV MODE: activate immediately (no Ozow credentials)
+  console.warn("[billing:renewal] OZOW credentials not configured — returning simulated payment");
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
-  // Extend from NOW (not from old end date) since Ozow is manual payment
   await database
     .prepare(
       `UPDATE seller_subscriptions
@@ -278,7 +337,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     amount: -amount,
     referenceType: "subscription",
     referenceId: user.id,
-    description: `Pro plan renewal (${payload.billingCycle}): R${amount} — paid via Ozow`,
+    description: `Pro plan renewal (${payload.billingCycle}): R${amount} — simulated (dev mode)`,
   });
 
   // Send confirmation email

@@ -215,7 +215,7 @@ INSERT OR IGNORE INTO products (
 -- ---------------------------------------------------------------
 -- Platform settings (idempotent)
 -- ---------------------------------------------------------------
-INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '7');
+INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '14');
 INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15');
 INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100');
 INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('supported_colors', 'White,Black');

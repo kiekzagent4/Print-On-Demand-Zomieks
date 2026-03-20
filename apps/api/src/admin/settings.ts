@@ -35,7 +35,7 @@ settingsRouter.get("/admin/settings", async (context) => {
     .all();
 
   const defaults: Record<string, number> = {
-    hold_period_days: 7,
+    hold_period_days: 14,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
     shipping_flat_zar: 100,
