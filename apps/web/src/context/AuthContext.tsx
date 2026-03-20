@@ -134,6 +134,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       data = await res.json();
     } catch {
+      const status = res.status;
+      if (status === 403) throw new Error("Request blocked. Please refresh the page and try again.");
+      if (status >= 500) throw new Error("Server error. Please try again later.");
       throw new Error("An unexpected error occurred. Please try again later.");
     }
     if (!res.ok || !data.user) {
@@ -184,6 +187,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       data = await res.json();
     } catch {
+      // Response was not JSON (e.g. bot-protection plain text or Cloudflare error page)
+      const status = res.status;
+      if (status === 403) throw new Error("Request blocked. Please refresh the page and try again.");
+      if (status >= 500) throw new Error("Server error. Please try again later.");
       throw new Error("An unexpected error occurred. Please try again later.");
     }
     if (!res.ok || !data.user) {

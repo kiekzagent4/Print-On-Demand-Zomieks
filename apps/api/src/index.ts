@@ -128,7 +128,10 @@ app.use("*", async (context, next) => {
   const path = context.req.path;
 
   // Always allow the health endpoint so uptime monitors are not affected
+  // Also skip bot protection for auth endpoints — these are protected by
+  // their own rate limiting and Turnstile verification.
   if (path === "/health" || path === "/csp-report") return next();
+  if (path.startsWith("/admin/auth/") || path.startsWith("/auth/")) return next();
 
   // 1. Check persistent KV IP blocklist (survives across worker instances)
   if (context.env.CONFIG_CACHE) {
@@ -136,7 +139,7 @@ app.use("*", async (context, next) => {
     if (blocked) {
       logSecurityEvent("ip_blocked", ip, ua, path);
       await tarpit(1_500); // slow down repeat offenders
-      return context.text("Forbidden", 403);
+      return context.json({ error: "Forbidden" }, 403);
     }
   }
 
@@ -148,7 +151,7 @@ app.use("*", async (context, next) => {
       await blockIp(ip, context.env.CONFIG_CACHE, "bot_ua", 3_600);
     }
     await tarpit(2_000); // waste the crawler's connection slot
-    return context.text("Forbidden", 403);
+    return context.json({ error: "Forbidden" }, 403);
   }
 
   // 3. Bot fingerprint check on data-bearing routes
