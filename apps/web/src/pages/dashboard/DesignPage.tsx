@@ -50,8 +50,10 @@ export function DesignPage() {
       .then((data) => {
         if (data?.templates) {
           setTemplates(data.templates);
-          // Auto-show picker if templates exist and not editing
-          if (data.templates.length > 0 && !searchParams.get("edit")) {
+          if (data.templates.length === 1 && !searchParams.get("edit")) {
+            // Auto-select when there's only one template
+            setSelectedTemplate(data.templates[0]);
+          } else if (data.templates.length > 1 && !searchParams.get("edit")) {
             setShowTemplatePicker(true);
           }
         }
@@ -238,7 +240,10 @@ export function DesignPage() {
       try {
         const { state } = payload;
         const tshirtColor = state.tshirtColor;
-        const sellableColors = state.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
+        const fallbackSellable = templateColors.length > 0
+          ? templateColors.map((c) => c.hex)
+          : ["#FFFFFF", "#1A1A1A"];
+        const sellableColors = state.sellableColors ?? fallbackSellable;
         const previewColor = state.previewColor ?? tshirtColor;
         const designJson = JSON.stringify({ objects: state.objects ?? [] });
         const designJsonBack = (state.objects_back && state.objects_back.length > 0)
@@ -327,12 +332,8 @@ export function DesignPage() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2rem" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800, color: "#1e293b" }}>Choose a Product Type</h1>
-            <p style={{ margin: "0.5rem 0 0", color: "#64748b", fontSize: "0.9rem" }}>Select a template to start designing, or skip to use the default t-shirt.</p>
+            <p style={{ margin: "0.5rem 0 0", color: "#64748b", fontSize: "0.9rem" }}>Select a product template to start designing.</p>
           </div>
-          <button type="button" onClick={handleSkipTemplate}
-            style={{ padding: "8px 20px", borderRadius: 10, border: "2px solid #e2e8f0", background: "#fff", color: "#64748b", fontWeight: 600, cursor: "pointer" }}>
-            Skip — Use Default
-          </button>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "1.25rem" }}>
