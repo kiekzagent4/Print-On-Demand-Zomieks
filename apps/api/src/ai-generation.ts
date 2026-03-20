@@ -422,7 +422,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   const siteCode = c.env.OZOW_SITE_CODE;
   const privateKey = c.env.OZOW_PRIVATE_KEY;
   const apiBase = c.env.API_BASE_URL || "https://zomieks-api.workers.dev";
-  const siteBase = c.env.SITE_BASE_URL || "https://zomieks.com";
+  const siteBase = c.env.SITE_BASE_URL || "https://www.zomieks.com";
   const isTest = c.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   if (siteCode && privateKey) {
