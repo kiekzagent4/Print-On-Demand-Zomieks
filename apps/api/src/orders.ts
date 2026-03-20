@@ -4,6 +4,7 @@ import { checkRateLimit, isValidEmail } from "./security";
 import { sendEmail, orderConfirmationEmail } from "./email";
 import {
   buildOzowPaymentForm,
+  postPaymentRequest,
 } from "./ozow";
 
 type Env = {
@@ -50,6 +51,8 @@ ordersRouter.post("/checkout", async (context) => {
     referralCode?: string;
     tshirtColor?: string;
     tshirtSize?: string;
+    /** Optional bank for direct bank payment (e.g. "capitec", "absa") */
+    bank?: string;
   };
 
   // Validate buyer email
@@ -176,6 +179,36 @@ ordersRouter.post("/checkout", async (context) => {
       NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
       IsTest: isTest,
     };
+
+    // Bank pullout: use REST API (PostPaymentRequest) for direct bank flow
+    const ozowApiKey = context.env.OZOW_API_KEY;
+    if (payload.bank && ozowApiKey) {
+      const bankId = payload.bank.toLowerCase();
+      const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
+      if ("url" in result) {
+        return context.json({
+          orderId,
+          orderRef,
+          providerReference,
+          checkout: {
+            provider: "ozow",
+            method: "redirect",
+            redirectUrl: result.url,
+            subtotal,
+            shippingAmount,
+            vatAmount,
+            amount: checkoutTotal,
+            discountAmount: 0,
+            currency: "ZAR",
+            productName,
+            tshirtSize,
+          },
+        });
+      }
+      // REST API failed — fall back to form POST
+      console.warn("[orders:checkout] PostPaymentRequest failed, falling back to form POST:", result.error);
+    }
+
     const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
 
     return context.json({
@@ -249,6 +282,8 @@ ordersRouter.post("/cart/checkout", async (context) => {
     buyerName?: string;
     buyerPhone?: string;
     shippingAddress?: string;
+    /** Optional bank for direct bank payment (e.g. "capitec", "absa") */
+    bank?: string;
   };
 
   if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
@@ -381,6 +416,32 @@ ordersRouter.post("/cart/checkout", async (context) => {
       NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
       IsTest: isTest,
     };
+
+    // Bank pullout: use REST API for direct bank flow
+    const ozowApiKey = context.env.OZOW_API_KEY;
+    if (payload.bank && ozowApiKey) {
+      const bankId = payload.bank.toLowerCase();
+      const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
+      if ("url" in result) {
+        return context.json({
+          cartPaymentRef,
+          orderRefs: createdOrders.map((o) => o.orderRef),
+          checkout: {
+            provider: "ozow",
+            method: "redirect",
+            redirectUrl: result.url,
+            subtotal: cartSubtotal,
+            shippingAmount,
+            vatAmount,
+            amount: cartTotal,
+            currency: "ZAR",
+            itemCount: payload.items.length,
+          },
+        });
+      }
+      console.warn("[orders:cart-checkout] PostPaymentRequest failed, falling back to form POST:", result.error);
+    }
+
     const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
     return context.json({
       cartPaymentRef,
