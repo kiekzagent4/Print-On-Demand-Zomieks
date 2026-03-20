@@ -123,6 +123,29 @@ export function DesignTool({
     return () => mql.removeEventListener("change", handler);
   }, []);
 
+  /* ---- Mobile properties panel collapse state ----------------------- */
+  const [propsCollapsed, setPropsCollapsed] = useState(false);
+  const propsTouchStartY = useRef<number | null>(null);
+
+  /* ---- Mobile FAB (floating action button) state ------------------- */
+  const [fabOpen, setFabOpen] = useState(false);
+
+  /* ---- Mobile swipe-to-switch-view state -------------------------- */
+  const canvasSwipeStartX = useRef<number | null>(null);
+  const canvasSwipeStartY = useRef<number | null>(null);
+
+  /* ---- Mobile two-finger undo/redo gesture state ------------------ */
+  const twoFingerSwipeStartX = useRef<number | null>(null);
+
+  /* ---- Mobile toast state ----------------------------------------- */
+  const [mobileToast, setMobileToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setMobileToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setMobileToast(null), 1500);
+  }, []);
+
   /* ---- Radial context menu for long-press (mobile) ------------------- */
   const [radialMenu, setRadialMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -256,8 +279,12 @@ export function DesignTool({
     (_has: boolean, obj: DesignObject | null) => {
       setHasSelection(_has);
       setSelectedObject(obj);
+      // UX #4: Haptic feedback on object selection (mobile)
+      if (_has && obj && isMobile) {
+        try { navigator.vibrate?.(10); } catch {}
+      }
     },
-    [],
+    [isMobile],
   );
 
   const handleCanvasModified = useCallback(() => {
@@ -881,8 +908,51 @@ export function DesignTool({
           overflow: "hidden",
         }}
           onClick={(e) => {
-            // Click on canvas background → close sidebar panel
-            if (e.target === e.currentTarget) setActiveTab(null);
+            // Click on canvas background → close sidebar panel + close FAB
+            if (e.target === e.currentTarget) { setActiveTab(null); setFabOpen(false); }
+          }}
+          onTouchStart={(e) => {
+            if (!isMobile) return;
+            // UX #5: Swipe between front/back views (single finger on canvas background)
+            if (e.touches.length === 1 && e.target === e.currentTarget) {
+              canvasSwipeStartX.current = e.touches[0].clientX;
+              canvasSwipeStartY.current = e.touches[0].clientY;
+            }
+            // UX #11: Two-finger swipe for undo/redo
+            if (e.touches.length === 2) {
+              twoFingerSwipeStartX.current = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (!isMobile) return;
+            // UX #5: Swipe left/right to switch views
+            if (canvasSwipeStartX.current !== null && canvasSwipeStartY.current !== null && e.changedTouches.length === 1) {
+              const dx = e.changedTouches[0].clientX - canvasSwipeStartX.current;
+              const dy = e.changedTouches[0].clientY - canvasSwipeStartY.current;
+              if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) {
+                if (dx < 0 && currentView === "front") {
+                  switchView("back");
+                  showToast("Back view");
+                  try { navigator.vibrate?.(15); } catch {}
+                } else if (dx > 0 && currentView === "back") {
+                  switchView("front");
+                  showToast("Front view");
+                  try { navigator.vibrate?.(15); } catch {}
+                }
+              }
+            }
+            canvasSwipeStartX.current = null;
+            canvasSwipeStartY.current = null;
+            // UX #11: Two-finger swipe undo/redo
+            if (twoFingerSwipeStartX.current !== null && e.changedTouches.length >= 1) {
+              const endX = e.changedTouches[0].clientX;
+              const dx = endX - twoFingerSwipeStartX.current;
+              if (Math.abs(dx) > 50) {
+                if (dx < 0) { onUndo(); showToast("Undo"); }
+                else { onRedo(); showToast("Redo"); }
+              }
+              twoFingerSwipeStartX.current = null;
+            }
           }}
         >
           <DesignCanvas
@@ -897,7 +967,7 @@ export function DesignTool({
               const vh = window.innerHeight - 64; // subtract header
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
               const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
-              const canvasPadding = isMobile ? 44 : 56; // matches CSS @media override (44px on mobile)
+              const canvasPadding = isMobile ? 8 : 56; // matches CSS @media override (8px on mobile)
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
               const targetHeight = available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
@@ -950,26 +1020,55 @@ export function DesignTool({
           width: isMobile ? "100%" : 260, flexShrink: 0,
           background: panelBg, backdropFilter: panelBlur,
           borderLeft: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
-          overflowY: "auto", padding: "16px 14px",
-          display: "flex", flexDirection: "column", gap: 12,
+          overflowY: isMobile && propsCollapsed ? "hidden" : "auto",
+          padding: isMobile && propsCollapsed ? "0 14px" : "16px 14px",
+          display: "flex", flexDirection: "column", gap: propsCollapsed ? 0 : 12,
           ...(isMobile ? {
-            position: "fixed" as const, left: 0, right: 0, bottom: 60, top: "auto",
-            maxHeight: "50vh", borderTop: "1px solid rgba(0,0,0,0.08)",
+            position: "fixed" as const, left: 0, right: 0, bottom: 64, top: "auto",
+            maxHeight: propsCollapsed ? "44px" : "35vh", borderTop: "1px solid rgba(0,0,0,0.08)",
             borderRadius: "16px 16px 0 0", zIndex: 45,
+            transition: "max-height 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
           } : {}),
-        }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        }}
+          onTouchStart={(e) => { if (isMobile) propsTouchStartY.current = e.touches[0].clientY; }}
+          onTouchEnd={(e) => {
+            if (!isMobile || propsTouchStartY.current === null) return;
+            const dy = e.changedTouches[0].clientY - propsTouchStartY.current;
+            propsTouchStartY.current = null;
+            if (dy > 60) {
+              // Swipe down — dismiss properties panel
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+            } else if (dy < -40 && propsCollapsed) {
+              setPropsCollapsed(false);
+            } else if (dy > 30 && !propsCollapsed) {
+              setPropsCollapsed(true);
+            }
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: isMobile ? 40 : "auto" }}>
             <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1e293b" }}>
               {selectedObject.type === "text" ? "Text Properties" : selectedObject.type === "shape" ? "Shape Properties" : "Image Properties"}
             </span>
-            <button type="button" onClick={() => {
-              const engine = canvasHandle.current?.getEngine();
-              if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
-            }}
-              style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem" }}>
-              ×
-            </button>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              {isMobile && (
+                <button type="button" onClick={() => setPropsCollapsed((c) => !c)}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem", padding: "4px 6px" }}>
+                  {propsCollapsed ? "▲" : "▼"}
+                </button>
+              )}
+              <button type="button" onClick={() => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+              }}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem", padding: "4px 6px" }}>
+                ×
+              </button>
+            </div>
           </div>
+
+          {/* Collapsible content on mobile */}
+          <div style={{ display: isMobile && propsCollapsed ? "none" : "flex", flexDirection: "column", gap: 12 }}>
 
           {/* E1: Precision numeric inputs for position/size */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -1283,10 +1382,56 @@ export function DesignTool({
               ↓ Backward
             </button>
           </div>
+          {/* Close collapsible content wrapper */}
+          </div>
         </div>
       )}
 
       {/* ========== MOBILE BOTTOM ACTION BAR — contextual + native-feel ========== */}
+      {/* ========== MOBILE FAB — quick add text/image/shape ========== */}
+      {isMobile && !hasSelection && !activeTab && (
+        <div style={{ position: "fixed", bottom: 80, right: 16, zIndex: 90, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+          {fabOpen && (
+            <>
+              <button type="button" onClick={() => { onAddText(); setFabOpen(false); }}
+                style={{
+                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
+                  background: "linear-gradient(135deg, #4f46e5, #6366f1)", color: "#fff",
+                  fontSize: "1.1rem", fontWeight: 800, boxShadow: "0 4px 16px rgba(79,70,229,0.35)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
+                }}>T</button>
+              <button type="button" onClick={() => { setActiveTab("images"); setFabOpen(false); }}
+                style={{
+                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
+                  background: "linear-gradient(135deg, #0891b2, #06b6d4)", color: "#fff",
+                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(8,145,178,0.35)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both",
+                }}>🖼</button>
+              <button type="button" onClick={() => { canvasHandle.current?.addShape("rectangle"); pushHistory(); setFabOpen(false); }}
+                style={{
+                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
+                  background: "linear-gradient(135deg, #d946ef, #a855f7)", color: "#fff",
+                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(168,85,247,0.35)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both",
+                }}>◇</button>
+            </>
+          )}
+          <button type="button" onClick={() => setFabOpen((o) => !o)}
+            style={{
+              width: 56, height: 56, borderRadius: "50%", border: "none", cursor: "pointer",
+              background: fabOpen ? "linear-gradient(135deg, #ef4444, #f87171)" : "linear-gradient(135deg, #7c3aed, #a855f7)",
+              color: "#fff", fontSize: "1.5rem", fontWeight: 300,
+              boxShadow: "0 6px 24px rgba(124,58,237,0.4)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              transform: fabOpen ? "rotate(45deg)" : "none",
+              transition: "transform 0.2s, background 0.2s",
+            }}>+</button>
+        </div>
+      )}
+
       {isMobile && (
       <div className="dt-mobile-bar" style={{
         display: "flex",
@@ -1340,24 +1485,31 @@ export function DesignTool({
             <button
               key={item.label + item.tab}
               type="button"
-              onClick={() => setActiveTab(activeTab === item.tab ? null : item.tab)}
+              onClick={() => {
+                // UX: "Text" button adds text directly when nothing is selected (no panel needed)
+                if (item.tab === "text" && !hasSelection && activeTab !== "text") {
+                  onAddText();
+                  return;
+                }
+                setActiveTab(activeTab === item.tab ? null : item.tab);
+              }}
               style={{
                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
                 background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
                 color: activeTab === item.tab ? "#fff" : "#64748b",
                 border: "none", cursor: "pointer", borderRadius: 12,
-                padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-                minWidth: 48, transition: "all 0.15s",
+                padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
+                minWidth: 56, transition: "all 0.15s",
                 WebkitTapHighlightColor: "transparent",
               }}
             >
               <span style={{
-                fontSize: item.tab === "text" ? "1rem" : "0.9rem",
+                fontSize: item.tab === "text" ? "1.1rem" : "1.05rem",
                 fontWeight: item.tab === "text" ? 800 : 400,
               }}>
                 {item.icon}
               </span>
-              <span style={{ fontSize: "0.6rem" }}>{item.label}</span>
+              <span style={{ fontSize: "0.62rem" }}>{item.label}</span>
             </button>
           ));
         })()}
@@ -1366,7 +1518,6 @@ export function DesignTool({
         <button
           type="button"
           onClick={() => {
-            // Cycle through extra tabs
             const extraTabs: SidebarTab[] = ["templates", "clipart", "history", "pricing", "settings", "preview"];
             const currentIdx = extraTabs.indexOf(activeTab as SidebarTab);
             if (currentIdx >= 0) {
@@ -1382,28 +1533,78 @@ export function DesignTool({
             color: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
               ? "#fff" : "#64748b",
             border: "none", cursor: "pointer", borderRadius: 12,
-            padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-            minWidth: 48, WebkitTapHighlightColor: "transparent",
+            padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
+            minWidth: 56, WebkitTapHighlightColor: "transparent",
           }}
         >
-          <span style={{ fontSize: "0.9rem" }}>⋯</span>
-          <span style={{ fontSize: "0.6rem" }}>More</span>
+          <span style={{ fontSize: "1.05rem" }}>⋯</span>
+          <span style={{ fontSize: "0.62rem" }}>More</span>
         </button>
 
-        {/* Finish button */}
+        {/* Finish button — larger touch target */}
         <button type="button" onClick={handleExport} disabled={exporting}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
             background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff", border: "none", cursor: exporting ? "wait" : "pointer",
-            borderRadius: 12, padding: "6px 12px", fontSize: "0.7rem", fontWeight: 700,
-            minWidth: 48, WebkitTapHighlightColor: "transparent",
+            borderRadius: 12, padding: "8px 14px", fontSize: "0.7rem", fontWeight: 700,
+            minWidth: 56, WebkitTapHighlightColor: "transparent",
           }}
         >
-          <span style={{ fontSize: "0.9rem" }}>✓</span>
-          <span style={{ fontSize: "0.6rem" }}>{exporting ? "..." : "Done"}</span>
+          <span style={{ fontSize: "1.05rem" }}>✓</span>
+          <span style={{ fontSize: "0.62rem" }}>{exporting ? "..." : "Done"}</span>
         </button>
       </div>
+      )}
+
+      {/* UX #10: Mobile color quick-picker bar — shows above mobile bar when Color tab is active */}
+      {isMobile && activeTab === "colors" && hasSelection && selectedObject && (
+        <div style={{
+          position: "fixed", bottom: 68, left: 0, right: 0, zIndex: 95,
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+          padding: "8px 16px",
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
+          borderTop: "1px solid rgba(0,0,0,0.06)",
+        }}>
+          {["#000000", "#FFFFFF", "#EF4444", "#3B82F6", "#22C55E", "#EAB308", "#A855F7", "#F97316"].map((color) => (
+            <button key={color} type="button"
+              onClick={() => {
+                const engine = canvasHandle.current?.getEngine();
+                if (!engine) return;
+                if (selectedObject.type === "text") {
+                  engine.updateTextProps(selectedObject.id, { fill: color });
+                } else if (selectedObject.type === "shape") {
+                  engine.updateObject(selectedObject.id, { fill: color });
+                }
+                handleCanvasModified();
+                const updated = engine.getObject(selectedObject.id);
+                if (updated) setSelectedObject({ ...updated });
+                try { navigator.vibrate?.(5); } catch {}
+              }}
+              style={{
+                width: 32, height: 32, borderRadius: "50%", border: color === "#FFFFFF" ? "2px solid #e2e8f0" : "2px solid transparent",
+                background: color, cursor: "pointer",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                transition: "transform 0.15s",
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Mobile toast notification */}
+      {isMobile && mobileToast && (
+        <div style={{
+          position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
+          zIndex: 200, padding: "10px 24px", borderRadius: 12,
+          background: "rgba(0,0,0,0.75)", color: "#fff",
+          fontSize: "0.85rem", fontWeight: 600,
+          backdropFilter: "blur(8px)",
+          pointerEvents: "none",
+          animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
+        }}>
+          {mobileToast}
+        </div>
       )}
 
       {/* F11: Shortcuts overlay */}
@@ -1465,7 +1666,7 @@ export function DesignTool({
             z-index: 50 !important;
             animation: dtSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) !important;
           }
-          /* Right properties panel: bottom sheet with drag handle */
+          /* Right properties panel: bottom sheet with drag handle — shorter on mobile */
           .dt-right-panel {
             position: fixed !important;
             left: 0 !important;
@@ -1473,7 +1674,7 @@ export function DesignTool({
             bottom: var(--dt-mobile-bar-h) !important;
             top: auto !important;
             width: 100% !important;
-            max-height: 60vh !important;
+            max-height: 35vh !important;
             border-left: none !important;
             border-top: 1px solid rgba(0,0,0,0.08) !important;
             border-radius: 16px 16px 0 0 !important;
@@ -1489,21 +1690,25 @@ export function DesignTool({
             background: rgba(0,0,0,0.15);
             margin: 8px auto 4px;
           }
-          /* Top floating toolbar: scrollable with gradient indicators */
+          /* Top floating toolbar: scrollable, semi-transparent overlay */
           .dt-top-toolbar {
             left: 8px !important;
             right: 8px !important;
+            top: 4px !important;
             transform: none !important;
             max-width: 100% !important;
             overflow-x: auto !important;
             -webkit-overflow-scrolling: touch !important;
             scrollbar-width: none !important;
             -ms-overflow-style: none !important;
+            background: rgba(255,255,255,0.82) !important;
+            backdrop-filter: blur(12px) saturate(1.4) !important;
+            -webkit-backdrop-filter: blur(12px) saturate(1.4) !important;
           }
           .dt-top-toolbar::-webkit-scrollbar { display: none !important; }
-          /* Canvas container — lock centered, prevent horizontal drag */
+          /* Canvas container — lock centered, minimize top gap for full-screen feel */
           .dt-canvas-area {
-            padding-top: 44px !important;
+            padding-top: 8px !important;
             padding-bottom: 0 !important;
             align-items: center !important;
             justify-content: center !important;
@@ -1525,6 +1730,10 @@ export function DesignTool({
         @keyframes dtSlideUp {
           from { transform: translateY(100%); opacity: 0.8; }
           to { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes dtFabPop {
+          from { transform: scale(0) translateY(20px); opacity: 0; }
+          to { transform: scale(1) translateY(0); opacity: 1; }
         }
       `}</style>
     </div>
