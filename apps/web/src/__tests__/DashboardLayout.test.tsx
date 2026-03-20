@@ -10,6 +10,15 @@ vi.mock("../context/AuthContext", () => ({
   getAuthHeaders: vi.fn(() => ({})),
 }));
 
+vi.mock("../context/DashboardContext", () => ({
+  useDashboard: vi.fn(() => ({
+    planCode: "free",
+    subscriptionStatus: null,
+    currentPeriodEnd: null,
+  })),
+  DashboardProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
 vi.mock("framer-motion", () => ({
   AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
   motion: {
@@ -21,6 +30,21 @@ vi.mock("framer-motion", () => ({
     ),
   },
 }));
+
+// Mock window.matchMedia for mobile detection
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  value: vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })),
+});
 
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../layouts/DashboardLayout";

@@ -258,7 +258,7 @@ storefrontRouter.put("/seller/storefront", async (context) => {
     return context.json({ error: "Seller account not found. Please log out and register again." }, 404);
   }
 
-  const payload = (await context.req.json()) as typeof defaultSettings;
+  const payload = (await context.req.json()) as typeof defaultSettings & { announcement?: string | null };
 
   await database
     .prepare(
