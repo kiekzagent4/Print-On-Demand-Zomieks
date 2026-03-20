@@ -81,7 +81,7 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
 
       {/* Premium: Particles */}
       {previewHasFeature(theme.templateId, "particles") && config.particleType && (
-        <SeasonalParticles type={config.particleType} density={config.particleDensity} />
+        <SeasonalParticles type={config.particleType as "snow" | "confetti" | "leaves"} density={config.particleDensity} />
       )}
 
       {/* Nav */}
@@ -196,7 +196,7 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
             const useAnim = previewHasFeature(theme.templateId, "scroll-animations");
             const card = <PreviewProductCard key={n} n={n} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />;
             return useAnim ? (
-              <ScrollAnimationWrapper key={n} animation={config.animationStyle || "fadeUp"} delay={i * 0.1}>{card}</ScrollAnimationWrapper>
+              <ScrollAnimationWrapper key={n} animation={(config.animationStyle || "fadeUp") as "fadeUp" | "scaleIn" | "slideIn"} delay={i * 0.1}>{card}</ScrollAnimationWrapper>
             ) : card;
           })}
         </div>

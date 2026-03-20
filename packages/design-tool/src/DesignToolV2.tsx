@@ -876,7 +876,7 @@ export function DesignTool({
 
         {/* CANVAS — fills available space */}
         <div className="dt-canvas-area" style={{
-          flex: 1, display: "flex", alignItems: "flex-start", justifyContent: "center",
+          flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
           padding: "48px 4px 0",
           overflow: "hidden",
         }}
@@ -1501,10 +1501,17 @@ export function DesignTool({
             -ms-overflow-style: none !important;
           }
           .dt-top-toolbar::-webkit-scrollbar { display: none !important; }
-          /* Canvas container */
+          /* Canvas container — lock centered, prevent horizontal drag */
           .dt-canvas-area {
             padding-top: 44px !important;
             padding-bottom: 0 !important;
+            align-items: center !important;
+            justify-content: center !important;
+            overflow: hidden !important;
+          }
+          /* Prevent horizontal scroll on the design tool root */
+          .dt-root {
+            overflow-x: hidden !important;
           }
           /* Bottom pricing bar: hide on mobile (replaced by mobile bar) */
           .dt-bottom-bar { display: none !important; }

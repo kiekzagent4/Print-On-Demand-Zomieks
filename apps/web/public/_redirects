@@ -2,4 +2,6 @@
 # https://developers.cloudflare.com/pages/configuration/redirects/
 
 # SPA fallback — serve index.html for all client-side routes
+# Note: Static files are always served first; this only applies to non-file paths.
+# Missing JS chunks (stale deployments) get HTML — handled by lazyRetry in App.tsx.
 /* /index.html 200
