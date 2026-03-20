@@ -48,7 +48,7 @@ async function main() {
   const passphrase = "zomieks-admin-2026";
   const hash = await hashPassword(passphrase);
 
-  const sql = `UPDATE admin_users SET passphrase_hash = '${hash}', passphrase = NULL WHERE email = 'admin@zomieks.co.za';`;
+  const sql = `UPDATE admin_users SET passphrase_hash = '${hash}', passphrase = NULL WHERE email = 'admin@zomieks.com';`;
 
   console.log("Generated SQL to hash admin passphrase:");
   console.log(sql);

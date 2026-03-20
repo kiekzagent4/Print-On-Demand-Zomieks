@@ -46,7 +46,7 @@ export function AdminLoginPage() {
             <input
               id="admin-email"
               type="email"
-              placeholder="admin@zomieks.co.za"
+              placeholder="admin@zomieks.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoFocus

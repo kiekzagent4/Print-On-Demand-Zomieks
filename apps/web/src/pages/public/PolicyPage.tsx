@@ -105,7 +105,7 @@ function getPrivacyContent(): JSX.Element {
         <li><strong>Withdraw Consent:</strong> Withdraw consent at any time where we rely on consent as the lawful basis for processing.</li>
         <li><strong>Complaint:</strong> Lodge a complaint with the Information Regulator of South Africa.</li>
       </ul>
-      <p>To exercise any of these rights, please contact us at <strong>privacy@zomieks.co.za</strong>.</p>
+      <p>To exercise any of these rights, please contact us at <strong>privacy@zomieks.com</strong>.</p>
 
       <h2>8. Cookies</h2>
       <p>
@@ -137,7 +137,7 @@ function getPrivacyContent(): JSX.Element {
       <h2>13. Contact Us</h2>
       <p>
         For privacy-related enquiries or to exercise your rights, please contact our Information Officer:<br />
-        <strong>Email:</strong> privacy@zomieks.co.za<br />
+        <strong>Email:</strong> privacy@zomieks.com<br />
         <strong>Subject Line:</strong> POPIA Request — [Your Name]
       </p>
     </>
@@ -267,7 +267,7 @@ function getTermsContent(): JSX.Element {
 
       <h2>12. Termination</h2>
       <ul>
-        <li>You may terminate your account at any time by contacting support@zomieks.co.za.</li>
+        <li>You may terminate your account at any time by contacting support@zomieks.com.</li>
         <li>Zomieks may suspend or terminate your account immediately if you breach these Terms, engage in prohibited activities, or if required by law.</li>
         <li>Upon termination, your right to use the Platform ceases immediately. Pending payouts for completed orders will still be processed.</li>
         <li>Provisions that by their nature should survive termination will survive, including intellectual property, limitation of liability, indemnification, and dispute resolution clauses.</li>
@@ -305,7 +305,7 @@ function getTermsContent(): JSX.Element {
       <h2>18. Contact</h2>
       <p>
         For questions or concerns regarding these Terms, please contact us at:<br />
-        <strong>Email:</strong> legal@zomieks.co.za<br />
+        <strong>Email:</strong> legal@zomieks.com<br />
         <strong>Subject Line:</strong> Terms Enquiry — [Your Name]
       </p>
     </>
@@ -359,7 +359,7 @@ function getRefundContent(): JSX.Element {
       <h2>4. How to Request a Refund</h2>
       <p>To request a refund, follow these steps:</p>
       <ol>
-        <li><strong>Contact Us:</strong> Email <strong>support@zomieks.co.za</strong> within <strong>14 days</strong> of receiving the product (or within 14 days of the expected delivery date for non-delivery claims).</li>
+        <li><strong>Contact Us:</strong> Email <strong>support@zomieks.com</strong> within <strong>14 days</strong> of receiving the product (or within 14 days of the expected delivery date for non-delivery claims).</li>
         <li><strong>Provide Evidence:</strong> Include your order number, a detailed description of the issue, and clear photographs showing the defect, damage, or wrong product received.</li>
         <li><strong>Assessment:</strong> Our team will review your claim within <strong>3 business days</strong> and respond with a resolution.</li>
         <li><strong>Resolution:</strong> If approved, you will receive either:
@@ -428,7 +428,7 @@ function getRefundContent(): JSX.Element {
       <h2>12. Contact Us</h2>
       <p>
         For refund requests, order issues, or questions about this policy, please contact us at:<br />
-        <strong>Email:</strong> support@zomieks.co.za<br />
+        <strong>Email:</strong> support@zomieks.com<br />
         <strong>Subject Line:</strong> Refund Request — Order #[Your Order Number]<br />
         <strong>Response Time:</strong> Within 3 business days
       </p>

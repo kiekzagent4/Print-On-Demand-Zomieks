@@ -12,7 +12,7 @@
 INSERT OR IGNORE INTO sellers (id, email, role, store_slug, name, created_at)
 VALUES (
   'seed-seller-001',
-  'demo@zomieks.co.za',
+  'demo@zomieks.com',
   'seller',
   'demo-store',
   'Demo Store',

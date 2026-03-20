@@ -87,7 +87,7 @@ deploy_web() {
   npx wrangler pages deploy dist --project-name=zomieks-pod
 
   log "Web deployed successfully!"
-  echo "  -> https://zomieks.co.za"
+  echo "  -> https://www.zomieks.com"
 }
 
 deploy_all() {

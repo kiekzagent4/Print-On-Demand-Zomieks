@@ -358,7 +358,7 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
   try {
     const existing = await db.prepare("SELECT id FROM admin_users LIMIT 1").first();
     if (!existing && env?.ADMIN_INIT_PASSPHRASE) {
-      const adminEmail = env.ADMIN_INIT_EMAIL || "admin@zomieks.co.za";
+      const adminEmail = env.ADMIN_INIT_EMAIL || "admin@zomieks.com";
       const hashed = await hashPassword(env.ADMIN_INIT_PASSPHRASE);
       await db.prepare("INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash) VALUES ('admin-root', ?1, '', ?2)")
         .bind(adminEmail, hashed)

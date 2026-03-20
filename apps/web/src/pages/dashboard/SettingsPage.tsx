@@ -242,7 +242,7 @@ export function SettingsPage() {
                 }}>
                   <strong style={{ color: "var(--color-text)" }}>DNS Setup Instructions:</strong><br />
                   1. Go to your domain registrar's DNS settings<br />
-                  2. Add a CNAME record pointing to <code style={{ background: "rgba(0,0,0,0.05)", padding: "1px 4px", borderRadius: "3px" }}>zomieks.co.za</code><br />
+                  2. Add a CNAME record pointing to <code style={{ background: "rgba(0,0,0,0.05)", padding: "1px 4px", borderRadius: "3px" }}>zomieks.com</code><br />
                   3. Save the domain here and allow up to 24 hours for propagation
                 </div>
                 <button

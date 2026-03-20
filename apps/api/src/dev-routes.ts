@@ -33,7 +33,7 @@ type Variables = {
 function ensureDevHttpRoutesEnabled(context: { env: Env }) {
   // Double-guard: block dev routes if SITE_BASE_URL looks like production
   const siteUrl = String((context.env as unknown as Record<string, unknown>).SITE_BASE_URL || "");
-  if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+  if (siteUrl.includes("zomieks.com")) {
     console.error("[dev-routes] BLOCKED: dev routes cannot run in production");
     return new Response("Not Found", { status: 404 });
   }
@@ -155,7 +155,7 @@ devRoutesRouter.post("/dev/seed", async (context) => {
   if (!database) return context.json({ error: "No DB" }, 503);
 
   const seedStatements = [
-    `INSERT OR IGNORE INTO sellers (id, email, role, store_slug, name, created_at) VALUES ('seed-seller-001', 'demo@zomieks.co.za', 'seller', 'demo-store', 'Demo Store', '2026-01-01T08:00:00Z')`,
+    `INSERT OR IGNORE INTO sellers (id, email, role, store_slug, name, created_at) VALUES ('seed-seller-001', 'demo@zomieks.com', 'seller', 'demo-store', 'Demo Store', '2026-01-01T08:00:00Z')`,
     `UPDATE sellers SET primary_color = '#7b2cbf', secondary_color = '#5a189a', font_family = 'Inter', template_id = 'starter', gradient_enabled = 1, hero_subtitle = 'Premium Black & White tees, made to order in South Africa.', hero_cta_text = 'Shop Now', products_title = 'Our Collection' WHERE id = 'seed-seller-001'`,
     `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES ('seed-seller-001', 1250.00, 350.00)`,
     `INSERT OR IGNORE INTO kyc_profiles (seller_id, status) VALUES ('seed-seller-001', 'verified')`,
@@ -203,7 +203,7 @@ devRoutesRouter.post("/dev/seed", async (context) => {
   // Create admin user — use env var or generate random password
   try {
     const adminPw = (context.env as unknown as Record<string, string>).ADMIN_INIT_PASSPHRASE || crypto.randomUUID().slice(0, 16);
-    const adminEmail = (context.env as unknown as Record<string, string>).ADMIN_INIT_EMAIL || "admin@zomieks.co.za";
+    const adminEmail = (context.env as unknown as Record<string, string>).ADMIN_INIT_EMAIL || "admin@zomieks.com";
     const hashedPw = await hashPassword(adminPw);
     await database.prepare(`INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash, created_at) VALUES ('admin-001', ?1, '', ?2, '2026-01-01T00:00:00Z')`).bind(adminEmail, hashedPw).run();
     results.push(`Admin user set (${(context.env as unknown as Record<string, string>).ADMIN_INIT_PASSPHRASE ? "from env" : "random: " + adminPw})`);

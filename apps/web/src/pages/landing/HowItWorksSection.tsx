@@ -197,7 +197,7 @@ export function HowItWorksSection() {
                   ))}
                 </div>
                 <div style={{ flex: 1, background: "#fff", borderRadius: 6, padding: "0.3rem 0.75rem", fontSize: "0.7rem", color: "#94a3b8", border: "1px solid #e2e8f0" }}>
-                  yourstore.zomieks.co.za
+                  yourstore.zomieks.com
                 </div>
               </div>
 
@@ -382,7 +382,7 @@ export function HowItWorksSection() {
                       marginBottom: "0.5rem", marginTop: "0.5rem",
                     }}
                   >
-                    zomieks.co.za/your-store
+                    zomieks.com/your-store
                   </motion.div>
                   {/* Mini product cards */}
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.3rem" }}>

@@ -65,7 +65,7 @@ loginRouter.post("/auth/login", async (context) => {
   } else if (body.password) {
     // No hash stored — only allow auto-hash in dev (seed compat)
     const siteUrl = context.env.SITE_BASE_URL || "";
-    if (siteUrl.includes("zomieks.co.za") || siteUrl.includes("zomieks.com")) {
+    if (siteUrl.includes("zomieks.com")) {
       return context.json({ error: "Account requires password reset. Please use the forgot password flow." }, 401);
     }
     const hashed = await hashPassword(body.password);

@@ -44,7 +44,7 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     .run();
 
   // Build verification URL
-  const siteBase = context.env.SITE_BASE_URL || "https://zomieks.co.za";
+  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(token)}`;
 
   // Send verification email
@@ -70,7 +70,7 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
 
   const token = context.req.query("token");
   if (!token || token.length < 10) {
-    const siteBase = context.env.SITE_BASE_URL || "https://zomieks.co.za";
+    const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
     return context.redirect(
       `${siteBase}/dashboard?emailVerified=error&msg=${encodeURIComponent("Invalid or expired verification link.")}`
     );
@@ -82,7 +82,7 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
     .bind(token)
     .first<{ id: string; is_email_verified: number }>();
 
-  const siteBase = context.env.SITE_BASE_URL || "https://zomieks.co.za";
+  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
 
   if (!seller) {
     return context.redirect(

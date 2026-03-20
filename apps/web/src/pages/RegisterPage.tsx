@@ -364,7 +364,7 @@ export function RegisterPage() {
             <div>
               <label htmlFor="store-slug" style={labelStyle}>Your Store URL</label>
               <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                <span style={{ color: "#94a3b8", fontSize: "0.85rem", whiteSpace: "nowrap", fontWeight: 500 }}>zomieks.co.za/store/</span>
+                <span style={{ color: "#94a3b8", fontSize: "0.85rem", whiteSpace: "nowrap", fontWeight: 500 }}>zomieks.com/store/</span>
                 <input
                   id="store-slug"
                   type="text"

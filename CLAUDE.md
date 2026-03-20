@@ -184,7 +184,7 @@ All CI uses Node 20.
 
 - **API**: `cd apps/api && npx wrangler deploy` → Cloudflare Workers
 - **Web**: `cd apps/web && npm run build && npx wrangler pages deploy dist` → Cloudflare Pages
-- **Production domain**: `www.zomieks.co.za`
+- **Production domain**: `www.zomieks.com`
 
 ## Working with This Codebase
 

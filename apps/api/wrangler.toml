@@ -11,7 +11,7 @@ ENABLE_DEV_HTTP_ROUTES = "false"
 # ── Ozow payment settings (non-secret) ──────────────────────────────────────
 OZOW_IS_TEST = "false"  # Production: real payments enabled
 API_BASE_URL = "https://zomieks-api.example.workers.dev"
-SITE_BASE_URL = "https://zomieks.co.za"
+SITE_BASE_URL = "https://www.zomieks.com"
 
 # ── SECRETS — NEVER put secrets in this file ─────────────────────────────────
 # Run these commands once per environment to set secrets:

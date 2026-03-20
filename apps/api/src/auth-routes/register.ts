@@ -135,7 +135,7 @@ registerRouter.post("/auth/register", async (context) => {
   sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err));
 
   // Send verification email (fire and forget)
-  const siteBase = context.env.SITE_BASE_URL || "https://zomieks.co.za";
+  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(emailVerificationToken)}`;
   const verifyEmail = emailVerificationEmail(name, verifyUrl);
   verifyEmail.to = email;

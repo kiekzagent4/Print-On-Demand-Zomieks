@@ -269,7 +269,7 @@ npx wrangler d1 migrations apply zomieks-pod --remote
 | `WITHDRAWAL_MIN_ZAR`   | `100`                                        |
 | `OZOW_IS_TEST`         | `false` (production)                         |
 | `API_BASE_URL`         | `https://zomieks-api.example.workers.dev` |
-| `SITE_BASE_URL`        | `https://zomieks.co.za`                      |
+| `SITE_BASE_URL`        | `https://www.zomieks.com`                      |
 
 ### Frontend build env (set at build time)
 

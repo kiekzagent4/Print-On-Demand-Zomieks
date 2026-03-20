@@ -126,11 +126,11 @@ function baseTemplate(content: string, headerAccent?: string): string {
           <tr>
             <td style="padding:28px 0 0;text-align:center;">
               <p style="margin:0 0 6px;font-size:13px;color:#9ca3af;">
-                <a href="https://zomieks.co.za" style="color:#7b2cbf;text-decoration:none;font-weight:600;">zomieks.co.za</a>
+                <a href="https://www.zomieks.com" style="color:#7b2cbf;text-decoration:none;font-weight:600;">zomieks.com</a>
                 &nbsp;·&nbsp;
-                <a href="https://zomieks.co.za/support" style="color:#6b7280;text-decoration:none;">Support</a>
+                <a href="https://www.zomieks.com/support" style="color:#6b7280;text-decoration:none;">Support</a>
                 &nbsp;·&nbsp;
-                <a href="https://zomieks.co.za/privacy" style="color:#6b7280;text-decoration:none;">Privacy</a>
+                <a href="https://www.zomieks.com/privacy" style="color:#6b7280;text-decoration:none;">Privacy</a>
               </p>
               <p style="margin:0;font-size:12px;color:#d1d5db;">© 2025 Zomieks · Made with ♥ in South Africa</p>
             </td>
@@ -231,10 +231,10 @@ export function welcomeEmail(name: string): EmailPayload {
         </table>
       `, "rgba(123,44,191,0.06)", "#7b2cbf")}
 
-      ${ctaButton("Open My Dashboard →", "https://zomieks.co.za/dashboard")}
+      ${ctaButton("Open My Dashboard →", "https://www.zomieks.com/dashboard")}
 
       ${divider}
-      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">Got questions? Reply to this email or visit our <a href="https://zomieks.co.za/support" style="color:#7b2cbf;text-decoration:none;font-weight:600;">support centre</a>.</p>
+      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">Got questions? Reply to this email or visit our <a href="https://www.zomieks.com/support" style="color:#7b2cbf;text-decoration:none;font-weight:600;">support centre</a>.</p>
     `),
   };
 }
@@ -304,7 +304,7 @@ export function orderConfirmationEmail(orderRef: string, productName: string, to
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">We'll send you updates as your order moves through printing and shipping. Keep an eye on your inbox! 👀</p>
 
-      ${ctaButton("Track My Order", `https://zomieks.co.za/track-order?ref=${orderRef}`)}
+      ${ctaButton("Track My Order", `https://www.zomieks.com/track-order?ref=${orderRef}`)}
     `),
   };
 }
@@ -349,7 +349,7 @@ export function orderPrintingEmail(orderRef: string, productName: string, buyerN
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:20px 0 4px;">We'll notify you the moment your order is on its way to you. 🚚</p>
 
-      ${ctaButton("Track My Order", `https://zomieks.co.za/track-order?ref=${orderRef}`)}
+      ${ctaButton("Track My Order", `https://www.zomieks.com/track-order?ref=${orderRef}`)}
     `),
   };
 }
@@ -407,7 +407,7 @@ export function orderShippedEmail(orderRef: string, productName: string, buyerNa
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">Estimated delivery: <strong>3–5 business days</strong>. Hang tight — it's almost there! ⏳</p>
 
-      ${ctaButton("Track My Order", `https://zomieks.co.za/track-order?ref=${orderRef}`)}
+      ${ctaButton("Track My Order", `https://www.zomieks.com/track-order?ref=${orderRef}`)}
     `),
   };
 }
@@ -457,7 +457,7 @@ export function orderDeliveredEmail(orderRef: string, productName: string, buyer
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:16px 0 4px;">If there's anything wrong with your order, please reach out and we'll make it right.</p>
 
-      ${ctaButton("Order Again", "https://zomieks.co.za", "linear-gradient(135deg,#10b981,#059669)")}
+      ${ctaButton("Order Again", "https://www.zomieks.com", "linear-gradient(135deg,#10b981,#059669)")}
     `),
   };
 }
@@ -507,7 +507,7 @@ export function sellerNewOrderEmail(sellerName: string, orderRef: string, produc
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">Your earnings will be reflected in your dashboard wallet. Keep it up — every sale gets you closer to your goals! 🚀</p>
 
-      ${ctaButton("View Dashboard", "https://zomieks.co.za/dashboard", "linear-gradient(135deg,#10b981,#059669)")}
+      ${ctaButton("View Dashboard", "https://www.zomieks.com/dashboard", "linear-gradient(135deg,#10b981,#059669)")}
     `),
   };
 }
@@ -547,7 +547,7 @@ export function orderRefundedEmail(orderRef: string, productName: string, buyerN
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:16px 0 4px;">We're sorry your experience wasn't perfect. If you have any questions, our support team is here to help.</p>
 
-      ${ctaButton("Contact Support", "https://zomieks.co.za/support", "linear-gradient(135deg,#6b7581,#4b5563)")}
+      ${ctaButton("Contact Support", "https://www.zomieks.com/support", "linear-gradient(135deg,#6b7581,#4b5563)")}
     `),
   };
 }
@@ -577,7 +577,7 @@ export function withdrawalProcessedEmail(name: string, amount: number): EmailPay
 
       <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:16px 0 4px;">Keep hustling — your next sale is just around the corner! 💜</p>
 
-      ${ctaButton("View My Finances", "https://zomieks.co.za/dashboard/finances", "linear-gradient(135deg,#10b981,#059669)")}
+      ${ctaButton("View My Finances", "https://www.zomieks.com/dashboard/finances", "linear-gradient(135deg,#10b981,#059669)")}
     `),
   };
 }
@@ -620,7 +620,7 @@ export function subscriptionExpiringEmail(name: string, daysLeft: number): Email
         </table>
       `, "rgba(123,44,191,0.06)", "#7b2cbf")}
 
-      ${ctaButton(`Renew Pro Now ${isUrgent ? "— Before It's Too Late!" : ""}`, "https://zomieks.co.za/dashboard/settings")}
+      ${ctaButton(`Renew Pro Now ${isUrgent ? "— Before It's Too Late!" : ""}`, "https://www.zomieks.com/dashboard/settings")}
     `, isUrgent ? "linear-gradient(135deg,#b45309 0%,#d97706 100%)" : undefined),
   };
 }
@@ -659,10 +659,10 @@ export function subscriptionExpiredEmail(name: string, autoDraftedCount?: number
         <p style="margin:6px 0 0;font-size:13px;color:#047857;line-height:1.6;">Your premium theme, storefront design, all products, and designs are safely preserved. Renew Pro and everything will be restored instantly — no rebuilding required.</p>
       `, "#f0fdf4", "#10b981")}
 
-      ${ctaButton("Renew Pro — Restore Everything", "https://zomieks.co.za/dashboard/settings")}
+      ${ctaButton("Renew Pro — Restore Everything", "https://www.zomieks.com/dashboard/settings")}
 
       ${divider}
-      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">Your store is still live via its Zomieks URL. <a href="https://zomieks.co.za/support" style="color:#7b2cbf;text-decoration:none;font-weight:600;">Contact us</a> if you need help.</p>
+      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">Your store is still live via its Zomieks URL. <a href="https://www.zomieks.com/support" style="color:#7b2cbf;text-decoration:none;font-weight:600;">Contact us</a> if you need help.</p>
     `, "linear-gradient(135deg,#6b7581 0%,#4b5563 100%)"),
   };
 }
@@ -715,7 +715,7 @@ export function subscriptionRenewedEmail(name: string, billingCycle: string, amo
         </table>
       `, "rgba(123,44,191,0.06)", "#7b2cbf")}
 
-      ${ctaButton("Go to My Dashboard", "https://zomieks.co.za/dashboard")}
+      ${ctaButton("Go to My Dashboard", "https://www.zomieks.com/dashboard")}
     `),
   };
 }
@@ -775,7 +775,7 @@ export function competitionEntryEmail(name: string, competitionTitle: string, en
         <p style="margin:4px 0 0;font-size:20px;font-weight:800;color:#0e1318;">${endDate}</p>
       </div>
 
-      ${ctaButton("View My Progress", "https://zomieks.co.za/dashboard")}
+      ${ctaButton("View My Progress", "https://www.zomieks.com/dashboard")}
     `, "linear-gradient(135deg, #7b2cbf 0%, #a651e8 50%, #6366f1 100%)"),
   };
 }
@@ -814,7 +814,7 @@ export function competitionWonEmail(name: string, place: string, prize: number, 
         <p style="margin:6px 0 0;font-size:13px;color:#6b7581;line-height:1.6;">We'll be running more competitions — stay active, keep designing, and you could win again. Share your win and inspire others in the Zomieks community!</p>
       `, "rgba(123,44,191,0.06)", "#7b2cbf")}
 
-      ${ctaButton("Withdraw My Prize", "https://zomieks.co.za/dashboard/finances", "linear-gradient(135deg,#10b981,#059669)")}
+      ${ctaButton("Withdraw My Prize", "https://www.zomieks.com/dashboard/finances", "linear-gradient(135deg,#10b981,#059669)")}
     `, headerGradient),
   };
 }
