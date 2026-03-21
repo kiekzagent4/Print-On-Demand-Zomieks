@@ -142,7 +142,7 @@ registerRouter.post("/auth/register", async (context) => {
   sendEmail(verifyEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] verify email failed:", err?.message || err));
 
   return context.json({
-    user: { id, email, role: "seller", name, storeSlug: slug },
+    user: { id, email, role: "seller", name, storeSlug: slug, isEmailVerified: false },
     token,
     refreshToken,
   }, 201);

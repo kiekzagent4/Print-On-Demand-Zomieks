@@ -44,7 +44,7 @@ loginRouter.post("/auth/login", async (context) => {
   }
 
   const seller = await database
-    .prepare("SELECT id, email, name, store_slug, password_hash FROM sellers WHERE email = ?1")
+    .prepare("SELECT id, email, name, store_slug, password_hash, is_email_verified FROM sellers WHERE email = ?1")
     .bind(body.email.trim().toLowerCase())
     .first<Record<string, unknown>>();
 
@@ -83,6 +83,7 @@ loginRouter.post("/auth/login", async (context) => {
     role: "seller" as const,
     name: String(seller.name || seller.email),
     storeSlug: seller.store_slug ? String(seller.store_slug) : undefined,
+    isEmailVerified: !!seller.is_email_verified,
   };
 
   // Issue JWT + refresh token
