@@ -51,7 +51,7 @@ export function FooterPanel({ theme, sections, updateTheme, updateSection }: Foo
             <input
               type="url"
               value={sections.footer.socialMediaLinks?.[platform] || ""}
-              onChange={(e) => updateSection("footer", { socialMediaLinks: { ...sections.footer.socialMediaLinks, [platform]: e.target.value } })}
+              onChange={(e) => updateSection("footer", { socialMediaLinks: { ...(sections.footer.socialMediaLinks || {}), [platform]: e.target.value } })}
               placeholder={`${platform.charAt(0).toUpperCase() + platform.slice(1)} URL`}
               style={{ width: "100%" }}
             />
@@ -77,32 +77,32 @@ export function FooterPanel({ theme, sections, updateTheme, updateSection }: Foo
                 updateSection("footer", { footerColumns: cols });
               }} style={{ fontSize: "0.8rem", padding: "2px 6px" }}>{"\u2715"}</button>
             </div>
-            {col.links.map((link, li) => (
+            {(col.links || []).map((link, li) => (
               <div key={li} style={{ display: "flex", gap: "0.25rem", marginBottom: "0.2rem" }}>
                 <input type="text" value={link.label} onChange={(e) => {
                   const cols = [...(sections.footer.footerColumns || [])];
-                  const links = [...cols[ci].links];
+                  const links = [...(cols[ci].links || [])];
                   links[li] = { ...links[li], label: e.target.value };
                   cols[ci] = { ...cols[ci], links };
                   updateSection("footer", { footerColumns: cols });
                 }} placeholder="Label" style={{ flex: 1, fontSize: "0.8rem" }} />
                 <input type="text" value={link.url} onChange={(e) => {
                   const cols = [...(sections.footer.footerColumns || [])];
-                  const links = [...cols[ci].links];
+                  const links = [...(cols[ci].links || [])];
                   links[li] = { ...links[li], url: e.target.value };
                   cols[ci] = { ...cols[ci], links };
                   updateSection("footer", { footerColumns: cols });
                 }} placeholder="URL" style={{ flex: 1, fontSize: "0.8rem" }} />
                 <button type="button" className="btn-ghost btn-sm" onClick={() => {
                   const cols = [...(sections.footer.footerColumns || [])];
-                  cols[ci] = { ...cols[ci], links: cols[ci].links.filter((_, i) => i !== li) };
+                  cols[ci] = { ...cols[ci], links: (cols[ci].links || []).filter((_, i) => i !== li) };
                   updateSection("footer", { footerColumns: cols });
                 }} style={{ fontSize: "0.7rem", padding: "2px 4px" }}>{"\u2715"}</button>
               </div>
             ))}
             <button type="button" className="btn-ghost btn-sm" onClick={() => {
               const cols = [...(sections.footer.footerColumns || [])];
-              cols[ci] = { ...cols[ci], links: [...cols[ci].links, { label: "", url: "" }] };
+              cols[ci] = { ...cols[ci], links: [...(cols[ci].links || []), { label: "", url: "" }] };
               updateSection("footer", { footerColumns: cols });
             }} style={{ fontSize: "0.75rem" }}>+ Add Link</button>
           </div>
