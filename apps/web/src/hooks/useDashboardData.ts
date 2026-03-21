@@ -158,19 +158,21 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
         insightsResponse
       } = await fetchDashboardBootstrapResponses(apiBaseUrl, sessionHeaders);
 
-      await applyBootstrapPayload<KycStatusResponse>(kycResponse, (payload) => applyKycStatusPayload(payload, setKycStatus));
-      await applyBootstrapPayload<BalanceResponse>(balanceResponse, (payload) =>
-        applyBalancePayload(payload, setAvailableBalance, setPendingBalance)
-      );
-      await applyBootstrapPayload<SubscriptionResponse>(subscriptionResponse, (payload) =>
-        applySubscriptionPayload(payload, setPlanCode, setListingLimit, setCurrentPeriodEnd, setSubscriptionStatus)
-      );
-      await applyBootstrapPayload<AnalyticsSummary>(analyticsResponse, (payload) => applyAnalyticsPayload(payload, setAnalytics));
-      await applyBootstrapPayload<GrowthResponse>(growthResponse, (payload) => applyGrowthPayload(payload, setReferrals));
-      await applyBootstrapPayload<SellerStorefrontResponse>(storefrontResponse, onStorefrontLoaded);
-      await applyBootstrapPayload<InsightsResponse>(insightsResponse, (payload) => applyInsightsPayload(payload, setProductInsights));
-
-      await refreshTemplates();
+      // Apply all payloads in parallel — no dependencies between them
+      await Promise.all([
+        applyBootstrapPayload<KycStatusResponse>(kycResponse, (payload) => applyKycStatusPayload(payload, setKycStatus)),
+        applyBootstrapPayload<BalanceResponse>(balanceResponse, (payload) =>
+          applyBalancePayload(payload, setAvailableBalance, setPendingBalance)
+        ),
+        applyBootstrapPayload<SubscriptionResponse>(subscriptionResponse, (payload) =>
+          applySubscriptionPayload(payload, setPlanCode, setListingLimit, setCurrentPeriodEnd, setSubscriptionStatus)
+        ),
+        applyBootstrapPayload<AnalyticsSummary>(analyticsResponse, (payload) => applyAnalyticsPayload(payload, setAnalytics)),
+        applyBootstrapPayload<GrowthResponse>(growthResponse, (payload) => applyGrowthPayload(payload, setReferrals)),
+        applyBootstrapPayload<SellerStorefrontResponse>(storefrontResponse, onStorefrontLoaded),
+        applyBootstrapPayload<InsightsResponse>(insightsResponse, (payload) => applyInsightsPayload(payload, setProductInsights)),
+        refreshTemplates(),
+      ]);
     };
 
     void loadSession().catch(() => { /* silent — use defaults */ });

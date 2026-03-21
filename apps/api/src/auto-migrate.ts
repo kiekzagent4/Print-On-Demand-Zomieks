@@ -310,35 +310,41 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('zen', 'Zen', 'Minimalist Japanese zen with whitespace mastery', 0, 199, 'linear-gradient(135deg, #faf8f5 0%, #2d5016 50%, #8b7355 100%)', '[\"scroll-animations\",\"particles\"]', 30)",
 ];
 
-export async function runAutoMigrations(db: D1Database, env?: Record<string, string>): Promise<void> {
-  // 1. Create all tables
-  for (const sql of createStatements) {
-    try { await db.prepare(sql).run(); } catch (e) {
-      console.log("[auto-migrate] create:", (e as Error).message.slice(0, 80));
-    }
-  }
+// Migration version — bump this when adding new statements to force a re-run
+const MIGRATION_VERSION = "v36";
 
-  // 2. Apply ALTER TABLE (idempotent — skip "duplicate column" errors)
-  for (const sql of alterStatements) {
-    try { await db.prepare(sql).run(); } catch (e) {
-      const msg = (e as Error).message;
-      if (!msg.includes("duplicate column") && !msg.includes("already exists")) {
-        console.log("[auto-migrate] alter:", msg.slice(0, 80));
+export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
+  // Fast path: check KV for migration version to skip on subsequent cold starts.
+  // This avoids running 80+ SQL statements (each ~5-20ms) on every worker init.
+  if (kv) {
+    try {
+      const done = await kv.get("auto-migrate-version");
+      if (done === MIGRATION_VERSION) {
+        console.log("[auto-migrate] Already at", MIGRATION_VERSION, "— skipping.");
+        return;
       }
-    }
+    } catch { /* KV miss — run migrations */ }
   }
 
-  // 3. Create indexes
-  for (const sql of indexStatements) {
-    try { await db.prepare(sql).run(); } catch (e) {
-      console.log("[auto-migrate] index:", (e as Error).message.slice(0, 80));
-    }
-  }
-
-  // 4. Seed default platform data
-  for (const sql of seedInserts) {
-    try { await db.prepare(sql).run(); } catch (e) {
-      console.log("[auto-migrate] seed:", (e as Error).message.slice(0, 80));
+  // Run all SQL statements using D1 batch API for dramatically faster execution.
+  // D1 batch sends all statements in a single round-trip instead of 80+ sequential calls.
+  const allStatements = [
+    ...createStatements,
+    ...alterStatements,
+    ...indexStatements,
+    ...seedInserts,
+  ];
+  try {
+    await db.batch(allStatements.map((sql) => db.prepare(sql)));
+  } catch {
+    // Batch may fail on ALTER TABLE "duplicate column" — fall back to one-by-one
+    for (const sql of allStatements) {
+      try { await db.prepare(sql).run(); } catch (e) {
+        const msg = (e as Error).message;
+        if (!msg.includes("duplicate column") && !msg.includes("already exists")) {
+          console.log("[auto-migrate]", msg.slice(0, 80));
+        }
+      }
     }
   }
 
@@ -367,5 +373,12 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
     }
   } catch (e) {
     console.log("[auto-migrate] admin seed:", (e as Error).message.slice(0, 80));
+  }
+
+  // Mark migration version in KV so subsequent cold starts skip the 80+ SQL statements
+  if (kv) {
+    try {
+      await kv.put("auto-migrate-version", MIGRATION_VERSION, { expirationTtl: 86400 * 30 }); // 30 days
+    } catch { /* non-critical */ }
   }
 }

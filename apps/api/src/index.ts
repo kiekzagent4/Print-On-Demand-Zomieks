@@ -143,10 +143,13 @@ app.use("*", async (context, next) => {
   const path = context.req.path;
 
   // Always allow the health endpoint so uptime monitors are not affected
-  // Also skip bot protection for auth endpoints — these are protected by
-  // their own rate limiting and Turnstile verification.
+  // Skip bot protection for auth endpoints — protected by Turnstile.
+  // Skip for authenticated dashboard routes (/seller/*, /admin/*) — these
+  // require a valid JWT and have their own rate limiter. Running KV-based
+  // velocity checks on every dashboard API call adds 100-400ms latency.
   if (path === "/health" || path === "/csp-report") return next();
   if (path.startsWith("/admin/auth/") || path.startsWith("/auth/")) return next();
+  if (path.startsWith("/seller/") || path.startsWith("/admin/")) return next();
 
   // 1. Check persistent KV IP blocklist (survives across worker instances)
   if (context.env.CONFIG_CACHE) {
@@ -229,25 +232,25 @@ app.get("/api/v1/internal/data-export", async (context) => {
 app.use("*", attachUserContext);
 
 // Tiered rate limiting middleware
+// Authenticated users use fast in-memory rate limiting (no KV latency).
+// Only unauthenticated public routes use KV for cross-instance consistency.
 app.use("*", async (context, next) => {
   const tier = getRateLimitTier(context.req.path, context.req.method);
   if (tier) {
-    // Use IP for unauthenticated, user ID for authenticated
     const user = getUserContext(context);
     const identifier = user?.id || context.req.header("cf-connecting-ip") || "unknown";
-    if (!(await checkRateLimit(`${tier.key}:${identifier}`, tier.max, 60_000, context.env.CONFIG_CACHE))) {
-      const retryAfter = 60; // seconds
+    // Authenticated users: in-memory only (no KV). Unauthenticated: KV-backed.
+    const kvStore = user?.id ? undefined : context.env.CONFIG_CACHE;
+    if (!(await checkRateLimit(`${tier.key}:${identifier}`, tier.max, 60_000, kvStore))) {
       return context.json(
         { error: "Too many requests. Please try again later." },
         429,
-        { "Retry-After": String(retryAfter) },
+        { "Retry-After": "60" },
       );
     }
   }
 
-  // Feature 6: Tighter rate limit for unauthenticated public GET requests (30/min).
-  // Authenticated users keep the existing 200/min limit via their user-ID bucket.
-  // This significantly raises the cost for unauthenticated scrapers.
+  // Tighter rate limit for unauthenticated public GET requests (30/min).
   const isAuthenticated = !!getUserContext(context)?.id;
   if (!isAuthenticated && context.req.method === "GET") {
     const ip = context.req.header("cf-connecting-ip") || "unknown";
@@ -309,7 +312,7 @@ app.use("*", async (context, next) => {
       if (!database) { autoMigrationDone = true; return; }
       try {
         console.log("[auto-migrate] Running idempotent migrations...");
-        await runAutoMigrations(database, context.env as unknown as Record<string, string>);
+        await runAutoMigrations(database, context.env as unknown as Record<string, string>, context.env.CONFIG_CACHE);
         console.log("[auto-migrate] Done.");
         autoMigrationDone = true;
       } catch (e) {
