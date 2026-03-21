@@ -6,7 +6,6 @@
  */
 
 import { sendEmail, subscriptionExpiringEmail, subscriptionExpiredEmail } from "./email";
-import { addLedgerEntry } from "./ledger";
 
 interface Env {
   DB?: D1Database;
@@ -94,78 +93,8 @@ export async function handleScheduled(env: Env): Promise<void> {
 
   console.log(`[Backup] Completed: ${totalRows} rows across ${BACKUP_TABLES.length} tables → ${key}`);
 
-  // Auto-release pending funds past hold period
-  await autoReleasePendingFunds(db);
-
   // Check subscription expiry
   await checkSubscriptionExpiry(db, env.RESEND_API_KEY);
-}
-
-async function autoReleasePendingFunds(db: D1Database): Promise<void> {
-  try {
-    // Get hold period from platform_settings (default 7 days)
-    const holdSetting = await db
-      .prepare("SELECT value FROM platform_settings WHERE key = 'hold_period_days'")
-      .first<{ value: string }>();
-    const holdPeriodDays = Number(holdSetting?.value || "7");
-
-    // Find eligible orders: paid, not yet released, past hold period
-    const eligible = await db
-      .prepare(`
-        SELECT id, seller_id, seller_amount
-        FROM orders
-        WHERE status = 'paid'
-          AND balance_released = 0
-          AND julianday('now') - julianday(updated_at) >= ?1
-      `)
-      .bind(holdPeriodDays)
-      .all();
-
-    const rows = (eligible.results || []) as Array<{
-      id: string; seller_id: string; seller_amount: number;
-    }>;
-
-    let releasedCount = 0;
-    let totalAmount = 0;
-
-    for (const order of rows) {
-      try {
-        await db.batch([
-          db
-            .prepare(`
-              UPDATE seller_balances
-              SET available_amount = available_amount + ?1,
-                  pending_amount = MAX(pending_amount - ?1, 0),
-                  updated_at = CURRENT_TIMESTAMP
-              WHERE seller_id = ?2
-            `)
-            .bind(order.seller_amount, order.seller_id),
-          db
-            .prepare("UPDATE orders SET balance_released = 1 WHERE id = ?1")
-            .bind(order.id),
-        ]);
-      } catch (err) {
-        console.error("[auto-release] batch failed for order", order.id, ":", (err as Error)?.message || err);
-        continue;
-      }
-
-      await addLedgerEntry(db, {
-        sellerId: order.seller_id,
-        type: "balance_release",
-        amount: order.seller_amount,
-        referenceType: "order",
-        referenceId: order.id,
-        description: `Auto-released R${order.seller_amount.toFixed(2)} after ${holdPeriodDays}-day hold`,
-      });
-
-      releasedCount++;
-      totalAmount += order.seller_amount;
-    }
-
-    console.log(`[Auto-release] Released ${releasedCount} orders, total R${totalAmount.toFixed(2)} (hold: ${holdPeriodDays} days)`);
-  } catch (e) {
-    console.error("[Auto-release] Error:", (e as Error).message);
-  }
 }
 
 async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): Promise<void> {
