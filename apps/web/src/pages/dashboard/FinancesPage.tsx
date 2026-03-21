@@ -191,16 +191,44 @@ export function FinancesPage() {
         <div className="stat-card">
           <div className="stat-card__label">Available Balance</div>
           <div className="stat-card__value" style={{ color: "#22c55e" }}>R{vm.availableBalance.toFixed(2)}</div>
+          <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginTop: "var(--space-1)" }}>
+            Ready to withdraw
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-card__label">Pending Balance</div>
           <div className="stat-card__value" style={{ color: "#f59e0b" }}>R{vm.pendingBalance.toFixed(2)}</div>
+          <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginTop: "var(--space-1)" }}>
+            Held for 14 days after each sale
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-card__label">Total Earnings</div>
           <div className="stat-card__value">R{vm.analytics.sellerEarnings.toFixed(2)}</div>
         </div>
       </div>
+
+      {/* 14-Day Hold Explanation */}
+      {vm.pendingBalance > 0 && (
+        <div className="card" style={{
+          marginBottom: "var(--space-6)",
+          background: "linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)",
+          border: "2px solid #f59e0b",
+          padding: "var(--space-5)",
+        }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-3)" }}>
+            <span style={{ fontSize: "1.5rem", lineHeight: 1 }}>&#9201;</span>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "1.15rem", color: "#92400e" }}>14-Day Refund Hold Period</h3>
+              <p style={{ margin: "var(--space-2) 0 0", color: "#78350f", fontSize: "0.9rem", lineHeight: 1.5 }}>
+                Earnings from each sale are held for <strong>14 days</strong> before becoming available for withdrawal.
+                This protects buyers who may request a refund within the 14-day window.
+                Once the hold period passes, your pending balance automatically moves to your available balance.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Monthly Summary */}
       {summary.length > 0 && (
