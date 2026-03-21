@@ -172,15 +172,6 @@ export function WebsiteBuilderPage() {
     } catch { /* silent */ }
   }, [headers]);
 
-  /* ---- Loading state ---- */
-  if (loading) {
-    return (
-      <div style={{ display: "flex", justifyContent: "center", padding: "4rem" }}>
-        <div className="spinner" />
-      </div>
-    );
-  }
-
   /* ---- Mobile panel opener for website builder ---- */
   const handleMobileTab = useCallback((panel: ActivePanel) => {
     if (mobileSidebarOpen && activePanel === panel) {
@@ -218,6 +209,15 @@ export function WebsiteBuilderPage() {
     if (dx > 0 && idx > 0) setActivePanel(mobileTabs[idx - 1].id);
     else if (dx < 0 && idx < mobileTabs.length - 1) setActivePanel(mobileTabs[idx + 1].id);
   }, [activePanel, mobileTabs]);
+
+  /* ---- Loading state ---- */
+  if (loading) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: "4rem" }}>
+        <div className="spinner" />
+      </div>
+    );
+  }
 
   return (
     <div className="website-builder">
