@@ -27,7 +27,7 @@ export function FooterPanel({ theme, sections, updateTheme, updateSection }: Foo
 
       <div className="wb-panel__group">
         <label>Footer Tagline</label>
-        <input type="text" value={theme.footerTagline} onChange={(e) => updateTheme("footerTagline", e.target.value)} placeholder="Quality custom apparel designed with passion." />
+        <input type="text" value={theme.footerTagline || ""} onChange={(e) => updateTheme("footerTagline", e.target.value)} placeholder="Quality custom apparel designed with passion." />
       </div>
 
       <div style={{ height: "1px", background: "var(--color-border)", margin: "0.75rem 0" }} />
@@ -35,7 +35,7 @@ export function FooterPanel({ theme, sections, updateTheme, updateSection }: Foo
       {/* Newsletter toggle */}
       <div className="wb-panel__group">
         <label className="wb-checkbox-label">
-          <input type="checkbox" checked={sections.footer.newsletterEnabled || false} onChange={(e) => updateSection("footer", { newsletterEnabled: e.target.checked })} />
+          <input type="checkbox" checked={sections.footer?.newsletterEnabled || false} onChange={(e) => updateSection("footer", { newsletterEnabled: e.target.checked })} />
           Newsletter Signup
         </label>
         <small style={{ color: "var(--color-text-muted)" }}>Show email subscription form in footer</small>

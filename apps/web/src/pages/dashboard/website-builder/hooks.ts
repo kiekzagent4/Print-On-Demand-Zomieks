@@ -149,16 +149,18 @@ export function useLoadWebsiteData(
           setTheme(data);
         }
         if (sectionsRes.ok) {
-          const data = await sectionsRes.json() as SectionSettings;
+          const data = await sectionsRes.json() as Partial<SectionSettings> | null;
           // Defensively merge with defaults to prevent crashes on missing sub-objects
-          setSections({
-            ...DEFAULT_SECTIONS,
-            ...data,
-            menu: { ...DEFAULT_SECTIONS.menu, ...data.menu, links: FIXED_NAV_LINKS },
-            banner: { ...DEFAULT_SECTIONS.banner, ...data.banner },
-            products: { ...DEFAULT_SECTIONS.products, ...data.products },
-            footer: { ...DEFAULT_SECTIONS.footer, ...data.footer },
-          });
+          if (data && typeof data === "object") {
+            setSections({
+              ...DEFAULT_SECTIONS,
+              menu: { ...DEFAULT_SECTIONS.menu, ...(data.menu || {}), links: FIXED_NAV_LINKS },
+              banner: { ...DEFAULT_SECTIONS.banner, ...(data.banner || {}) },
+              products: { ...DEFAULT_SECTIONS.products, ...(data.products || {}) },
+              footer: { ...DEFAULT_SECTIONS.footer, ...(data.footer || {}) },
+              announcement: data.announcement ?? DEFAULT_SECTIONS.announcement,
+            });
+          }
         }
         if (themesRes.ok) {
           const data = await themesRes.json() as { themes: Array<{ id: string; isFree: boolean; purchased: boolean }> };
