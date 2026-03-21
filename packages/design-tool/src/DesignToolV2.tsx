@@ -904,7 +904,7 @@ export function DesignTool({
         {/* CANVAS — fills available space */}
         <div className="dt-canvas-area" style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: "48px 4px 0",
+          padding: isMobile ? "36px 2px 0" : "48px 4px 0",
           overflow: "hidden",
         }}
           onClick={(e) => {
@@ -969,13 +969,15 @@ export function DesignTool({
               const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
               const canvasPadding = isMobile ? 8 : 56; // matches CSS @media override (8px on mobile)
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
-              const targetHeight = available * 0.93;
+              // On mobile, leave room for the properties panel bottom sheet (28vh)
+              // and use a smaller fill ratio so the canvas isn't zoomed in too much
+              const targetHeight = isMobile ? available * 0.72 : available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
               const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
-              const availableWidth = window.innerWidth - sidebarWidth - 16;
-              return Math.min(widthFromHeight, availableWidth, 2000);
+              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 8 : 16);
+              return Math.min(widthFromHeight, availableWidth, isMobile ? 400 : 2000);
             })()}
             onSelectionChange={handleSelectionChange}
             onModified={handleCanvasModified}
@@ -1021,13 +1023,14 @@ export function DesignTool({
           background: panelBg, backdropFilter: panelBlur,
           borderLeft: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
           overflowY: isMobile && propsCollapsed ? "hidden" : "auto",
-          padding: isMobile && propsCollapsed ? "0 14px" : "16px 14px",
-          display: "flex", flexDirection: "column", gap: propsCollapsed ? 0 : 12,
+          padding: isMobile && propsCollapsed ? "0 14px" : isMobile ? "8px 14px" : "16px 14px",
+          display: "flex", flexDirection: "column", gap: propsCollapsed ? 0 : isMobile ? 8 : 12,
           ...(isMobile ? {
             position: "fixed" as const, left: 0, right: 0, bottom: 64, top: "auto",
-            maxHeight: propsCollapsed ? "44px" : "35vh", borderTop: "1px solid rgba(0,0,0,0.08)",
+            maxHeight: propsCollapsed ? "44px" : "28vh", borderTop: "1px solid rgba(0,0,0,0.08)",
             borderRadius: "16px 16px 0 0", zIndex: 45,
             transition: "max-height 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+            fontSize: "0.85em",
           } : {}),
         }}
           onTouchStart={(e) => { if (isMobile) propsTouchStartY.current = e.touches[0].clientY; }}
@@ -1068,10 +1071,10 @@ export function DesignTool({
           </div>
 
           {/* Collapsible content on mobile */}
-          <div style={{ display: isMobile && propsCollapsed ? "none" : "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: isMobile && propsCollapsed ? "none" : "flex", flexDirection: "column", gap: isMobile ? 6 : 12 }}>
 
           {/* E1: Precision numeric inputs for position/size */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr 1fr 1fr" : "1fr 1fr", gap: isMobile ? 4 : 6 }}>
             {[
               { label: "X", value: Math.round(selectedObject.x), onChange: (v: number) => {
                 const engine = canvasHandle.current?.getEngine();
@@ -1113,9 +1116,11 @@ export function DesignTool({
             ))}
           </div>
 
+          {/* Rotation + Opacity — 2-col on mobile to save space */}
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr", gap: isMobile ? 4 : 8 }}>
           <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Rotation</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <input type="number" value={Math.round((selectedObject.rotation * 180) / Math.PI)}
                 onChange={(e) => {
                   const deg = Number(e.target.value);
@@ -1140,7 +1145,7 @@ export function DesignTool({
           {/* E3: Opacity slider */}
           <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Opacity — {Math.round((selectedObject.opacity ?? 1) * 100)}%
+              Opacity {Math.round((selectedObject.opacity ?? 1) * 100)}%
             </label>
             <input type="range" min={0} max={100} step={1}
               value={Math.round((selectedObject.opacity ?? 1) * 100)}
@@ -1151,9 +1156,10 @@ export function DesignTool({
               style={{ width: "100%", accentColor: BRAND_COLOR }}
             />
           </div>
+          </div>
 
-          {/* Blend mode (all object types) */}
-          <div>
+          {/* Blend mode (all object types) — hidden on mobile to save space */}
+          {!isMobile && <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
               Blend Mode
             </label>
@@ -1174,7 +1180,7 @@ export function DesignTool({
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
@@ -1300,10 +1306,10 @@ export function DesignTool({
             );
           })()}
 
-          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+          {!isMobile && <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />}
 
-          {/* E1: Alignment buttons */}
-          <div>
+          {/* E1: Alignment buttons — hidden on mobile (available via long-press radial menu) */}
+          {!isMobile && <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4, display: "block" }}>Align</label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 3 }}>
               {([
@@ -1328,7 +1334,7 @@ export function DesignTool({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* F4: Distribute buttons (visible when 3+ objects selected) */}
           {(() => {
@@ -1361,25 +1367,23 @@ export function DesignTool({
 
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
-          {/* Quick actions */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {/* Quick actions — single row on mobile */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: isMobile ? 4 : 6 }}>
             <button type="button" onClick={onDuplicate} title="Duplicate"
-              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600, color: "#475569" }}>
-              Duplicate
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "7px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.75rem", fontWeight: 600, color: "#475569" }}>
+              {isMobile ? "Copy" : "Duplicate"}
             </button>
-            <button type="button" onClick={onDelete} title="Delete"
-              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.15)", background: "rgba(239,68,68,0.04)", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600, color: "#ef4444" }}>
-              Delete
-            </button>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             <button type="button" onClick={onBringForward} title="Bring Forward"
-              style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
-              ↑ Forward
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.7rem", color: "#64748b" }}>
+              ↑ Fwd
             </button>
             <button type="button" onClick={onSendBackward} title="Send Backward"
-              style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
-              ↓ Backward
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.7rem", color: "#64748b" }}>
+              ↓ Bwd
+            </button>
+            <button type="button" onClick={onDelete} title="Delete"
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "7px 10px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.15)", background: "rgba(239,68,68,0.04)", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.75rem", fontWeight: 600, color: "#ef4444" }}>
+              {isMobile ? "Del" : "Delete"}
             </button>
           </div>
           {/* Close collapsible content wrapper */}

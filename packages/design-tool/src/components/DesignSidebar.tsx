@@ -283,12 +283,19 @@ export function DesignSidebar({
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
       {activeTab && (
         <div className="dt-left-panel" style={{
-            position: "absolute", left: isMobile ? 0 : 48, top: 0, bottom: isMobile ? 60 : 0, width: isMobile ? "100%" : 280,
+            position: isMobile ? "fixed" : "absolute",
+          left: isMobile ? 0 : 48,
+          right: isMobile ? 0 : "auto",
+          top: isMobile ? "auto" : 0,
+          bottom: isMobile ? 64 : 0,
+          width: isMobile ? "auto" : 280,
+          maxHeight: isMobile ? "50vh" : "none",
           background: panelBg, backdropFilter: panelBlur,
           borderRight: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
-          zIndex: isMobile ? 50 : 25, overflowY: "auto", padding: "16px 14px",
-          display: "flex", flexDirection: "column", gap: 12,
-          borderRadius: isMobile ? "0" : undefined,
+          zIndex: isMobile ? 50 : 25, overflowY: "auto", padding: isMobile ? "12px 14px" : "16px 14px",
+          display: "flex", flexDirection: "column", gap: isMobile ? 8 : 12,
+          borderRadius: isMobile ? "16px 16px 0 0" : undefined,
+          borderTop: isMobile ? "1px solid rgba(0,0,0,0.08)" : undefined,
         }}>
           {/* Panel header */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
