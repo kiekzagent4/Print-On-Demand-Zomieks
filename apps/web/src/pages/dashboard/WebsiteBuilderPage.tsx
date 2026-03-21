@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
@@ -82,16 +82,25 @@ export function WebsiteBuilderPage() {
   const { loading } = useLoadWebsiteData(setTheme, setSections, setPurchasedThemes, setPaidThemeConfig);
 
   /* ---- Save + auto-save ---- */
-  const marketplace = useThemeMarketplace(
-    theme, sections, setTheme, setSections,
-    purchasedThemes, setPurchasedThemes,
-    planCode, (msg: string) => { setSaveMessageDirect(msg); },
-  );
+  /* ---- Marketplace needs a stable setSaveMessage ref to avoid infinite re-render loop ---- */
+  const [previewingPaidThemeForSave, setPreviewingPaidThemeForSave] = useState<string | null>(null);
 
   const { saving, saveMessage, setSaveMessage: setSaveMessageDirect, autoSaveStatus, save } = useSave(
     theme, sections, paidThemeConfig,
-    marketplace.previewingPaidTheme, loading,
+    previewingPaidThemeForSave, loading,
   );
+
+  const marketplace = useThemeMarketplace(
+    theme, sections, setTheme, setSections,
+    purchasedThemes, setPurchasedThemes,
+    planCode, setSaveMessageDirect,
+  );
+
+  // Keep previewingPaidTheme in sync for useSave (avoids circular dependency)
+  const currentPreviewingTheme = marketplace.previewingPaidTheme;
+  useEffect(() => {
+    setPreviewingPaidThemeForSave(currentPreviewingTheme);
+  }, [currentPreviewingTheme]);
 
   /* ---- Undo / Redo ---- */
   const { historyIndex, historyLength, undo, redo } = useUndoRedo(theme, sections, setTheme, setSections, loading);
@@ -186,14 +195,14 @@ export function WebsiteBuilderPage() {
   /* ---- Mobile swipe between settings tabs ---- */
   const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
   const hasPaidEffects = activeTmpl != null && !activeTmpl.isFree;
-  const mobileTabs: Array<{ id: ActivePanel; icon: string; label: string }> = [
+  const mobileTabs = useMemo<Array<{ id: ActivePanel; icon: string; label: string }>>(() => [
     { id: "template", icon: "🎨", label: "Theme" },
     { id: "colors", icon: "🎯", label: "Colors" },
     { id: "hero", icon: "🖼️", label: "Hero" },
     { id: "products", icon: "👕", label: "Products" },
     { id: "footer", icon: "📋", label: "Footer" },
     ...(hasPaidEffects ? [{ id: "effects" as ActivePanel, icon: "✨", label: "Effects" }] : []),
-  ];
+  ], [hasPaidEffects]);
   const mobileSwipeRef = useRef({ x: 0, y: 0 });
 
   const handleMobileSwipeStart = useCallback((e: React.TouchEvent) => {

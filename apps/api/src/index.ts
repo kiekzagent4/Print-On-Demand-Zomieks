@@ -107,7 +107,7 @@ app.use("*", cors({
     return "";
   },
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowHeaders: ["Content-Type", "Authorization"],
+  allowHeaders: ["Content-Type", "Authorization", "Cache-Control"],
   credentials: true,
   maxAge: 86400,
 }));
