@@ -33,6 +33,7 @@ export function DesignPage() {
   const [templates, setTemplates] = useState<ProductTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<ProductTemplate | null>(null);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
 
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
@@ -51,14 +52,14 @@ export function DesignPage() {
         if (data?.templates) {
           setTemplates(data.templates);
           if (data.templates.length === 1 && !searchParams.get("edit")) {
-            // Auto-select when there's only one template
             setSelectedTemplate(data.templates[0]);
           } else if (data.templates.length > 1 && !searchParams.get("edit")) {
             setShowTemplatePicker(true);
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setTemplatesLoaded(true));
   }, []);
 
   const editProductId = searchParams.get("edit");
@@ -472,6 +473,11 @@ export function DesignPage() {
         </div>
       )}
 
+      {!templatesLoaded ? (
+        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "calc(100vh - 64px)" }}>
+          <div className="spinner" />
+        </div>
+      ) : (
       <Suspense
         fallback={
           <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "calc(100vh - 64px)" }}>
@@ -495,6 +501,7 @@ export function DesignPage() {
           aiAuthToken={localStorage.getItem("zomieks_token") || ""}
         />
       </Suspense>
+      )}
 
       {/* ---- Enhanced Listing dialog --------------------------------- */}
       {showListingDialog && (
