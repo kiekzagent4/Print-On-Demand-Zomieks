@@ -17,43 +17,10 @@ export function VerifyEmailPage() {
       return;
     }
 
-    fetch(`${API_BASE}/auth/verify-email?token=${encodeURIComponent(token)}`, {
-      redirect: "manual",
-    })
-      .then(async (res) => {
-        // The API returns a redirect — follow it client-side
-        if (res.type === "opaqueredirect" || res.status === 302 || res.status === 301) {
-          const location = res.headers.get("Location");
-          if (location) {
-            // Extract the path from the full URL
-            try {
-              const url = new URL(location);
-              navigate(url.pathname + url.search, { replace: true });
-            } catch {
-              navigate("/dashboard?emailVerified=success", { replace: true });
-            }
-            return;
-          }
-        }
-
-        if (res.ok) {
-          const data = await res.json().catch(() => null);
-          if (data?.error) {
-            navigate("/dashboard?emailVerified=error&msg=" + encodeURIComponent(data.error), { replace: true });
-          } else {
-            navigate("/dashboard?emailVerified=success", { replace: true });
-          }
-          return;
-        }
-
-        // For redirect responses that we can't follow, just call the API endpoint
-        // directly and let the browser handle the redirect
-        window.location.href = `${API_BASE}/auth/verify-email?token=${encodeURIComponent(token)}`;
-      })
-      .catch(() => {
-        // Fallback: redirect to the API endpoint directly
-        window.location.href = `${API_BASE}/auth/verify-email?token=${encodeURIComponent(token)}`;
-      });
+    // Redirect directly to the API verification endpoint.
+    // The API validates the token, marks email as verified, and redirects
+    // back to the dashboard with ?emailVerified=success|error.
+    window.location.href = `${API_BASE}/auth/verify-email?token=${encodeURIComponent(token)}`;
   }, [token, navigate]);
 
   return (
