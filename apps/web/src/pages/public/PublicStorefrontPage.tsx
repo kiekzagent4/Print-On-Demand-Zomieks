@@ -736,6 +736,12 @@ export function PublicStorefrontPage() {
                         <div style={{ color: theme.primaryColor, fontWeight: 800, fontSize: "1.25rem" }}>R{p.salePrice.toFixed(2)}</div>
                         <button
                           type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickViewProduct(p);
+                            setQuickViewColor(p.previewColor || (p.sellableColors?.[0]) || "#1A1A1A");
+                            setQuickViewSize("M");
+                          }}
                           style={{
                             background: theme.primaryColor, color: "#fff", border: "none",
                             borderRadius: "50%", width: "36px", height: "36px",

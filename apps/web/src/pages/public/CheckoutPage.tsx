@@ -147,8 +147,8 @@ export function CheckoutPage() {
 
         if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
           setState("redirecting");
-          clearCart();
           submitOzowForm(data.checkout.action, data.checkout.fields);
+          clearCart();
           return;
         }
 
@@ -206,8 +206,8 @@ export function CheckoutPage() {
 
         if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
           setState("redirecting");
-          clearCart();
           submitOzowForm(data.checkout.action, data.checkout.fields);
+          clearCart();
           return;
         }
 
