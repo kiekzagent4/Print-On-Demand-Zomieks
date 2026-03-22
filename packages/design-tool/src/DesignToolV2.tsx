@@ -907,7 +907,7 @@ export function DesignTool({
         {/* CANVAS — fills available space */}
         <div className="dt-canvas-area" style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: isMobile ? "4px 12px 0" : "48px 4px 0",
+          padding: isMobile ? "0" : "48px 4px 0",
           overflow: "hidden",
           touchAction: isMobile ? "none" : undefined,
         }}
@@ -971,16 +971,16 @@ export function DesignTool({
               const vh = window.innerHeight - 64; // subtract header
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
               const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
-              const canvasPadding = isMobile ? 8 : 56; // padding around canvas
+              const canvasPadding = isMobile ? 0 : 56; // no padding on mobile — full bleed
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
-              // On mobile, fill most of the available height so the shirt is large
-              const targetHeight = isMobile ? available * 0.88 : available * 0.93;
+              // On mobile, fill as much height as possible
+              const targetHeight = isMobile ? available * 0.95 : available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
               const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
-              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 24 : 16);
-              return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth - 24 : 2000);
+              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 16);
+              return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2000);
             })()}
             onSelectionChange={handleSelectionChange}
             onModified={handleCanvasModified}
@@ -1721,10 +1721,7 @@ export function DesignTool({
           .dt-top-toolbar::-webkit-scrollbar { display: none !important; }
           /* Canvas container — lock centered, minimize top gap for full-screen feel */
           .dt-canvas-area {
-            padding-top: 4px !important;
-            padding-left: 12px !important;
-            padding-right: 12px !important;
-            padding-bottom: 0 !important;
+            padding: 0 !important;
             align-items: center !important;
             justify-content: center !important;
             overflow: hidden !important;
