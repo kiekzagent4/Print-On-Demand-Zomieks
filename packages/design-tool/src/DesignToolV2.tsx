@@ -279,8 +279,9 @@ export function DesignTool({
     (_has: boolean, obj: DesignObject | null) => {
       setHasSelection(_has);
       setSelectedObject(obj);
-      // UX #4: Haptic feedback on object selection (mobile)
+      // UX: On mobile, close sidebar panel when an object is selected to avoid overlap
       if (_has && obj && isMobile) {
+        setActiveTab(null);
         try { navigator.vibrate?.(10); } catch {}
       }
     },
@@ -788,6 +789,8 @@ export function DesignTool({
       height: "calc(100vh - 64px)",
       display: "flex",
       overflow: "hidden",
+      touchAction: isMobile ? "none" : undefined,
+      overscrollBehavior: "none",
       background: "linear-gradient(165deg, #f1f0fb 0%, #e8eaf6 30%, #f0f4f8 70%, #e3e8f0 100%)",
     }}>
       {/* Auto-save restore banner */}
@@ -904,8 +907,9 @@ export function DesignTool({
         {/* CANVAS — fills available space */}
         <div className="dt-canvas-area" style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: isMobile ? "36px 2px 0" : "48px 4px 0",
+          padding: isMobile ? "36px 12px 0" : "48px 4px 0",
           overflow: "hidden",
+          touchAction: isMobile ? "none" : undefined,
         }}
           onClick={(e) => {
             // Click on canvas background → close sidebar panel + close FAB
@@ -967,17 +971,17 @@ export function DesignTool({
               const vh = window.innerHeight - 64; // subtract header
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
               const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
-              const canvasPadding = isMobile ? 8 : 56; // matches CSS @media override (8px on mobile)
+              const canvasPadding = isMobile ? 16 : 56; // padding around canvas
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
               // On mobile, leave room for the properties panel bottom sheet (28vh)
-              // and use a smaller fill ratio so the canvas isn't zoomed in too much
-              const targetHeight = isMobile ? available * 0.72 : available * 0.93;
+              // and use a smaller fill ratio so panels don't cover the shirt
+              const targetHeight = isMobile ? available * 0.60 : available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
               const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
-              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 8 : 16);
-              return Math.min(widthFromHeight, availableWidth, isMobile ? 400 : 2000);
+              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 24 : 16);
+              return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth - 24 : 2000);
             })()}
             onSelectionChange={handleSelectionChange}
             onModified={handleCanvasModified}
@@ -1495,7 +1499,13 @@ export function DesignTool({
                   onAddText();
                   return;
                 }
-                setActiveTab(activeTab === item.tab ? null : item.tab);
+                const newTab = activeTab === item.tab ? null : item.tab;
+                setActiveTab(newTab);
+                // Dismiss properties panel when opening a sidebar to prevent overlap
+                if (newTab && hasSelection) {
+                  const eng = canvasHandle.current?.getEngine();
+                  if (eng) { eng.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+                }
               }}
               style={{
                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
@@ -1678,7 +1688,7 @@ export function DesignTool({
             bottom: var(--dt-mobile-bar-h) !important;
             top: auto !important;
             width: 100% !important;
-            max-height: 35vh !important;
+            max-height: 28vh !important;
             border-left: none !important;
             border-top: 1px solid rgba(0,0,0,0.08) !important;
             border-radius: 16px 16px 0 0 !important;
@@ -1713,14 +1723,20 @@ export function DesignTool({
           /* Canvas container — lock centered, minimize top gap for full-screen feel */
           .dt-canvas-area {
             padding-top: 8px !important;
+            padding-left: 12px !important;
+            padding-right: 12px !important;
             padding-bottom: 0 !important;
             align-items: center !important;
             justify-content: center !important;
             overflow: hidden !important;
+            touch-action: none !important;
           }
-          /* Prevent horizontal scroll on the design tool root */
+          /* Prevent horizontal scroll and pull-to-refresh on the design tool root */
           .dt-root {
-            overflow-x: hidden !important;
+            overflow: hidden !important;
+            touch-action: none !important;
+            overscroll-behavior: none !important;
+            -webkit-overflow-scrolling: auto !important;
           }
           /* Bottom pricing bar: hide on mobile (replaced by mobile bar) */
           .dt-bottom-bar { display: none !important; }
