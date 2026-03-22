@@ -907,7 +907,7 @@ export function DesignTool({
         {/* CANVAS — fills available space */}
         <div className="dt-canvas-area" style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: isMobile ? "36px 12px 0" : "48px 4px 0",
+          padding: isMobile ? "4px 12px 0" : "48px 4px 0",
           overflow: "hidden",
           touchAction: isMobile ? "none" : undefined,
         }}
@@ -971,11 +971,10 @@ export function DesignTool({
               const vh = window.innerHeight - 64; // subtract header
               const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
               const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
-              const canvasPadding = isMobile ? 16 : 56; // padding around canvas
+              const canvasPadding = isMobile ? 8 : 56; // padding around canvas
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
-              // On mobile, leave room for the properties panel bottom sheet (28vh)
-              // and use a smaller fill ratio so panels don't cover the shirt
-              const targetHeight = isMobile ? available * 0.60 : available * 0.93;
+              // On mobile, fill most of the available height so the shirt is large
+              const targetHeight = isMobile ? available * 0.88 : available * 0.93;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
@@ -1722,7 +1721,7 @@ export function DesignTool({
           .dt-top-toolbar::-webkit-scrollbar { display: none !important; }
           /* Canvas container — lock centered, minimize top gap for full-screen feel */
           .dt-canvas-area {
-            padding-top: 8px !important;
+            padding-top: 4px !important;
             padding-left: 12px !important;
             padding-right: 12px !important;
             padding-bottom: 0 !important;
