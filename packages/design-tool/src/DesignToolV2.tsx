@@ -1722,7 +1722,7 @@ export function DesignTool({
           /* Canvas container — lock centered, minimize top gap for full-screen feel */
           .dt-canvas-area {
             padding: 0 !important;
-            align-items: center !important;
+            align-items: flex-start !important;
             justify-content: center !important;
             overflow: hidden !important;
             touch-action: none !important;
