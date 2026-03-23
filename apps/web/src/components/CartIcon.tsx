@@ -10,10 +10,6 @@ type CartIconProps = {
 export function CartIcon({ color = "#fff", darkBg = true }: CartIconProps) {
   const { itemCount, setIsOpen } = useCart();
 
-  const hoverBg = darkBg ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.08)";
-  const restBg  = darkBg ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.04)";
-  const borderColor = darkBg ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.1)";
-
   return (
     <button
       type="button"
@@ -24,32 +20,30 @@ export function CartIcon({ color = "#fff", darkBg = true }: CartIconProps) {
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        background: restBg,
-        backdropFilter: "blur(8px)",
-        border: `1px solid ${borderColor}`,
+        background: "none",
+        border: "none",
         color,
         cursor: "pointer",
-        transition: "all 0.2s ease",
+        padding: "4px",
+        opacity: 0.85,
+        transition: "opacity 0.2s ease",
       }}
-      onMouseEnter={(e) => { e.currentTarget.style.background = hoverBg; }}
-      onMouseLeave={(e) => { e.currentTarget.style.background = restBg; }}
+      onMouseEnter={(e) => { e.currentTarget.style.opacity = "1"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.opacity = "0.85"; }}
     >
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ overflow: "visible", flexShrink: 0 }}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
         <line x1="3" y1="6" x2="21" y2="6" />
         <path d="M16 10a4 4 0 0 1-8 0" />
       </svg>
       {itemCount > 0 && (
         <span style={{
-          position: "absolute", top: -4, right: -4,
-          minWidth: 18, height: 18, borderRadius: 999,
+          position: "absolute", top: -2, right: -6,
+          minWidth: 16, height: 16, borderRadius: 999,
           background: "#ef4444", color: "#fff",
-          fontSize: "0.65rem", fontWeight: 700,
+          fontSize: "0.6rem", fontWeight: 700,
           display: "flex", alignItems: "center", justifyContent: "center",
-          padding: "0 4px", border: `2px solid ${darkBg ? "#fff" : "#f8f8f8"}`,
+          padding: "0 3px", border: `2px solid ${darkBg ? "transparent" : "transparent"}`,
         }}>
           {itemCount > 99 ? "99+" : itemCount}
         </span>

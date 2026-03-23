@@ -289,12 +289,12 @@ export function StorefrontShell({
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                style={{ background: "none", border: "none", color: navTextColor, cursor: "pointer", fontSize: "1.1rem", padding: "4px", display: "flex", alignItems: "center", opacity: 0.85, transition: "opacity 0.2s" }}
+                style={{ background: "none", border: "none", color: navTextColor, cursor: "pointer", padding: "4px", display: "flex", alignItems: "center", opacity: 0.85, transition: "opacity 0.2s" }}
                 onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
                 onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.85")}
                 title="Search products"
               >
-                &#128269;
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
               </button>
             )}
           </div>
