@@ -684,10 +684,10 @@ export function PublicStorefrontPage() {
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
                         if (bestMockup) {
-                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />;
+                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" decoding="async" draggable={false} />;
                         }
                         if (p.designImageUrl) {
-                          return <img src={p.designImageUrl} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />;
+                          return <img src={p.designImageUrl} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" decoding="async" draggable={false} />;
                         }
                         return <span style={{ fontSize: "4rem" }}>👕</span>;
                       })()}
@@ -923,9 +923,9 @@ export function PublicStorefrontPage() {
                     return null;
                   })();
                   if (qvMockup) {
-                    return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
+                    return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
                   } else if (quickViewProduct.designImageUrl) {
-                    return <img src={quickViewProduct.designImageUrl} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
+                    return <img src={quickViewProduct.designImageUrl} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
                   }
                   return <span style={{ fontSize: "5rem" }}>👕</span>;
                 })()}

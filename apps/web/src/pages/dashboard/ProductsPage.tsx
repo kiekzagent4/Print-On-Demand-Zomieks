@@ -233,9 +233,9 @@ export function ProductsPage() {
                   {/* Thumbnail */}
                   <div style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--color-surface-hover)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {product.mockupImageUrlFront ? (
-                      <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" />
+                      <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : product.designImageUrl ? (
-                      <img src={product.designImageUrl} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" />
+                      <img src={product.designImageUrl} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : (
                       <span style={{ fontSize: "1.5rem", color: "#cbd5e1" }}>👕</span>
                     )}
@@ -298,9 +298,9 @@ export function ProductsPage() {
                         {/* Product image */}
                         <div style={{ width: "min(180px, 40%)", flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
                           {product.mockupImageUrlFront ? (
-                            <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
+                            <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
                           ) : product.designImageUrl ? (
-                            <img src={product.designImageUrl} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
+                            <img src={product.designImageUrl} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
                           ) : (
                             <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center", background: "#f1f5f9", borderRadius: "var(--radius-md)" }}>
                               <span style={{ fontSize: "3rem", color: "#cbd5e1" }}>👕</span>

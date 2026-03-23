@@ -682,10 +682,10 @@ export function ProductDetailPage() {
                       {/* Transparent overlay for protection */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 1 }} />
                       {rp.mockupImageUrlFront ? (
-                        <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy"
+                        <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy" decoding="async"
                           style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} />
                       ) : rp.designImageUrl ? (
-                        <img src={rp.designImageUrl} alt={rp.name} loading="lazy"
+                        <img src={rp.designImageUrl} alt={rp.name} loading="lazy" decoding="async"
                           style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} />
                       ) : (
                         <span style={{ fontSize: "2.5rem" }}>👕</span>

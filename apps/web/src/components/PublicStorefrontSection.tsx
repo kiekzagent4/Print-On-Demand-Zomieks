@@ -33,7 +33,7 @@ export function PublicStorefrontSection({
             {publicStorefront.products.map((product) => (
               <article key={product.id} className="product-card">
                 <h4>{product.name}</h4>
-                {product.designImageUrl && <img src={product.designImageUrl} alt={product.name} style={{ width: "100%", borderRadius: 8 }} />}
+                {product.designImageUrl && <img src={product.designImageUrl} alt={product.name} style={{ width: "100%", borderRadius: 8 }} loading="lazy" decoding="async" />}
                 <p>Price: R{product.salePrice.toFixed(2)}</p>
               </article>
             ))}

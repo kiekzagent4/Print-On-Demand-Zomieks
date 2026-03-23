@@ -90,6 +90,7 @@ export class CanvasEngine {
   private _scaffoldCacheColor: string | null = null;
   private _scaffoldCacheGrid: boolean = false;
   private _scaffoldCacheSide: "front" | "back" = "front";
+  private _scaffoldCacheMockup: boolean = false;
 
   /* ---- Zoom / Pan (C13) ------------------------------------------ */
   private _zoom = 1;
@@ -267,34 +268,54 @@ export class CanvasEngine {
     this._mockupImages = images;
     this._scaffoldCache = null;
     this.scaffoldDirty = true;
-    // Preload all mockup images
-    if (images) {
-      for (const url of Object.values(images)) {
-        this.loadMockupImage(url);
-      }
+    if (!images) return;
+    // Prioritise the current view+color mockup so it renders first
+    const currentKey = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
+    const currentUrl = images[currentKey];
+    if (currentUrl) this.loadMockupImage(currentUrl);
+    // Then preload the rest
+    for (const url of Object.values(images)) {
+      this.loadMockupImage(url);
     }
   }
 
-  private loadMockupImage(url: string): void {
-    if (this._loadedMockups.has(url) || this._loadingMockups.has(url)) return;
+  private loadMockupImage(url: string, attempt = 0): void {
+    if (this._loadedMockups.has(url)) return;
+    if (attempt === 0 && this._loadingMockups.has(url)) return;
     this._loadingMockups.add(url);
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       this._loadingMockups.delete(url);
-      createImageBitmap(img).then((bitmap) => {
-        this._loadedMockups.set(url, bitmap);
-        this._scaffoldCache = null;
-        this.scaffoldDirty = true;
-      }).catch(() => {
-        // Fallback to HTMLImageElement
-        this._loadedMockups.set(url, img);
-        this._scaffoldCache = null;
-        this.scaffoldDirty = true;
-      });
+      // Store the HTMLImageElement immediately so rendering can proceed
+      this._loadedMockups.set(url, img);
+      this._scaffoldCache = null;
+      this.scaffoldDirty = true;
+      // Optionally upgrade to ImageBitmap for better performance
+      if (typeof createImageBitmap === "function") {
+        createImageBitmap(img).then((bitmap) => {
+          this._loadedMockups.set(url, bitmap);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+        }).catch(() => { /* already stored as img above */ });
+      }
     };
     img.onerror = () => {
       this._loadingMockups.delete(url);
+      // Retry up to 2 times with a small delay
+      if (attempt < 2) {
+        setTimeout(() => this.loadMockupImage(url, attempt + 1), 500 * (attempt + 1));
+      } else {
+        // Try without crossOrigin as last resort (some R2 configs don't support it)
+        const fallbackImg = new Image();
+        fallbackImg.onload = () => {
+          this._loadedMockups.set(url, fallbackImg);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+        };
+        fallbackImg.onerror = () => { /* give up silently */ };
+        fallbackImg.src = url;
+      }
     };
     img.src = url;
   }
@@ -316,12 +337,17 @@ export class CanvasEngine {
     const h = CANVAS_H;
     const isZoomed = this._zoom !== 1 || this._panX !== 0 || this._panY !== 0;
 
-    // A4: Use cached scaffold if available and colour/grid/zoom hasn't changed
+    // A4: Use cached scaffold if available and colour/grid/zoom/mockup hasn't changed
+    const currentMockupUrl = this._mockupImages?.[`${this.sideView}|${this.tshirtColor.toLowerCase()}`] ?? null;
+    const hasMockupReady = currentMockupUrl ? this._loadedMockups.has(currentMockupUrl) : false;
+    const mockupStillLoading = currentMockupUrl ? this._loadingMockups.has(currentMockupUrl) : false;
     if (
       this._scaffoldCache &&
       this._scaffoldCacheColor === this.tshirtColor &&
       this._scaffoldCacheGrid === this._showGrid &&
       this._scaffoldCacheSide === this.sideView &&
+      this._scaffoldCacheMockup === hasMockupReady &&
+      !mockupStillLoading &&
       !isZoomed
     ) {
       ctx.save();
@@ -403,8 +429,8 @@ export class CanvasEngine {
     // Close the zoom/pan transform
     ctx.restore();
 
-    // A4: Cache the scaffold to an OffscreenCanvas (only when not zoomed)
-    if (!isZoomed) {
+    // A4: Cache the scaffold to an OffscreenCanvas (only when not zoomed and not still loading)
+    if (!isZoomed && !mockupStillLoading) {
       try {
         if (typeof OffscreenCanvas !== "undefined") {
           const cache = new OffscreenCanvas(
@@ -417,6 +443,7 @@ export class CanvasEngine {
           this._scaffoldCacheColor = this.tshirtColor;
           this._scaffoldCacheGrid = this._showGrid;
           this._scaffoldCacheSide = this.sideView;
+          this._scaffoldCacheMockup = hasMockupReady;
         }
       } catch { /* fallback: no caching */ }
     }
@@ -711,12 +738,22 @@ export class CanvasEngine {
     this._scaffoldCache = null;
     this.scaffoldDirty = true;
     this.markDirty();
+    // Preload mockup for new side view if available
+    if (this._mockupImages) {
+      const url = this._mockupImages[`${side}|${this.tshirtColor.toLowerCase()}`];
+      if (url) this.loadMockupImage(url);
+    }
   }
 
   setTshirtColor(color: string): void {
     this.tshirtColor = color;
     this._scaffoldCache = null; // invalidate cache
     this.scaffoldDirty = true;
+    // Preload mockup for the new color if available
+    if (this._mockupImages) {
+      const url = this._mockupImages[`${this.sideView}|${color.toLowerCase()}`];
+      if (url) this.loadMockupImage(url);
+    }
   }
 
   getTshirtColor(): string {

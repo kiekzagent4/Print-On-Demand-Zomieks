@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   CANVAS_W,
   CANVAS_H,
+  TSHIRT_PATH,
+  COLLAR,
   getSafezoneForSide,
   type TshirtSide,
   type Rect,
@@ -127,12 +129,8 @@ export function MockupPreview({
     const sx = w / CANVAS_W;
     const sy = h / CANVAS_H;
 
-    // Studio background
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#f8faff");
-    grad.addColorStop(0.5, "#f1f5ff");
-    grad.addColorStop(1, "#e8eeff");
-    ctx.fillStyle = grad;
+    // Studio background — matches CanvasEngine scaffold
+    ctx.fillStyle = "#e8eaf0";
     ctx.fillRect(0, 0, w, h);
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
@@ -147,6 +145,27 @@ export function MockupPreview({
       const dx = (w - dw) / 2;
       const dy = (h - dh) / 2;
       ctx.drawImage(mockupImg, dx, dy, dw, dh);
+    } else {
+      // No mockup image — draw t-shirt silhouette
+      const [first, ...rest] = TSHIRT_PATH;
+      ctx.beginPath();
+      ctx.moveTo(first[0] * sx, first[1] * sy);
+      for (const [px, py] of rest) ctx.lineTo(px * sx, py * sy);
+      ctx.closePath();
+      ctx.fillStyle = tshirtColor;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.10)";
+      ctx.lineWidth = 1.5 * Math.min(sx, sy);
+      ctx.stroke();
+      // Collar
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx * sx, COLLAR.cy * sy, COLLAR.rx * sx, COLLAR.ry * sy, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = "#f5f8ff";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2 * Math.min(sx, sy);
+      ctx.stroke();
     }
 
     if (img) {
