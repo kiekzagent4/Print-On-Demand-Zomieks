@@ -602,7 +602,7 @@ export function PublicStorefrontPage() {
             <div
               style={{
                 display: settings.products.layout === "list" ? "flex" : "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 320px))",
                 flexDirection: "column",
                 gap: "2rem",
               }}
