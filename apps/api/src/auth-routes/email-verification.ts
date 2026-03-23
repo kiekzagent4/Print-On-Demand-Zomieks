@@ -50,8 +50,10 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
   // Send verification email
   const emailPayload = emailVerificationEmail(seller.name || "there", verifyUrl);
   emailPayload.to = seller.email;
-  sendEmail(emailPayload, context.env.RESEND_API_KEY).catch((err) =>
-    console.error("[auth:resend-verification] email failed:", err?.message || err)
+  context.executionCtx.waitUntil(
+    sendEmail(emailPayload, context.env.RESEND_API_KEY).catch((err) =>
+      console.error("[auth:resend-verification] email failed:", err?.message || err)
+    )
   );
 
   return context.json({ ok: true });

@@ -41,7 +41,9 @@ passwordResetRouter.post("/auth/forgot-password", async (context) => {
     const resetUrl = `${origin}/reset-password?token=${token}`;
     const resetEmail = passwordResetEmail(seller.name || "there", resetUrl);
     resetEmail.to = email;
-    sendEmail(resetEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:password-reset] email failed:", err?.message || err));
+    context.executionCtx.waitUntil(
+      sendEmail(resetEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:password-reset] email failed:", err?.message || err))
+    );
   }
 
   return context.json({ ok: true, message: "If that email is registered, we've sent a reset link." });

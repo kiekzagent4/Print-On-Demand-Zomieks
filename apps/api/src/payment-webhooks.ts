@@ -321,7 +321,9 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
           "Refund processed by Ozow",
         );
         refundEmail.to = String(order.buyer_email);
-        sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:refund-webhook] email failed:", err?.message || err));
+        context.executionCtx.waitUntil(
+          sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:refund-webhook] email failed:", err?.message || err))
+        );
       }
     }
   }

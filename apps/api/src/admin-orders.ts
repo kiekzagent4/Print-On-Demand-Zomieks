@@ -268,7 +268,9 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
     }
     if (email) {
       email.to = buyerEmail;
-      sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:fulfillment] email failed:", err?.message || err));
+      context.executionCtx.waitUntil(
+        sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:fulfillment] email failed:", err?.message || err))
+      );
     }
   }
 
@@ -496,7 +498,9 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
 
     const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, refundAmount, body.reason.trim());
     refundEmail.to = buyerEmail;
-    sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:manual-refund] email failed:", err?.message || err));
+    context.executionCtx.waitUntil(
+      sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:manual-refund] email failed:", err?.message || err))
+    );
   }
 
   return context.json({

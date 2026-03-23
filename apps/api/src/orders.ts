@@ -163,7 +163,9 @@ ordersRouter.post("/checkout", async (context) => {
   // Send order confirmation email (fire and forget)
   const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "");
   confirmEmail.to = payload.buyerEmail.trim();
-  sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:checkout] email failed:", err?.message || err));
+  context.executionCtx.waitUntil(
+    sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:checkout] email failed:", err?.message || err))
+  );
 
   // Build real Ozow payment form if credentials are configured
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
