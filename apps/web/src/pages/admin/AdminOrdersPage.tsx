@@ -246,8 +246,9 @@ export function AdminOrdersPage() {
 
   // ---- Derived data ----
   const filtered = filter === "all" ? orders : orders.filter((o) => o.status === filter);
-  const totalRevenue = orders.reduce((s, o) => s + (o.subtotal || 0), 0);
-  const totalFees = orders.reduce((s, o) => s + (o.platform_fee || 0), 0);
+  const confirmedOrders = orders.filter((o) => o.status !== "pending_payment" && o.status !== "payment_failed");
+  const totalRevenue = confirmedOrders.reduce((s, o) => s + (o.subtotal || 0), 0);
+  const totalFees = confirmedOrders.reduce((s, o) => s + (o.platform_fee || 0), 0);
 
   // Print queue: orders in processing/submitted/printing
   const printQueue = orders
@@ -342,7 +343,7 @@ export function AdminOrdersPage() {
       <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
           <div className="stat-card__label">Total Orders</div>
-          <div className="stat-card__value">{orders.length}</div>
+          <div className="stat-card__value">{confirmedOrders.length}</div>
         </div>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
           <div className="stat-card__label">Revenue</div>
