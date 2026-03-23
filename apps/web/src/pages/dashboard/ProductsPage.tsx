@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { MockupPreview } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
@@ -235,8 +234,10 @@ export function ProductsPage() {
                   <div style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--color-surface-hover)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {product.mockupImageUrlFront ? (
                       <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" />
+                    ) : product.designImageUrl ? (
+                      <img src={product.designImageUrl} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" />
                     ) : (
-                      <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.tshirtColor || "#FFFFFF"} width={48} />
+                      <span style={{ fontSize: "1.5rem", color: "#cbd5e1" }}>👕</span>
                     )}
                   </div>
 
@@ -298,8 +299,12 @@ export function ProductsPage() {
                         <div style={{ width: "min(180px, 40%)", flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
                           {product.mockupImageUrlFront ? (
                             <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
+                          ) : product.designImageUrl ? (
+                            <img src={product.designImageUrl} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
                           ) : (
-                            <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.tshirtColor || "#FFFFFF"} width={180} />
+                            <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center", background: "#f1f5f9", borderRadius: "var(--radius-md)" }}>
+                              <span style={{ fontSize: "3rem", color: "#cbd5e1" }}>👕</span>
+                            </div>
                           )}
                         </div>
 

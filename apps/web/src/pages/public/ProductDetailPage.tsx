@@ -685,7 +685,8 @@ export function ProductDetailPage() {
                         <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy"
                           style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} />
                       ) : rp.designImageUrl ? (
-                        <MockupPreview designImageUrl={rp.designImageUrl} tshirtColor={rp.previewColor || rp.tshirtColor} width={200} />
+                        <img src={rp.designImageUrl} alt={rp.name} loading="lazy"
+                          style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} />
                       ) : (
                         <span style={{ fontSize: "2.5rem" }}>👕</span>
                       )}

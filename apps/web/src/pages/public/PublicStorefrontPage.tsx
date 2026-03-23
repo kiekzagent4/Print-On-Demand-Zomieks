@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
-import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
 import { SearchBar } from "../../components/SearchBar";
 import { SEOHead } from "../../components/SEOHead";
@@ -688,7 +687,7 @@ export function PublicStorefrontPage() {
                           return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />;
                         }
                         if (p.designImageUrl) {
-                          return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={320} />;
+                          return <img src={p.designImageUrl} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />;
                         }
                         return <span style={{ fontSize: "4rem" }}>👕</span>;
                       })()}
@@ -926,7 +925,7 @@ export function PublicStorefrontPage() {
                   if (qvMockup) {
                     return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
                   } else if (quickViewProduct.designImageUrl) {
-                    return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || heroColor || "#1A1A1A"} width={320} />;
+                    return <img src={quickViewProduct.designImageUrl} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
                   }
                   return <span style={{ fontSize: "5rem" }}>👕</span>;
                 })()}

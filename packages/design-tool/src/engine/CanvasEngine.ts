@@ -15,8 +15,6 @@ import {
   CANVAS_W,
   CANVAS_H,
   getSafezoneForSide,
-  TSHIRT_PATH,
-  COLLAR,
   type Rect,
 } from "../templates/tshirt";
 import type {
@@ -362,101 +360,13 @@ export class CanvasEngine {
       const dy = (h - dh) / 2;
       ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
-      // Background — studio-style gradient (only for programmatic t-shirt)
+      // No admin mockup available — show clean neutral background
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, "#f8faff");
       grad.addColorStop(0.5, "#f1f5ff");
       grad.addColorStop(1, "#e8eeff");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
-
-      // Fallback: programmatic t-shirt shape
-      // Drop shadow for 3D depth
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.10)";
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 6;
-      ctx.beginPath();
-      const [first, ...rest] = TSHIRT_PATH;
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
-      ctx.fillStyle = this.tshirtColor;
-      ctx.fill();
-      ctx.restore();
-
-      // T-shirt body (clean fill without shadow)
-      ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
-      ctx.fillStyle = this.tshirtColor;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.10)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Fabric shading — radial gradient for natural highlight/shadow
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
-      ctx.clip();
-      const fabricGrad = ctx.createRadialGradient(
-        w / 2, h * 0.38, 25,
-        w / 2, h * 0.38, w * 0.48,
-      );
-      fabricGrad.addColorStop(0, "rgba(255,255,255,0.07)");
-      fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-      fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
-      ctx.fillStyle = fabricGrad;
-      ctx.fillRect(0, 0, w, h);
-
-      // Subtle centre seam stitch (from collar to hem)
-      const seamTop = COLLAR.cy + COLLAR.ry + 2;
-      const seamBottom = CANVAS_H - 65;
-      ctx.setLineDash([2.5, 3.5]);
-      ctx.strokeStyle = "rgba(0,0,0,0.04)";
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      ctx.moveTo(w / 2, seamTop);
-      ctx.lineTo(w / 2, seamBottom);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
-      // Collar (only on front view)
-      if (this.sideView === "front") {
-        ctx.beginPath();
-        ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-        ctx.closePath();
-        const collarGrad = ctx.createRadialGradient(
-          COLLAR.cx, COLLAR.cy - 3, 4,
-          COLLAR.cx, COLLAR.cy, COLLAR.rx,
-        );
-        collarGrad.addColorStop(0, "#f0f4ff");
-        collarGrad.addColorStop(1, "#e0e6f0");
-        ctx.fillStyle = collarGrad;
-        ctx.fill();
-        ctx.strokeStyle = "rgba(0,0,0,0.14)";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.ellipse(COLLAR.cx, COLLAR.cy + 2, COLLAR.rx - 3, COLLAR.ry - 3, 0, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(0,0,0,0.05)";
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
-        ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-        ctx.strokeStyle = "rgba(0,0,0,0.15)";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      }
     }
 
     // Safezone overlay

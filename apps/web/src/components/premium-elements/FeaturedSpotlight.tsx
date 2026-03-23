@@ -1,5 +1,4 @@
 import { motion } from "framer-motion";
-import { MockupPreview } from "@zomieks/design-tool";
 
 type SpotlightProduct = {
   id: string;
@@ -49,7 +48,7 @@ export function FeaturedSpotlight({ product, primaryColor, secondaryColor, onBuy
         {product.mockupImageUrlFront ? (
           <img src={product.mockupImageUrlFront} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
         ) : product.designImageUrl ? (
-          <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.previewColor || product.tshirtColor} width={300} />
+          <img src={product.designImageUrl} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
         ) : (
           <span style={{ fontSize: "5rem" }}>👕</span>
         )}
