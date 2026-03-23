@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
+import { MockupPreview } from "@zomieks/design-tool";
 
 type DesignDetail = {
   id: string;
@@ -18,6 +19,8 @@ type DesignDetail = {
   alreadyOwned: boolean;
 };
 
+const TSHIRT_COLORS = ["#FFFFFF", "#000000", "#1e293b", "#dc2626", "#2563eb", "#16a34a"];
+
 export function DesignHubDetailPage() {
   const { designId } = useParams<{ designId: string }>();
   const navigate = useNavigate();
@@ -27,6 +30,7 @@ export function DesignHubDetailPage() {
   const [purchasing, setPurchasing] = useState(false);
   const [error, setError] = useState("");
   const [showBack, setShowBack] = useState(false);
+  const [selectedColor, setSelectedColor] = useState("#FFFFFF");
 
   useEffect(() => {
     if (!designId) return;
@@ -108,7 +112,7 @@ export function DesignHubDetailPage() {
 
   if (loading) {
     return (
-      <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-12)" }}>
+      <div style={{ display: "flex", justifyContent: "center", padding: 80 }}>
         <div className="spinner" />
       </div>
     );
@@ -116,10 +120,16 @@ export function DesignHubDetailPage() {
 
   if (error && !design) {
     return (
-      <div className="card" style={{ textAlign: "center", padding: "var(--space-12)" }}>
-        <div style={{ fontSize: "3rem", marginBottom: "var(--space-4)" }}>😕</div>
-        <h3>{error}</h3>
-        <Link to="/dashboard/design-hub" className="btn" style={{ marginTop: "var(--space-4)" }}>
+      <div style={{
+        textAlign: "center", padding: "80px 24px",
+        background: "#fff", borderRadius: 20, border: "1px solid #e2e8f0",
+      }}>
+        <div style={{ fontSize: "4rem", marginBottom: 16 }}>😕</div>
+        <h3 style={{ fontSize: "1.3rem", fontWeight: 700, margin: "0 0 8px" }}>{error}</h3>
+        <Link to="/dashboard/design-hub" className="btn" style={{
+          display: "inline-block", marginTop: 20, padding: "12px 28px",
+          borderRadius: 10, fontSize: "0.9rem",
+        }}>
           Back to Design Hub
         </Link>
       </div>
@@ -128,120 +138,165 @@ export function DesignHubDetailPage() {
 
   if (!design) return null;
 
+  const currentImageUrl = showBack && design.previewImageUrlBack
+    ? design.previewImageUrlBack
+    : design.previewImageUrl;
+
   return (
     <>
       {/* Breadcrumb */}
-      <div style={{ marginBottom: "var(--space-4)", fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-        <Link to="/dashboard" style={{ color: "var(--color-primary)", textDecoration: "none" }}>Dashboard</Link>
-        {" / "}
-        <Link to="/dashboard/design-hub" style={{ color: "var(--color-primary)", textDecoration: "none" }}>Design Hub</Link>
-        {" / "}
-        <span>{design.name}</span>
+      <div style={{
+        marginBottom: 24, fontSize: "0.85rem", color: "#94a3b8",
+        display: "flex", alignItems: "center", gap: 6,
+      }}>
+        <Link to="/dashboard" style={{ color: "#7c3aed", textDecoration: "none", fontWeight: 500 }}>Dashboard</Link>
+        <span>/</span>
+        <Link to="/dashboard/design-hub" style={{ color: "#7c3aed", textDecoration: "none", fontWeight: 500 }}>Design Hub</Link>
+        <span>/</span>
+        <span style={{ color: "#64748b" }}>{design.name}</span>
       </div>
 
       <div style={{
         display: "grid",
-        gridTemplateColumns: "1fr 1fr",
-        gap: "var(--space-6)",
+        gridTemplateColumns: "1.2fr 1fr",
+        gap: 32,
         alignItems: "start",
       }}>
-        {/* Left: Preview Images */}
-        <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+        {/* ========== LEFT: T-Shirt Mockup ========== */}
+        <div style={{
+          background: "#fff", borderRadius: 20, overflow: "hidden",
+          border: "1px solid #e2e8f0", boxShadow: "0 2px 12px rgba(0,0,0,0.04)",
+        }}>
+          {/* Mockup display */}
           <div style={{
-            aspectRatio: "1",
-            background: "linear-gradient(135deg, #f8f9ff 0%, #eef1ff 100%)",
+            background: "linear-gradient(145deg, #f8f9ff 0%, #eef1ff 50%, #e8eeff 100%)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            position: "relative",
+            padding: "40px 24px",
+            minHeight: 420,
           }}>
-            {(showBack && design.previewImageUrlBack) || design.previewImageUrl ? (
-              <img
-                src={(showBack && design.previewImageUrlBack ? design.previewImageUrlBack : design.previewImageUrl) || ""}
-                alt={design.name}
-                style={{ maxWidth: "90%", maxHeight: "90%", objectFit: "contain" }}
+            {currentImageUrl ? (
+              <MockupPreview
+                designImageUrl={currentImageUrl}
+                tshirtColor={selectedColor}
+                width={360}
+                sideView={showBack ? "back" : "front"}
               />
             ) : (
-              <div style={{ textAlign: "center", color: "var(--color-text-muted)" }}>
-                <div style={{ fontSize: "5rem", opacity: 0.3, marginBottom: "var(--space-2)" }}>🎨</div>
-                <p>Preview not available</p>
+              <div style={{ textAlign: "center", color: "#94a3b8" }}>
+                <div style={{ fontSize: "6rem", opacity: 0.2, marginBottom: 8 }}>👕</div>
+                <p style={{ fontSize: "1rem" }}>Preview not available</p>
               </div>
             )}
           </div>
 
-          {/* Front/Back toggle */}
-          {design.previewImageUrlBack && (
-            <div style={{
-              display: "flex", gap: "var(--space-2)", padding: "var(--space-3)",
-              justifyContent: "center", borderTop: "1px solid var(--color-border)",
-            }}>
-              <button
-                className={`btn ${!showBack ? "" : "btn--secondary"}`}
-                style={{ fontSize: "0.8rem", padding: "var(--space-1) var(--space-3)" }}
-                onClick={() => setShowBack(false)}
-              >
-                Front
-              </button>
-              <button
-                className={`btn ${showBack ? "" : "btn--secondary"}`}
-                style={{ fontSize: "0.8rem", padding: "var(--space-1) var(--space-3)" }}
-                onClick={() => setShowBack(true)}
-              >
-                Back
-              </button>
+          {/* Controls bar */}
+          <div style={{
+            padding: "16px 20px",
+            borderTop: "1px solid #e2e8f0",
+            display: "flex", justifyContent: "space-between", alignItems: "center",
+          }}>
+            {/* Front/Back toggle */}
+            <div style={{ display: "flex", gap: 6 }}>
+              {(["front", "back"] as const).map((side) => {
+                const isActive = side === "front" ? !showBack : showBack;
+                const hasImage = side === "front" ? !!design.previewImageUrl : !!design.previewImageUrlBack;
+                return (
+                  <button
+                    key={side}
+                    onClick={() => setShowBack(side === "back")}
+                    disabled={!hasImage}
+                    style={{
+                      padding: "8px 20px", borderRadius: 10, border: "none",
+                      background: isActive ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "#f1f5f9",
+                      color: isActive ? "#fff" : hasImage ? "#64748b" : "#cbd5e1",
+                      fontWeight: 700, fontSize: "0.82rem", cursor: hasImage ? "pointer" : "default",
+                      transition: "all 0.15s", textTransform: "capitalize",
+                    }}
+                  >
+                    {side}
+                  </button>
+                );
+              })}
             </div>
-          )}
+
+            {/* Color swatches */}
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ fontSize: "0.72rem", color: "#94a3b8", marginRight: 4 }}>Preview on:</span>
+              {TSHIRT_COLORS.map((color) => (
+                <button
+                  key={color}
+                  onClick={() => setSelectedColor(color)}
+                  title={color}
+                  style={{
+                    width: 26, height: 26, borderRadius: "50%",
+                    background: color, border: selectedColor === color
+                      ? "3px solid #7c3aed" : `2px solid ${color === "#FFFFFF" ? "#e2e8f0" : "transparent"}`,
+                    cursor: "pointer", transition: "transform 0.15s",
+                    transform: selectedColor === color ? "scale(1.15)" : "scale(1)",
+                    boxShadow: selectedColor === color ? "0 0 0 2px rgba(124,58,237,0.3)" : "none",
+                  }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
 
-        {/* Right: Product Info */}
+        {/* ========== RIGHT: Product Info ========== */}
         <div>
           {/* Category badge */}
           <span style={{
-            display: "inline-block", padding: "4px 12px", borderRadius: "999px",
-            background: "var(--color-primary-light)", color: "var(--color-primary)",
-            fontSize: "0.75rem", fontWeight: 600, textTransform: "capitalize",
-            marginBottom: "var(--space-3)",
+            display: "inline-block", padding: "5px 14px", borderRadius: 20,
+            background: "#f0e6ff", color: "#7c3aed",
+            fontSize: "0.78rem", fontWeight: 700, textTransform: "capitalize",
+            marginBottom: 12,
           }}>
             {design.category}
           </span>
 
-          <h1 style={{ fontSize: "1.75rem", fontWeight: 700, margin: "0 0 var(--space-2)", color: "var(--color-text)" }}>
+          <h1 style={{ fontSize: "2rem", fontWeight: 800, margin: "0 0 8px", color: "#0f172a", lineHeight: 1.2 }}>
             {design.name}
           </h1>
 
-          <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: "var(--space-4)" }}>
-            by <strong>{design.sellerName}</strong>
+          <p style={{ fontSize: "0.92rem", color: "#64748b", marginBottom: 20 }}>
+            by <strong style={{ color: "#334155" }}>{design.sellerName}</strong>
           </p>
 
           {/* Price */}
           <div style={{
-            fontSize: "2rem", fontWeight: 800, color: "var(--color-primary)",
-            marginBottom: "var(--space-4)",
+            fontSize: "2.4rem", fontWeight: 900,
+            background: "linear-gradient(135deg, #7c3aed, #a855f7)",
+            WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+            marginBottom: 20,
           }}>
             {priceDisplay}
           </div>
 
           {/* Stats */}
-          <div className="card" style={{ marginBottom: "var(--space-4)", padding: "var(--space-3)" }}>
-            <div style={{ display: "flex", gap: "var(--space-6)" }}>
-              <div>
-                <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginBottom: 2 }}>Sales</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700 }}>{design.salesCount}</div>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginBottom: 2 }}>Listed</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700 }}>
-                  {new Date(design.createdAt).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}
-                </div>
+          <div style={{
+            display: "flex", gap: 24, padding: "16px 20px",
+            background: "#f8fafc", borderRadius: 14, border: "1px solid #e2e8f0",
+            marginBottom: 20,
+          }}>
+            <div>
+              <div style={{ fontSize: "0.72rem", color: "#94a3b8", fontWeight: 500, marginBottom: 3 }}>Sales</div>
+              <div style={{ fontSize: "1.2rem", fontWeight: 800, color: "#0f172a" }}>{design.salesCount}</div>
+            </div>
+            <div style={{ width: 1, background: "#e2e8f0" }} />
+            <div>
+              <div style={{ fontSize: "0.72rem", color: "#94a3b8", fontWeight: 500, marginBottom: 3 }}>Listed</div>
+              <div style={{ fontSize: "1.2rem", fontWeight: 800, color: "#0f172a" }}>
+                {new Date(design.createdAt).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" })}
               </div>
             </div>
           </div>
 
           {/* Description */}
           {design.description && (
-            <div style={{ marginBottom: "var(--space-4)" }}>
-              <h3 style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "var(--space-2)" }}>Description</h3>
-              <p style={{ fontSize: "0.85rem", lineHeight: 1.6, color: "var(--color-text-secondary)" }}>
+            <div style={{ marginBottom: 24 }}>
+              <h3 style={{ fontSize: "0.92rem", fontWeight: 700, marginBottom: 8, color: "#334155" }}>About this design</h3>
+              <p style={{ fontSize: "0.9rem", lineHeight: 1.7, color: "#64748b", margin: 0 }}>
                 {design.description}
               </p>
             </div>
@@ -250,65 +305,120 @@ export function DesignHubDetailPage() {
           {/* Error */}
           {error && (
             <div style={{
-              padding: "var(--space-3)", marginBottom: "var(--space-3)", borderRadius: "var(--radius-md)",
-              background: "var(--color-danger-light)", color: "var(--color-danger)", fontSize: "0.85rem",
+              padding: "14px 18px", marginBottom: 16, borderRadius: 12,
+              background: "#fef2f2", color: "#991b1b", fontSize: "0.88rem", fontWeight: 500,
+              border: "1px solid #fca5a5",
             }}>
               {error}
             </div>
           )}
 
-          {/* Purchase button */}
+          {/* CTA Section */}
           {design.alreadyOwned ? (
-            <div className="card" style={{
-              background: "var(--color-success-light)", color: "var(--color-success)",
-              textAlign: "center", fontWeight: 600,
+            <div style={{
+              padding: "20px 24px", borderRadius: 16,
+              background: "linear-gradient(135deg, #ecfdf5, #d1fae5)",
+              border: "1px solid #a7f3d0",
+              textAlign: "center",
             }}>
-              You already own this design — check your Products page
+              <div style={{ fontSize: "1.5rem", marginBottom: 8 }}>✅</div>
+              <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#065f46", marginBottom: 6 }}>
+                You already own this design
+              </div>
+              <p style={{ fontSize: "0.85rem", color: "#047857", margin: "0 0 12px" }}>
+                Check your Products tab to edit pricing and publish it.
+              </p>
+              <button
+                onClick={() => navigate("/dashboard/products")}
+                style={{
+                  padding: "10px 24px", borderRadius: 10, border: "2px solid #16a34a",
+                  background: "#fff", color: "#16a34a", fontWeight: 700,
+                  fontSize: "0.88rem", cursor: "pointer",
+                }}
+              >
+                Go to Products
+              </button>
             </div>
           ) : design.isOwnDesign ? (
-            <div className="card" style={{
-              background: "var(--color-primary-light)", color: "var(--color-primary)",
-              textAlign: "center", fontWeight: 600,
+            <div style={{
+              padding: "20px 24px", borderRadius: 16,
+              background: "#f0e6ff", border: "1px solid #d8b4fe",
+              textAlign: "center",
             }}>
-              This is your own design
+              <div style={{ fontSize: "1.5rem", marginBottom: 8 }}>🎨</div>
+              <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#6d28d9" }}>
+                This is your own design
+              </div>
+              <p style={{ fontSize: "0.85rem", color: "#7c3aed", margin: "8px 0 0" }}>
+                You created this masterpiece! Other sellers can buy and sell it.
+              </p>
             </div>
           ) : (
             <button
-              className="btn"
               disabled={purchasing}
               onClick={handlePurchase}
               style={{
-                width: "100%", padding: "var(--space-3)", fontSize: "1rem", fontWeight: 700,
-                background: "var(--color-primary)", color: "#fff", border: "none",
-                borderRadius: "var(--radius-md)", cursor: purchasing ? "wait" : "pointer",
+                width: "100%", padding: "18px 24px", fontSize: "1.15rem", fontWeight: 800,
+                background: purchasing ? "#cbd5e1" : "linear-gradient(135deg, #7c3aed, #a855f7)",
+                color: "#fff", border: "none", borderRadius: 14,
+                cursor: purchasing ? "wait" : "pointer",
+                boxShadow: purchasing ? "none" : "0 6px 24px rgba(124,58,237,0.3)",
+                transition: "all 0.2s",
+                letterSpacing: 0.3,
               }}
             >
-              {purchasing ? "Processing..." : design.price === 0 ? "Get Free Design" : `Buy for ${priceDisplay}`}
+              {purchasing ? "Processing..." : design.price === 0 ? "Get This Design — Free!" : `Buy for ${priceDisplay}`}
             </button>
           )}
 
           {design.price > 0 && !design.alreadyOwned && !design.isOwnDesign && (
-            <p style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", textAlign: "center", marginTop: "var(--space-2)" }}>
+            <p style={{ fontSize: "0.78rem", color: "#94a3b8", textAlign: "center", marginTop: 10 }}>
               Secure payment via Ozow (SA instant EFT)
             </p>
           )}
 
           {/* What you get */}
-          <div className="card" style={{ marginTop: "var(--space-4)" }}>
-            <h3 style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "var(--space-3)" }}>What you get</h3>
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, fontSize: "0.85rem" }}>
+          <div style={{
+            marginTop: 24, padding: "22px 24px", borderRadius: 16,
+            background: "#fff", border: "1px solid #e2e8f0",
+          }}>
+            <h3 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: 14, color: "#0f172a" }}>
+              What you get
+            </h3>
+            <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
               {[
-                "Full design files (front & back)",
-                "Added to your Products as a draft",
-                "Set your own markup & pricing",
-                "Sell on your store immediately",
-                "Commercial license included",
-              ].map((item) => (
-                <li key={item} style={{ padding: "var(--space-1) 0", display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-                  <span style={{ color: "var(--color-success)", fontWeight: 700 }}>✓</span> {item}
+                ["📦", "Full design files (front & back)"],
+                ["📋", "Added to your Products tab as a draft"],
+                ["💰", "Set your own markup & pricing"],
+                ["🚀", "Sell on your store immediately"],
+                ["✅", "Commercial license included"],
+              ].map(([icon, text]) => (
+                <li key={text} style={{
+                  padding: "8px 0", display: "flex", alignItems: "center", gap: 12,
+                  fontSize: "0.9rem", color: "#334155",
+                  borderBottom: "1px solid #f1f5f9",
+                }}>
+                  <span style={{ fontSize: "1.1rem" }}>{icon}</span>
+                  <span>{text}</span>
                 </li>
               ))}
             </ul>
+          </div>
+
+          {/* How it works mini */}
+          <div style={{
+            marginTop: 16, padding: "18px 24px", borderRadius: 14,
+            background: "linear-gradient(135deg, #faf5ff, #f0e6ff)",
+            border: "1px solid #e9d5ff",
+          }}>
+            <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "#6d28d9", marginBottom: 8 }}>
+              How it works
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "#7c3aed", lineHeight: 1.7 }}>
+              Buy this design and it instantly appears in your <strong>Products</strong> tab as a draft.
+              Set your own selling price, publish it, and every time a customer orders,
+              we print and ship it for you. You keep the profit!
+            </div>
           </div>
         </div>
       </div>
