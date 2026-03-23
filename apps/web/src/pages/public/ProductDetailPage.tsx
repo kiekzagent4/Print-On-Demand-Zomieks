@@ -296,7 +296,7 @@ export function ProductDetailPage() {
         storeName={store.storeName}
       />
 
-      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem)", fontFamily, background: "inherit", color: "inherit" }}>
+      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem)", fontFamily, background: "linear-gradient(180deg, #f1f5ff 0%, #ffffff 40%)", color: "inherit" }}>
         {/* Breadcrumb */}
         <motion.div
           initial={{ opacity: 0, x: -12 }}
@@ -317,8 +317,8 @@ export function ProductDetailPage() {
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
-              background: "linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)",
-              borderRadius: 24, padding: "0.75rem",
+              background: "linear-gradient(145deg, #f8faff 0%, #f1f5ff 50%, #e8eeff 100%)",
+              borderRadius: 24, padding: 0,
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
               cursor: isZoomed ? "zoom-out" : "zoom-in",

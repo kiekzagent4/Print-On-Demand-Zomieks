@@ -14,6 +14,8 @@
 import {
   CANVAS_W,
   CANVAS_H,
+  TSHIRT_PATH,
+  COLLAR,
   getSafezoneForSide,
   type Rect,
 } from "../templates/tshirt";
@@ -360,13 +362,43 @@ export class CanvasEngine {
       const dy = (h - dh) / 2;
       ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
-      // No admin mockup available — show clean neutral background
+      // No admin mockup — draw a t-shirt silhouette so users see the garment shape
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, "#f8faff");
       grad.addColorStop(0.5, "#f1f5ff");
       grad.addColorStop(1, "#e8eeff");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
+
+      // Draw t-shirt body
+      const [first, ...rest] = TSHIRT_PATH;
+      ctx.beginPath();
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.fillStyle = this.tshirtColor;
+      ctx.fill();
+      // Subtle outline
+      ctx.beginPath();
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.closePath();
+      ctx.strokeStyle = "rgba(0,0,0,0.10)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Draw collar
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = "#f5f8ff";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
     }
 
     // Safezone overlay

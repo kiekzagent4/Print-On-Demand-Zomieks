@@ -58,6 +58,8 @@ export type DesignToolProps = {
   safezones?: Record<string, Rect> | null;
   /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
   mockupImages?: Record<string, string> | null;
+  /** Seller's store URL to display at the top of the editor. */
+  storeUrl?: string | null;
 };
 
 /* ------------------------------------------------------------------ *
@@ -79,6 +81,7 @@ export function DesignTool({
   aiAuthToken,
   safezones,
   mockupImages,
+  storeUrl,
 }: DesignToolProps) {
   /* ---- Refs ------------------------------------------------------- */
 
@@ -882,6 +885,31 @@ export function DesignTool({
             Dismiss
           </button>
         </div>
+      )}
+
+      {/* Store URL link — top-left floating badge */}
+      {storeUrl && (
+        <a
+          href={storeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            position: "absolute", top: 10, left: 56, zIndex: 50,
+            display: "inline-flex", alignItems: "center", gap: 6,
+            padding: "5px 14px", borderRadius: 20,
+            background: "rgba(255,255,255,0.85)", backdropFilter: "blur(12px)",
+            border: "1px solid rgba(124,58,237,0.15)",
+            color: "#7c3aed", fontSize: "0.72rem", fontWeight: 600,
+            textDecoration: "none", whiteSpace: "nowrap",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
+            transition: "background 0.15s, box-shadow 0.15s",
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.08)"; e.currentTarget.style.boxShadow = "0 4px 16px rgba(124,58,237,0.15)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.85)"; e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.06)"; }}
+        >
+          <span style={{ fontSize: "0.8rem" }}>&#128279;</span>
+          {storeUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+        </a>
       )}
 
       {/* ========== LEFT SIDEBAR (icon strip + panel) ========== */}

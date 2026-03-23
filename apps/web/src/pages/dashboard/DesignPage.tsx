@@ -553,6 +553,7 @@ export function DesignPage() {
           mockupImages={templateMockupImages}
           aiApiBase={API}
           aiAuthToken={localStorage.getItem("zomieks_token") || ""}
+          storeUrl={storeSlug ? `${window.location.origin}/store/${storeSlug}` : null}
         />
       </Suspense>
       )}
