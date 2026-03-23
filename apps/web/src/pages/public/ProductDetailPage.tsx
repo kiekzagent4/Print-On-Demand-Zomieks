@@ -318,7 +318,7 @@ export function ProductDetailPage() {
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
               background: "linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)",
-              borderRadius: 24, padding: "2.5rem",
+              borderRadius: 24, padding: "0.75rem",
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
               cursor: isZoomed ? "zoom-out" : "zoom-in",
@@ -372,7 +372,7 @@ export function ProductDetailPage() {
                     tshirtColor={selectedColor}
                     mockupImageUrl={currentMockupFront}
                     safezone={product.safezones?.front ?? null}
-                    width={480}
+                    width={560}
                   />
                 ) : viewSide === "back" && currentMockupBack ? (
                   <MockupPreview
@@ -380,14 +380,14 @@ export function ProductDetailPage() {
                     tshirtColor={selectedColor}
                     mockupImageUrl={currentMockupBack}
                     safezone={product.safezones?.back ?? null}
-                    width={480}
+                    width={560}
                   />
                 ) : (
                   <MockupPreview
                     designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
                     tshirtColor={selectedColor}
                     safezone={product.safezones?.[viewSide] ?? null}
-                    width={480}
+                    width={560}
                   />
                 )}
               </motion.div>

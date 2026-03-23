@@ -137,11 +137,11 @@ export function MockupPreview({
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
 
-    // Draw mockup: use admin-uploaded mockup image as background
+    // Draw mockup: use admin-uploaded mockup image as background (cover mode — fills canvas)
     if (mockupImg) {
       const mw = mockupImg.naturalWidth;
       const mh = mockupImg.naturalHeight;
-      const scale = Math.min(w / mw, h / mh);
+      const scale = Math.max(w / mw, h / mh);
       const dw = mw * scale;
       const dh = mh * scale;
       const dx = (w - dw) / 2;
