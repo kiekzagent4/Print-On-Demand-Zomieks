@@ -244,12 +244,12 @@ export function StorefrontShell({
         </div>
 
         {/* Desktop nav links */}
-        <div className="shell-nav-right" style={{ display: "flex", gap: "2rem", alignItems: "center", flexShrink: 0 }}>
+        <div className="shell-nav-right" style={{ display: "flex", gap: "clamp(0.75rem, 2vw, 2rem)", alignItems: "center" }}>
           {settings.menu.links.map((link, i) => (
             <span
               key={i}
               className="shell-nav-link"
-              style={{ color: navTextColor, fontSize: "1rem", fontWeight: 500, cursor: "pointer", transition: "opacity 0.2s" }}
+              style={{ color: navTextColor, fontSize: "1rem", fontWeight: 500, cursor: "pointer", transition: "opacity 0.2s", whiteSpace: "nowrap" }}
               onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
               onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.85")}
               onClick={() => handleNavClick(link)}
