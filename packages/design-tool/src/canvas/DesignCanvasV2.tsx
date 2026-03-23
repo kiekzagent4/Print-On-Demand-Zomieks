@@ -204,6 +204,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
           document.fonts.load(`16px ${font.cssValue}`).catch(() => {}),
         );
         Promise.all(loads).then(() => {
+          eng.remeasureAllText();
           eng.markAllDirty();
         });
       }

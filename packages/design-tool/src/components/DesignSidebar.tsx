@@ -454,9 +454,28 @@ export function DesignSidebar({
                         if (!engine) return;
                         const objs = template.objects;
                         if (objs.length === 0) return;
+
+                        // Step 0: Ensure template fonts are loaded before measuring
+                        const fontFamilies = new Set<string>();
+                        for (const o of objs) {
+                          if (o.type === "text" && "fontFamily" in o) {
+                            fontFamilies.add((o as any).fontFamily);
+                          }
+                        }
+                        if (typeof document !== "undefined" && document.fonts && fontFamilies.size > 0) {
+                          const fontLoads = [...fontFamilies].map((f) =>
+                            document.fonts.load(`16px ${f}`).catch(() => {}),
+                          );
+                          await Promise.all(fontLoads);
+                        }
+
                         // Step 1: Load raw template objects (text gets correctly measured by engine)
                         const rawObjs = objs.map((o) => ({ ...o, id: o.id + "-" + Date.now() }));
                         await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: rawObjs }));
+
+                        // Step 1b: Re-measure text now that fonts are loaded
+                        engine.remeasureAllText();
+
                         // Step 2: Compute bounding box from *measured* objects (actual text widths)
                         const loaded = engine.getObjects();
                         if (loaded.length === 0) return;

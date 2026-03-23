@@ -810,11 +810,25 @@ export class CanvasEngine {
     const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
     ctx.font = style;
 
+    // Apply letter spacing for accurate measurement (must match rendering)
+    const prevLetterSpacing = (ctx as any).letterSpacing;
+    if (obj.letterSpacing && obj.letterSpacing !== 0) {
+      (ctx as any).letterSpacing = `${obj.letterSpacing}px`;
+    } else {
+      (ctx as any).letterSpacing = "0px";
+    }
+
     const lines = obj.text.split("\n");
     let maxWidth = 0;
+    // Include letter spacing in cache key so different spacings don't collide
+    const cacheStyle = obj.letterSpacing ? `${style}|ls${obj.letterSpacing}` : style;
     for (const line of lines) {
-      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, style));
+      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, cacheStyle));
     }
+
+    // Restore previous letter spacing
+    (ctx as any).letterSpacing = prevLetterSpacing ?? "0px";
+
     const lineHeight = obj.fontSize * 1.25;
     let finalWidth = maxWidth + 4; // small padding
     let finalHeight = lines.length * lineHeight;
@@ -1604,10 +1618,21 @@ export class CanvasEngine {
       this.objects = result.objects;
       this.nextZIndex = result.nextZIndex;
       this.selectedId = null;
+      this.selectedIds.clear();
       this.markDirty();
     } catch {
       console.warn("Failed to parse design JSON");
     }
+  }
+
+  /** Re-measure all text objects (e.g. after fonts finish loading). */
+  remeasureAllText(): void {
+    for (const obj of this.objects) {
+      if (obj.type === "text") {
+        this.measureText(obj as TextObject);
+      }
+    }
+    this.userDirty = true;
   }
 
   /* ================================================================ *
