@@ -53,6 +53,7 @@ const AdminPoliciesPage = lazyRetry(() => import("./pages/admin/AdminPoliciesPag
 const AdminProductTemplatesPage = lazyRetry(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
 const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
 const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
+const AdminAdminUsersPage = lazyRetry(() => import("./pages/admin/AdminAdminUsersPage").then(m => ({ default: m.AdminAdminUsersPage })));
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
@@ -163,6 +164,7 @@ export function App() {
               <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
               <Route path="/admin/ledger" element={<AdminLedgerPage />} />
               <Route path="/admin/withdrawals" element={<AdminWithdrawalsPage />} />
+              <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
             </Route>
           </Route>
 

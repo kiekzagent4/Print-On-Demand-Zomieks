@@ -246,6 +246,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/admin/ledger", icon: WalletIcon, label: "Ledger" },
   { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
+  { to: "/admin/admin-users", icon: UsersIcon, label: "Admin Users" },
 ];
 
 /* ---- Mobile: 4 primary tabs + "More" -------------------------------- */
@@ -307,6 +308,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
   "/admin/ledger": { title: "Platform Ledger", breadcrumb: ["Admin", "Ledger"] },
   "/admin/withdrawals": { title: "Withdrawals", breadcrumb: ["Admin", "Withdrawals"] },
+  "/admin/admin-users": { title: "Admin Users", breadcrumb: ["Admin", "Admin Users"] },
 };
 
 function getGreeting(name: string): string {

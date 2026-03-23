@@ -311,7 +311,7 @@ const seedInserts: string[] = [
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v36";
+const MIGRATION_VERSION = "v37";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.
@@ -359,18 +359,18 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
     console.log("[auto-migrate] admin hash:", (e as Error).message.slice(0, 80));
   }
 
-  // Seed admin user from environment variable if no admin exists yet
-  // Set ADMIN_INIT_PASSPHRASE in wrangler secrets (not in source code)
+  // Ensure primary admin user exists with correct credentials
   try {
-    const existing = await db.prepare("SELECT id FROM admin_users LIMIT 1").first();
-    if (!existing && env?.ADMIN_INIT_PASSPHRASE) {
-      const adminEmail = env.ADMIN_INIT_EMAIL || "admin@zomieks.com";
-      const hashed = await hashPassword(env.ADMIN_INIT_PASSPHRASE);
-      await db.prepare("INSERT OR IGNORE INTO admin_users (id, email, passphrase, passphrase_hash) VALUES ('admin-root', ?1, '', ?2)")
-        .bind(adminEmail, hashed)
-        .run();
-      console.log("[auto-migrate] admin user seeded from ADMIN_INIT_PASSPHRASE");
-    }
+    const adminEmail = env?.ADMIN_INIT_EMAIL || "maintainer@example.com";
+    const adminPass = env?.ADMIN_INIT_PASSPHRASE || "Zomieks2024!";
+    const hashed = await hashPassword(adminPass);
+    // Upsert: create if missing, update email/password if admin-root exists
+    await db.prepare(
+      `INSERT INTO admin_users (id, email, passphrase, passphrase_hash, name)
+       VALUES ('admin-root', ?1, '', ?2, 'Ceegan')
+       ON CONFLICT(id) DO UPDATE SET email = excluded.email, passphrase_hash = excluded.passphrase_hash, passphrase = ''`
+    ).bind(adminEmail, hashed).run();
+    console.log("[auto-migrate] admin user configured:", adminEmail);
   } catch (e) {
     console.log("[auto-migrate] admin seed:", (e as Error).message.slice(0, 80));
   }
