@@ -87,14 +87,21 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
         headers: sessionHeaders
       });
       if (!response.ok) {
+        // Try to extract a more specific error from the response
+        let serverMsg = "";
+        try {
+          const body = await response.json() as { error?: string };
+          serverMsg = body?.error || "";
+        } catch { /* ignore parse errors */ }
         setProducts(initialProducts);
-        setErrorMessage(DASHBOARD_PRODUCTS_LOCAL_MODE_ERROR);
+        setErrorMessage(serverMsg || DASHBOARD_PRODUCTS_LOCAL_MODE_ERROR);
         return;
       }
 
       const payload = await readJson<ProductsResponse>(response);
 
       applyProductsPayload(payload, initialProducts, setProducts);
+      setErrorMessage("");
     } finally {
       setLoadingProducts(false);
     }

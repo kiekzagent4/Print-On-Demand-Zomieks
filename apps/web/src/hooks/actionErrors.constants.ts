@@ -1,4 +1,4 @@
-export const DASHBOARD_PRODUCTS_LOCAL_MODE_ERROR = "Products are in local mode. Configure D1 to persist.";
+export const DASHBOARD_PRODUCTS_LOCAL_MODE_ERROR = "Failed to load products. The server may be temporarily unavailable.";
 
 export const COMMERCE_CHECKOUT_FAILED_ERROR = "Checkout failed.";
 export const COMMERCE_PAYMENT_SIMULATION_FAILED_ERROR = "Payment simulation failed.";
