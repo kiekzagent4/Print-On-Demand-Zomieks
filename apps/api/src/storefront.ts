@@ -410,6 +410,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       previewColor: String(value.preview_color || "#1A1A1A"),
       templateId: value.template_id ? String(value.template_id) : null,
       colorMockups: {} as Record<string, { front: string | null; back: string | null }>,
+      safezones: null as Record<string, { x: number; y: number; width: number; height: number }> | null,
     };
   });
 
@@ -418,13 +419,17 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
   if (templateIds.length > 0) {
     try {
       const placeholders = templateIds.map((_, i) => `?${i + 1}`).join(",");
-      const [mockupsResult, palettesResult] = await Promise.all([
+      const [mockupsResult, palettesResult, viewsResult] = await Promise.all([
         database
           .prepare(`SELECT template_id, view_name, color_id, mockup_url FROM template_mockups WHERE template_id IN (${placeholders})`)
           .bind(...templateIds)
           .all(),
         database
           .prepare(`SELECT id, template_id, hex_code FROM fabric_palettes WHERE template_id IN (${placeholders})`)
+          .bind(...templateIds)
+          .all(),
+        database
+          .prepare(`SELECT template_id, view_name, safezone_json FROM product_views WHERE template_id IN (${placeholders})`)
           .bind(...templateIds)
           .all(),
       ]);
@@ -451,10 +456,27 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
         if (view === "back") templateColorMockups[tid][hex].back = fullUrl;
       }
 
+      // Build template → view → safezone lookup
+      const templateSafezones: Record<string, Record<string, { x: number; y: number; width: number; height: number }>> = {};
+      for (const row of (viewsResult.results || []) as Record<string, unknown>[]) {
+        const tid = String(row.template_id);
+        const viewName = String(row.view_name);
+        if (row.safezone_json) {
+          try {
+            const sz = JSON.parse(String(row.safezone_json));
+            if (!templateSafezones[tid]) templateSafezones[tid] = {};
+            templateSafezones[tid][viewName] = { x: Number(sz.x), y: Number(sz.y), width: Number(sz.width), height: Number(sz.height) };
+          } catch { /* skip invalid */ }
+        }
+      }
+
       // Attach to products
       for (const p of products) {
         if (p.templateId && templateColorMockups[p.templateId]) {
           p.colorMockups = templateColorMockups[p.templateId];
+        }
+        if (p.templateId && templateSafezones[p.templateId]) {
+          p.safezones = templateSafezones[p.templateId];
         }
       }
     } catch { /* non-critical — fallback to single mockup */ }

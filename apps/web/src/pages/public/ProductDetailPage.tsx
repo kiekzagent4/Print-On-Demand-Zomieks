@@ -30,6 +30,7 @@ type StoreProduct = {
   sellableColors: string[];
   previewColor: string;
   colorMockups?: Record<string, { front: string | null; back: string | null }>;
+  safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
   availableSizes?: string[];
   createdAt?: string;
 };
@@ -370,6 +371,7 @@ export function ProductDetailPage() {
                     designImageUrl={product.designImageUrl}
                     tshirtColor={selectedColor}
                     mockupImageUrl={currentMockupFront}
+                    safezone={product.safezones?.front ?? null}
                     width={480}
                   />
                 ) : viewSide === "back" && currentMockupBack ? (
@@ -377,12 +379,14 @@ export function ProductDetailPage() {
                     designImageUrl={product.designImageUrlBack}
                     tshirtColor={selectedColor}
                     mockupImageUrl={currentMockupBack}
+                    safezone={product.safezones?.back ?? null}
                     width={480}
                   />
                 ) : (
                   <MockupPreview
                     designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
                     tshirtColor={selectedColor}
+                    safezone={product.safezones?.[viewSide] ?? null}
                     width={480}
                   />
                 )}
@@ -807,6 +811,7 @@ export function ProductDetailPage() {
                     designImageUrl={product.designImageUrl}
                     tshirtColor={selectedColor}
                     mockupImageUrl={currentMockupFront}
+                    safezone={product.safezones?.front ?? null}
                     width={600}
                   />
                 </div>
@@ -816,6 +821,7 @@ export function ProductDetailPage() {
                     designImageUrl={product.designImageUrlBack}
                     tshirtColor={selectedColor}
                     mockupImageUrl={currentMockupBack}
+                    safezone={product.safezones?.back ?? null}
                     width={600}
                   />
                 </div>
@@ -824,6 +830,7 @@ export function ProductDetailPage() {
                   <MockupPreview
                     designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
                     tshirtColor={selectedColor}
+                    safezone={product.safezones?.[viewSide] ?? null}
                     width={600}
                   />
                 </div>
