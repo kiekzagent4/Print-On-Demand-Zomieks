@@ -213,8 +213,10 @@ export class CanvasEngine {
     for (const c of [this.scaffoldCanvas, this.userCanvas]) {
       c.width = CANVAS_W * dpr;
       c.height = CANVAS_H * dpr;
-      c.style.width = `${CANVAS_W}px`;
-      c.style.height = `${CANVAS_H}px`;
+      // Do NOT set c.style.width / c.style.height here — React controls
+      // the CSS sizing (width:100%, height:auto) for responsive layout.
+      // Overriding it caused canvas jumps during drag interactions and
+      // clipped the bottom in mockup view.
     }
     this.scaffoldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.userCtx.setTransform(dpr, 0, 0, dpr, 0, 0);

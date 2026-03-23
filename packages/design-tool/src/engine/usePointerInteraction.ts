@@ -14,6 +14,7 @@ import { useEffect, useRef, useCallback } from "react";
 import type { CanvasEngine } from "./CanvasEngine";
 import type { HandleType, DesignObject } from "./types";
 import { hitTest } from "./hitTest";
+import { CANVAS_W, CANVAS_H } from "../templates/tshirt";
 
 interface PointerInteractionOptions {
   engine: CanvasEngine | null;
@@ -67,11 +68,15 @@ export function usePointerInteraction(
       }
       // Non-text object: double-tap zoom to element
       if (obj) {
-        const objCx = obj.x + (obj.width * obj.scaleX) / 2;
-        const objCy = obj.y + (obj.height * obj.scaleY) / 2;
+        const objCx = obj.x;
+        const objCy = obj.y;
         const targetZoom = engine.getZoom() < 1.8 ? 2.5 : 1;
         engine.setZoom(targetZoom);
-        engine.setPan(objCx, objCy);
+        // Center the viewport on the object
+        engine.setPan(
+          CANVAS_W / 2 - objCx * targetZoom,
+          CANVAS_H / 2 - objCy * targetZoom,
+        );
         lastClickTime.current = 0;
         return;
       }
