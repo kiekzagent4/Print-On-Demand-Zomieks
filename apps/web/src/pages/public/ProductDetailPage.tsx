@@ -190,9 +190,9 @@ export function ProductDetailPage() {
         const found = data.products.find((p) => p.id === productId);
         if (found) {
           setProduct(found);
-          // Initialize to the sellable color that matches the previewColor,
-          // so the swatch highlights correctly and HD mockup shows
-          const heroHex = found.previewColor || found.tshirtColor || "#1A1A1A";
+          // Initialize to the sellable color that matches the tshirtColor (the color
+          // the HD mockup was rendered on), so the swatch highlights correctly
+          const heroHex = found.tshirtColor || found.previewColor || "#1A1A1A";
           const sellable = found.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
           const matchingSellable = sellable.find((c) => colorsMatch(c, heroHex));
           setSelectedColor(matchingSellable || sellable[0] || heroHex);
@@ -265,7 +265,8 @@ export function ProductDetailPage() {
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
   // Determine if we show HD mockup or MockupPreview for current color
-  const heroColor = product.previewColor || product.tshirtColor || "#1A1A1A";
+  // Use tshirtColor as primary source of truth — it's the color the mockup was rendered on
+  const heroColor = product.tshirtColor || product.previewColor || "#1A1A1A";
   const isHeroColor = colorsMatch(selectedColor, heroColor);
   const currentMockupFront = isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null;
   const currentMockupBack = isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null;

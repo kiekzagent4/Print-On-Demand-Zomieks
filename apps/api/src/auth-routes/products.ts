@@ -117,7 +117,7 @@ productsRouter.post("/products", async (context) => {
       payload.designJson || null, payload.designJsonBack || null,
       payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
-      payload.previewColor || "#1A1A1A",
+      payload.previewColor || payload.tshirtColor || "#1A1A1A",
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
       payload.status || "draft"
@@ -227,7 +227,7 @@ productsRouter.patch("/products/:id", async (context) => {
       payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A",
       payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
-      payload.previewColor || "#1A1A1A",
+      payload.previewColor || payload.tshirtColor || "#1A1A1A",
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
       payload.status || "draft",
