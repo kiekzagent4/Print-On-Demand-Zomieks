@@ -864,7 +864,7 @@ export function DesignTool({
       overflow: "hidden",
       touchAction: isMobile ? "none" : undefined,
       overscrollBehavior: "none",
-      background: "linear-gradient(165deg, #f1f0fb 0%, #e8eaf6 30%, #f0f4f8 70%, #e3e8f0 100%)",
+      background: "#e8eaf0",
     }}>
       {/* Auto-save restore banner */}
       {autoSave.showRestore && (

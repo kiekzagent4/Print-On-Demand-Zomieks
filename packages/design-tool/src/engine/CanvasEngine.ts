@@ -339,11 +339,7 @@ export class CanvasEngine {
     const mockupDrawable = this.getCurrentMockup();
 
     // Fill background at full canvas size BEFORE zoom transform (prevents black edges when zoomed out)
-    if (mockupDrawable) {
-      ctx.fillStyle = "#e8eaf0";
-    } else {
-      ctx.fillStyle = "#f1f5ff";
-    }
+    ctx.fillStyle = "#e8eaf0";
     ctx.fillRect(0, 0, w, h);
 
     // Apply zoom/pan transform so scaffold matches user layer
@@ -363,12 +359,7 @@ export class CanvasEngine {
       ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
       // No admin mockup — draw a t-shirt silhouette so users see the garment shape
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, "#f8faff");
-      grad.addColorStop(0.5, "#f1f5ff");
-      grad.addColorStop(1, "#e8eeff");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      // Background already filled with #e8eaf0 above
 
       // Draw t-shirt body
       const [first, ...rest] = TSHIRT_PATH;
