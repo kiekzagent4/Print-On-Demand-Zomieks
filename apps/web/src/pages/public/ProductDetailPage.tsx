@@ -109,12 +109,27 @@ function isLightHex(hex: string): boolean {
 
 function colorName(hex: string): string {
   const map: Record<string, string> = {
-    "#FFFFFF": "White", "#1A1A1A": "Black", "#1B2A4A": "Navy",
+    "#FFFFFF": "White", "#1A1A1A": "Black", "#000000": "Black", "#1B2A4A": "Navy",
     "#C0392B": "Red",   "#7F8C8D": "Grey",  "#2C3E50": "Charcoal",
     "#556B2F": "Olive",  "#6B1C23": "Maroon", "#2E5DB3": "Royal",
     "#D4C5A9": "Sand",  "#9CAF88": "Sage",   "#E8A0BF": "Pink",
   };
   return map[hex.toUpperCase()] ?? hex;
+}
+
+/** Parse hex to RGB for color distance comparison */
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [parseInt(h.substring(0, 2), 16), parseInt(h.substring(2, 4), 16), parseInt(h.substring(4, 6), 16)];
+}
+
+/** Check if two hex colors are visually similar (Euclidean distance < threshold) */
+function colorsMatch(a: string, b: string): boolean {
+  if (a.toUpperCase() === b.toUpperCase()) return true;
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const dist = Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+  return dist < 50; // e.g. #1A1A1A and #000000 have distance ~45
 }
 
 const TRUST_BADGES = [
@@ -175,7 +190,12 @@ export function ProductDetailPage() {
         const found = data.products.find((p) => p.id === productId);
         if (found) {
           setProduct(found);
-          setSelectedColor(found.previewColor || found.tshirtColor || "#1A1A1A");
+          // Initialize to the sellable color that matches the previewColor,
+          // so the swatch highlights correctly and HD mockup shows
+          const heroHex = found.previewColor || found.tshirtColor || "#1A1A1A";
+          const sellable = found.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
+          const matchingSellable = sellable.find((c) => colorsMatch(c, heroHex));
+          setSelectedColor(matchingSellable || sellable[0] || heroHex);
         } else {
           setError("Product not found.");
         }
@@ -245,7 +265,8 @@ export function ProductDetailPage() {
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
   // Determine if we show HD mockup or MockupPreview for current color
-  const isHeroColor = selectedColor === (product.previewColor || product.tshirtColor);
+  const heroColor = product.previewColor || product.tshirtColor || "#1A1A1A";
+  const isHeroColor = colorsMatch(selectedColor, heroColor);
   const currentMockupFront = isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null;
   const currentMockupBack = isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null;
 
