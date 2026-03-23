@@ -30,11 +30,13 @@ export type AutoSaveHandle = {
  * @param getCanvasJSON   - callback that returns the current canvas JSON string (or null)
  * @param deps            - reactive values to include in each auto-save snapshot
  * @param hasInitialState - if true, don't offer restore (user loaded an existing design)
+ * @param intervalMs      - auto-save interval in milliseconds (default 30000 = 30s)
  */
 export function useAutoSave(
   getCanvasJSON: () => string | null,
   deps: { tshirtColor: string; markup: number; sellableColors: string[]; previewColor: string },
   hasInitialState: boolean,
+  intervalMs = 30_000,
 ): AutoSaveHandle {
   const [showRestore, setShowRestore] = useState(false);
 
@@ -60,9 +62,9 @@ export function useAutoSave(
           previewColor: deps.previewColor,
         }));
       } catch { /* quota exceeded -- ignore */ }
-    }, 30_000);
+    }, intervalMs);
     return () => clearInterval(interval);
-  }, [getCanvasJSON, deps.tshirtColor, deps.markup, deps.sellableColors, deps.previewColor]);
+  }, [getCanvasJSON, deps.tshirtColor, deps.markup, deps.sellableColors, deps.previewColor, intervalMs]);
 
   const restoreAutosave = useCallback((): AutoSaveData | null => {
     try {

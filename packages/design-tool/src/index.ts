@@ -1,4 +1,4 @@
-export { DesignTool } from "./DesignToolV2";
+export { DesignTool, DesignToolSafe } from "./DesignToolV2";
 export type { DesignToolProps } from "./DesignToolV2";
 
 export type {

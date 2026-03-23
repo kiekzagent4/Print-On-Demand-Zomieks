@@ -63,6 +63,8 @@ export interface BaseObject {
   opacity: number;
   /** Blend mode for compositing. */
   blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
+  /** Group identifier for grouped objects. */
+  groupId?: string;
 }
 
 /* ---- Text warp types -------------------------------------------- */
@@ -87,6 +89,8 @@ export interface TextObject extends BaseObject {
   outline: { width: number; color: string } | null;
   /** Text alignment within bounding box. */
   textAlign: "left" | "center" | "right";
+  /** Text decoration (underline / strikethrough). */
+  textDecoration?: "none" | "underline" | "strikethrough" | "underline-strikethrough";
   /** Arc radius for curved text. 0 = straight. Positive = curve up, negative = curve down. */
   arcRadius: number;
   /** F5: Text warp effect type. */
@@ -157,12 +161,16 @@ export interface ShapeObject extends BaseObject {
   stroke: string;
   /** Stroke width in pixels. */
   strokeWidth: number;
+  /** Stroke dash pattern. */
+  strokeDash?: "solid" | "dashed" | "dotted";
   /** Corner radius for rectangles. 0 = sharp corners. */
   cornerRadius: number;
   /** Number of points for star shapes. Default 5. */
   points: number;
   /** Arrow head style for arrow/line shapes. */
   arrowHead: "none" | "start" | "end" | "both";
+  /** Drop shadow for shapes. null = none. */
+  shadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   /** SVG path data (d attribute) for clipart shapes. viewBox 0 0 100 100. */
   svgPath?: string;
 }
@@ -209,12 +217,14 @@ export interface SerializedTextObject {
   fontStyle: "normal" | "italic";
   letterSpacing: number;
   textAlign: "left" | "center" | "right";
+  textDecoration?: "none" | "underline" | "strikethrough" | "underline-strikethrough";
   shadow: TextObject["shadow"];
   outline: TextObject["outline"];
   arcRadius: number;
   warpType?: WarpType;
   warpIntensity?: number;
   autoFit?: boolean;
+  groupId?: string;
 }
 
 export interface SerializedImageObject {
@@ -228,6 +238,7 @@ export interface SerializedImageObject {
   src: string;
   naturalWidth: number; naturalHeight: number;
   filters?: ImageFilters;
+  groupId?: string;
 }
 
 export interface SerializedShapeObject {
@@ -243,10 +254,13 @@ export interface SerializedShapeObject {
   fill: Fill;
   stroke: string;
   strokeWidth: number;
+  strokeDash?: "solid" | "dashed" | "dotted";
   cornerRadius: number;
   points: number;
   arrowHead: "none" | "start" | "end" | "both";
+  shadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   svgPath?: string;
+  groupId?: string;
 }
 
 export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;

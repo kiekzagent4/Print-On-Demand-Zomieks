@@ -154,7 +154,28 @@ export class CanvasEngine {
 
     this.resizeCanvases();
     this.startRenderLoop();
+
+    // Context loss recovery
+    this.userCanvas.addEventListener("contextlost", this._handleContextLost);
+    this.userCanvas.addEventListener("contextrestored", this._handleContextRestored);
   }
+
+  private _handleContextLost = (e: Event) => {
+    e.preventDefault();
+    console.warn("CanvasEngine: canvas context lost, pausing render loop.");
+    cancelAnimationFrame(this.animFrameId);
+  };
+
+  private _handleContextRestored = () => {
+    console.info("CanvasEngine: canvas context restored, resuming.");
+    this.scaffoldCtx = this.scaffoldCanvas.getContext("2d", { alpha: false })!;
+    this.userCtx = this.userCanvas.getContext("2d", { alpha: true })!;
+    this.resizeCanvases();
+    this._scaffoldCache = null;
+    this.scaffoldDirty = true;
+    this.userDirty = true;
+    this.startRenderLoop();
+  };
 
   /* ---- D4: Smart resolution scaling -------------------------------- */
 
@@ -1066,6 +1087,46 @@ export class CanvasEngine {
     this.userDirty = true;
   }
 
+  /** Group selected objects: record a group id on each. */
+  groupSelected(): string | null {
+    if (this.selectedIds.size < 2) return null;
+    const groupId = uid();
+    for (const id of this.selectedIds) {
+      const obj = this.objects.find(o => o.id === id);
+      if (obj) (obj as any).groupId = groupId;
+    }
+    this.userDirty = true;
+    return groupId;
+  }
+
+  /** Ungroup: remove groupId from selected objects. */
+  ungroupSelected(): void {
+    for (const id of this.selectedIds) {
+      const obj = this.objects.find(o => o.id === id);
+      if (obj) delete (obj as any).groupId;
+    }
+    this.userDirty = true;
+  }
+
+  /** Select all objects in the same group as the given object. */
+  selectGroup(objectId: string): void {
+    const obj = this.objects.find(o => o.id === objectId);
+    if (!obj || !(obj as any).groupId) return;
+    const gid = (obj as any).groupId;
+    this.selectedIds.clear();
+    for (const o of this.objects) {
+      if ((o as any).groupId === gid) this.selectedIds.add(o.id);
+    }
+    this.selectedId = objectId;
+    this.onSelectionChange?.(objectId, obj);
+    this.userDirty = true;
+  }
+
+  /** Get the active safezone rectangle (public API for validation). */
+  getSafezone(): Rect {
+    return this.getActiveSafezone();
+  }
+
   /** Delete all selected objects. */
   deleteAllSelected(): void {
     if (this.selectedIds.size === 0) return;
@@ -1739,6 +1800,8 @@ export class CanvasEngine {
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
     if (this._snapAngleTimer) clearTimeout(this._snapAngleTimer);
     if (this._exportWorker) { this._exportWorker.terminate(); this._exportWorker = null; }
+    this.userCanvas.removeEventListener("contextlost", this._handleContextLost);
+    this.userCanvas.removeEventListener("contextrestored", this._handleContextRestored);
     this._scaffoldCache = null;
     // Release performance caches
     this._textMeasureCache.clear();

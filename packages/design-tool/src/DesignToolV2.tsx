@@ -22,8 +22,9 @@ import { useAutoSave, clearAutoSave } from "./hooks/useAutoSave";
 import { DesignSidebar, type SidebarTab } from "./components/DesignSidebar";
 import { DesignToolbar } from "./components/DesignToolbar";
 import { RadialMenu, type RadialMenuItem } from "./components/RadialMenu";
+import { DesignToolErrorBoundary } from "./components/ErrorBoundary";
 
-const BRAND_COLOR = "#7b2cbf";
+import { BRAND_COLOR } from "./tokens";
 
 /* ------------------------------------------------------------------ *
  *  Public API                                                         *
@@ -99,6 +100,7 @@ export function DesignTool({
   );
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
@@ -526,6 +528,48 @@ export function DesignTool({
 
   const handleExport = useCallback(async () => {
     if (!canvasHandle.current) return;
+
+    // Print validation warnings
+    const engineForValidation = canvasHandle.current?.getEngine();
+    if (engineForValidation) {
+      const objs = engineForValidation.getObjects();
+      const warnings: string[] = [];
+      const sz = engineForValidation.getSafezone();
+
+      if (objs.length === 0) {
+        warnings.push("Design is empty — add some content first.");
+      }
+
+      // Check for objects partially outside safezone
+      for (const obj of objs) {
+        if (!obj.visible) continue;
+        const hw = (obj.width * Math.abs(obj.scaleX)) / 2;
+        const hh = (obj.height * Math.abs(obj.scaleY)) / 2;
+        if (obj.x - hw < sz.x || obj.x + hw > sz.x + sz.width ||
+            obj.y - hh < sz.y || obj.y + hh > sz.y + sz.height) {
+          warnings.push(`"${obj.type}" object extends outside the print area and may be clipped.`);
+          break; // Only warn once
+        }
+      }
+
+      // Check for small text
+      for (const obj of objs) {
+        if (obj.type === "text" && (obj as any).fontSize < 10) {
+          warnings.push("Some text is very small (< 10px) and may not print clearly.");
+          break;
+        }
+      }
+
+      if (warnings.length > 0) {
+        const proceed = window.confirm(
+          "Print Validation Warnings:\n\n" +
+          warnings.map((w, i) => `${i + 1}. ${w}`).join("\n") +
+          "\n\nContinue with export?"
+        );
+        if (!proceed) return;
+      }
+    }
+
     setExporting(true);
     try {
       // Save current view state
@@ -548,6 +592,7 @@ export function DesignTool({
       // If enhanced export callback is provided, generate full payload
       if (onFullExport) {
         // Switch to front view to export front assets
+        setExportProgress("Rendering front...");
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
@@ -563,6 +608,7 @@ export function DesignTool({
 
         if (hasBackDesign) {
           // Switch to back view
+          setExportProgress("Rendering back...");
           const engine = canvasHandle.current.getEngine();
           if (engine) engine.setSideView("back");
           await canvasHandle.current.loadFromJSON(backJson);
@@ -577,6 +623,7 @@ export function DesignTool({
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
 
+        setExportProgress("Finalizing...");
         onFullExport({
           frontPrintArea,
           backPrintArea,
@@ -586,6 +633,7 @@ export function DesignTool({
         });
       } else if (onDesignExport) {
         // Legacy path: export front print area only
+        setExportProgress("Rendering front...");
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
@@ -593,6 +641,7 @@ export function DesignTool({
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
+        setExportProgress("Finalizing...");
         onDesignExport(blob, state);
       }
 
@@ -601,6 +650,7 @@ export function DesignTool({
     } catch (err) {
       console.error("Design export failed:", err);
     } finally {
+      setExportProgress("");
       setExporting(false);
     }
   }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport]);
@@ -719,6 +769,26 @@ export function DesignTool({
           const updated = engine.getObject(selectedObject.id);
           if (updated) setSelectedObject({ ...updated });
           handleCanvasModified();
+        }
+      }
+      // Group: Ctrl+G
+      if ((e.ctrlKey || e.metaKey) && e.key === "g" && !e.shiftKey) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine && engine.isMultiSelected()) {
+          engine.groupSelected();
+          handleCanvasModified();
+          if (isMobile) showToast("Grouped");
+        }
+      }
+      // Ungroup: Ctrl+Shift+G
+      if ((e.ctrlKey || e.metaKey) && e.key === "g" && e.shiftKey) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.ungroupSelected();
+          handleCanvasModified();
+          if (isMobile) showToast("Ungrouped");
         }
       }
       // E1: Arrow key nudging — 1px default, 10px with Shift
@@ -905,7 +975,7 @@ export function DesignTool({
         />
 
         {/* CANVAS — fills available space */}
-        <div className="dt-canvas-area" style={{
+        <div className="dt-canvas-area" role="application" aria-label="Design canvas" style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
           padding: isMobile ? "0" : "48px 4px 0",
           overflow: "hidden",
@@ -1013,7 +1083,7 @@ export function DesignTool({
               fontWeight: 700, fontSize: "0.78rem",
               boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
             }}>
-            {exporting ? "Exporting..." : editMode ? "Save Design" : "Finish Design"}
+            {exporting ? (exportProgress || "Exporting...") : editMode ? "Save Design" : "Finish Design"}
           </button>
         </div>
         )}
@@ -1021,7 +1091,7 @@ export function DesignTool({
 
       {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
       {hasSelection && selectedObject && (
-        <div className="dt-right-panel" style={{
+        <div className="dt-right-panel" role="region" aria-label="Object properties" style={{
           width: isMobile ? "100%" : 260, flexShrink: 0,
           background: panelBg, backdropFilter: panelBlur,
           borderLeft: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
@@ -1204,6 +1274,47 @@ export function DesignTool({
                   }}
                 />
                 <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+                {/* Quick crop */}
+                <div style={{ display: "grid", gap: 4 }}>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Quick Crop</label>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {[
+                      { label: "Square", ratio: 1 },
+                      { label: "4:3", ratio: 4/3 },
+                      { label: "16:9", ratio: 16/9 },
+                      { label: "3:4", ratio: 3/4 },
+                    ].map((crop) => (
+                      <button key={crop.label} type="button"
+                        onClick={() => {
+                          const engine = canvasHandle.current?.getEngine();
+                          if (!engine) return;
+                          const img = selectedObject as ImageObject;
+                          const currentW = img.width * img.scaleX;
+                          const currentH = img.height * img.scaleY;
+                          const currentRatio = currentW / currentH;
+                          let newW = currentW, newH = currentH;
+                          if (crop.ratio > currentRatio) {
+                            newH = currentW / crop.ratio;
+                          } else {
+                            newW = currentH * crop.ratio;
+                          }
+                          engine.updateObject(img.id, {
+                            width: newW / img.scaleX,
+                            height: newH / img.scaleY,
+                          } as Partial<ImageObject>);
+                          handleCanvasModified();
+                        }}
+                        style={{
+                          padding: "5px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)",
+                          background: "#fff", cursor: "pointer", fontSize: "0.72rem", fontWeight: 600, color: "#475569",
+                        }}
+                      >
+                        {crop.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             );
           })()}
@@ -1268,6 +1379,15 @@ export function DesignTool({
                         Clear
                       </button>
                     )}
+                    {shape.stroke && (
+                      <select value={shape.strokeDash ?? "solid"}
+                        onChange={(e) => updateShape({ strokeDash: e.target.value as ShapeObject["strokeDash"] })}
+                        style={{ padding: "5px 8px", fontSize: "0.72rem", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, background: "#fff", color: "#1e293b" }}>
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                      </select>
+                    )}
                   </div>
                 </div>
                 {shape.shapeType === "rectangle" && (
@@ -1305,6 +1425,39 @@ export function DesignTool({
                     </select>
                   </div>
                 )}
+                {/* Shape shadow */}
+                <details style={{ fontSize: "0.78rem" }}>
+                  <summary style={{ cursor: "pointer", color: "#475569", fontWeight: 600, userSelect: "none", padding: "4px 0", listStyleType: "none", display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: "0.85rem" }}>💫</span> Shadow
+                  </summary>
+                  <div style={{ display: "grid", gap: 6, marginTop: 6, padding: 10, background: "rgba(255,255,255,0.5)", borderRadius: 12, border: "1px solid rgba(255,255,255,0.4)" }}>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer" }}>
+                      <input type="checkbox" checked={!!shape.shadow}
+                        onChange={(e) => updateShape({ shadow: e.target.checked ? { offsetX: 3, offsetY: 3, blur: 6, color: "rgba(0,0,0,0.3)" } : null } as any)}
+                        style={{ accentColor: "#7b2cbf" }}
+                      />
+                      Enable Shadow
+                    </label>
+                    {shape.shadow && (
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: "0.72rem" }}>
+                        <div>
+                          <label style={{ color: "#94a3b8", fontWeight: 500 }}>Blur — {shape.shadow.blur}</label>
+                          <input type="range" min={0} max={30} value={shape.shadow.blur}
+                            onChange={(e) => updateShape({ shadow: { ...shape.shadow!, blur: Number(e.target.value) } } as any)}
+                            style={{ width: "100%", accentColor: "#7b2cbf" }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ color: "#94a3b8", fontWeight: 500 }}>Colour</label>
+                          <input type="color" value={shape.shadow.color.startsWith("rgba") ? "#000000" : shape.shadow.color}
+                            onChange={(e) => updateShape({ shadow: { ...shape.shadow!, color: e.target.value } } as any)}
+                            style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer" }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </details>
               </div>
             );
           })()}
@@ -1565,7 +1718,7 @@ export function DesignTool({
           }}
         >
           <span style={{ fontSize: "1.05rem" }}>✓</span>
-          <span style={{ fontSize: "0.62rem" }}>{exporting ? "..." : "Done"}</span>
+          <span style={{ fontSize: "0.62rem" }}>{exporting ? (exportProgress || "...") : "Done"}</span>
         </button>
       </div>
       )}
@@ -1753,5 +1906,14 @@ export function DesignTool({
         }
       `}</style>
     </div>
+  );
+}
+
+/** DesignTool wrapped with error boundary for crash recovery. */
+export function DesignToolSafe(props: DesignToolProps) {
+  return (
+    <DesignToolErrorBoundary>
+      <DesignTool {...props} />
+    </DesignToolErrorBoundary>
   );
 }

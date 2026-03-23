@@ -344,11 +344,16 @@ export function usePointerInteraction(
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx);
 
-        // Pinch-to-zoom
+        // Pinch-to-zoom with smoothing (lerp toward target for fluid feel)
         if (lastTouchDist > 0) {
-          const scale = dist / lastTouchDist;
+          const rawScale = dist / lastTouchDist;
+          // Apply easing: dampen extreme jumps for smoother pinch
+          const smoothedScale = 1 + (rawScale - 1) * 0.7;
           const currentZoom = engine.getZoom();
-          engine.setZoom(Math.max(0.2, Math.min(5, currentZoom * scale)));
+          const targetZoom = Math.max(0.2, Math.min(5, currentZoom * smoothedScale));
+          // Lerp for extra smoothness
+          const newZoom = currentZoom + (targetZoom - currentZoom) * 0.8;
+          engine.setZoom(Math.max(0.2, Math.min(5, newZoom)));
         }
         lastTouchDist = dist;
 

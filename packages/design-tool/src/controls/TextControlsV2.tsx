@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { DesignObject, TextObject, WarpType } from "../engine/types";
 import { DESIGN_FONT_OPTIONS } from "../fonts/googleFonts";
 
-const BRAND_COLOR = "#7b2cbf";
+import { BRAND_COLOR } from "../tokens";
 const FONT_CATEGORIES = ["all", "sans", "serif", "display", "handwriting", "mono"] as const;
 
 type TextControlsProps = {
@@ -36,6 +36,7 @@ export function TextControls({
     <div style={{ display: "grid", gap: 10 }}>
       <button
         type="button"
+        aria-label="Add text"
         onClick={onAddText}
         style={{
           background: "linear-gradient(135deg, #4f46e5, #6366f1)",
@@ -56,6 +57,7 @@ export function TextControls({
       >
         <span style={{ fontSize: "1rem" }}>✏️</span> Add Text
       </button>
+
 
       {textObj && (
         <div
@@ -142,6 +144,8 @@ export function TextControls({
             />
             <button
               type="button"
+              aria-label="Bold"
+              aria-pressed={textObj.fontWeight === "bold"}
               onClick={() => update({ fontWeight: textObj.fontWeight === "bold" ? "normal" : "bold" })}
               style={{
                 fontWeight: 800,
@@ -160,6 +164,8 @@ export function TextControls({
             </button>
             <button
               type="button"
+              aria-label="Italic"
+              aria-pressed={textObj.fontStyle === "italic"}
               onClick={() => update({ fontStyle: textObj.fontStyle === "italic" ? "normal" : "italic" })}
               style={{
                 fontStyle: "italic",
@@ -176,6 +182,54 @@ export function TextControls({
               }}
             >
               I
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cur = textObj.textDecoration ?? "none";
+                const hasU = cur === "underline" || cur === "underline-strikethrough";
+                const hasS = cur === "strikethrough" || cur === "underline-strikethrough";
+                if (hasU) update({ textDecoration: hasS ? "strikethrough" : "none" });
+                else update({ textDecoration: hasS ? "underline-strikethrough" : "underline" });
+              }}
+              style={{
+                fontWeight: 600,
+                textDecoration: "underline",
+                background: (textObj.textDecoration === "underline" || textObj.textDecoration === "underline-strikethrough") ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "rgba(255,255,255,0.5)",
+                color: (textObj.textDecoration === "underline" || textObj.textDecoration === "underline-strikethrough") ? "#fff" : "#334155",
+                border: (textObj.textDecoration === "underline" || textObj.textDecoration === "underline-strikethrough") ? "none" : "1px solid rgba(0,0,0,0.06)",
+                borderRadius: 10,
+                padding: "5px 12px",
+                cursor: "pointer",
+                fontSize: "0.85rem",
+                transition: "all 0.2s ease",
+              }}
+            >
+              U
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cur = textObj.textDecoration ?? "none";
+                const hasU = cur === "underline" || cur === "underline-strikethrough";
+                const hasS = cur === "strikethrough" || cur === "underline-strikethrough";
+                if (hasS) update({ textDecoration: hasU ? "underline" : "none" });
+                else update({ textDecoration: hasU ? "underline-strikethrough" : "strikethrough" });
+              }}
+              style={{
+                fontWeight: 600,
+                textDecoration: "line-through",
+                background: (textObj.textDecoration === "strikethrough" || textObj.textDecoration === "underline-strikethrough") ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "rgba(255,255,255,0.5)",
+                color: (textObj.textDecoration === "strikethrough" || textObj.textDecoration === "underline-strikethrough") ? "#fff" : "#334155",
+                border: (textObj.textDecoration === "strikethrough" || textObj.textDecoration === "underline-strikethrough") ? "none" : "1px solid rgba(0,0,0,0.06)",
+                borderRadius: 10,
+                padding: "5px 12px",
+                cursor: "pointer",
+                fontSize: "0.85rem",
+                transition: "all 0.2s ease",
+              }}
+            >
+              S
             </button>
           </div>
 
