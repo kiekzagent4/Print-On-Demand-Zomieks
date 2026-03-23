@@ -300,7 +300,7 @@ export function StorefrontShell({
           </div>
 
           {/* Cart icon */}
-          <CartIcon />
+          <CartIcon color={navTextColor} darkBg={menuStyle !== "minimal"} />
 
           {/* Mobile hamburger */}
           <button
