@@ -37,7 +37,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai" | "stock-photos" | "design-hub"
+  | "preview" | "ai" | "stock-photos"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -197,7 +197,6 @@ export function DesignSidebar({
     { id: "settings", icon: "\u2699", label: "Settings" },
     { id: "preview", icon: "\u{1F441}", label: "Preview" },
     { id: "stock-photos", icon: "\u{1F4F7}", label: "Photos" },
-    { id: "design-hub", icon: "\u{1F6CD}", label: "Design Hub" },
   ];
 
   /* ---- Styling constants -------------------------------------------- */
@@ -685,10 +684,6 @@ export function DesignSidebar({
             />
           )}
 
-          {/* DESIGN HUB PANEL */}
-          {activeTab === "design-hub" && aiApiBase && (
-            <DesignHubPanel apiBase={aiApiBase} authToken={aiAuthToken || ""} />
-          )}
         </div>
       )}
     </>
