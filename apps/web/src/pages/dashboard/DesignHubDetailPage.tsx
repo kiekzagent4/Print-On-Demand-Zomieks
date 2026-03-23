@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
-import { MockupPreview } from "@zomieks/design-tool";
 
 type DesignDetail = {
   id: string;
@@ -19,8 +18,6 @@ type DesignDetail = {
   alreadyOwned: boolean;
 };
 
-const TSHIRT_COLORS = ["#FFFFFF", "#000000", "#1e293b", "#dc2626", "#2563eb", "#16a34a"];
-
 export function DesignHubDetailPage() {
   const { designId } = useParams<{ designId: string }>();
   const navigate = useNavigate();
@@ -30,7 +27,6 @@ export function DesignHubDetailPage() {
   const [purchasing, setPurchasing] = useState(false);
   const [error, setError] = useState("");
   const [showBack, setShowBack] = useState(false);
-  const [selectedColor, setSelectedColor] = useState("#FFFFFF");
 
   useEffect(() => {
     if (!designId) return;
@@ -177,11 +173,10 @@ export function DesignHubDetailPage() {
             minHeight: 420,
           }}>
             {currentImageUrl ? (
-              <MockupPreview
-                designImageUrl={currentImageUrl}
-                tshirtColor={selectedColor}
-                width={360}
-                sideView={showBack ? "back" : "front"}
+              <img
+                src={currentImageUrl}
+                alt={design.name}
+                style={{ maxWidth: "90%", maxHeight: "90%", objectFit: "contain", borderRadius: 8 }}
               />
             ) : (
               <div style={{ textAlign: "center", color: "#94a3b8" }}>
@@ -221,25 +216,9 @@ export function DesignHubDetailPage() {
               })}
             </div>
 
-            {/* Color swatches */}
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <span style={{ fontSize: "0.72rem", color: "#94a3b8", marginRight: 4 }}>Preview on:</span>
-              {TSHIRT_COLORS.map((color) => (
-                <button
-                  key={color}
-                  onClick={() => setSelectedColor(color)}
-                  title={color}
-                  style={{
-                    width: 26, height: 26, borderRadius: "50%",
-                    background: color, border: selectedColor === color
-                      ? "3px solid #7c3aed" : `2px solid ${color === "#FFFFFF" ? "#e2e8f0" : "transparent"}`,
-                    cursor: "pointer", transition: "transform 0.15s",
-                    transform: selectedColor === color ? "scale(1.15)" : "scale(1)",
-                    boxShadow: selectedColor === color ? "0 0 0 2px rgba(124,58,237,0.3)" : "none",
-                  }}
-                />
-              ))}
-            </div>
+            <span style={{ fontSize: "0.78rem", color: "#94a3b8", fontWeight: 500 }}>
+              {showBack ? "Back" : "Front"} view
+            </span>
           </div>
         </div>
 

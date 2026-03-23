@@ -604,7 +604,7 @@ ordersRouter.post("/refund-requests", async (context) => {
 
   // Verify order exists and email matches
   const order = await database
-    .prepare("SELECT id, order_ref, buyer_email, status, created_at FROM orders WHERE order_ref = ?1")
+    .prepare("SELECT id, order_ref, buyer_email, status, created_at, product_id FROM orders WHERE order_ref = ?1")
     .bind(orderRef)
     .first<Record<string, unknown>>();
 
@@ -613,6 +613,18 @@ ordersRouter.post("/refund-requests", async (context) => {
   }
   if (String(order.buyer_email).toLowerCase() !== buyerEmail) {
     return context.json({ error: "Email does not match the order." }, 400);
+  }
+
+  // Block refunds for Design Hub purchases — digital goods are non-refundable
+  if (String(order.order_ref).startsWith("ZDH-")) {
+    return context.json({ error: "Design Hub purchases are digital goods and are not eligible for refunds." }, 400);
+  }
+  const isDesignHubOrder = await database
+    .prepare("SELECT id FROM design_marketplace WHERE id = ?1")
+    .bind(String(order.product_id))
+    .first();
+  if (isDesignHubOrder) {
+    return context.json({ error: "Design Hub purchases are digital goods and are not eligible for refunds." }, 400);
   }
 
   // Check 14-day window

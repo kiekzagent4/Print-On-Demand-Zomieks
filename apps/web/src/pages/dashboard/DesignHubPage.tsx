@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
-import { MockupPreview } from "@zomieks/design-tool";
 
 type MarketplaceDesign = {
   id: string;
@@ -317,11 +316,11 @@ export function DesignHubPage() {
                   position: "relative",
                 }}>
                   {design.previewImageUrl ? (
-                    <MockupPreview
-                      designImageUrl={design.previewImageUrl}
-                      tshirtColor="#FFFFFF"
-                      width={220}
-                      sideView="front"
+                    <img
+                      src={design.previewImageUrl}
+                      alt={design.name}
+                      style={{ maxWidth: "90%", maxHeight: "90%", objectFit: "contain", borderRadius: 8 }}
+                      loading="lazy"
                     />
                   ) : (
                     <div style={{ textAlign: "center", color: "#94a3b8" }}>
