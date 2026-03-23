@@ -334,7 +334,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       if (searchQuery && productCursorValue) {
         return database
           .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
              FROM products
              WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2 AND updated_at < ?3
              ORDER BY updated_at DESC
@@ -346,7 +346,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       if (searchQuery) {
         return database
           .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
              FROM products
              WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2
              ORDER BY updated_at DESC
@@ -358,7 +358,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       if (productCursorValue) {
         return database
           .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
              FROM products
              WHERE seller_id = ?1 AND status = 'published' AND updated_at < ?2
              ORDER BY updated_at DESC
@@ -369,7 +369,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       }
       return database
         .prepare(
-          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, updated_at
+          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
            FROM products
            WHERE seller_id = ?1 AND status = 'published'
            ORDER BY updated_at DESC
@@ -408,8 +408,57 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       tshirtColor: String(value.tshirt_color || "#1A1A1A"),
       sellableColors: (() => { try { return JSON.parse(String(value.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
       previewColor: String(value.preview_color || "#1A1A1A"),
+      templateId: value.template_id ? String(value.template_id) : null,
+      colorMockups: {} as Record<string, { front: string | null; back: string | null }>,
     };
   });
+
+  // Fetch per-color mockup images from template_mockups for products with a template
+  const templateIds = [...new Set(products.map((p) => p.templateId).filter(Boolean))] as string[];
+  if (templateIds.length > 0) {
+    try {
+      const placeholders = templateIds.map((_, i) => `?${i + 1}`).join(",");
+      const [mockupsResult, palettesResult] = await Promise.all([
+        database
+          .prepare(`SELECT template_id, view_name, color_id, mockup_url FROM template_mockups WHERE template_id IN (${placeholders})`)
+          .bind(...templateIds)
+          .all(),
+        database
+          .prepare(`SELECT id, template_id, hex_code FROM fabric_palettes WHERE template_id IN (${placeholders})`)
+          .bind(...templateIds)
+          .all(),
+      ]);
+
+      // Build color_id → hex lookup
+      const colorIdToHex: Record<string, string> = {};
+      for (const row of (palettesResult.results || []) as Record<string, unknown>[]) {
+        colorIdToHex[String(row.id)] = String(row.hex_code || "").toUpperCase();
+      }
+
+      // Build template → hex → { front, back } lookup
+      const apiOrigin = new URL(context.req.url).origin;
+      const templateColorMockups: Record<string, Record<string, { front: string | null; back: string | null }>> = {};
+      for (const row of (mockupsResult.results || []) as Record<string, unknown>[]) {
+        const tid = String(row.template_id);
+        const hex = colorIdToHex[String(row.color_id)];
+        if (!hex) continue;
+        if (!templateColorMockups[tid]) templateColorMockups[tid] = {};
+        if (!templateColorMockups[tid][hex]) templateColorMockups[tid][hex] = { front: null, back: null };
+        const view = String(row.view_name);
+        const url = String(row.mockup_url);
+        const fullUrl = url.startsWith("http") ? url : `${apiOrigin}${url}`;
+        if (view === "front") templateColorMockups[tid][hex].front = fullUrl;
+        if (view === "back") templateColorMockups[tid][hex].back = fullUrl;
+      }
+
+      // Attach to products
+      for (const p of products) {
+        if (p.templateId && templateColorMockups[p.templateId]) {
+          p.colorMockups = templateColorMockups[p.templateId];
+        }
+      }
+    } catch { /* non-critical — fallback to single mockup */ }
+  }
 
   if (!settings && products.length === 0 && !sellerInfo) {
     return context.json({ error: "Storefront not found." }, 404);

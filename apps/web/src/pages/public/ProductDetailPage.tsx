@@ -29,6 +29,7 @@ type StoreProduct = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  colorMockups?: Record<string, { front: string | null; back: string | null }>;
   availableSizes?: string[];
   createdAt?: string;
 };
@@ -264,12 +265,16 @@ export function ProductDetailPage() {
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
-  // Determine if we show HD mockup or MockupPreview for current color
-  // Use tshirtColor as primary source of truth — it's the color the mockup was rendered on
+  // Determine mockup to show: prefer per-color mockups from template, fall back to product-level HD mockup
+  const colorMockupEntry = product.colorMockups
+    ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
+    : null;
   const heroColor = product.tshirtColor || product.previewColor || "#1A1A1A";
   const isHeroColor = colorsMatch(selectedColor, heroColor);
-  const currentMockupFront = isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null;
-  const currentMockupBack = isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null;
+  const currentMockupFront = colorMockupEntry?.front
+    || (isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null);
+  const currentMockupBack = colorMockupEntry?.back
+    || (isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null);
 
   return (
     <StorefrontShell
