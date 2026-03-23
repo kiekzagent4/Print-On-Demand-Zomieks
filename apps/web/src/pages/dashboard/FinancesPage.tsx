@@ -24,17 +24,6 @@ const SA_BANKS = [
   "TymeBank",
 ];
 
-interface LedgerEntry {
-  id: string;
-  type: string;
-  amount: number;
-  balance_after: number | null;
-  reference_type: string | null;
-  reference_id: string | null;
-  description: string;
-  created_at: string;
-}
-
 interface MonthlySummary {
   month: string;
   order_count: number;
@@ -43,41 +32,11 @@ interface MonthlySummary {
   total_earnings: number;
 }
 
-const TYPE_CONFIG: Record<string, { label: string; color: string; sign: string }> = {
-  order_earning: { label: "Order Earning", color: "#22c55e", sign: "+" },
-  balance_release: { label: "Balance Released", color: "#22c55e", sign: "+" },
-  referral_commission: { label: "Referral Commission", color: "#10b981", sign: "+" },
-  withdrawal_reversal: { label: "Withdrawal Reversed", color: "#22c55e", sign: "+" },
-  withdrawal: { label: "Withdrawal", color: "#ef4444", sign: "" },
-  withdrawal_paid: { label: "Withdrawal Paid", color: "#ef4444", sign: "" },
-  theme_purchase: { label: "Theme Purchase", color: "#8b5cf6", sign: "" },
-  subscription_payment: { label: "Subscription", color: "#3b82f6", sign: "" },
-  refund_deduction: { label: "Refund", color: "#f97316", sign: "" },
-};
-
-function getTypeConfig(type: string) {
-  return TYPE_CONFIG[type] || { label: type, color: "var(--color-text-secondary)", sign: "" };
-}
-
-const TYPE_FILTERS = [
-  { value: "", label: "All" },
-  { value: "order_earning", label: "Earnings" },
-  { value: "balance_release", label: "Releases" },
-  { value: "withdrawal", label: "Withdrawals" },
-  { value: "theme_purchase", label: "Themes" },
-  { value: "subscription_payment", label: "Subscriptions" },
-  { value: "refund_deduction", label: "Refunds" },
-  { value: "referral_commission", label: "Referrals" },
-];
-
 export function FinancesPage() {
   const vm = useDashboard();
   const { user } = useAuth();
-  const [transactions, setTransactions] = useState<LedgerEntry[]>([]);
   const [summary, setSummary] = useState<MonthlySummary[]>([]);
-  const [loadingTx, setLoadingTx] = useState(true);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [typeFilter, setTypeFilter] = useState("");
+  const [loadingSummary, setLoadingSummary] = useState(true);
 
   // Bank details
   const [bankDetails, setBankDetails] = useState<BankDetails>({
@@ -121,53 +80,19 @@ export function FinancesPage() {
     setBankSaving(false);
   };
 
-  const fetchTransactions = (filter: string, cursor?: string) => {
-    if (!user) return;
-    const headers = getAuthHeaders(user);
-    let url = `${API_BASE}/seller/transactions?limit=50`;
-    if (filter) url += `&type=${filter}`;
-    if (cursor) url += `&cursor=${cursor}`;
-    return fetch(url, { headers }).then((r) => r.json());
-  };
-
   useEffect(() => {
     if (!user) return;
     const headers = getAuthHeaders(user);
-    setLoadingTx(true);
-    Promise.all([
-      fetchTransactions(typeFilter),
-      fetch(`${API_BASE}/seller/financial-summary`, { headers }).then((r) => r.json()),
-    ]).then(([txData, sumData]) => {
-      setTransactions(txData?.transactions || []);
-      setNextCursor(txData?.nextCursor || null);
-      setSummary(sumData.summary || []);
-    }).catch(() => {}).finally(() => setLoadingTx(false));
-  }, [user, typeFilter]);
+    setLoadingSummary(true);
+    fetch(`${API_BASE}/seller/financial-summary`, { headers })
+      .then((r) => r.json())
+      .then((data) => {
+        setSummary(data.summary || []);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingSummary(false));
+  }, [user]);
 
-  const loadMore = async () => {
-    if (!user || !nextCursor) return;
-    const data = await fetchTransactions(typeFilter, nextCursor);
-    setTransactions((prev) => [...prev, ...(data?.transactions || [])]);
-    setNextCursor(data?.nextCursor || null);
-  };
-
-  const exportCsv = async () => {
-    if (!user) return;
-    try {
-      const headers = getAuthHeaders(user);
-      const resp = await fetch(`${API_BASE}/seller/transactions/export`, { headers });
-      if (!resp.ok) return;
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `zomieks-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch { /* download failed silently */ }
-  };
-
-  const formatDate = (d: string) => new Date(d).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" });
   const formatMonth = (m: string) => {
     const [y, mo] = m.split("-");
     return new Date(Number(y), Number(mo) - 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" });
@@ -180,10 +105,7 @@ export function FinancesPage() {
           <h1 className="page-header__title">Finances</h1>
           <p className="page-header__subtitle">Track your earnings, fees, and withdrawals.</p>
         </div>
-        <button type="button" className="btn-ghost" onClick={exportCsv}
-          style={{ fontSize: "0.85rem", display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          Export CSV
-        </button>
+        {/* Export CSV available in admin ledger */}
       </div>
 
       {/* Balance Cards */}
@@ -353,92 +275,7 @@ export function FinancesPage() {
         )}
       </div>
 
-      {/* Ledger / Transaction History */}
-      <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-4)" }}>
-          <h3>Ledger</h3>
-          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-            {TYPE_FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                onClick={() => { setTypeFilter(f.value); setTransactions([]); setNextCursor(null); }}
-                style={{
-                  padding: "0.3rem 0.7rem",
-                  borderRadius: "999px",
-                  border: typeFilter === f.value ? "2px solid var(--color-primary)" : "1px solid var(--color-border)",
-                  background: typeFilter === f.value ? "var(--color-primary)" : "transparent",
-                  color: typeFilter === f.value ? "#fff" : "var(--color-text-secondary)",
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {loadingTx ? (
-          <div style={{ padding: "2rem", textAlign: "center" }}><div className="spinner" /></div>
-        ) : transactions.length === 0 ? (
-          <div style={{ padding: "2rem", textAlign: "center", color: "var(--color-text-muted)" }}>
-            No transactions yet. Financial activity will appear here.
-          </div>
-        ) : (
-          <>
-            <table className="responsive-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-              <thead>
-                <tr style={{ borderBottom: "2px solid var(--color-border)" }}>
-                  <th style={{ textAlign: "left", padding: "0.65rem 0.5rem" }}>Date</th>
-                  <th style={{ textAlign: "left", padding: "0.65rem 0.5rem" }}>Type</th>
-                  <th style={{ textAlign: "left", padding: "0.65rem 0.5rem" }}>Description</th>
-                  <th style={{ textAlign: "right", padding: "0.65rem 0.5rem" }}>Amount</th>
-                  <th style={{ textAlign: "right", padding: "0.65rem 0.5rem" }}>Balance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {transactions.map((tx) => {
-                  const cfg = getTypeConfig(tx.type);
-                  const isCredit = tx.amount >= 0;
-                  return (
-                    <tr key={tx.id} style={{ borderBottom: "1px solid var(--color-border)" }}>
-                      <td style={{ padding: "0.65rem 0.5rem", whiteSpace: "nowrap" }}>{formatDate(tx.created_at)}</td>
-                      <td style={{ padding: "0.65rem 0.5rem" }}>
-                        <span style={{
-                          display: "inline-block",
-                          padding: "0.15rem 0.5rem",
-                          borderRadius: "999px",
-                          fontSize: "0.75rem",
-                          fontWeight: 600,
-                          background: `${cfg.color}18`,
-                          color: cfg.color,
-                        }}>
-                          {cfg.label}
-                        </span>
-                      </td>
-                      <td style={{ padding: "0.65rem 0.5rem", color: "var(--color-text-secondary)", maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {tx.description}
-                      </td>
-                      <td style={{ padding: "0.65rem 0.5rem", textAlign: "right", fontWeight: 600, color: isCredit ? "#22c55e" : "#ef4444" }}>
-                        {isCredit ? "+" : ""}R{Math.abs(tx.amount).toFixed(2)}
-                      </td>
-                      <td style={{ padding: "0.65rem 0.5rem", textAlign: "right", color: "var(--color-text-muted)", fontSize: "0.82rem" }}>
-                        {tx.balance_after != null ? `R${Number(tx.balance_after).toFixed(2)}` : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {nextCursor && (
-              <div style={{ padding: "1rem", textAlign: "center" }}>
-                <button type="button" className="btn-ghost" onClick={loadMore}>Load More</button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      {/* Detailed ledger is admin-only at /admin/ledger */}
     </>
   );
 }

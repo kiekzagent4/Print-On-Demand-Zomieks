@@ -52,8 +52,29 @@ type StoreProduct = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  templateId?: string | null;
+  colorMockups?: Record<string, { front: string | null; back: string | null }>;
+  safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
   createdAt?: string;
 };
+
+/** Find the best mockup URL for a product's display color */
+function getBestMockupUrl(p: StoreProduct): string | null {
+  // 1. Direct mockup URL (seller's exported HD mockup)
+  if (p.mockupImageUrlFront) return p.mockupImageUrlFront;
+  // 2. Template color mockup for the product's preview/tshirt color
+  if (p.colorMockups) {
+    const color = (p.previewColor || p.tshirtColor || "").toUpperCase();
+    for (const [hex, mockup] of Object.entries(p.colorMockups)) {
+      if (hex.toUpperCase() === color && mockup.front) return mockup.front;
+    }
+    // Fall back to any available front mockup from the template
+    for (const mockup of Object.values(p.colorMockups)) {
+      if (mockup.front) return mockup.front;
+    }
+  }
+  return null;
+}
 
 type PaidThemeConfig = {
   countdownEnabled?: boolean;
@@ -482,7 +503,7 @@ export function PublicStorefrontPage() {
       <SEOHead
         title={store.storeName}
         description={theme.seoDescription || `Shop unique designs at ${store.storeName}`}
-        image={theme.ogImageUrl || (store.products[0]?.mockupImageUrlFront ?? null)}
+        image={theme.ogImageUrl || (store.products[0] ? getBestMockupUrl(store.products[0]) : null)}
         url={typeof window !== "undefined" ? window.location.href : undefined}
         storeName={store.storeName}
       />
@@ -661,13 +682,16 @@ export function PublicStorefrontPage() {
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
-                      {p.mockupImageUrlFront ? (
-                        <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />
-                      ) : p.designImageUrl ? (
-                        <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={320} />
-                      ) : (
-                        <span style={{ fontSize: "4rem" }}>👕</span>
-                      )}
+                      {(() => {
+                        const bestMockup = getBestMockupUrl(p);
+                        if (bestMockup) {
+                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />;
+                        }
+                        if (p.designImageUrl) {
+                          return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={320} />;
+                        }
+                        return <span style={{ fontSize: "4rem" }}>👕</span>;
+                      })()}
                       {/* "New" badge — top-left */}
                       {(
                         (p.createdAt && (Date.now() - new Date(p.createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
@@ -889,8 +913,18 @@ export function PublicStorefrontPage() {
                 {(() => {
                   const heroColor = quickViewProduct.previewColor || quickViewProduct.tshirtColor;
                   const isHero = !quickViewColor || quickViewColor === heroColor;
-                  if (isHero && quickViewProduct.mockupImageUrlFront) {
-                    return <img src={quickViewProduct.mockupImageUrlFront} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
+                  const qvMockup = (() => {
+                    if (isHero && quickViewProduct.mockupImageUrlFront) return quickViewProduct.mockupImageUrlFront;
+                    if (quickViewProduct.colorMockups) {
+                      const c = (quickViewColor || heroColor || "").toUpperCase();
+                      for (const [hex, m] of Object.entries(quickViewProduct.colorMockups)) {
+                        if (hex.toUpperCase() === c && m.front) return m.front;
+                      }
+                    }
+                    return null;
+                  })();
+                  if (qvMockup) {
+                    return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
                   } else if (quickViewProduct.designImageUrl) {
                     return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || heroColor || "#1A1A1A"} width={320} />;
                   }
@@ -964,7 +998,7 @@ export function PublicStorefrontPage() {
                       price: quickViewProduct.salePrice,
                       sellerId: store.sellerId,
                       storeSlug: storeSlug || "",
-                      imageUrl: quickViewProduct.mockupImageUrlFront || quickViewProduct.designImageUrl || undefined,
+                      imageUrl: getBestMockupUrl(quickViewProduct) || quickViewProduct.designImageUrl || undefined,
                       tshirtColor: quickViewColor,
                       size: quickViewSize,
                     });
