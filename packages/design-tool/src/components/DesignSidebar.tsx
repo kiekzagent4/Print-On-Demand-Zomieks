@@ -2,7 +2,7 @@
  *  DesignSidebar — Left icon strip + floating sidebar panel            *
  * ------------------------------------------------------------------ */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type {
   DesignObject,
   TextObject,
@@ -23,6 +23,7 @@ import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
 import { AiGeneratePanel } from "../controls/AiGeneratePanel";
+import { StockPhotosPanel } from "../controls/StockPhotosPanel";
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
 import { StorefrontPreview } from "../preview/StorefrontPreview";
@@ -36,7 +37,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai"
+  | "preview" | "ai" | "stock-photos" | "design-hub"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -195,6 +196,8 @@ export function DesignSidebar({
     { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
     { id: "settings", icon: "\u2699", label: "Settings" },
     { id: "preview", icon: "\u{1F441}", label: "Preview" },
+    { id: "stock-photos", icon: "\u{1F4F7}", label: "Photos" },
+    { id: "design-hub", icon: "\u{1F6CD}", label: "Design Hub" },
   ];
 
   /* ---- Styling constants -------------------------------------------- */
@@ -666,8 +669,219 @@ export function DesignSidebar({
               }}
             />
           )}
+
+          {/* STOCK PHOTOS PANEL */}
+          {activeTab === "stock-photos" && aiApiBase && (
+            <StockPhotosPanel
+              apiBase={aiApiBase}
+              authToken={aiAuthToken || ""}
+              onImageSelected={(dataUrl: string) => {
+                const engine = canvasHandle.current;
+                if (engine) {
+                  engine.addImage(dataUrl, "stock-photo.jpg");
+                  handleCanvasModified();
+                }
+              }}
+            />
+          )}
+
+          {/* DESIGN HUB PANEL */}
+          {activeTab === "design-hub" && aiApiBase && (
+            <DesignHubPanel apiBase={aiApiBase} authToken={aiAuthToken || ""} />
+          )}
         </div>
       )}
     </>
   );
 }
+
+/* ------------------------------------------------------------------ *
+ *  Design Hub — Marketplace panel (inline)                            *
+ * ------------------------------------------------------------------ */
+
+type MarketplaceItem = {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  previewImageUrl: string | null;
+  price: number;
+  salesCount: number;
+  sellerName: string;
+  createdAt: string;
+};
+
+function DesignHubPanel({ apiBase, authToken }: { apiBase: string; authToken: string }) {
+  const [items, setItems] = useState<MarketplaceItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [sort, setSort] = useState("popular");
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const [purchasing, setPurchasing] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [loaded, setLoaded] = useState(false);
+
+  const fetchDesigns = useCallback(async (cursor: string | null, append: boolean) => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ sort, limit: "20" });
+      if (category) params.set("category", category);
+      if (search.trim()) params.set("q", search.trim());
+      if (cursor) params.set("cursor", cursor);
+
+      const res = await fetch(`${apiBase}/marketplace/designs?${params}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { items: MarketplaceItem[]; nextCursor: string | null; hasMore: boolean };
+      setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+      setNextCursor(data.nextCursor);
+      setHasMore(data.hasMore);
+      setLoaded(true);
+    } catch { /* ignore */ } finally {
+      setLoading(false);
+    }
+  }, [apiBase, authToken, sort, category, search]);
+
+  // Load on mount and when filters change
+  const prevFilters = useRef("");
+  const filterKey = `${sort}:${category}:${search}`;
+  if (filterKey !== prevFilters.current) {
+    prevFilters.current = filterKey;
+    // Reset and fetch
+    if (loaded || !prevFilters.current) {
+      // Schedule fetch after render
+      setTimeout(() => fetchDesigns(null, false), 0);
+    }
+  }
+  if (!loaded && prevFilters.current === filterKey) {
+    // Initial load
+    setTimeout(() => fetchDesigns(null, false), 0);
+  }
+
+  const handlePurchase = useCallback(async (item: MarketplaceItem) => {
+    setPurchasing(item.id);
+    setMessage("");
+    try {
+      const res = await fetch(`${apiBase}/marketplace/designs/${item.id}/purchase`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = (await res.json()) as { product?: { id: string; name: string }; error?: string };
+      if (!res.ok) {
+        setMessage(data.error || "Purchase failed.");
+      } else {
+        setMessage(`"${item.name}" added to your Products!`);
+        // Remove from list
+        setItems((prev) => prev.filter((i) => i.id !== item.id));
+      }
+    } catch {
+      setMessage("Network error. Please try again.");
+    } finally {
+      setPurchasing(null);
+    }
+  }, [apiBase, authToken]);
+
+  const CATEGORIES = ["", "general", "vintage", "minimalist", "typography", "graphic", "retro", "sports", "streetwear", "nature", "motivational"];
+  const BRAND = "#7b2cbf";
+
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      {/* Search */}
+      <input
+        type="text" value={search} onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search designs..."
+        style={{ width: "100%", padding: "8px 12px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.08)", fontSize: "0.82rem", background: "#fff", boxSizing: "border-box" }}
+      />
+
+      {/* Sort */}
+      <div style={{ display: "flex", gap: 4 }}>
+        {(["popular", "newest", "price_asc", "price_desc"] as const).map((s) => (
+          <button key={s} type="button" onClick={() => setSort(s)}
+            style={{ flex: 1, padding: "4px 6px", borderRadius: 6, border: "none", background: sort === s ? BRAND : "rgba(0,0,0,0.04)", color: sort === s ? "#fff" : "#64748b", fontSize: "0.62rem", fontWeight: 600, cursor: "pointer" }}>
+            {s === "popular" ? "Hot" : s === "newest" ? "New" : s === "price_asc" ? "R\u2191" : "R\u2193"}
+          </button>
+        ))}
+      </div>
+
+      {/* Categories */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+        {CATEGORIES.map((c) => (
+          <button key={c || "all"} type="button" onClick={() => setCategory(c)}
+            style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: category === c ? BRAND : "#fff", color: category === c ? "#fff" : "#64748b", fontSize: "0.62rem", fontWeight: 600, cursor: "pointer" }}>
+            {c || "All"}
+          </button>
+        ))}
+      </div>
+
+      {/* Message */}
+      {message && (
+        <div style={{ fontSize: "0.75rem", padding: "6px 10px", borderRadius: 8, background: message.includes("added") ? "rgba(22,163,74,0.08)" : "rgba(220,38,38,0.06)", color: message.includes("added") ? "#16a34a" : "#dc2626" }}>
+          {message}
+        </div>
+      )}
+
+      {/* Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
+        {items.map((item) => (
+          <div key={item.id} style={{
+            borderRadius: 10, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", overflow: "hidden",
+          }}>
+            {/* Preview image */}
+            {item.previewImageUrl && (
+              <div style={{ width: "100%", aspectRatio: "1", background: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                <img src={item.previewImageUrl.startsWith("http") ? item.previewImageUrl : `${apiBase}${item.previewImageUrl}`}
+                  alt={item.name} loading="lazy"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              </div>
+            )}
+            {/* Info */}
+            <div style={{ padding: "8px 10px" }}>
+              <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#1e293b", marginBottom: 2 }}>{item.name}</div>
+              <div style={{ fontSize: "0.65rem", color: "#94a3b8", marginBottom: 4 }}>by {item.sellerName} · {item.salesCount} sold</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontWeight: 700, color: BRAND, fontSize: "0.85rem" }}>
+                  {item.price > 0 ? `R${(item.price / 100).toFixed(2)}` : "Free"}
+                </span>
+                <button type="button" onClick={() => handlePurchase(item)} disabled={purchasing === item.id}
+                  style={{
+                    padding: "5px 12px", borderRadius: 8, border: "none",
+                    background: purchasing === item.id ? "#94a3b8" : "linear-gradient(135deg, #7c3aed, #a855f7)",
+                    color: "#fff", fontWeight: 600, fontSize: "0.7rem", cursor: purchasing === item.id ? "wait" : "pointer",
+                  }}>
+                  {purchasing === item.id ? "..." : item.price > 0 ? "Buy" : "Get"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Loading */}
+      {loading && (
+        <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
+          <div style={{ width: 22, height: 22, border: "2px solid #e5e7eb", borderTopColor: BRAND, borderRadius: "50%", animation: "spin 0.6s linear infinite" }} />
+        </div>
+      )}
+
+      {/* Load more */}
+      {hasMore && !loading && items.length > 0 && (
+        <button type="button" onClick={() => fetchDesigns(nextCursor, true)}
+          style={{ padding: "8px 14px", borderRadius: 8, border: "none", background: "rgba(0,0,0,0.04)", color: "#475569", fontWeight: 600, fontSize: "0.78rem", cursor: "pointer" }}>
+          Load More
+        </button>
+      )}
+
+      {/* Empty */}
+      {!loading && loaded && items.length === 0 && (
+        <div style={{ textAlign: "center", padding: 20, color: "#94a3b8", fontSize: "0.78rem" }}>
+          No designs available yet. Be the first to sell on Design Hub!
+        </div>
+      )}
+    </div>
+  );
+}
+

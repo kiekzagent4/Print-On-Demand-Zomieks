@@ -145,6 +145,14 @@ export function DesignPage() {
   const [showListingDialog, setShowListingDialog] = useState(false);
   const [listingStatus, setListingStatus] = useState<"draft" | "published">(editProduct?.status ?? "draft");
 
+  // Design Hub state
+  const [showDesignHubDialog, setShowDesignHubDialog] = useState(false);
+  const [hubName, setHubName] = useState("");
+  const [hubDescription, setHubDescription] = useState("");
+  const [hubPrice, setHubPrice] = useState("");
+  const [hubCategory, setHubCategory] = useState("general");
+  const [hubSubmitting, setHubSubmitting] = useState(false);
+
   // Colors from selected template override global colors
   const templateColors = useMemo(() => {
     if (selectedTemplate && selectedTemplate.colors.length > 0) {
@@ -652,6 +660,133 @@ export function DesignPage() {
                   transition: "all 0.2s",
                 }}>
                 {editProduct ? "Update Product" : listingStatus === "published" ? "Publish Product" : "Save Product"}
+              </button>
+            </div>
+
+            {/* Sell on Design Hub */}
+            {!editProduct && (
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "0.75rem 0" }}>
+                  <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+                  <span style={{ fontSize: "0.72rem", color: "#94a3b8", fontWeight: 600 }}>OR</span>
+                  <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+                </div>
+                <button type="button" onClick={() => { setShowListingDialog(false); setHubName(productName); setHubDescription(productDescription); setShowDesignHubDialog(true); }}
+                  style={{
+                    width: "100%", padding: "12px 0", borderRadius: 12,
+                    border: "2px solid #f59e0b", background: "rgba(245,158,11,0.06)",
+                    color: "#b45309", fontWeight: 700, fontSize: "0.9rem",
+                    cursor: "pointer", transition: "all 0.2s",
+                  }}>
+                  Sell on Design Hub
+                </button>
+                <p style={{ fontSize: "0.72rem", color: "#94a3b8", margin: "6px 0 0", textAlign: "center" }}>
+                  List this design for other sellers to purchase. You earn 85% of each sale.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---- Design Hub listing dialog -------------------------------- */}
+      {showDesignHubDialog && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300, backdropFilter: "blur(4px)" }}
+          onClick={() => setShowDesignHubDialog(false)}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ background: "#fff", borderRadius: 20, padding: "2rem 2.25rem", width: "100%", maxWidth: 440, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.18)" }}>
+            <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.3rem", fontWeight: 800, color: "#1e293b" }}>Sell on Design Hub</h2>
+            <p style={{ fontSize: "0.82rem", color: "#64748b", margin: "0 0 1.25rem" }}>Other sellers can purchase and use this design. You earn 85% of each sale.</p>
+
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Design Name</span>
+              <input type="text" value={hubName} onChange={(e) => setHubName(e.target.value)} placeholder="e.g. Bold Vintage Badge" maxLength={120}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "1rem", outline: "none" }} />
+            </label>
+
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Description</span>
+              <textarea value={hubDescription} onChange={(e) => setHubDescription(e.target.value)} placeholder="Describe your design..." maxLength={500} rows={3}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "0.9rem", outline: "none", resize: "vertical", fontFamily: "inherit" }} />
+            </label>
+
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Category</span>
+              <select value={hubCategory} onChange={(e) => setHubCategory(e.target.value)}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "0.9rem", background: "#fff" }}>
+                {["general", "vintage", "minimalist", "typography", "graphic", "retro", "sports", "streetwear", "nature", "motivational"].map((c) => (
+                  <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: "block", marginBottom: "1.25rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Price (ZAR)</span>
+              <input type="number" value={hubPrice} onChange={(e) => setHubPrice(e.target.value)} placeholder="e.g. 50" min={0} max={10000} step={1}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "1rem", outline: "none" }} />
+              <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>
+                {Number(hubPrice) > 0 ? `You earn R${(Number(hubPrice) * 0.85).toFixed(2)} per sale (85%)` : "Set to 0 for a free design"}
+              </span>
+            </label>
+
+            <div style={{ display: "flex", gap: 10 }}>
+              <button type="button" onClick={() => setShowDesignHubDialog(false)}
+                style={{ flex: 1, padding: "12px 0", borderRadius: 12, border: "2px solid #e2e8f0", background: "#fff", color: "#64748b", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+                Cancel
+              </button>
+              <button type="button" disabled={!hubName.trim() || hubSubmitting}
+                onClick={async () => {
+                  const payload = pendingPayload.current;
+                  if (!payload) return;
+                  setHubSubmitting(true);
+                  try {
+                    const { state } = payload;
+                    const mockupBlob = payload.frontMockup;
+                    const mockupUrl = await vm.uploadDesignAsset(mockupBlob);
+                    let mockupUrlBack: string | null = null;
+                    if (payload.backMockup) mockupUrlBack = await vm.uploadDesignAsset(payload.backMockup);
+
+                    const designData = JSON.stringify({
+                      objects: state.objects ?? [],
+                      objects_back: state.objects_back ?? [],
+                      tshirtColor: state.tshirtColor,
+                      sellableColors: state.sellableColors,
+                      previewColor: state.previewColor,
+                    });
+
+                    const res = await fetch(`${API}/seller/marketplace/list`, {
+                      method: "POST",
+                      headers: { Authorization: `Bearer ${localStorage.getItem("zomieks_token")}`, "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        name: hubName.trim(),
+                        description: hubDescription.trim(),
+                        category: hubCategory,
+                        designData,
+                        previewImageUrl: mockupUrl,
+                        previewImageUrlBack: mockupUrlBack,
+                        price: Math.round(Number(hubPrice || 0) * 100),
+                      }),
+                    });
+                    const data = (await res.json()) as { id?: string; error?: string };
+                    if (!res.ok) throw new Error(data.error || "Failed to list");
+
+                    try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
+                    setShowDesignHubDialog(false);
+                    navigate("/dashboard/products");
+                  } catch (err) {
+                    alert(err instanceof Error ? err.message : "Failed to list on Design Hub");
+                  } finally {
+                    setHubSubmitting(false);
+                  }
+                }}
+                style={{
+                  flex: 2, padding: "12px 0", borderRadius: 12, border: "none",
+                  background: !hubName.trim() || hubSubmitting ? "#cbd5e1" : "linear-gradient(135deg, #f59e0b, #d97706)",
+                  color: "#fff", fontWeight: 700, fontSize: "0.95rem",
+                  cursor: !hubName.trim() || hubSubmitting ? "not-allowed" : "pointer",
+                  boxShadow: hubName.trim() && !hubSubmitting ? "0 4px 16px rgba(245,158,11,0.3)" : "none",
+                }}>
+                {hubSubmitting ? "Listing..." : "List on Design Hub"}
               </button>
             </div>
           </div>

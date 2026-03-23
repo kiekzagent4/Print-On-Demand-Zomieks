@@ -67,6 +67,7 @@ const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPag
 const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
 const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
 const CompetitionsPage = lazyRetry(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
+const MarketplacePage = lazyRetry(() => import("./pages/dashboard/MarketplacePage").then(m => ({ default: m.MarketplacePage })));
 const AdminCompetitionsPage = lazyRetry(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
 const AdminLedgerPage = lazyRetry(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
 const AdminWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
@@ -137,6 +138,7 @@ export function App() {
               <Route path="/dashboard/finances" element={<FinancesPage />} />
               <Route path="/dashboard/settings" element={<SettingsPage />} />
               <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
+              <Route path="/dashboard/marketplace" element={<MarketplacePage />} />
               <Route path="/dashboard/kyc" element={<KycPage />} />
             </Route>
           </Route>

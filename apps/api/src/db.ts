@@ -20,6 +20,8 @@ export type ProductRecord = {
   availableSizes: string[];
   templateId: string | null;
   status: "draft" | "published";
+  source: "original" | "marketplace";
+  sourceTemplateId: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -53,6 +55,8 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     templateId: row.template_id ? String(row.template_id) : null,
     description: String(row.description || ""),
     status: (String(row.status) as "draft" | "published") || "draft",
+    source: String(row.source || "original") as "original" | "marketplace",
+    sourceTemplateId: row.source_template_id ? String(row.source_template_id) : null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)
   };

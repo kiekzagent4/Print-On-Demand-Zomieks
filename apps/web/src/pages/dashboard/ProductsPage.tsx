@@ -23,6 +23,7 @@ export function ProductsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sourceFilter, setSourceFilter] = useState<"all" | "original" | "marketplace">("all");
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
   const [shippingFlat, setShippingFlat] = useState(100);
   const [vatRatePercent, setVatRatePercent] = useState(15);
@@ -130,6 +131,26 @@ export function ProductsPage() {
         </motion.div>
       )}
 
+      {/* Source filter tabs */}
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+        {([["all", "All"], ["original", "My Designs"], ["marketplace", "Purchased"]] as const).map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setSourceFilter(key)}
+            className={sourceFilter === key ? "btn btn-sm" : "btn-ghost btn-sm"}
+            style={{ fontSize: "0.82rem", fontWeight: sourceFilter === key ? 700 : 500 }}>
+            {label}
+            {key !== "all" && (() => {
+              const count = vm.products.filter((p: any) => key === "original" ? (p.source || "original") === "original" : (p.source === "marketplace")).length;
+              return count > 0 ? ` (${count})` : "";
+            })()}
+          </button>
+        ))}
+        <div style={{ flex: 1 }} />
+        <button type="button" className="btn-ghost btn-sm" style={{ fontSize: "0.82rem" }}
+          onClick={() => navigate("/dashboard/marketplace")}>
+          Browse Design Hub
+        </button>
+      </div>
+
       {/* Product List — Accordion */}
       {vm.loadingProducts ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -161,7 +182,11 @@ export function ProductsPage() {
         </motion.div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {vm.products.map((product) => {
+          {vm.products.filter((p: any) => {
+            if (sourceFilter === "all") return true;
+            if (sourceFilter === "original") return (p.source || "original") === "original";
+            return p.source === "marketplace";
+          }).map((product) => {
             const salePrice = product.basePrice + product.markup;
             const platformFee = product.markup * (platformFeePercent / 100);
             const sellerPayout = product.markup - platformFee;
@@ -224,6 +249,9 @@ export function ProductsPage() {
                       <span className={`badge badge--${product.status || "draft"}`} style={{ fontSize: "0.68rem", padding: "1px 8px" }}>
                         {product.status || "draft"}
                       </span>
+                      {(product as any).source === "marketplace" && (
+                        <span style={{ fontSize: "0.62rem", padding: "1px 6px", borderRadius: 4, background: "rgba(124,58,237,0.08)", color: "#7c3aed", fontWeight: 600 }}>Purchased</span>
+                      )}
                       {product.sellableColors && product.sellableColors.length > 0 && (
                         <div style={{ display: "flex", gap: 2 }}>
                           {product.sellableColors.slice(0, 4).map((c, i) => (

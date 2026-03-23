@@ -14,17 +14,20 @@ productsRouter.get("/products", async (context) => {
   }
 
   const user = getUserContext(context);
-  const result = await database
-    .prepare(
-      `
-      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at
-      FROM products
-      WHERE seller_id = ?1
-      ORDER BY updated_at DESC
-      `
-    )
-    .bind(user.id)
-    .all();
+  const sourceFilter = context.req.query("source");
+  let sql = `
+    SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at, source, source_template_id
+    FROM products
+    WHERE seller_id = ?1`;
+  const params: (string)[] = [user.id];
+
+  if (sourceFilter === "original" || sourceFilter === "marketplace") {
+    sql += ` AND source = ?2`;
+    params.push(sourceFilter);
+  }
+  sql += ` ORDER BY updated_at DESC`;
+
+  const result = await database.prepare(sql).bind(...params).all();
 
   const rows = (result.results || []).map((row) => mapProduct(row as Record<string, unknown>));
   return context.json({ products: rows });

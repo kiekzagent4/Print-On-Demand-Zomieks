@@ -23,6 +23,8 @@ import { partnerAuthRouter } from "./partner-auth";
 import { partnerAdminRouter } from "./partner-admin";
 import { partnerApiRouter } from "./partner-api";
 import { competitionsRouter } from "./competitions";
+import { stockPhotosRouter } from "./stock-photos";
+import { designMarketplaceRouter } from "./design-marketplace";
 import {
   securityHeaders,
   checkRateLimit,
@@ -54,6 +56,7 @@ type Env = {
   JWT_SECRET?: string;
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
+  PEXELS_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   CF_API_TOKEN?: string;
   CF_ACCOUNT_ID?: string;
@@ -350,6 +353,8 @@ app.route("/", partnerAuthRouter);
 app.route("/", partnerAdminRouter);
 app.route("/", partnerApiRouter);
 app.route("/", competitionsRouter);
+app.route("/", stockPhotosRouter);
+app.route("/", designMarketplaceRouter);
 
 export default {
   fetch: app.fetch,
