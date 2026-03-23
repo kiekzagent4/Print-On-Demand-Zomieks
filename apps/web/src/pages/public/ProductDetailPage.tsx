@@ -296,7 +296,7 @@ export function ProductDetailPage() {
         storeName={store.storeName}
       />
 
-      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "2rem 1.5rem", fontFamily, background: "inherit", color: "inherit" }}>
+      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem)", fontFamily, background: "inherit", color: "inherit" }}>
         {/* Breadcrumb */}
         <motion.div
           initial={{ opacity: 0, x: -12 }}
@@ -446,13 +446,13 @@ export function ProductDetailPage() {
           {/* RIGHT: Product info */}
           <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
             <motion.h1 custom={1} initial="hidden" animate="visible" variants={fadeUp}
-              style={{ fontSize: "2.2rem", fontWeight: 800, color: "#1a1a1a", margin: 0, lineHeight: 1.15, letterSpacing: "-0.02em" }}>
+              style={{ fontSize: "clamp(1.5rem, 4vw, 2.2rem)", fontWeight: 800, color: "#1a1a1a", margin: 0, lineHeight: 1.15, letterSpacing: "-0.02em" }}>
               {product.name}
             </motion.h1>
 
             <motion.div custom={2} initial="hidden" animate="visible" variants={fadeUp}
               style={{
-                fontSize: "2.2rem", fontWeight: 800,
+                fontSize: "clamp(1.5rem, 4vw, 2.2rem)", fontWeight: 800,
                 background: `linear-gradient(135deg, ${primary}, ${secondary})`,
                 WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text",
               }}>
@@ -923,6 +923,11 @@ export function ProductDetailPage() {
           .related-grid {
             grid-template-columns: repeat(2, 1fr) !important;
             gap: 0.75rem !important;
+          }
+        }
+        @media (max-width: 480px) {
+          .related-grid {
+            grid-template-columns: 1fr !important;
           }
         }
       `}</style>

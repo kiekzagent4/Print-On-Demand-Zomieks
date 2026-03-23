@@ -172,7 +172,7 @@ export function StorefrontShell({
         <div style={{
           background: theme.primaryColor,
           color: "#fff",
-          padding: "0.5rem 2.5rem",
+          padding: "0.5rem clamp(1rem, 4vw, 2.5rem)",
           fontSize: "0.85rem",
           fontWeight: 500,
           textAlign: "center",
@@ -218,7 +218,7 @@ export function StorefrontShell({
         style={{
           background: menuStyle === "transparent" ? "rgba(0,0,0,0.2)" : menuStyle === "minimal" ? "transparent" : (settings.footer.layoutBgColor || theme.primaryColor),
           backdropFilter: menuStyle === "transparent" ? "blur(12px)" : undefined,
-          padding: menuStyle === "centered" ? "1rem 2.5rem 0.5rem" : "1rem 2.5rem",
+          padding: menuStyle === "centered" ? "0.75rem clamp(1rem, 4vw, 2.5rem) 0.5rem" : "0.75rem clamp(1rem, 4vw, 2.5rem)",
           display: "flex",
           flexDirection: menuStyle === "centered" ? "column" : "row",
           alignItems: "center",
@@ -239,7 +239,7 @@ export function StorefrontShell({
           {theme.logoUrl ? (
             <img src={theme.logoUrl} alt="Logo" style={{ height: 40, borderRadius: 6, objectFit: "contain", background: "rgba(255,255,255,0.9)", padding: "2px" }} />
           ) : (
-            <span style={{ color: menuStyle === "minimal" ? "#1a1a1a" : (settings.footer.layoutTextColor || "#fff"), fontWeight: 800, fontSize: "1.5rem", letterSpacing: "-0.5px" }}>{storeName}</span>
+            <span style={{ color: menuStyle === "minimal" ? "#1a1a1a" : (settings.footer.layoutTextColor || "#fff"), fontWeight: 800, fontSize: "clamp(1.1rem, 3.5vw, 1.5rem)", letterSpacing: "-0.5px" }}>{storeName}</span>
           )}
         </div>
 
@@ -408,7 +408,7 @@ export function StorefrontShell({
         style={{
           background: settings.footer.layoutBgColor,
           color: settings.footer.layoutTextColor,
-          padding: "4rem 2rem",
+          padding: "clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -432,7 +432,7 @@ export function StorefrontShell({
           </div>
         ) : footerStyle === "centered" ? (
           <div style={{ textAlign: "center", width: "100%", maxWidth: "600px" }}>
-            <div style={{ fontSize: "1.75rem", fontWeight: 800, marginBottom: "0.75rem" }}>{storeName}</div>
+            <div style={{ fontSize: "clamp(1.25rem, 4vw, 1.75rem)", fontWeight: 800, marginBottom: "0.75rem" }}>{storeName}</div>
             {footerTagline && <p style={{ fontSize: "1rem", opacity: 0.8, marginBottom: "1.5rem", lineHeight: 1.6 }}>{footerTagline}</p>}
             <div style={{ display: "flex", gap: "2rem", justifyContent: "center", marginBottom: "1rem", fontSize: "0.95rem", flexWrap: "wrap" }}>
               {settings.menu.links.map((l, i) => (
@@ -453,9 +453,9 @@ export function StorefrontShell({
         ) : (
           /* Classic / Columns footer */
           <>
-            <div style={{ display: "flex", gap: "4rem", flexWrap: "wrap", justifyContent: "space-between", width: "100%", maxWidth: "1200px" }}>
-              <div style={{ flex: 1, minWidth: "250px" }}>
-                <div style={{ fontSize: "1.75rem", fontWeight: 800, color: settings.footer.layoutTextColor, marginBottom: "1rem" }}>{storeName}</div>
+            <div className="shell-footer-columns" style={{ display: "flex", gap: "clamp(2rem, 4vw, 4rem)", flexWrap: "wrap", justifyContent: "space-between", width: "100%", maxWidth: "1200px" }}>
+              <div style={{ flex: 1, minWidth: "min(250px, 100%)" }}>
+                <div style={{ fontSize: "clamp(1.25rem, 4vw, 1.75rem)", fontWeight: 800, color: settings.footer.layoutTextColor, marginBottom: "1rem" }}>{storeName}</div>
                 <p style={{ fontSize: "1rem", lineHeight: 1.6, maxWidth: "350px", opacity: 0.8 }}>{footerTagline || "Quality custom apparel designed with passion."}</p>
                 {/* Social media icons */}
                 {settings.footer.socialMediaLinks && Object.values(settings.footer.socialMediaLinks).some(Boolean) && (
@@ -477,7 +477,7 @@ export function StorefrontShell({
                 )}
               </div>
 
-              <div style={{ display: "flex", gap: "4rem", flexWrap: "wrap" }}>
+              <div className="shell-footer-links" style={{ display: "flex", gap: "clamp(2rem, 4vw, 4rem)", flexWrap: "wrap" }}>
                 <div>
                   <h4 style={{ color: settings.footer.layoutTextColor, marginBottom: "1.25rem", fontWeight: 600, fontSize: "1.1rem" }}>Shop</h4>
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", fontSize: "0.95rem", opacity: 0.8 }}>
@@ -537,7 +537,7 @@ export function StorefrontShell({
                           color: settings.footer.layoutTextColor,
                           fontSize: "0.85rem",
                           outline: "none",
-                          minWidth: 200,
+                          minWidth: "min(200px, 50vw)",
                         }}
                       />
                       <button type="submit" style={{
@@ -577,6 +577,12 @@ export function StorefrontShell({
         @media (max-width: 768px) {
           .shell-nav-link { display: none !important; }
           .shell-mobile-toggle { display: flex !important; }
+          .shell-footer-columns { flex-direction: column; gap: 2rem !important; }
+          .shell-footer-links { gap: 1.5rem !important; }
+        }
+        @media (max-width: 480px) {
+          .shell-footer-columns { gap: 1.5rem !important; }
+          .shell-footer-links { flex-direction: column; gap: 1.25rem !important; }
         }
       `}</style>
     </div>

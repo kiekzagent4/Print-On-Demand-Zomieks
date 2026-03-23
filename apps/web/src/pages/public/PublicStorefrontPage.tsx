@@ -370,7 +370,7 @@ export function PublicStorefrontPage() {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        minHeight: 360,
+        minHeight: "min(360px, 60vh)",
         textAlign: "center",
         position: "relative",
         overflow: "hidden",
@@ -430,8 +430,8 @@ export function PublicStorefrontPage() {
                   style={{
                     marginTop: "2rem", background: "#fff", border: "none",
                     boxShadow: "0 8px 24px rgba(0,0,0,0.15)", color: theme.primaryColor,
-                    padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
-                    fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
+                    padding: "0.75rem clamp(1.5rem, 4vw, 2.5rem)", borderRadius: 30, fontWeight: 700,
+                    fontSize: "clamp(0.95rem, 2.5vw, 1.1rem)", cursor: "pointer", transition: "transform 0.2s",
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
                   onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
@@ -449,8 +449,8 @@ export function PublicStorefrontPage() {
                   style={{
                     marginTop: "2rem", background: "transparent", border: "2px solid rgba(255,255,255,0.8)",
                     boxShadow: "0 4px 12px rgba(0,0,0,0.1)", color: "#fff",
-                    padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
-                    fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
+                    padding: "0.75rem clamp(1.5rem, 4vw, 2.5rem)", borderRadius: 30, fontWeight: 700,
+                    fontSize: "clamp(0.95rem, 2.5vw, 1.1rem)", cursor: "pointer", transition: "transform 0.2s",
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
                   onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
@@ -544,14 +544,14 @@ export function PublicStorefrontPage() {
       )}
 
       {/* ---- Products ---- */}
-      <div id="products-section" style={{ background: isGlass ? "transparent" : "#f8f9fa", padding: "4rem 2rem" }}>
+      <div id="products-section" style={{ background: isGlass ? "transparent" : "#f8f9fa", padding: "clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem)" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-          <h2 style={{ textAlign: "center", marginBottom: "2.5rem", color: "#1a1a1a", fontSize: "2.5rem", fontWeight: 800 }}>
+          <h2 style={{ textAlign: "center", marginBottom: "clamp(1.5rem, 4vw, 2.5rem)", color: "#1a1a1a", fontSize: "clamp(1.5rem, 5vw, 2.5rem)", fontWeight: 800 }}>
             {theme.productsTitle || "Featured Collection"}
           </h2>
 
           {store.products.length > 3 && (
-            <div style={{ maxWidth: 400, margin: "0 auto 2rem" }}>
+            <div style={{ maxWidth: "min(400px, 100%)", margin: "0 auto 2rem" }}>
               <SearchBar
                 onSearch={setSearchQuery}
                 placeholder={`Search ${store.storeName}...`}
@@ -600,11 +600,12 @@ export function PublicStorefrontPage() {
             </div>
           ) : (
             <div
+              className="storefront-product-grid"
               style={{
                 display: settings.products.layout === "list" ? "flex" : "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 320px))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
                 flexDirection: "column",
-                gap: "2rem",
+                gap: "clamp(1rem, 3vw, 2rem)",
               }}
             >
               {store.products
@@ -663,7 +664,7 @@ export function PublicStorefrontPage() {
                       {p.mockupImageUrlFront ? (
                         <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />
                       ) : p.designImageUrl ? (
-                        <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={280} />
+                        <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={320} />
                       ) : (
                         <span style={{ fontSize: "4rem" }}>👕</span>
                       )}
@@ -687,7 +688,7 @@ export function PublicStorefrontPage() {
                         }}
                         style={{
                           position: "absolute", top: "12px", right: "12px", zIndex: 4,
-                          width: 32, height: 32, borderRadius: "50%",
+                          width: 36, height: 36, borderRadius: "50%",
                           background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
                           border: "none", cursor: "pointer",
                           display: "flex", alignItems: "center", justifyContent: "center",
@@ -723,7 +724,7 @@ export function PublicStorefrontPage() {
                         <div style={{ display: "flex", gap: 4, marginTop: "0.4rem", flexWrap: "wrap" }}>
                           {(p.sellableColors ?? []).slice(0, 6).map((hex) => (
                             <div key={hex} style={{
-                              width: 14, height: 14, borderRadius: "50%", background: hex,
+                              width: 16, height: 16, borderRadius: "50%", background: hex,
                               border: `1px solid ${hex.toUpperCase() === "#FFFFFF" || hex.toUpperCase() === "#FFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}`,
                             }} />
                           ))}
@@ -744,9 +745,9 @@ export function PublicStorefrontPage() {
                           }}
                           style={{
                             background: theme.primaryColor, color: "#fff", border: "none",
-                            borderRadius: "50%", width: "36px", height: "36px",
+                            borderRadius: "50%", width: "44px", height: "44px",
                             display: "flex", alignItems: "center", justifyContent: "center",
-                            fontWeight: 600, cursor: "pointer", fontSize: "1.2rem",
+                            fontWeight: 600, cursor: "pointer", fontSize: "1.3rem",
                             transition: "transform 0.2s",
                           }}
                           onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.1)")}
@@ -771,13 +772,13 @@ export function PublicStorefrontPage() {
       </div>
 
       {/* ---- Track Order CTA ---- */}
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "4rem 2rem" }}>
+      <div style={{ maxWidth: 800, margin: "0 auto", padding: "clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem)" }}>
         <div
           style={{
             background: theme.gradientEnabled ? `linear-gradient(135deg, ${theme.primaryColor}15, ${theme.secondaryColor}15)` : `${theme.primaryColor}15`,
             border: `1px solid ${theme.primaryColor}30`,
             borderRadius: 24,
-            padding: "2.5rem",
+            padding: "clamp(1.5rem, 4vw, 2.5rem)",
             textAlign: "center",
           }}
         >
@@ -798,7 +799,7 @@ export function PublicStorefrontPage() {
       </div>
 
       {/* Share Store */}
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 2rem 4rem", textAlign: "center" }}>
+      <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 clamp(1rem, 4vw, 2rem) clamp(2rem, 6vw, 4rem)", textAlign: "center" }}>
         <p style={{ color: "#6b7280", fontSize: "0.9rem", marginBottom: "0.75rem" }}>Share this store</p>
         <ShareButtons
           url={typeof window !== "undefined" ? window.location.href : ""}
@@ -820,6 +821,17 @@ export function PublicStorefrontPage() {
       )}
       <style>{`
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+        @media (max-width: 480px) {
+          .storefront-product-grid {
+            grid-template-columns: repeat(2, 1fr) !important;
+            gap: 0.75rem !important;
+          }
+        }
+        @media (max-width: 360px) {
+          .storefront-product-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
       `}</style>
 
       {/* ---- Quick-View Modal ---- */}
