@@ -15,6 +15,7 @@ import { formatListingLimitReachedError } from "./actionErrors.formatters";
 import { buildAdminProductPricingUrl, buildProductByIdUrl, buildProductsUrl } from "./productEndpoints";
 import type { AsyncVoid } from "./async.types";
 import { readJson } from "../lib/apiClient";
+import { refreshAccessToken } from "../context/AuthContext";
 import { ensureResponseOk } from "./responseGuards";
 
 type UseProductActionsArgs = {
@@ -76,11 +77,24 @@ export function useProductActions({
   };
 
   const saveProduct = async (product: Product) => {
-    const response = await fetch(productByIdUrl(product.id), {
+    const body = JSON.stringify(mapProductToSavePayload(product));
+    let response = await fetch(productByIdUrl(product.id), {
       method: "PATCH",
       headers: withJsonContentType(sessionHeaders),
-      body: JSON.stringify(mapProductToSavePayload(product))
+      body
     });
+
+    // Retry once with refreshed token on 401
+    if (response.status === 401) {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        response = await fetch(productByIdUrl(product.id), {
+          method: "PATCH",
+          headers: withJsonContentType({ Authorization: `Bearer ${newToken}` }),
+          body
+        });
+      }
+    }
 
     if (!ensureResponseOk(response, onError, PRODUCT_SAVE_FAILED_ERROR)) {
       return;
@@ -97,12 +111,25 @@ export function useProductActions({
     }
 
     const draft = buildNewProductDraft();
+    const body = JSON.stringify(draft);
 
-    const response = await fetch(buildProductsUrl(apiBaseUrl), {
+    let response = await fetch(buildProductsUrl(apiBaseUrl), {
       method: "POST",
       headers: withJsonContentType(sessionHeaders),
-      body: JSON.stringify(draft)
+      body
     });
+
+    // Retry once with refreshed token on 401
+    if (response.status === 401) {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        response = await fetch(buildProductsUrl(apiBaseUrl), {
+          method: "POST",
+          headers: withJsonContentType({ Authorization: `Bearer ${newToken}` }),
+          body
+        });
+      }
+    }
 
     if (!response.ok) {
       const localProduct = mapDraftToProduct(crypto.randomUUID(), draft);
@@ -141,19 +168,33 @@ export function useProductActions({
   /**
    * Upload a design image blob to R2 via the /seller/assets endpoint.
    * Returns the permanent URL (relative to API), or null on failure.
+   * Automatically retries once with a refreshed token on 401.
    */
   const uploadDesignAsset = async (blob: Blob): Promise<string | null> => {
-    const formData = new FormData();
-    formData.append("file", blob, "design.png");
+    const attemptUpload = async (headers: SessionHeaders): Promise<Response> => {
+      const formData = new FormData();
+      formData.append("file", blob, "design.png");
+      return fetch(`${apiBaseUrl}/seller/assets`, {
+        method: "POST",
+        headers: withSessionHeaders(headers),
+        body: formData,
+      });
+    };
 
-    const response = await fetch(`${apiBaseUrl}/seller/assets`, {
-      method: "POST",
-      headers: withSessionHeaders(sessionHeaders),
-      body: formData,
-    });
+    let response = await attemptUpload(sessionHeaders);
+
+    // If token expired, refresh and retry once
+    if (response.status === 401) {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        response = await attemptUpload({ Authorization: `Bearer ${newToken}` });
+      }
+    }
 
     if (!response.ok) {
-      onError("Failed to upload design image.");
+      const body = await response.json().catch(() => ({} as Record<string, string>));
+      const detail = (body as Record<string, string>).error || `HTTP ${response.status}`;
+      onError(`Failed to upload design image: ${detail}`);
       return null;
     }
 

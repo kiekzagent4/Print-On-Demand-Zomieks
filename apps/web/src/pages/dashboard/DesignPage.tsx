@@ -73,6 +73,7 @@ export function DesignPage() {
 
   const [designMarkup, setDesignMarkup] = useState(editProduct?.markup ?? 60);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   /* ---- Product name/description (declared before auto-save useEffect) ---- */
   const [productName, setProductName] = useState(editProduct?.name ?? "");
@@ -238,6 +239,7 @@ export function DesignPage() {
       if (!payload) return;
       setShowListingDialog(false);
       setSaving(true);
+      setSaveError("");
       try {
         const { state } = payload;
         const tshirtColor = state.tshirtColor;
@@ -311,6 +313,9 @@ export function DesignPage() {
         // Clear auto-save on successful save
         try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
         navigate("/dashboard/products");
+      } catch (err) {
+        console.error("confirmListing failed:", err);
+        setSaveError(err instanceof Error ? err.message : "Failed to save your design. Please try again.");
       } finally {
         setSaving(false);
         pendingPayload.current = null;
@@ -461,7 +466,7 @@ export function DesignPage() {
         </div>
       )}
 
-      {vm.errorMessage && (
+      {(vm.errorMessage || saveError) && (
         <div style={{
           position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
           background: "rgba(239,68,68,0.95)", color: "#fff",
@@ -469,7 +474,7 @@ export function DesignPage() {
           fontWeight: 600, zIndex: 100, backdropFilter: "blur(8px)",
           boxShadow: "0 4px 16px rgba(239,68,68,0.3)",
         }}>
-          {vm.errorMessage}
+          {vm.errorMessage || saveError}
         </div>
       )}
 
