@@ -428,11 +428,16 @@ export class CanvasEngine {
       ctx.stroke();
     }
 
-    // Label
+    // Label — title
     ctx.font = "bold 11px Inter, system-ui, sans-serif";
     ctx.fillStyle = "rgba(79, 70, 229, 0.85)";
     ctx.textAlign = "center";
-    ctx.fillText("A4 PRINT AREA", sz.x + sz.width / 2, sz.y - 6);
+    ctx.fillText("A4 PRINT AREA", sz.x + sz.width / 2, sz.y - 16);
+
+    // Label — dimensions (so users know what to design off-platform)
+    ctx.font = "500 9px Inter, system-ui, sans-serif";
+    ctx.fillStyle = "rgba(79, 70, 229, 0.6)";
+    ctx.fillText("2480 × 3508 px  ·  210 × 297 mm  ·  300 DPI", sz.x + sz.width / 2, sz.y - 5);
     ctx.restore();
   }
 

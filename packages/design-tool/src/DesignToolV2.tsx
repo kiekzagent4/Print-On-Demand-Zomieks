@@ -956,6 +956,7 @@ export function DesignTool({
           onToggleGrid={onToggleGrid}
           zoom={zoom}
           onResetZoom={onResetZoom}
+          designObjects={layerObjects}
           panelBg={panelBg}
           panelBlur={panelBlur}
           panelRadius={panelRadius}
