@@ -314,18 +314,23 @@ export class CanvasEngine {
     // Clear scaffold canvas before drawing (needed when zoomed)
     ctx.clearRect(0, 0, w, h);
 
+    // Check for uploaded mockup image for this view+color
+    const mockupDrawable = this.getCurrentMockup();
+
+    // Fill background at full canvas size BEFORE zoom transform (prevents black edges when zoomed out)
+    if (mockupDrawable) {
+      ctx.fillStyle = "#e8eaf0";
+    } else {
+      ctx.fillStyle = "#f1f5ff";
+    }
+    ctx.fillRect(0, 0, w, h);
+
     // Apply zoom/pan transform so scaffold matches user layer
     ctx.save();
     ctx.translate(this._panX, this._panY);
     ctx.scale(this._zoom, this._zoom);
 
-    // Check for uploaded mockup image for this view+color
-    const mockupDrawable = this.getCurrentMockup();
-
     if (mockupDrawable) {
-      // Neutral background for mockup photos
-      ctx.fillStyle = "#e8eaf0";
-      ctx.fillRect(0, 0, w, h);
       // Draw mockup image, cover-fill the canvas (no white margins)
       const mw = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalWidth : mockupDrawable.width;
       const mh = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalHeight : mockupDrawable.height;

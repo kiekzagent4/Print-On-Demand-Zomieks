@@ -400,8 +400,8 @@ export function DesignPage() {
       width: "100%",
       margin: "-var(--space-4, 16px) -var(--space-4, 16px) 0",
       padding: 0,
-      height: "calc(100vh - 64px)",
-      maxHeight: "calc(100vh - 64px)",
+      height: "100%",
+      maxHeight: "100%",
       overflow: "hidden",
     }}>
       {/* Auto-save restore prompt */}

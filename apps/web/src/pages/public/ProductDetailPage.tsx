@@ -366,13 +366,19 @@ export function ProductDetailPage() {
                 }}
               >
                 {viewSide === "front" && currentMockupFront ? (
-                  <img src={currentMockupFront} alt={`${product.name} - Front`} loading="lazy" decoding="async"
-                    {...protectedImageProps}
-                    style={{ ...protectedImageProps.style, maxWidth: 480, width: "100%", height: "auto", objectFit: "contain" }} />
+                  <MockupPreview
+                    designImageUrl={product.designImageUrl}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupFront}
+                    width={480}
+                  />
                 ) : viewSide === "back" && currentMockupBack ? (
-                  <img src={currentMockupBack} alt={`${product.name} - Back`} loading="lazy" decoding="async"
-                    {...protectedImageProps}
-                    style={{ ...protectedImageProps.style, maxWidth: 480, width: "100%", height: "auto", objectFit: "contain" }} />
+                  <MockupPreview
+                    designImageUrl={product.designImageUrlBack}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupBack}
+                    width={480}
+                  />
                 ) : (
                   <MockupPreview
                     designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
@@ -796,13 +802,23 @@ export function ProductDetailPage() {
               <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
 
               {viewSide === "front" && currentMockupFront ? (
-                <img src={currentMockupFront} alt={`${product.name} - HD`}
-                  style={{ maxWidth: "90vw", maxHeight: "90vh", objectFit: "contain", borderRadius: 12, pointerEvents: "none", userSelect: "none" }}
-                  onContextMenu={(e) => e.preventDefault()} draggable={false} />
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
+                  <MockupPreview
+                    designImageUrl={product.designImageUrl}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupFront}
+                    width={600}
+                  />
+                </div>
               ) : viewSide === "back" && currentMockupBack ? (
-                <img src={currentMockupBack} alt={`${product.name} - HD Back`}
-                  style={{ maxWidth: "90vw", maxHeight: "90vh", objectFit: "contain", borderRadius: 12, pointerEvents: "none", userSelect: "none" }}
-                  onContextMenu={(e) => e.preventDefault()} draggable={false} />
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
+                  <MockupPreview
+                    designImageUrl={product.designImageUrlBack}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupBack}
+                    width={600}
+                  />
+                </div>
               ) : (
                 <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
                   <MockupPreview
