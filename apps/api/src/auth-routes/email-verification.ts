@@ -44,7 +44,9 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     .run();
 
   // Build verification URL
-  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const siteBase = (String((context.env as unknown as Record<string, string>).SITE_BASE_URL || "")
+    || context.req.header("origin")
+    || "https://www.zomieks.com").replace(/\/$/, "");
   const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(token)}`;
 
   // Send verification email
@@ -72,10 +74,7 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
 
   const token = context.req.query("token");
   if (!token || token.length < 10) {
-    const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
-    return context.redirect(
-      `${siteBase}/dashboard?emailVerified=error&msg=${encodeURIComponent("Invalid or expired verification link.")}`
-    );
+    return context.json({ error: "Invalid or expired verification link.", emailVerified: "error" }, 400);
   }
 
   // Look up the seller by token
@@ -84,16 +83,12 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
     .bind(token)
     .first<{ id: string; is_email_verified: number }>();
 
-  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
-
   if (!seller) {
-    return context.redirect(
-      `${siteBase}/dashboard?emailVerified=error&msg=${encodeURIComponent("Invalid or expired verification link.")}`
-    );
+    return context.json({ error: "Invalid or expired verification link.", emailVerified: "error" }, 400);
   }
 
   if (seller.is_email_verified) {
-    return context.redirect(`${siteBase}/dashboard?emailVerified=already`);
+    return context.json({ ok: true, emailVerified: "already" });
   }
 
   // Mark as verified and clear the token
@@ -102,5 +97,5 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
     .bind(seller.id)
     .run();
 
-  return context.redirect(`${siteBase}/dashboard?emailVerified=success`);
+  return context.json({ ok: true, emailVerified: "success" });
 });

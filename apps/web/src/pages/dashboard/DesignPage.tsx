@@ -63,10 +63,49 @@ export function DesignPage() {
   }, []);
 
   const editProductId = searchParams.get("edit");
+  const [duplicatedId, setDuplicatedId] = useState<string | null>(null);
+  const hasDuplicated = useRef(false);
+
+  const resolvedEditId = duplicatedId || editProductId;
   const editProduct = useMemo(
-    () => (editProductId ? vm.products.find((p) => p.id === editProductId) : null),
-    [editProductId, vm.products],
+    () => (resolvedEditId ? vm.products.find((p) => p.id === resolvedEditId) : null),
+    [resolvedEditId, vm.products],
   );
+
+  // Auto-duplicate marketplace-purchased designs so the original stays intact
+  useEffect(() => {
+    if (!editProductId || hasDuplicated.current || duplicatedId) return;
+    const product = vm.products.find((p) => p.id === editProductId);
+    if (!product || product.source !== "marketplace") return;
+
+    hasDuplicated.current = true;
+    (async () => {
+      const newId = await vm.addProduct();
+      if (!newId) return;
+      // Copy the original product's data into the new draft
+      await vm.saveProduct({
+        id: newId,
+        name: `${product.name} (edited)`,
+        description: product.description,
+        basePrice: product.basePrice,
+        markup: product.markup,
+        designText: product.designText,
+        designImageUrl: product.designImageUrl,
+        designImageUrlBack: product.designImageUrlBack,
+        designJson: product.designJson,
+        designJsonBack: product.designJsonBack,
+        mockupImageUrlFront: product.mockupImageUrlFront,
+        mockupImageUrlBack: product.mockupImageUrlBack,
+        tshirtColor: product.tshirtColor,
+        sellableColors: product.sellableColors,
+        previewColor: product.previewColor,
+        availableSizes: product.availableSizes,
+        templateId: product.templateId,
+        status: "draft",
+      });
+      setDuplicatedId(newId);
+    })();
+  }, [editProductId, vm, duplicatedId]);
 
   // Use template base price if available, otherwise global
   const activeBasePrice = selectedTemplate?.basePriceZar ?? pricingSettings.basePrice;
@@ -280,7 +319,7 @@ export function DesignPage() {
           ? selectedTemplate.sizes.map((s) => s.sizeCode)
           : ["S", "M", "L", "XL", "2XL", "3XL"];
 
-        let productId = editProductId;
+        let productId = resolvedEditId;
         if (!productId) {
           productId = await vm.addProduct();
           if (!productId) return;
@@ -331,7 +370,7 @@ export function DesignPage() {
         pendingPayload.current = null;
       }
     },
-    [vm, designMarkup, navigate, editProductId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate],
+    [vm, designMarkup, navigate, resolvedEditId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate],
   );
 
   // Profit calculations for listing dialog

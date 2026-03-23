@@ -50,6 +50,8 @@ designMarketplaceRouter.post("/seller/marketplace/list", async (context) => {
     previewImageUrl: string;
     previewImageUrlBack?: string;
     price: number;
+    tags?: string;
+    status?: string;
   };
 
   if (!payload.name || payload.name.trim().length < 1 || payload.name.length > 200) {
@@ -69,21 +71,25 @@ designMarketplaceRouter.post("/seller/marketplace/list", async (context) => {
     ? payload.category as MarketplaceCategory
     : "general";
 
+  const validTags = ["new", "sale", "limited", "featured", "bestseller"];
+  const tags = (payload.tags || "").split(",").map(t => t.trim().toLowerCase()).filter(t => validTags.includes(t)).join(",");
+  const listingStatus = payload.status === "draft" ? "draft" : "active";
+
   const id = crypto.randomUUID();
   await database.prepare(
-    `INSERT INTO design_marketplace (id, seller_id, name, description, category, design_data, preview_image_url, preview_image_url_back, price, status)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'active')`,
+    `INSERT INTO design_marketplace (id, seller_id, name, description, category, design_data, preview_image_url, preview_image_url_back, price, status, tags)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
   ).bind(
     id, user.id, payload.name.trim(), (payload.description || "").slice(0, 500),
     category, payload.designData, payload.previewImageUrl,
-    payload.previewImageUrlBack || null, Math.round(payload.price),
+    payload.previewImageUrlBack || null, Math.round(payload.price), listingStatus, tags,
   ).run();
 
   return context.json({ id }, 201);
 });
 
 /* ------------------------------------------------------------------ *
- *  Seller: get own marketplace listings                               *
+ *  Seller: get own marketplace listings (with earnings + analytics)   *
  * ------------------------------------------------------------------ */
 designMarketplaceRouter.get("/seller/marketplace/my-listings", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
@@ -94,11 +100,105 @@ designMarketplaceRouter.get("/seller/marketplace/my-listings", async (context) =
 
   const user = getUserContext(context);
   const result = await database.prepare(
-    `SELECT id, name, description, category, preview_image_url, price, status, sales_count, created_at
-     FROM design_marketplace WHERE seller_id = ?1 ORDER BY created_at DESC`,
+    `SELECT dm.id, dm.name, dm.description, dm.category, dm.preview_image_url, dm.preview_image_url_back,
+            dm.price, dm.status, dm.sales_count, dm.view_count, dm.total_revenue, dm.tags, dm.created_at,
+            COALESCE(SUM(p.seller_earned), 0) AS total_earned,
+            COALESCE(SUM(p.platform_fee), 0) AS total_fees
+     FROM design_marketplace dm
+     LEFT JOIN design_marketplace_purchases p ON p.template_id = dm.id
+     WHERE dm.seller_id = ?1
+     GROUP BY dm.id
+     ORDER BY dm.created_at DESC`,
   ).bind(user.id).all();
 
-  return context.json({ listings: result.results || [] });
+  const listings = (result.results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    name: String(r.name),
+    description: String(r.description || ""),
+    category: String(r.category),
+    previewImageUrl: r.preview_image_url ? String(r.preview_image_url) : null,
+    previewImageUrlBack: r.preview_image_url_back ? String(r.preview_image_url_back) : null,
+    price: Number(r.price),
+    status: String(r.status),
+    salesCount: Number(r.sales_count),
+    viewCount: Number(r.view_count),
+    totalRevenue: Number(r.total_revenue),
+    totalEarned: Number(r.total_earned),
+    totalFees: Number(r.total_fees),
+    tags: String(r.tags || ""),
+    createdAt: String(r.created_at),
+    conversionRate: Number(r.view_count) > 0
+      ? ((Number(r.sales_count) / Number(r.view_count)) * 100).toFixed(1)
+      : "0.0",
+  }));
+
+  return context.json({ listings });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Seller: update own listing (name, description, price, tags, status)*
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.put("/seller/marketplace/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const user = getUserContext(context);
+  const id = context.req.param("id");
+  const payload = (await context.req.json()) as {
+    name?: string;
+    description?: string;
+    category?: string;
+    price?: number;
+    tags?: string;
+    status?: string;
+  };
+
+  const sets: string[] = ["updated_at = datetime('now')"];
+  const params: (string | number)[] = [];
+  let idx = 1;
+
+  if (payload.name !== undefined) {
+    sets.push(`name = ?${idx}`);
+    params.push(payload.name.trim().slice(0, 200));
+    idx++;
+  }
+  if (payload.description !== undefined) {
+    sets.push(`description = ?${idx}`);
+    params.push(payload.description.slice(0, 500));
+    idx++;
+  }
+  if (payload.category !== undefined && (MARKETPLACE_CATEGORIES as readonly string[]).includes(payload.category)) {
+    sets.push(`category = ?${idx}`);
+    params.push(payload.category);
+    idx++;
+  }
+  if (typeof payload.price === "number" && isFinite(payload.price) && payload.price >= 0 && payload.price <= 1000000) {
+    sets.push(`price = ?${idx}`);
+    params.push(Math.round(payload.price));
+    idx++;
+  }
+  if (payload.tags !== undefined) {
+    const validTags = ["new", "sale", "limited", "featured", "bestseller"];
+    const tags = payload.tags.split(",").map(t => t.trim().toLowerCase()).filter(t => validTags.includes(t)).join(",");
+    sets.push(`tags = ?${idx}`);
+    params.push(tags);
+    idx++;
+  }
+  if (payload.status !== undefined && ["active", "draft", "delisted"].includes(payload.status)) {
+    sets.push(`status = ?${idx}`);
+    params.push(payload.status);
+    idx++;
+  }
+
+  params.push(id, user.id);
+  await database.prepare(
+    `UPDATE design_marketplace SET ${sets.join(", ")} WHERE id = ?${idx} AND seller_id = ?${idx + 1}`,
+  ).bind(...params).run();
+
+  return context.json({ ok: true });
 });
 
 /* ------------------------------------------------------------------ *
@@ -166,7 +266,7 @@ designMarketplaceRouter.get("/marketplace/designs", async (context) => {
 
   const sql = `
     SELECT dm.id, dm.name, dm.description, dm.category, dm.preview_image_url, dm.preview_image_url_back,
-           dm.price, dm.sales_count, dm.created_at,
+           dm.price, dm.sales_count, dm.created_at, dm.tags, dm.seller_id,
            COALESCE(u.name, u.email, 'Seller') AS seller_name
     FROM design_marketplace dm
     LEFT JOIN sellers u ON u.id = dm.seller_id
@@ -179,6 +279,19 @@ designMarketplaceRouter.get("/marketplace/designs", async (context) => {
   const result = await database.prepare(sql).bind(...params).all();
   const rows = (result.results || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
+
+  // Check wishlist status for current user
+  const designIds = rows.slice(0, limit).map(r => String(r.id));
+  let wishlistedIds: Set<string> = new Set();
+  if (designIds.length > 0) {
+    try {
+      const wl = await database.prepare(
+        `SELECT design_id FROM design_marketplace_wishlist WHERE seller_id = ?1`,
+      ).bind(user.id).all();
+      wishlistedIds = new Set((wl.results || []).map((w: Record<string, unknown>) => String(w.design_id)));
+    } catch { /* table may not exist yet */ }
+  }
+
   const items = (hasMore ? rows.slice(0, limit) : rows).map((r) => ({
     id: String(r.id),
     name: String(r.name),
@@ -189,6 +302,9 @@ designMarketplaceRouter.get("/marketplace/designs", async (context) => {
     price: Number(r.price),
     salesCount: Number(r.sales_count),
     sellerName: String(r.seller_name || "Seller"),
+    sellerId: String(r.seller_id),
+    tags: String(r.tags || ""),
+    wishlisted: wishlistedIds.has(String(r.id)),
     createdAt: String(r.created_at),
   }));
 
@@ -212,7 +328,7 @@ designMarketplaceRouter.get("/marketplace/designs/:id", async (context) => {
 
   const row = await database.prepare(
     `SELECT dm.id, dm.name, dm.description, dm.category, dm.preview_image_url, dm.preview_image_url_back,
-            dm.price, dm.sales_count, dm.created_at, dm.seller_id,
+            dm.price, dm.sales_count, dm.view_count, dm.tags, dm.created_at, dm.seller_id,
             COALESCE(u.name, u.email, 'Seller') AS seller_name,
             u.store_slug AS seller_store_slug
      FROM design_marketplace dm
@@ -224,10 +340,54 @@ designMarketplaceRouter.get("/marketplace/designs/:id", async (context) => {
     return context.json({ error: "Design not found." }, 404);
   }
 
+  // Track view (non-blocking)
+  const viewerIp = context.req.header("cf-connecting-ip") || "unknown";
+  try {
+    await database.batch([
+      database.prepare(
+        `INSERT INTO design_marketplace_views (id, design_id, viewer_id, ip_hash) VALUES (?1, ?2, ?3, ?4)`,
+      ).bind(crypto.randomUUID(), designId, user.id, viewerIp),
+      database.prepare(
+        `UPDATE design_marketplace SET view_count = view_count + 1 WHERE id = ?1`,
+      ).bind(designId),
+    ]);
+  } catch { /* views table may not exist yet */ }
+
   // Check if buyer already owns this
   const owned = await database.prepare(
     `SELECT id FROM design_marketplace_purchases WHERE buyer_id = ?1 AND template_id = ?2`,
   ).bind(user.id, designId).first();
+
+  // Check wishlist
+  let wishlisted = false;
+  try {
+    const wl = await database.prepare(
+      `SELECT id FROM design_marketplace_wishlist WHERE seller_id = ?1 AND design_id = ?2`,
+    ).bind(user.id, designId).first();
+    wishlisted = !!wl;
+  } catch { /* table may not exist */ }
+
+  // Fetch similar designs (same category, different seller)
+  let similarDesigns: Record<string, unknown>[] = [];
+  try {
+    const similar = await database.prepare(
+      `SELECT dm.id, dm.name, dm.preview_image_url, dm.price, dm.sales_count, dm.tags,
+              COALESCE(u.name, u.email, 'Seller') AS seller_name
+       FROM design_marketplace dm
+       LEFT JOIN sellers u ON u.id = dm.seller_id
+       WHERE dm.status = 'active' AND dm.id != ?1
+         AND (dm.category = ?2 OR dm.seller_id = ?3)
+       ORDER BY dm.sales_count DESC
+       LIMIT 6`,
+    ).bind(designId, String(row.category), String(row.seller_id)).all();
+    similarDesigns = (similar.results || []) as Record<string, unknown>[];
+  } catch { /* ignore */ }
+
+  // Get seller design count and total sales
+  const sellerStats = await database.prepare(
+    `SELECT COUNT(*) as design_count, COALESCE(SUM(sales_count), 0) as total_sales
+     FROM design_marketplace WHERE seller_id = ?1 AND status = 'active'`,
+  ).bind(String(row.seller_id)).first<Record<string, unknown>>();
 
   return context.json({
     design: {
@@ -239,12 +399,27 @@ designMarketplaceRouter.get("/marketplace/designs/:id", async (context) => {
       previewImageUrlBack: row.preview_image_url_back ? String(row.preview_image_url_back) : null,
       price: Number(row.price),
       salesCount: Number(row.sales_count),
+      viewCount: Number(row.view_count),
+      tags: String(row.tags || ""),
       sellerName: String(row.seller_name || "Seller"),
+      sellerId: String(row.seller_id),
       sellerStoreSlug: row.seller_store_slug ? String(row.seller_store_slug) : null,
+      sellerDesignCount: Number(sellerStats?.design_count || 0),
+      sellerTotalSales: Number(sellerStats?.total_sales || 0),
       createdAt: String(row.created_at),
       isOwnDesign: String(row.seller_id) === user.id,
       alreadyOwned: !!owned,
+      wishlisted,
     },
+    similarDesigns: similarDesigns.map((s) => ({
+      id: String(s.id),
+      name: String(s.name),
+      previewImageUrl: s.preview_image_url ? String(s.preview_image_url) : null,
+      price: Number(s.price),
+      salesCount: Number(s.sales_count),
+      tags: String(s.tags || ""),
+      sellerName: String(s.seller_name || "Seller"),
+    })),
   });
 });
 
@@ -540,8 +715,276 @@ export async function completeDesignMarketplacePurchase(
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
   ).bind(crypto.randomUUID(), buyerId, templateId, productId, priceCents, sellerEarns, platformFee).run();
 
-  // Increment sales count
+  // Increment sales count + revenue
   await database.prepare(
-    `UPDATE design_marketplace SET sales_count = sales_count + 1, updated_at = datetime('now') WHERE id = ?1`,
-  ).bind(templateId).run();
+    `UPDATE design_marketplace SET sales_count = sales_count + 1, total_revenue = total_revenue + ?2, updated_at = datetime('now') WHERE id = ?1`,
+  ).bind(templateId, priceCents).run();
 }
+
+/* ================================================================== *
+ *  ADDITIONAL DESIGN HUB ENDPOINTS                                    *
+ * ================================================================== */
+
+/* ------------------------------------------------------------------ *
+ *  Trending / Featured designs (top sellers this week)                 *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/marketplace/trending", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const result = await database.prepare(
+    `SELECT dm.id, dm.name, dm.preview_image_url, dm.preview_image_url_back,
+            dm.price, dm.sales_count, dm.tags, dm.category, dm.seller_id,
+            COALESCE(u.name, u.email, 'Seller') AS seller_name
+     FROM design_marketplace dm
+     LEFT JOIN sellers u ON u.id = dm.seller_id
+     WHERE dm.status = 'active'
+       AND dm.created_at >= datetime('now', '-14 days')
+     ORDER BY dm.sales_count DESC, dm.view_count DESC
+     LIMIT 8`,
+  ).all();
+
+  const items = (result.results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    name: String(r.name),
+    previewImageUrl: r.preview_image_url ? String(r.preview_image_url) : null,
+    previewImageUrlBack: r.preview_image_url_back ? String(r.preview_image_url_back) : null,
+    price: Number(r.price),
+    salesCount: Number(r.sales_count),
+    tags: String(r.tags || ""),
+    category: String(r.category),
+    sellerId: String(r.seller_id),
+    sellerName: String(r.seller_name || "Seller"),
+  }));
+
+  return context.json({ items });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Wishlist: toggle (add/remove)                                      *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.post("/marketplace/wishlist/:designId", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const user = getUserContext(context);
+  const designId = context.req.param("designId");
+
+  const existing = await database.prepare(
+    `SELECT id FROM design_marketplace_wishlist WHERE seller_id = ?1 AND design_id = ?2`,
+  ).bind(user.id, designId).first();
+
+  if (existing) {
+    await database.prepare(
+      `DELETE FROM design_marketplace_wishlist WHERE seller_id = ?1 AND design_id = ?2`,
+    ).bind(user.id, designId).run();
+    return context.json({ wishlisted: false });
+  }
+
+  await database.prepare(
+    `INSERT INTO design_marketplace_wishlist (id, seller_id, design_id) VALUES (?1, ?2, ?3)`,
+  ).bind(crypto.randomUUID(), user.id, designId).run();
+  return context.json({ wishlisted: true });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Wishlist: get all wishlisted designs                                *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/marketplace/wishlist", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const user = getUserContext(context);
+  const result = await database.prepare(
+    `SELECT dm.id, dm.name, dm.preview_image_url, dm.price, dm.sales_count, dm.tags, dm.category,
+            COALESCE(u.name, u.email, 'Seller') AS seller_name
+     FROM design_marketplace_wishlist w
+     JOIN design_marketplace dm ON dm.id = w.design_id AND dm.status = 'active'
+     LEFT JOIN sellers u ON u.id = dm.seller_id
+     WHERE w.seller_id = ?1
+     ORDER BY w.created_at DESC`,
+  ).bind(user.id).all();
+
+  const items = (result.results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    name: String(r.name),
+    previewImageUrl: r.preview_image_url ? String(r.preview_image_url) : null,
+    price: Number(r.price),
+    salesCount: Number(r.sales_count),
+    tags: String(r.tags || ""),
+    category: String(r.category),
+    sellerName: String(r.seller_name || "Seller"),
+  }));
+
+  return context.json({ items });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Designer profile (public marketplace profile for a seller)         *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/marketplace/designer/:sellerId", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const sellerId = context.req.param("sellerId");
+
+  const seller = await database.prepare(
+    `SELECT id, COALESCE(name, email, 'Seller') AS name, store_slug, bio, avatar_url, created_at
+     FROM sellers WHERE id = ?1`,
+  ).bind(sellerId).first<Record<string, unknown>>();
+
+  if (!seller) {
+    return context.json({ error: "Designer not found." }, 404);
+  }
+
+  const stats = await database.prepare(
+    `SELECT COUNT(*) AS design_count, COALESCE(SUM(sales_count), 0) AS total_sales,
+            COALESCE(SUM(total_revenue), 0) AS total_revenue
+     FROM design_marketplace WHERE seller_id = ?1 AND status = 'active'`,
+  ).bind(sellerId).first<Record<string, unknown>>();
+
+  const designs = await database.prepare(
+    `SELECT id, name, preview_image_url, preview_image_url_back, price, sales_count, category, tags, created_at
+     FROM design_marketplace WHERE seller_id = ?1 AND status = 'active'
+     ORDER BY sales_count DESC, created_at DESC
+     LIMIT 50`,
+  ).bind(sellerId).all();
+
+  return context.json({
+    designer: {
+      id: String(seller.id),
+      name: String(seller.name),
+      storeSlug: seller.store_slug ? String(seller.store_slug) : null,
+      bio: String(seller.bio || ""),
+      avatarUrl: seller.avatar_url ? String(seller.avatar_url) : null,
+      joinedAt: String(seller.created_at || ""),
+      designCount: Number(stats?.design_count || 0),
+      totalSales: Number(stats?.total_sales || 0),
+    },
+    designs: (designs.results || []).map((r: Record<string, unknown>) => ({
+      id: String(r.id),
+      name: String(r.name),
+      previewImageUrl: r.preview_image_url ? String(r.preview_image_url) : null,
+      previewImageUrlBack: r.preview_image_url_back ? String(r.preview_image_url_back) : null,
+      price: Number(r.price),
+      salesCount: Number(r.sales_count),
+      category: String(r.category),
+      tags: String(r.tags || ""),
+      createdAt: String(r.created_at),
+    })),
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Average price per category (price suggestion tool)                  *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/marketplace/avg-prices", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const result = await database.prepare(
+    `SELECT category, ROUND(AVG(price)) AS avg_price, COUNT(*) AS count
+     FROM design_marketplace WHERE status = 'active' AND price > 0
+     GROUP BY category`,
+  ).all();
+
+  const prices: Record<string, { avgPrice: number; count: number }> = {};
+  for (const row of (result.results || []) as Record<string, unknown>[]) {
+    prices[String(row.category)] = {
+      avgPrice: Number(row.avg_price),
+      count: Number(row.count),
+    };
+  }
+
+  return context.json({ prices });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Collections: create                                                 *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.post("/seller/marketplace/collections", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    name: string;
+    description?: string;
+    price: number;
+    designIds: string[];
+  };
+
+  if (!payload.name || payload.name.length > 200) {
+    return context.json({ error: "Name is required (max 200 chars)." }, 400);
+  }
+  if (!Array.isArray(payload.designIds) || payload.designIds.length < 2) {
+    return context.json({ error: "A collection needs at least 2 designs." }, 400);
+  }
+
+  const id = crypto.randomUUID();
+  await database.prepare(
+    `INSERT INTO design_collections (id, seller_id, name, description, price, status)
+     VALUES (?1, ?2, ?3, ?4, ?5, 'active')`,
+  ).bind(id, user.id, payload.name.trim(), (payload.description || "").slice(0, 500), Math.round(payload.price || 0)).run();
+
+  const insertItems = payload.designIds.map((did, i) =>
+    database.prepare(
+      `INSERT INTO design_collection_items (id, collection_id, design_id, sort_order) VALUES (?1, ?2, ?3, ?4)`,
+    ).bind(crypto.randomUUID(), id, did, i),
+  );
+  if (insertItems.length > 0) await database.batch(insertItems);
+
+  return context.json({ id }, 201);
+});
+
+/* ------------------------------------------------------------------ *
+ *  Collections: list seller's collections                              *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/seller/marketplace/collections", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const user = getUserContext(context);
+  const result = await database.prepare(
+    `SELECT c.id, c.name, c.description, c.price, c.status, c.created_at,
+            COUNT(ci.id) AS design_count
+     FROM design_collections c
+     LEFT JOIN design_collection_items ci ON ci.collection_id = c.id
+     WHERE c.seller_id = ?1
+     GROUP BY c.id
+     ORDER BY c.created_at DESC`,
+  ).bind(user.id).all();
+
+  return context.json({
+    collections: (result.results || []).map((r: Record<string, unknown>) => ({
+      id: String(r.id),
+      name: String(r.name),
+      description: String(r.description || ""),
+      price: Number(r.price),
+      status: String(r.status),
+      designCount: Number(r.design_count),
+      createdAt: String(r.created_at),
+    })),
+  });
+});

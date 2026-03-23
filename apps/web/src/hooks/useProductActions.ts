@@ -84,8 +84,8 @@ export function useProductActions({
       body
     });
 
-    // Retry once with refreshed token on 401
-    if (response.status === 401) {
+    // Retry once with refreshed token on 401 or 403 (expired/stale token)
+    if (response.status === 401 || response.status === 403) {
       const newToken = await refreshAccessToken();
       if (newToken) {
         response = await fetch(productByIdUrl(product.id), {
@@ -96,7 +96,13 @@ export function useProductActions({
       }
     }
 
-    if (!ensureResponseOk(response, onError, PRODUCT_SAVE_FAILED_ERROR)) {
+    if (!response.ok) {
+      let serverMsg = PRODUCT_SAVE_FAILED_ERROR;
+      try {
+        const errBody = await response.json() as { error?: string };
+        if (errBody.error) serverMsg = `Failed to save: ${errBody.error}`;
+      } catch { /* use default */ }
+      onError(serverMsg);
       return;
     }
 
@@ -119,8 +125,8 @@ export function useProductActions({
       body
     });
 
-    // Retry once with refreshed token on 401
-    if (response.status === 401) {
+    // Retry once with refreshed token on 401 or 403 (expired/stale token)
+    if (response.status === 401 || response.status === 403) {
       const newToken = await refreshAccessToken();
       if (newToken) {
         response = await fetch(buildProductsUrl(apiBaseUrl), {
@@ -183,8 +189,8 @@ export function useProductActions({
 
     let response = await attemptUpload(sessionHeaders);
 
-    // If token expired, refresh and retry once
-    if (response.status === 401) {
+    // If token expired or role mismatch, refresh and retry once
+    if (response.status === 401 || response.status === 403) {
       const newToken = await refreshAccessToken();
       if (newToken) {
         response = await attemptUpload({ Authorization: `Bearer ${newToken}` });
