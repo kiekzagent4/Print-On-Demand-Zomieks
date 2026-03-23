@@ -5,6 +5,8 @@ type ReturnState = "success" | "cancelled" | "error";
 export function CheckoutReturnPage({ state }: { state: ReturnState }) {
   const [params] = useSearchParams();
   const ref = params.get("ref") || "";
+  const store = params.get("store") || "";
+  const storeUrl = store ? `/store/${store}` : "/";
 
   if (state === "success") {
     return (
@@ -26,7 +28,7 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
                 Track Your Order
               </Link>
             )}
-            <Link to="/" className="btn btn-secondary" style={{ textDecoration: "none" }}>
+            <Link to={storeUrl} className="btn btn-secondary" style={{ textDecoration: "none" }}>
               Continue Shopping
             </Link>
           </div>
@@ -48,8 +50,8 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
             <Link to="/checkout" className="btn" style={{ textDecoration: "none" }}>
               Try Again
             </Link>
-            <Link to="/" className="btn btn-secondary" style={{ textDecoration: "none" }}>
-              Continue Shopping
+            <Link to={storeUrl} className="btn btn-secondary" style={{ textDecoration: "none" }}>
+              Back to Store
             </Link>
           </div>
         </div>
@@ -70,8 +72,8 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
           <Link to="/checkout" className="btn" style={{ textDecoration: "none" }}>
             Try Again
           </Link>
-          <Link to="/" className="btn btn-secondary" style={{ textDecoration: "none" }}>
-            Continue Shopping
+          <Link to={storeUrl} className="btn btn-secondary" style={{ textDecoration: "none" }}>
+            Back to Store
           </Link>
         </div>
       </div>

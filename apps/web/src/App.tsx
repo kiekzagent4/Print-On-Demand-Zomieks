@@ -73,6 +73,7 @@ const AdminCompetitionsPage = lazyRetry(() => import("./pages/admin/AdminCompeti
 const AdminLedgerPage = lazyRetry(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
 const AdminWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
 const CheckoutReturnPage = lazyRetry(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
+const RefundRequestPage = lazyRetry(() => import("./pages/public/RefundRequestPage").then(m => ({ default: m.RefundRequestPage })));
 const VerifyEmailPage = lazyRetry(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
 const NotFoundPage = lazyRetry(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
@@ -114,6 +115,7 @@ export function App() {
             <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
             <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
+            <Route path="/refund" element={<RefundRequestPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>
 

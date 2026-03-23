@@ -308,10 +308,14 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('gradient-mesh', 'Gradient Mesh', 'Flowing mesh gradients with frosted glass UI', 0, 349, 'linear-gradient(135deg, #667eea 0%, #f97316 50%, #1a1033 100%)', '[\"animated-bg\",\"glass-cards\",\"scroll-animations\"]', 28)",
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('pop-art', 'Pop Art', 'Bold comic-inspired with halftone pop effects', 0, 249, 'linear-gradient(135deg, #ffd700 0%, #ff1493 50%, #fff5e6 100%)', '[\"hover-invert\",\"scroll-animations\",\"stagger\"]', 29)",
   "INSERT OR IGNORE INTO theme_catalog (id, name, description, is_free, price_zar, preview_gradient, features_json, sort_order) VALUES ('zen', 'Zen', 'Minimalist Japanese zen with whitespace mastery', 0, 199, 'linear-gradient(135deg, #faf8f5 0%, #2d5016 50%, #8b7355 100%)', '[\"scroll-animations\",\"particles\"]', 30)",
+  // 0039 — Refund requests
+  `CREATE TABLE IF NOT EXISTS refund_requests (id TEXT PRIMARY KEY, order_ref TEXT NOT NULL, buyer_email TEXT NOT NULL, buyer_name TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', bank_name TEXT NOT NULL DEFAULT '', account_holder TEXT NOT NULL DEFAULT '', account_number TEXT NOT NULL DEFAULT '', branch_code TEXT NOT NULL DEFAULT '', image_urls TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', admin_notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE INDEX IF NOT EXISTS idx_refund_requests_order_ref ON refund_requests(order_ref)`,
+  `CREATE INDEX IF NOT EXISTS idx_refund_requests_status ON refund_requests(status)`,
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v37";
+const MIGRATION_VERSION = "v38";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.

@@ -1,4 +1,5 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 
 interface TimelineEvent {
@@ -52,22 +53,21 @@ function formatEventType(type: string) {
 }
 
 export function TrackOrderPage() {
-  const [orderRef, setOrderRef] = useState("");
+  const [params] = useSearchParams();
+  const [orderRef, setOrderRef] = useState(params.get("ref") || "");
   const [result, setResult] = useState<TrackingResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const apiBase = API_BASE;
 
-  const handleTrack = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!orderRef.trim()) return;
-
+  const fetchTracking = async (ref: string) => {
+    if (!ref.trim()) return;
     setLoading(true);
     setResult(null);
     setError("");
     try {
-      const res = await fetch(`${apiBase}/orders/track/${encodeURIComponent(orderRef.trim())}`);
+      const res = await fetch(`${apiBase}/orders/track/${encodeURIComponent(ref.trim())}`);
       if (!res.ok) {
         setError("Order not found. Please check the reference number.");
         return;
@@ -79,6 +79,20 @@ export function TrackOrderPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Auto-track if ref is provided via URL
+  useEffect(() => {
+    const refParam = params.get("ref");
+    if (refParam) {
+      fetchTracking(refParam);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleTrack = async (e: FormEvent) => {
+    e.preventDefault();
+    fetchTracking(orderRef);
   };
 
   const stepIndex = result ? FULFILLMENT_STEPS.indexOf(result.status) : -1;

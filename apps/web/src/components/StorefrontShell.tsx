@@ -151,6 +151,7 @@ export function StorefrontShell({
   /* Legal links always shown in footer */
   const legalLinks = [
     { label: "Track Order", to: "/track-order" },
+    { label: "Request Refund", to: "/refund" },
     { label: "Privacy Policy", to: "/policies/privacy" },
     { label: "Terms", to: "/policies/terms" },
     { label: "Refund Policy", to: "/policies/refund" },

@@ -131,6 +131,7 @@ export function CheckoutPage() {
             tshirtColor: item.tshirtColor,
             tshirtSize: item.size || "M",
             ...(bank ? { bank } : {}),
+            ...(storeSlug ? { storeSlug } : {}),
           }),
         });
 
@@ -190,6 +191,7 @@ export function CheckoutPage() {
             buyerPhone: phone,
             shippingAddress: shippingAddr,
             ...(bank ? { bank } : {}),
+            ...(storeSlug ? { storeSlug } : {}),
           }),
         });
 
@@ -277,7 +279,7 @@ export function CheckoutPage() {
           </p>
           <div className="card" style={{ textAlign: "left", marginBottom: "var(--space-4)" }}>
             <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-              <strong>Note:</strong> All sales are final. No refunds or exchanges.
+              <strong>Note:</strong> You may request a refund within 14 days of receiving your order. See our <a href="/policies/refund" style={{ color: "var(--color-primary)" }}>Refund Policy</a> for details.
             </p>
           </div>
           {orderRefs[0] && (
@@ -353,9 +355,9 @@ export function CheckoutPage() {
             </div>
           </div>
 
-          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(248, 113, 113, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
-            <p style={{ fontSize: "0.8rem", color: "#fca5a5", margin: 0 }}>
-              All sales are final. No refunds or exchanges.
+          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(59, 130, 246, 0.08)", borderRadius: "var(--radius-md)", border: "1px solid rgba(59, 130, 246, 0.15)" }}>
+            <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", margin: 0 }}>
+              14-day refund policy applies. <a href="/policies/refund" style={{ color: "var(--color-primary)", textDecoration: "underline" }}>View Refund Policy</a>
             </p>
           </div>
         </div>
