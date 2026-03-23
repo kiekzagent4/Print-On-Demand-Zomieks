@@ -244,7 +244,7 @@ export function StorefrontShell({
         </div>
 
         {/* Desktop nav links */}
-        <div style={{ display: "flex", gap: "2rem", alignItems: "center" }}>
+        <div className="shell-nav-right" style={{ display: "flex", gap: "2rem", alignItems: "center", flexShrink: 0 }}>
           {settings.menu.links.map((link, i) => (
             <span
               key={i}
@@ -577,6 +577,7 @@ export function StorefrontShell({
         @media (max-width: 768px) {
           .shell-nav-link { display: none !important; }
           .shell-mobile-toggle { display: flex !important; }
+          .shell-nav-right { gap: 0.75rem !important; }
           .shell-footer-columns { flex-direction: column; gap: 2rem !important; }
           .shell-footer-links { gap: 1.5rem !important; }
         }
