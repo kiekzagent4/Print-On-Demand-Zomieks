@@ -186,7 +186,9 @@ export function DesignPage() {
     for (const m of selectedTemplate.mockups) {
       const hex = colorIdToHex[m.colorId];
       if (hex && m.mockupUrl) {
-        const url = m.mockupUrl.startsWith("data:") ? m.mockupUrl : `${API}${m.mockupUrl}`;
+        // mockupUrl may already be absolute (admin stores full URL) or relative (/assets/...)
+        const isAbsolute = m.mockupUrl.startsWith("http://") || m.mockupUrl.startsWith("https://") || m.mockupUrl.startsWith("data:");
+        const url = isAbsolute ? m.mockupUrl : `${API}${m.mockupUrl}`;
         map[`${m.viewName}|${hex}`] = url;
       }
     }
