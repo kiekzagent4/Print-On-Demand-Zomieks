@@ -7,9 +7,12 @@ import {
   StatsBarSection,
   SocialProofSection,
   FeaturesSection,
+  DesignDemoSection,
   HowItWorksSection,
   TestimonialsSection,
+  CreatorShowcaseSection,
   PricingSection,
+  FaqSection,
   CtaSection,
   FooterSection,
   LuluEasterEgg,
@@ -166,9 +169,12 @@ export function LandingPage() {
       <StatsBarSection heroStats={heroStats} />
       <SocialProofSection />
       <FeaturesSection />
+      <DesignDemoSection />
       <HowItWorksSection />
       <TestimonialsSection />
+      <CreatorShowcaseSection />
       <PricingSection />
+      <FaqSection />
       <CtaSection />
       <FooterSection onShowLuluEgg={() => setShowLuluEgg(true)} />
 
