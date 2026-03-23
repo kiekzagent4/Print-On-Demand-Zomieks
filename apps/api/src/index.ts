@@ -328,6 +328,39 @@ app.use("*", async (context, next) => {
   return next();
 });
 
+// ── Load Ozow config from D1 if Worker secrets are not set ────────────────
+// This allows the admin settings page to be the single source of truth for
+// Ozow credentials, without requiring `wrangler secret put`.
+let ozowConfigLoaded = false;
+app.use("*", async (context, next) => {
+  if (ozowConfigLoaded) return next();
+  const env = context.env as Record<string, unknown>;
+  // Skip if Worker secrets are already configured
+  if (env.OZOW_SITE_CODE && env.OZOW_PRIVATE_KEY) {
+    ozowConfigLoaded = true;
+    return next();
+  }
+  const database = context.env.DB as D1Database | undefined;
+  if (!database) return next();
+  try {
+    const row = await database
+      .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
+      .first<{ value: string }>();
+    if (row?.value) {
+      const cfg = JSON.parse(row.value);
+      if (cfg.ozow_site_code && !env.OZOW_SITE_CODE) env.OZOW_SITE_CODE = cfg.ozow_site_code;
+      if (cfg.ozow_private_key && !env.OZOW_PRIVATE_KEY) env.OZOW_PRIVATE_KEY = cfg.ozow_private_key;
+      if (cfg.ozow_api_key && !env.OZOW_API_KEY) env.OZOW_API_KEY = cfg.ozow_api_key;
+      if (cfg.ozow_is_test !== undefined && !env.OZOW_IS_TEST) env.OZOW_IS_TEST = cfg.ozow_is_test ? "true" : "false";
+      console.log("[ozow-config] Loaded Ozow credentials from D1 sys_settings");
+    }
+  } catch (e) {
+    console.warn("[ozow-config] Failed to load from D1:", (e as Error)?.message || e);
+  }
+  ozowConfigLoaded = true;
+  await next();
+});
+
 // ── Mount extracted route modules ──────────────────────────────────────────
 app.route("/", staticRoutesRouter);
 app.route("/", devRoutesRouter);
