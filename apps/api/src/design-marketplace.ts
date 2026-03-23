@@ -2,11 +2,20 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
+import { buildOzowPaymentForm, postPaymentRequest } from "./ozow";
+import { checkRateLimit } from "./security";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
   CONFIG_CACHE?: KVNamespace;
   DB?: D1Database;
+  OZOW_SITE_CODE?: string;
+  OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
+  OZOW_IS_TEST?: string;
+  API_BASE_URL?: string;
+  SITE_BASE_URL?: string;
+  RESEND_API_KEY?: string;
 };
 
 type Variables = {
@@ -158,9 +167,9 @@ designMarketplaceRouter.get("/marketplace/designs", async (context) => {
   const sql = `
     SELECT dm.id, dm.name, dm.description, dm.category, dm.preview_image_url, dm.preview_image_url_back,
            dm.price, dm.sales_count, dm.created_at,
-           COALESCE(u.store_name, u.email, 'Seller') AS seller_name
+           COALESCE(u.name, u.email, 'Seller') AS seller_name
     FROM design_marketplace dm
-    LEFT JOIN users u ON u.id = dm.seller_id
+    LEFT JOIN sellers u ON u.id = dm.seller_id
     WHERE ${conditions.join(" AND ")}
     ORDER BY ${orderBy}
     LIMIT ?${paramIdx}
@@ -189,7 +198,58 @@ designMarketplaceRouter.get("/marketplace/designs", async (context) => {
 });
 
 /* ------------------------------------------------------------------ *
- *  Purchase a design → creates product in buyer's account             *
+ *  Get single marketplace design (for PDP)                            *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/marketplace/designs/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const user = getUserContext(context);
+  const designId = context.req.param("id");
+
+  const row = await database.prepare(
+    `SELECT dm.id, dm.name, dm.description, dm.category, dm.preview_image_url, dm.preview_image_url_back,
+            dm.price, dm.sales_count, dm.created_at, dm.seller_id,
+            COALESCE(u.name, u.email, 'Seller') AS seller_name,
+            u.store_slug AS seller_store_slug
+     FROM design_marketplace dm
+     LEFT JOIN sellers u ON u.id = dm.seller_id
+     WHERE dm.id = ?1 AND dm.status = 'active'`,
+  ).bind(designId).first<Record<string, unknown>>();
+
+  if (!row) {
+    return context.json({ error: "Design not found." }, 404);
+  }
+
+  // Check if buyer already owns this
+  const owned = await database.prepare(
+    `SELECT id FROM design_marketplace_purchases WHERE buyer_id = ?1 AND template_id = ?2`,
+  ).bind(user.id, designId).first();
+
+  return context.json({
+    design: {
+      id: String(row.id),
+      name: String(row.name),
+      description: String(row.description || ""),
+      category: String(row.category),
+      previewImageUrl: row.preview_image_url ? String(row.preview_image_url) : null,
+      previewImageUrlBack: row.preview_image_url_back ? String(row.preview_image_url_back) : null,
+      price: Number(row.price),
+      salesCount: Number(row.sales_count),
+      sellerName: String(row.seller_name || "Seller"),
+      sellerStoreSlug: row.seller_store_slug ? String(row.seller_store_slug) : null,
+      createdAt: String(row.created_at),
+      isOwnDesign: String(row.seller_id) === user.id,
+      alreadyOwned: !!owned,
+    },
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Purchase a design via Ozow (paid) or instant import (free)         *
  * ------------------------------------------------------------------ */
 designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context) => {
   const authError = requireRole(context, ["seller", "admin"]);
@@ -198,8 +258,17 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "D1 database is not configured." }, 503);
 
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!(await checkRateLimit(`design-purchase:${ip}`, 10))) {
+    return context.json({ error: "Too many requests. Please try again later." }, 429);
+  }
+
   const user = getUserContext(context);
   const templateId = context.req.param("id");
+
+  const payload = (await context.req.json().catch(() => ({}))) as {
+    bank?: string;
+  };
 
   // Fetch the marketplace listing
   const listing = await database.prepare(
@@ -227,111 +296,115 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
   const price = Number(listing.price);
   const sellerId = String(listing.seller_id);
 
-  // If paid design, check buyer has enough balance and process payment
+  // PAID design → Ozow checkout
   if (price > 0) {
-    const priceZar = price / 100; // price is in cents
+    const priceZar = price / 100; // price stored in cents
 
-    // Check buyer's available balance
-    const balanceRow = await database.prepare(
-      `SELECT available_amount FROM seller_balances WHERE seller_id = ?1`,
+    // Get buyer email
+    const buyerRow = await database.prepare(
+      `SELECT email FROM sellers WHERE id = ?1`,
     ).bind(user.id).first<Record<string, unknown>>();
+    const buyerEmail = buyerRow ? String(buyerRow.email) : "";
 
-    const buyerBalance = Number(balanceRow?.available_amount || 0);
-    if (buyerBalance < priceZar) {
-      return context.json({
-        error: `Insufficient balance. You have R${buyerBalance.toFixed(2)} but this design costs R${priceZar.toFixed(2)}.`,
-        code: "INSUFFICIENT_BALANCE",
-        required: priceZar,
-        available: buyerBalance,
-      }, 400);
-    }
+    const orderId = crypto.randomUUID();
+    const paymentId = crypto.randomUUID();
+    const orderRef = `ZDH-${Date.now().toString(36).toUpperCase()}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(36)).join("").slice(0, 4).toUpperCase()}`;
+    const providerReference = `OZOW-DH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
-    // Platform takes 15%, seller gets 85%
-    const platformFeePercent = 15;
-    const platformFee = Math.round(price * platformFeePercent / 100);
-    const sellerEarns = price - platformFee;
-    const sellerEarnsZar = sellerEarns / 100;
-    const platformFeeZar = platformFee / 100;
+    const platformFeePercent = Number(context.env.PLATFORM_FEE_PERCENT || "15");
+    const platformFee = priceZar * (platformFeePercent / 100);
+    const sellerAmount = priceZar - platformFee;
 
-    // Debit buyer balance
-    await database.prepare(
-      `UPDATE seller_balances SET available_amount = available_amount - ?1, updated_at = datetime('now') WHERE seller_id = ?2`,
-    ).bind(priceZar, user.id).run();
-
-    // Credit seller balance (upsert)
-    await database.prepare(
-      `INSERT INTO seller_balances (seller_id, available_amount, pending_amount, lifetime_earned, updated_at)
-       VALUES (?1, ?2, 0, ?2, datetime('now'))
-       ON CONFLICT(seller_id) DO UPDATE SET
-         available_amount = available_amount + ?2,
-         lifetime_earned = lifetime_earned + ?2,
-         updated_at = datetime('now')`,
-    ).bind(sellerId, sellerEarnsZar).run();
-
-    // Ledger entries
-    await addLedgerEntry(database, {
-      sellerId: user.id,
-      type: "design_purchase",
-      amount: -priceZar,
-      referenceType: "design_marketplace",
-      referenceId: templateId,
-      description: `Purchased design "${String(listing.name)}" from Design Hub`,
-    });
-
-    await addLedgerEntry(database, {
-      sellerId: sellerId,
-      type: "design_sale",
-      amount: sellerEarnsZar,
-      referenceType: "design_marketplace",
-      referenceId: templateId,
-      description: `Sold design "${String(listing.name)}" on Design Hub (R${priceZar.toFixed(2)} - R${platformFeeZar.toFixed(2)} fee)`,
-    });
-
-    // Parse design data to create product
-    let designData: Record<string, unknown> = {};
-    try { designData = JSON.parse(String(listing.design_data)); } catch { /* ignore */ }
-
-    const productId = crypto.randomUUID();
-    const designJson = designData.objects ? JSON.stringify({ objects: designData.objects }) : null;
-    const designJsonBack = designData.objects_back ? JSON.stringify({ objects: designData.objects_back }) : null;
-
-    // Create product in buyer's account
-    // Ensure seller + subscription records exist
+    // Create order + payment records
     await database.batch([
-      database.prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`).bind(user.id, `${user.id}@zomieks.local`),
-      database.prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`).bind(user.id),
+      database.prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`).bind(sellerId, `${sellerId}@zomieks.local`),
+      database.prepare(`INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`).bind(sellerId),
+      database.prepare(`INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`).bind(user.id),
+      database.prepare(
+        `INSERT INTO orders (
+          id, order_ref, product_id, seller_id, buyer_email, buyer_name, quantity, unit_price, subtotal,
+          platform_fee, seller_amount, currency, shipping_amount, vat_amount, status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8, ?9, 'ZAR', 0, 0, 'pending_payment', 'awaiting_payment')`,
+      ).bind(orderId, orderRef, templateId, sellerId, buyerEmail, "", priceZar, platformFee, sellerAmount),
+      database.prepare(
+        `INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`,
+      ).bind(paymentId, orderId, providerReference, priceZar),
     ]);
 
-    await database.prepare(
-      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, source, source_template_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 'draft', 'marketplace', ?17)`,
-    ).bind(
-      productId, user.id, String(listing.name), String(listing.description || ""),
-      0, 0, "", // base_price, markup, design_text — buyer sets their own
-      listing.preview_image_url || null, listing.preview_image_url_back || null,
-      designJson, designJsonBack,
-      listing.preview_image_url || null, listing.preview_image_url_back || null,
-      String(designData.tshirtColor || "#1A1A1A"),
-      typeof designData.sellableColors === "string" ? designData.sellableColors : JSON.stringify(designData.sellableColors || ["#FFFFFF", "#1A1A1A"]),
-      String(designData.previewColor || designData.tshirtColor || "#1A1A1A"),
-      templateId,
-    ).run();
+    // Build Ozow payment
+    const ozowSiteCode = context.env.OZOW_SITE_CODE;
+    const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
+    const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+    const apiBaseUrl = context.env.API_BASE_URL || "https://zomieks-api.example.workers.dev";
+    const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
-    // Record purchase
-    await database.prepare(
-      `INSERT INTO design_marketplace_purchases (id, buyer_id, template_id, product_id, price_paid, seller_earned, platform_fee)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-    ).bind(crypto.randomUUID(), user.id, templateId, productId, price, sellerEarns, platformFee).run();
+    if (ozowSiteCode && ozowPrivateKey) {
+      const ozowFields = {
+        SiteCode: ozowSiteCode,
+        CountryCode: "ZA",
+        CurrencyCode: "ZAR",
+        Amount: priceZar.toFixed(2),
+        TransactionReference: orderRef,
+        BankReference: orderRef.slice(0, 20),
+        Optional1: orderId,
+        Optional2: sellerId,
+        Optional3: "design_marketplace",
+        Optional4: templateId,
+        Optional5: user.id,
+        Customer: buyerEmail,
+        CancelUrl: `${siteBaseUrl}/dashboard/design-hub?payment=cancelled&ref=${encodeURIComponent(orderRef)}`,
+        ErrorUrl: `${siteBaseUrl}/dashboard/design-hub?payment=error&ref=${encodeURIComponent(orderRef)}`,
+        SuccessUrl: `${siteBaseUrl}/dashboard/design-hub?payment=success&ref=${encodeURIComponent(orderRef)}`,
+        NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
+        IsTest: isTest,
+      };
 
-    // Increment sales count
-    await database.prepare(
-      `UPDATE design_marketplace SET sales_count = sales_count + 1, updated_at = datetime('now') WHERE id = ?1`,
-    ).bind(templateId).run();
+      // Try REST API redirect if bank specified
+      const ozowApiKey = context.env.OZOW_API_KEY;
+      if (payload.bank && ozowApiKey) {
+        const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, payload.bank);
+        if ("url" in result) {
+          return context.json({
+            orderId, orderRef, providerReference,
+            checkout: {
+              provider: "ozow", method: "redirect",
+              redirectUrl: result.url,
+              amount: priceZar, currency: "ZAR",
+            },
+          });
+        }
+      }
 
-    return context.json({ product: { id: productId, name: String(listing.name) } }, 201);
+      // Fallback: form POST
+      const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+      return context.json({
+        orderId, orderRef, providerReference,
+        checkout: {
+          provider: "ozow", method: "form_post",
+          action: "https://pay.ozow.com/",
+          fields: formFields,
+          amount: priceZar, currency: "ZAR",
+        },
+      });
+    }
+
+    // No Ozow credentials — cannot process paid design
+    return context.json({ error: "Payment gateway not configured." }, 503);
   }
 
-  // Free design — just import
+  // FREE design — instant import
+  return importDesignToProducts(database, user.id, listing, templateId);
+});
+
+/* ------------------------------------------------------------------ *
+ *  Helper: import a marketplace design into buyer's products          *
+ * ------------------------------------------------------------------ */
+async function importDesignToProducts(
+  database: D1Database,
+  buyerId: string,
+  listing: Record<string, unknown>,
+  templateId: string,
+) {
   let designData: Record<string, unknown> = {};
   try { designData = JSON.parse(String(listing.design_data)); } catch { /* ignore */ }
 
@@ -340,15 +413,15 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
   const designJsonBack = designData.objects_back ? JSON.stringify({ objects: designData.objects_back }) : null;
 
   await database.batch([
-    database.prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`).bind(user.id, `${user.id}@zomieks.local`),
-    database.prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`).bind(user.id),
+    database.prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`).bind(buyerId, `${buyerId}@zomieks.local`),
+    database.prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`).bind(buyerId),
   ]);
 
   await database.prepare(
     `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, source, source_template_id)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 'draft', 'marketplace', ?17)`,
   ).bind(
-    productId, user.id, String(listing.name), String(listing.description || ""),
+    productId, buyerId, String(listing.name), String(listing.description || ""),
     0, 0, "",
     listing.preview_image_url || null, listing.preview_image_url_back || null,
     designJson, designJsonBack,
@@ -362,11 +435,113 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
   await database.prepare(
     `INSERT INTO design_marketplace_purchases (id, buyer_id, template_id, product_id, price_paid, seller_earned, platform_fee)
      VALUES (?1, ?2, ?3, ?4, 0, 0, 0)`,
-  ).bind(crypto.randomUUID(), user.id, templateId, productId).run();
+  ).bind(crypto.randomUUID(), buyerId, templateId, productId).run();
 
   await database.prepare(
     `UPDATE design_marketplace SET sales_count = sales_count + 1, updated_at = datetime('now') WHERE id = ?1`,
   ).bind(templateId).run();
 
-  return context.json({ product: { id: productId, name: String(listing.name) } }, 201);
-});
+  return new Response(JSON.stringify({ product: { id: productId, name: String(listing.name) } }), {
+    status: 201,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ *  Exported helper: called from webhook to complete paid purchase      *
+ * ------------------------------------------------------------------ */
+export async function completeDesignMarketplacePurchase(
+  database: D1Database,
+  templateId: string,
+  buyerId: string,
+  sellerId: string,
+  priceZar: number,
+  platformFeePercent: number,
+) {
+  const listing = await database.prepare(
+    `SELECT id, seller_id, name, description, design_data, preview_image_url, preview_image_url_back, price
+     FROM design_marketplace WHERE id = ?1`,
+  ).bind(templateId).first<Record<string, unknown>>();
+
+  if (!listing) return;
+
+  // Check if already purchased (idempotency)
+  const existing = await database.prepare(
+    `SELECT id FROM design_marketplace_purchases WHERE buyer_id = ?1 AND template_id = ?2`,
+  ).bind(buyerId, templateId).first();
+  if (existing) return;
+
+  const priceCents = Number(listing.price);
+  const platformFee = Math.round(priceCents * platformFeePercent / 100);
+  const sellerEarns = priceCents - platformFee;
+  const sellerEarnsZar = sellerEarns / 100;
+  const platformFeeZar = platformFee / 100;
+
+  // Credit seller balance
+  await database.prepare(
+    `INSERT INTO seller_balances (seller_id, available_amount, pending_amount, lifetime_earned, updated_at)
+     VALUES (?1, ?2, 0, ?2, datetime('now'))
+     ON CONFLICT(seller_id) DO UPDATE SET
+       available_amount = available_amount + ?2,
+       lifetime_earned = lifetime_earned + ?2,
+       updated_at = datetime('now')`,
+  ).bind(sellerId, sellerEarnsZar).run();
+
+  // Ledger entries
+  await addLedgerEntry(database, {
+    sellerId: buyerId,
+    type: "design_purchase",
+    amount: -priceZar,
+    referenceType: "design_marketplace",
+    referenceId: templateId,
+    description: `Purchased design "${String(listing.name)}" from Design Hub`,
+  });
+
+  await addLedgerEntry(database, {
+    sellerId: sellerId,
+    type: "design_sale",
+    amount: sellerEarnsZar,
+    referenceType: "design_marketplace",
+    referenceId: templateId,
+    description: `Sold design "${String(listing.name)}" on Design Hub (R${priceZar.toFixed(2)} - R${platformFeeZar.toFixed(2)} fee)`,
+  });
+
+  // Import design into buyer's products
+  let designData: Record<string, unknown> = {};
+  try { designData = JSON.parse(String(listing.design_data)); } catch { /* ignore */ }
+
+  const productId = crypto.randomUUID();
+  const designJson = designData.objects ? JSON.stringify({ objects: designData.objects }) : null;
+  const designJsonBack = designData.objects_back ? JSON.stringify({ objects: designData.objects_back }) : null;
+
+  await database.batch([
+    database.prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`).bind(buyerId, `${buyerId}@zomieks.local`),
+    database.prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`).bind(buyerId),
+  ]);
+
+  await database.prepare(
+    `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, source, source_template_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 'draft', 'marketplace', ?17)`,
+  ).bind(
+    productId, buyerId, String(listing.name), String(listing.description || ""),
+    0, 0, "",
+    listing.preview_image_url || null, listing.preview_image_url_back || null,
+    designJson, designJsonBack,
+    listing.preview_image_url || null, listing.preview_image_url_back || null,
+    String(designData.tshirtColor || "#1A1A1A"),
+    typeof designData.sellableColors === "string" ? designData.sellableColors : JSON.stringify(designData.sellableColors || ["#FFFFFF", "#1A1A1A"]),
+    String(designData.previewColor || designData.tshirtColor || "#1A1A1A"),
+    templateId,
+  ).run();
+
+  // Record purchase
+  await database.prepare(
+    `INSERT INTO design_marketplace_purchases (id, buyer_id, template_id, product_id, price_paid, seller_earned, platform_fee)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+  ).bind(crypto.randomUUID(), buyerId, templateId, productId, priceCents, sellerEarns, platformFee).run();
+
+  // Increment sales count
+  await database.prepare(
+    `UPDATE design_marketplace SET sales_count = sales_count + 1, updated_at = datetime('now') WHERE id = ?1`,
+  ).bind(templateId).run();
+}

@@ -77,6 +77,20 @@ productsRouter.post("/products", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
+  // Enforce 5-published limit on creation
+  if (payload.status === "published") {
+    const publishedCount = await database
+      .prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`)
+      .bind(user.id)
+      .first<Record<string, unknown>>();
+    if (Number(publishedCount?.cnt || 0) >= 5) {
+      return context.json({
+        error: "You can have a maximum of 5 published products. Unpublish an existing product first, or save as draft.",
+        code: "PUBLISH_LIMIT_REACHED",
+      }, 400);
+    }
+  }
+
   // Validate image URLs: only allow https or relative paths
   const urlFields = [payload.designImageUrl, payload.designImageUrlBack, payload.mockupImageUrlFront, payload.mockupImageUrlBack];
   for (const url of urlFields) {
@@ -173,6 +187,27 @@ productsRouter.patch("/products/:id", async (context) => {
   }
   if (payload.status && payload.status !== "draft" && payload.status !== "published") {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+
+  // Enforce 5-published limit: unlimited drafts, max 5 published
+  if (payload.status === "published") {
+    const currentProduct = await database
+      .prepare(`SELECT status FROM products WHERE id = ?1 AND seller_id = ?2`)
+      .bind(id, user.id)
+      .first<Record<string, unknown>>();
+    // Only check limit if moving from non-published to published
+    if (!currentProduct || String(currentProduct.status) !== "published") {
+      const publishedCount = await database
+        .prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`)
+        .bind(user.id)
+        .first<Record<string, unknown>>();
+      if (Number(publishedCount?.cnt || 0) >= 5) {
+        return context.json({
+          error: "You can have a maximum of 5 published products. Unpublish an existing product first, or save as draft.",
+          code: "PUBLISH_LIMIT_REACHED",
+        }, 400);
+      }
+    }
   }
 
   // Validate image URLs: only allow https or relative paths

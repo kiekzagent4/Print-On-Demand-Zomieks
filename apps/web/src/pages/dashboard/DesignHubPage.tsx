@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 
 type MarketplaceDesign = {
@@ -30,6 +31,8 @@ const CATEGORIES = [
 
 export function DesignHubPage() {
   const token = localStorage.getItem("zomieks_token");
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [designs, setDesigns] = useState<MarketplaceDesign[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -37,8 +40,20 @@ export function DesignHubPage() {
   const [sort, setSort] = useState("popular");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
-  const [purchasing, setPurchasing] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+
+  // Handle payment callbacks from Ozow
+  useEffect(() => {
+    const payment = searchParams.get("payment");
+    const ref = searchParams.get("ref");
+    if (payment === "success") {
+      setMessage(`Payment successful! Your design is being added to your Products. Order: ${ref || ""}`);
+    } else if (payment === "cancelled") {
+      setMessage("Payment was cancelled. You can try again.");
+    } else if (payment === "error") {
+      setMessage("Payment failed. Please try again or contact support.");
+    }
+  }, [searchParams]);
 
   const fetchDesigns = useCallback(async (cursor: string | null, append: boolean) => {
     setLoading(true);
@@ -65,24 +80,6 @@ export function DesignHubPage() {
     fetchDesigns(null, false);
   }, [fetchDesigns]);
 
-  const handlePurchase = async (designId: string) => {
-    setPurchasing(designId);
-    setMessage("");
-    try {
-      const res = await fetch(`${API_BASE}/marketplace/designs/${designId}/purchase`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      });
-      const data = await res.json() as { error?: string; productId?: string };
-      if (!res.ok) throw new Error(data.error || "Purchase failed");
-      setMessage("Design purchased! It's now in your Products.");
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Failed to purchase design.");
-    } finally {
-      setPurchasing(null);
-    }
-  };
-
   return (
     <>
       <div className="page-header">
@@ -96,10 +93,17 @@ export function DesignHubPage() {
         <div style={{
           padding: "var(--space-3) var(--space-4)", marginBottom: "var(--space-4)",
           borderRadius: "var(--radius-md)", fontSize: "0.88rem", fontWeight: 500,
-          background: message.includes("purchased") ? "var(--color-success-light)" : "var(--color-danger-light)",
-          color: message.includes("purchased") ? "var(--color-success)" : "var(--color-danger)",
+          background: message.includes("successful") || message.includes("added") ? "var(--color-success-light)" : "var(--color-danger-light)",
+          color: message.includes("successful") || message.includes("added") ? "var(--color-success)" : "var(--color-danger)",
+          display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
-          {message}
+          <span>{message}</span>
+          <button
+            onClick={() => setMessage("")}
+            style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.1rem", opacity: 0.6 }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -156,11 +160,24 @@ export function DesignHubPage() {
             marginBottom: "var(--space-4)",
           }}>
             {designs.map((design) => (
-              <div key={design.id} className="card" style={{ padding: 0, overflow: "hidden" }}>
+              <div
+                key={design.id}
+                className="card"
+                style={{ padding: 0, overflow: "hidden", cursor: "pointer", transition: "transform 0.15s, box-shadow 0.15s" }}
+                onClick={() => navigate(`/dashboard/design-hub/${design.id}`)}
+                onMouseEnter={(e) => {
+                  (e.currentTarget as HTMLElement).style.transform = "translateY(-2px)";
+                  (e.currentTarget as HTMLElement).style.boxShadow = "0 8px 24px rgba(0,0,0,0.12)";
+                }}
+                onMouseLeave={(e) => {
+                  (e.currentTarget as HTMLElement).style.transform = "";
+                  (e.currentTarget as HTMLElement).style.boxShadow = "";
+                }}
+              >
                 {/* Preview image */}
                 <div style={{
                   height: 200,
-                  background: "var(--color-bg-subtle)",
+                  background: "linear-gradient(135deg, #f8f9ff 0%, #eef1ff 100%)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -209,20 +226,18 @@ export function DesignHubPage() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <div>
                       <div style={{ fontWeight: 700, fontSize: "1.1rem" }}>
-                        {design.price === 0 ? "Free" : `R${design.price.toFixed(0)}`}
+                        {design.price === 0 ? "Free" : `R${(design.price / 100).toFixed(2)}`}
                       </div>
                       <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>
                         by {design.sellerName}
                       </div>
                     </div>
-                    <button
+                    <span
                       className="btn"
                       style={{ fontSize: "0.8rem", padding: "var(--space-1) var(--space-3)" }}
-                      disabled={purchasing === design.id}
-                      onClick={() => handlePurchase(design.id)}
                     >
-                      {purchasing === design.id ? "..." : design.price === 0 ? "Get Free" : "Buy"}
-                    </button>
+                      View
+                    </span>
                   </div>
                 </div>
               </div>

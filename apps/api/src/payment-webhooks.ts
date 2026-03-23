@@ -7,6 +7,7 @@ import {
   normaliseWebhookPayload,
   verifyRefundWebhookHash,
 } from "./ozow";
+import { completeDesignMarketplacePurchase } from "./design-marketplace";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -169,6 +170,22 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     }
   }
 
+
+  // Design marketplace: if Optional3 = "design_marketplace", complete the purchase
+  // This creates the product in the buyer's account after Ozow payment succeeds
+  if (norm.optional3 === "design_marketplace" && norm.optional4 && norm.optional5) {
+    const templateId = norm.optional4;
+    const buyerId = norm.optional5;
+    const sellerId = norm.optional2;
+    const paidAmount = parseFloat(norm.amount) || 0;
+    const feePct = Number(context.env.PLATFORM_FEE_PERCENT || "15");
+
+    try {
+      await completeDesignMarketplacePurchase(database, templateId, buyerId, sellerId, paidAmount, feePct);
+    } catch (err) {
+      console.error("[payment-webhooks] design marketplace purchase failed:", (err as Error)?.message || err);
+    }
+  }
 
   // Send email notification to Pro sellers (fire and forget)
   try {
