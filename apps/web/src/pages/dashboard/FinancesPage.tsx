@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE } from "../../lib/api";
@@ -35,6 +36,7 @@ interface MonthlySummary {
 export function FinancesPage() {
   const vm = useDashboard();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [summary, setSummary] = useState<MonthlySummary[]>([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
 
@@ -190,14 +192,46 @@ export function FinancesPage() {
           <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
             Required for withdrawals.
           </p>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
             <span>Status:</span>
-            <span className={`badge badge--${vm.kycStatus === "verified" ? "published" : vm.kycStatus === "pending" ? "pending" : "draft"}`}>
-              {vm.kycStatus}
-            </span>
+            {vm.kycStatus === "verified" ? (
+              <span className="badge badge--published" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                ✓ Approved
+              </span>
+            ) : vm.kycStatus === "pending" ? (
+              <span className="badge badge--pending" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                ⏳ Pending Review
+              </span>
+            ) : vm.kycStatus === "rejected" ? (
+              <span className="badge badge--draft" style={{ background: "#fef2f2", color: "#dc2626", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                ✕ Declined
+              </span>
+            ) : (
+              <span className="badge badge--draft">Not Submitted</span>
+            )}
           </div>
-          {vm.kycStatus !== "verified" && (
-            <button type="button" className="btn" onClick={vm.submitKyc} style={{ marginTop: "var(--space-3)" }}>
+          {vm.kycStatus === "verified" && (
+            <p style={{ color: "#059669", fontSize: "0.85rem" }}>
+              Your identity has been verified. You can now request withdrawals.
+            </p>
+          )}
+          {vm.kycStatus === "pending" && (
+            <p style={{ color: "#d97706", fontSize: "0.85rem" }}>
+              Your documents are under review. This usually takes 1-2 business days.
+            </p>
+          )}
+          {vm.kycStatus === "rejected" && (
+            <div>
+              <p style={{ color: "#dc2626", fontSize: "0.85rem", marginBottom: "var(--space-3)" }}>
+                Your KYC was declined. Please resubmit with valid documents.
+              </p>
+              <button type="button" className="btn" onClick={() => navigate("/dashboard/kyc")} style={{ background: "#dc2626" }}>
+                Retry KYC
+              </button>
+            </div>
+          )}
+          {(vm.kycStatus === "not_started" || !vm.kycStatus) && (
+            <button type="button" className="btn" onClick={() => navigate("/dashboard/kyc")}>
               Submit KYC
             </button>
           )}
