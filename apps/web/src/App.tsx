@@ -9,6 +9,7 @@ import { ToastProvider } from "./components/Toast";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
 import { PartnerAuthProvider } from "./context/PartnerAuthContext";
+import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
 /* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
@@ -66,6 +67,12 @@ const KycPage = lazyRetry(() => import("./pages/dashboard/KycPage").then(m => ({
 const PartnerLoginPage = lazyRetry(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
 const PartnerContractPage = lazyRetry(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
 const PartnerDashboardPage = lazyRetry(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
+const PartnerOrdersPage = lazyRetry(() => import("./pages/partner/PartnerOrdersPage").then(m => ({ default: m.PartnerOrdersPage })));
+const PartnerOrderDetailPage = lazyRetry(() => import("./pages/partner/PartnerOrderDetailPage").then(m => ({ default: m.PartnerOrderDetailPage })));
+const PartnerShippingPage = lazyRetry(() => import("./pages/partner/PartnerShippingPage").then(m => ({ default: m.PartnerShippingPage })));
+const PartnerFinancesPage = lazyRetry(() => import("./pages/partner/PartnerFinancesPage").then(m => ({ default: m.PartnerFinancesPage })));
+const PartnerAnalyticsPage = lazyRetry(() => import("./pages/partner/PartnerAnalyticsPage").then(m => ({ default: m.PartnerAnalyticsPage })));
+const PartnerSettingsPage = lazyRetry(() => import("./pages/partner/PartnerSettingsPage").then(m => ({ default: m.PartnerSettingsPage })));
 const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
 const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
 const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
@@ -74,6 +81,7 @@ const MarketplacePage = lazyRetry(() => import("./pages/dashboard/MarketplacePag
 const AdminCompetitionsPage = lazyRetry(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
 const AdminLedgerPage = lazyRetry(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
 const AdminWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
+const AdminPartnerWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminPartnerWithdrawalsPage").then(m => ({ default: m.AdminPartnerWithdrawalsPage })));
 const CheckoutReturnPage = lazyRetry(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
 const RefundRequestPage = lazyRetry(() => import("./pages/public/RefundRequestPage").then(m => ({ default: m.RefundRequestPage })));
 const VerifyEmailPage = lazyRetry(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
@@ -130,7 +138,15 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
           <Route path="/partner/contract" element={<PartnerAuthProvider><PartnerContractPage /></PartnerAuthProvider>} />
-          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardPage /></PartnerAuthProvider>} />
+          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardLayout /></PartnerAuthProvider>}>
+            <Route index element={<PartnerDashboardPage />} />
+            <Route path="orders" element={<PartnerOrdersPage />} />
+            <Route path="orders/:orderId" element={<PartnerOrderDetailPage />} />
+            <Route path="shipping" element={<PartnerShippingPage />} />
+            <Route path="finances" element={<PartnerFinancesPage />} />
+            <Route path="analytics" element={<PartnerAnalyticsPage />} />
+            <Route path="settings" element={<PartnerSettingsPage />} />
+          </Route>
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
@@ -170,6 +186,7 @@ export function App() {
               <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
               <Route path="/admin/ledger" element={<AdminLedgerPage />} />
               <Route path="/admin/withdrawals" element={<AdminWithdrawalsPage />} />
+              <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} />
               <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
             </Route>
           </Route>

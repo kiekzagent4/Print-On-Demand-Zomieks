@@ -2,6 +2,7 @@ import { Hono, Context } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { hashPassword } from "./security";
+import { sendEmail, partnerOrderAssignedEmail } from "./email";
 
 interface PartnerListRow {
   id: string; name: string; email: string; phone: string | null;
@@ -318,6 +319,37 @@ partnerAdminRouter.post("/admin/orders/:orderId/assign-partner", async (c) => {
     .bind(id, orderId, body.partner_id, partnerPrice, now)
     .run();
 
+  // Send email notification to partner
+  try {
+    const partnerInfo = await db
+      .prepare("SELECT name, email FROM printing_partners WHERE id = ?1")
+      .bind(body.partner_id)
+      .first<{ name: string; email: string }>();
+    const orderInfo = await db
+      .prepare(
+        `SELECT o.order_ref, o.tshirt_color, o.tshirt_size, o.quantity, p.name AS product_name
+         FROM orders o JOIN products p ON p.id = o.product_id WHERE o.id = ?1`,
+      )
+      .bind(orderId)
+      .first<{ order_ref: string; tshirt_color: string; tshirt_size: string; quantity: number; product_name: string }>();
+
+    if (partnerInfo && orderInfo) {
+      const emailPayload = partnerOrderAssignedEmail(
+        partnerInfo.name,
+        orderInfo.order_ref,
+        orderInfo.product_name,
+        orderInfo.quantity,
+        orderInfo.tshirt_color || "N/A",
+        orderInfo.tshirt_size || "N/A",
+      );
+      emailPayload.to = partnerInfo.email;
+      const resendKey = (c.env as Record<string, string>).RESEND_API_KEY;
+      await sendEmail(emailPayload, resendKey);
+    }
+  } catch {
+    // Email failures should not block the assignment
+  }
+
   return c.json({ ok: true, partnerOrderId: id, partnerPrice });
 });
 
@@ -528,6 +560,141 @@ partnerAdminRouter.get("/admin/partner-analytics", async (c) => {
       paidAt: r.paid_at,
     })),
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/partner-withdrawals — list all partner withdrawal reqs    */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/partner-withdrawals", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const status = c.req.query("status");
+  const cursor = c.req.query("cursor");
+  const limit = Math.min(Number(c.req.query("limit")) || 50, 100);
+
+  let sql = `SELECT pwr.*, pp.name AS partner_name, pp.email AS partner_email
+             FROM partner_withdrawal_requests pwr
+             JOIN printing_partners pp ON pp.id = pwr.partner_id`;
+  const conditions: string[] = [];
+  const params: (string | number)[] = [];
+  let paramIdx = 1;
+
+  if (status && status !== "all") {
+    conditions.push(`pwr.status = ?${paramIdx}`);
+    params.push(status);
+    paramIdx++;
+  }
+  if (cursor) {
+    conditions.push(`pwr.created_at < ?${paramIdx}`);
+    params.push(cursor);
+    paramIdx++;
+  }
+
+  if (conditions.length > 0) {
+    sql += ` WHERE ${conditions.join(" AND ")}`;
+  }
+  sql += ` ORDER BY pwr.created_at DESC LIMIT ?${paramIdx}`;
+  params.push(limit + 1);
+
+  const rows = await db.prepare(sql).bind(...params).all();
+  const results = rows.results as unknown as Array<{
+    id: string; partner_id: string; partner_name: string; partner_email: string;
+    amount: number; bank_name: string | null; account_number_masked: string | null;
+    status: string; admin_notes: string | null;
+    requested_at: string; reviewed_at: string | null; paid_at: string | null;
+    created_at: string;
+  }>;
+
+  const hasMore = results.length > limit;
+  const items = hasMore ? results.slice(0, limit) : results;
+  const nextCursor = hasMore ? items[items.length - 1]?.created_at || null : null;
+
+  return c.json({
+    withdrawals: items.map((w) => ({
+      id: w.id,
+      partnerId: w.partner_id,
+      partnerName: w.partner_name,
+      partnerEmail: w.partner_email,
+      amount: w.amount,
+      bankName: w.bank_name,
+      accountNumberMasked: w.account_number_masked,
+      status: w.status,
+      adminNotes: w.admin_notes,
+      requestedAt: w.requested_at,
+      reviewedAt: w.reviewed_at,
+      paidAt: w.paid_at,
+      createdAt: w.created_at,
+    })),
+    nextCursor,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /admin/partner-withdrawals/:id/process — approve/reject        */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.post("/admin/partner-withdrawals/:id/process", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const withdrawalId = c.req.param("id");
+  const body = await c.req.json<{ action?: string; notes?: string }>();
+
+  if (!body.action || !["approve", "reject"].includes(body.action)) {
+    return c.json({ error: "action must be 'approve' or 'reject'." }, 400);
+  }
+
+  const withdrawal = await db
+    .prepare("SELECT * FROM partner_withdrawal_requests WHERE id = ?1")
+    .bind(withdrawalId)
+    .first<{ id: string; partner_id: string; amount: number; status: string }>();
+
+  if (!withdrawal) return c.json({ error: "Withdrawal request not found." }, 404);
+  if (withdrawal.status !== "requested") {
+    return c.json({ error: `Cannot process — current status is '${withdrawal.status}'.` }, 400);
+  }
+
+  const now = new Date().toISOString();
+
+  if (body.action === "approve") {
+    // Create a partner_payments record
+    const paymentId = crypto.randomUUID();
+    await db
+      .prepare(
+        `INSERT INTO partner_payments (id, partner_id, amount, status, reference, created_at, paid_at)
+         VALUES (?1, ?2, ?3, 'paid', ?4, ?5, ?6)`,
+      )
+      .bind(paymentId, withdrawal.partner_id, withdrawal.amount, `WD-${withdrawalId.slice(0, 8)}`, now, now)
+      .run();
+
+    // Update withdrawal request status
+    await db
+      .prepare(
+        `UPDATE partner_withdrawal_requests SET status = 'paid', admin_notes = ?1, reviewed_at = ?2, paid_at = ?3, updated_at = ?4 WHERE id = ?5`,
+      )
+      .bind(body.notes || null, now, now, now, withdrawalId)
+      .run();
+
+    return c.json({ ok: true, status: "paid", paymentId });
+  } else {
+    // Reject
+    await db
+      .prepare(
+        `UPDATE partner_withdrawal_requests SET status = 'rejected', admin_notes = ?1, reviewed_at = ?2, updated_at = ?3 WHERE id = ?4`,
+      )
+      .bind(body.notes || "Rejected by admin", now, now, withdrawalId)
+      .run();
+
+    return c.json({ ok: true, status: "rejected" });
+  }
 });
 
 export { partnerAdminRouter };
