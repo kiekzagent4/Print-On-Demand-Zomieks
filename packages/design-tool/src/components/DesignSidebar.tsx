@@ -170,6 +170,8 @@ export function DesignSidebar({
   /* ---- Local state -------------------------------------------------- */
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
   const [storefrontViewMode, setStorefrontViewMode] = useState<"card" | "pdp">("card");
+  const [showAiGallery, setShowAiGallery] = useState(false);
+  const [aiGalleryImages, setAiGalleryImages] = useState<Array<{ dataUrl: string; prompt: string }>>([]);
 
   const toggleTab = useCallback((tab: SidebarTab) => {
     onTabChange(activeTab === tab ? null : tab);
@@ -264,6 +266,32 @@ export function DesignSidebar({
           </button>
         ))}
 
+        {/* AI Gallery mini-button — shows count of generated images */}
+        {aiGalleryImages.length > 0 && (
+          <button type="button" onClick={() => setShowAiGallery(!showAiGallery)}
+            title={`AI Gallery (${aiGalleryImages.length} designs)`}
+            style={{
+              width: 36, height: 36, borderRadius: 10, border: showAiGallery ? "2px solid #7c3aed" : "1px solid #e5e7eb",
+              background: showAiGallery ? "#f5f3ff" : "#fff",
+              color: "#7c3aed", cursor: "pointer",
+              fontSize: "0.65rem", fontWeight: 700,
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+              position: "relative",
+            }}
+          >
+            {"\u{1F5BC}"}
+            <span style={{
+              position: "absolute", top: -4, right: -4,
+              width: 16, height: 16, borderRadius: "50%",
+              background: "#7c3aed", color: "#fff",
+              fontSize: "0.5rem", fontWeight: 800,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              {aiGalleryImages.length}
+            </span>
+          </button>
+        )}
+
         {/* Spacer */}
         <div style={{ flex: 1 }} />
 
@@ -281,6 +309,45 @@ export function DesignSidebar({
           {"\u2713"}
         </button>
       </div>
+      )}
+
+      {/* ========== AI GALLERY POPUP (collapsible) ========== */}
+      {showAiGallery && aiGalleryImages.length > 0 && (
+        <div style={{
+          position: "absolute", left: isMobile ? 0 : 48, top: isMobile ? "auto" : "50%",
+          transform: isMobile ? "none" : "translateY(-50%)",
+          bottom: isMobile ? 64 : "auto",
+          width: isMobile ? "100%" : 200, maxHeight: 320, overflowY: "auto",
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
+          borderRadius: 12, border: "1px solid rgba(0,0,0,0.08)",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.12)", zIndex: 200,
+          padding: 8,
+        }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569" }}>AI Designs ({aiGalleryImages.length})</span>
+            <button type="button" onClick={() => setShowAiGallery(false)}
+              style={{ border: "none", background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#94a3b8" }}>
+              {"\u00D7"}
+            </button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+            {aiGalleryImages.map((img, idx) => (
+              <div key={idx} style={{ borderRadius: 6, overflow: "hidden", border: "1px solid #e5e7eb", cursor: "pointer" }}
+                onClick={() => {
+                  const engine = canvasHandle.current;
+                  if (engine) {
+                    engine.addImage(img.dataUrl, "ai-design.png").then(() => {
+                      handleCanvasModified();
+                    }).catch(() => {});
+                  }
+                }}
+                title="Click to place on canvas"
+              >
+                <img src={img.dataUrl} alt={img.prompt} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
@@ -663,9 +730,15 @@ export function DesignSidebar({
               onImageGenerated={(dataUrl: string) => {
                 const engine = canvasHandle.current;
                 if (engine) {
-                  engine.addImage(dataUrl, "ai-generated.png");
-                  handleCanvasModified();
+                  engine.addImage(dataUrl, "ai-generated.png").then(() => {
+                    handleCanvasModified();
+                  }).catch(() => { /* ignore load errors */ });
                 }
+                // Track in AI gallery for quick re-access
+                setAiGalleryImages((prev) => {
+                  if (prev.some((p) => p.dataUrl === dataUrl)) return prev;
+                  return [{ dataUrl, prompt: "AI Generated" }, ...prev].slice(0, 20);
+                });
               }}
             />
           )}
