@@ -141,7 +141,9 @@ partnerAdminRouter.post("/admin/partners", async (c) => {
     if (err instanceof Error && err.message?.includes("UNIQUE constraint")) {
       return c.json({ error: "A partner with this email already exists." }, 409);
     }
-    throw err;
+    console.error("Failed to create partner:", err);
+    const message = err instanceof Error ? err.message : "Unknown database error";
+    return c.json({ error: `Failed to create partner: ${message}` }, 500);
   }
 
   return c.json({ ok: true, partner: { id, name: body.name, email: body.email } }, 201);
@@ -308,15 +310,22 @@ partnerAdminRouter.post("/admin/orders/:orderId/assign-partner", async (c) => {
 
   const partnerPrice = price?.price_zar || 0;
 
+  // Get order's actual shipping cost so partner gets reimbursed
+  const orderShipping = await db
+    .prepare("SELECT actual_shipping_cost FROM orders WHERE id = ?1")
+    .bind(orderId)
+    .first<{ actual_shipping_cost: number }>();
+  const shippingForPartner = orderShipping?.actual_shipping_cost || 0;
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
   await db
     .prepare(
-      `INSERT INTO partner_orders (id, order_id, partner_id, status, partner_price, assigned_at)
-       VALUES (?1, ?2, ?3, 'assigned', ?4, ?5)`,
+      `INSERT INTO partner_orders (id, order_id, partner_id, status, partner_price, shipping_amount, assigned_at)
+       VALUES (?1, ?2, ?3, 'assigned', ?4, ?5, ?6)`,
     )
-    .bind(id, orderId, body.partner_id, partnerPrice, now)
+    .bind(id, orderId, body.partner_id, partnerPrice, shippingForPartner, now)
     .run();
 
   // Send email notification to partner
@@ -351,6 +360,29 @@ partnerAdminRouter.post("/admin/orders/:orderId/assign-partner", async (c) => {
   }
 
   return c.json({ ok: true, partnerOrderId: id, partnerPrice });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/partner-orders — list all partner order assignments       */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/partner-orders", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const rows = await db
+    .prepare(
+      `SELECT po.id, po.order_id, po.partner_id, po.status, po.partner_price, po.shipping_amount,
+              po.assigned_at, po.completed_at, pp.name AS partner_name
+       FROM partner_orders po
+       JOIN printing_partners pp ON pp.id = po.partner_id
+       ORDER BY po.assigned_at DESC`
+    )
+    .all();
+
+  return c.json({ orders: rows.results || [] });
 });
 
 /* ------------------------------------------------------------------ */

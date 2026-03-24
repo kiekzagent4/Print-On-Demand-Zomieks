@@ -332,10 +332,24 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
     .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
     .first();
 
-  let settings = { ozow_site_code: "", ozow_private_key: "", ozow_api_key: "", ozow_is_test: true };
+  const defaults = {
+    ozow_is_test: true,
+    ozow_test_site_code: "",
+    ozow_test_private_key: "",
+    ozow_test_api_key: "",
+    ozow_live_site_code: "",
+    ozow_live_private_key: "",
+    ozow_live_api_key: "",
+    // Legacy single-key fields (for migration)
+    ozow_site_code: "",
+    ozow_private_key: "",
+    ozow_api_key: "",
+  };
+
+  let settings = { ...defaults };
   if (row && row.value) {
     try {
-      settings = JSON.parse(row.value as string);
+      settings = { ...defaults, ...JSON.parse(row.value as string) };
     } catch (e) {
       console.error("[admin:ozow-settings] JSON parse failed:", (e as Error)?.message || e);
     }
@@ -343,9 +357,13 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
 
   // Mask secrets — never return plaintext keys in API responses
   return context.json({
-    ...settings,
-    ozow_private_key: settings.ozow_private_key ? "••••••••" : "",
-    ozow_api_key: settings.ozow_api_key ? "••••••••" : "",
+    ozow_is_test: settings.ozow_is_test,
+    ozow_test_site_code: settings.ozow_test_site_code,
+    ozow_test_private_key: settings.ozow_test_private_key ? "••••••••" : "",
+    ozow_test_api_key: settings.ozow_test_api_key ? "••••••••" : "",
+    ozow_live_site_code: settings.ozow_live_site_code,
+    ozow_live_private_key: settings.ozow_live_private_key ? "••••••••" : "",
+    ozow_live_api_key: settings.ozow_live_api_key ? "••••••••" : "",
   });
 });
 
@@ -363,32 +381,43 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const body = await context.req.json<{
-    ozow_site_code?: string;
-    ozow_private_key?: string;
-    ozow_api_key?: string;
     ozow_is_test?: boolean;
+    ozow_test_site_code?: string;
+    ozow_test_private_key?: string;
+    ozow_test_api_key?: string;
+    ozow_live_site_code?: string;
+    ozow_live_private_key?: string;
+    ozow_live_api_key?: string;
   }>();
 
   // If keys are the mask placeholder, preserve existing values from DB
   const isMasked = (v?: string) => v === "••••••••";
-  let existingPrivateKey = "";
-  let existingApiKey = "";
-  if (isMasked(body.ozow_private_key) || isMasked(body.ozow_api_key)) {
-    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`).first();
-    if (existing?.value) {
+  const maskedFields = [
+    body.ozow_test_private_key, body.ozow_test_api_key,
+    body.ozow_live_private_key, body.ozow_live_api_key,
+  ];
+
+  let existing: Record<string, string> = {};
+  if (maskedFields.some(isMasked)) {
+    const row = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`).first();
+    if (row?.value) {
       try {
-        const parsed = JSON.parse(existing.value as string);
-        existingPrivateKey = parsed.ozow_private_key || "";
-        existingApiKey = parsed.ozow_api_key || "";
+        existing = JSON.parse(row.value as string);
       } catch { /* ignore */ }
     }
   }
 
+  const resolve = (newVal: string | undefined, existingKey: string) =>
+    isMasked(newVal) ? (existing[existingKey] || "") : (newVal || "");
+
   const value = JSON.stringify({
-    ozow_site_code: body.ozow_site_code || "",
-    ozow_private_key: isMasked(body.ozow_private_key) ? existingPrivateKey : (body.ozow_private_key || ""),
-    ozow_api_key: isMasked(body.ozow_api_key) ? existingApiKey : (body.ozow_api_key || ""),
     ozow_is_test: body.ozow_is_test ?? true,
+    ozow_test_site_code: body.ozow_test_site_code || "",
+    ozow_test_private_key: resolve(body.ozow_test_private_key, "ozow_test_private_key"),
+    ozow_test_api_key: resolve(body.ozow_test_api_key, "ozow_test_api_key"),
+    ozow_live_site_code: body.ozow_live_site_code || "",
+    ozow_live_private_key: resolve(body.ozow_live_private_key, "ozow_live_private_key"),
+    ozow_live_api_key: resolve(body.ozow_live_api_key, "ozow_live_api_key"),
   });
 
   await database
@@ -398,20 +427,6 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
     )
     .bind(value)
     .run();
-
-  // Auto-push secrets to Cloudflare ENV if CF credentials are configured
-  const env = context.env as Record<string, unknown>;
-  if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID) {
-    const realSiteCode = isMasked(body.ozow_site_code) ? "" : (body.ozow_site_code || "");
-    const realPrivateKey = isMasked(body.ozow_private_key) ? "" : (body.ozow_private_key || "");
-    const realApiKey = isMasked(body.ozow_api_key) ? "" : (body.ozow_api_key || "");
-    const pushes: Promise<{ ok: boolean }>[] = [];
-    if (realSiteCode) pushes.push(pushCloudflareSecret(env, "OZOW_SITE_CODE", realSiteCode));
-    if (realPrivateKey) pushes.push(pushCloudflareSecret(env, "OZOW_PRIVATE_KEY", realPrivateKey));
-    if (realApiKey) pushes.push(pushCloudflareSecret(env, "OZOW_API_KEY", realApiKey));
-    if (body.ozow_is_test !== undefined) pushes.push(pushCloudflareSecret(env, "OZOW_IS_TEST", body.ozow_is_test ? "true" : "false"));
-    await Promise.all(pushes);
-  }
 
   return context.json({ ok: true });
 });

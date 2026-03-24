@@ -234,7 +234,12 @@ analyticsRouter.get("/admin/analytics/summary", async (c) => {
          (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-30 days')) AS orders_30d,
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS revenue_30d,
          (SELECT COUNT(*) FROM page_views WHERE viewed_at >= DATE('now', '-30 days')) AS views_30d,
-         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-30 days')) AS new_sellers_30d`
+         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-30 days')) AS new_sellers_30d,
+         (SELECT COALESCE(SUM(shipping_amount), 0) FROM orders WHERE status IN ('paid','completed')) AS total_shipping_revenue,
+         (SELECT COALESCE(SUM(actual_shipping_cost), 0) FROM orders WHERE status IN ('paid','completed')) AS total_actual_shipping,
+         (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed')) AS total_shipping_profit,
+         (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_costs,
+         (SELECT COALESCE(SUM(shipping_amount), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_shipping`
     )
     .all();
 

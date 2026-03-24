@@ -99,6 +99,11 @@ export function AdminOrdersPage() {
   const [showBatchConfirm, setShowBatchConfirm] = useState(false); // #9: Bulk status after download
   const [downloadingZip, setDownloadingZip] = useState(false); // #1: ZIP bundle progress
 
+  // Partner assignment
+  const [partners, setPartners] = useState<{id: string; name: string; company_name: string | null}[]>([]);
+  const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
+  const [assignedPartners, setAssignedPartners] = useState<Record<string, string>>({});
+
   const headers = useCallback(() => getAuthHeaders(user), [user]);
   const jsonHeaders = useCallback(() => ({ ...getAuthHeaders(user), "Content-Type": "application/json" }), [user]);
 
@@ -112,6 +117,49 @@ export function AdminOrdersPage() {
   }, [headers]);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadPartners = useCallback(() => {
+    fetch(`${API}/admin/partners`, { headers: headers() })
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((data) => {
+        setPartners((data.partners || []).filter((p: {isActive: boolean}) => p.isActive).map((p: {id: string; name: string; companyName: string | null}) => ({ id: p.id, name: p.name, company_name: p.companyName })));
+      })
+      .catch(() => {});
+  }, [headers]);
+
+  const loadAssignments = useCallback(() => {
+    fetch(`${API}/admin/partner-orders`, { headers: headers() })
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((data) => {
+        const map: Record<string, string> = {};
+        for (const po of (data.orders || [])) {
+          map[po.order_id || po.orderId] = po.partner_name || po.partnerName || "Assigned";
+        }
+        setAssignedPartners(map);
+      })
+      .catch(() => {});
+  }, [headers]);
+
+  useEffect(() => { loadPartners(); loadAssignments(); }, [loadPartners, loadAssignments]);
+
+  const assignToPartner = async (orderId: string, partnerId: string) => {
+    try {
+      const res = await fetch(`${API}/admin/orders/${orderId}/assign-partner`, {
+        method: "POST",
+        headers: jsonHeaders(),
+        body: JSON.stringify({ partner_id: partnerId }),
+      });
+      if (res.ok) {
+        setAssigningOrderId(null);
+        loadAssignments();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert((data as {error?: string}).error || "Failed to assign partner");
+      }
+    } catch {
+      alert("Failed to assign partner");
+    }
+  };
 
   // ---- Actions ----
 
@@ -904,6 +952,32 @@ export function AdminOrdersPage() {
                         <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", background: "rgba(6,182,212,0.1)", padding: "2px 6px", borderRadius: 4 }}>
                           {o.courier ? `${o.courier}: ` : ""}{o.tracking_number}
                         </span>
+                      )}
+
+                      {/* Partner assignment */}
+                      {assignedPartners[o.id] ? (
+                        <span style={{ fontSize: "0.7rem", color: "#8b5cf6", background: "rgba(139,92,246,0.1)", padding: "2px 6px", borderRadius: 4, fontWeight: 600 }}>
+                          {assignedPartners[o.id]}
+                        </span>
+                      ) : (
+                        assigningOrderId === o.id ? (
+                          <select
+                            autoFocus
+                            onChange={(e) => { if (e.target.value) assignToPartner(o.id, e.target.value); }}
+                            onBlur={() => setAssigningOrderId(null)}
+                            style={{ padding: "4px 8px", fontSize: "0.75rem", borderRadius: "var(--radius-sm)", border: "1px solid var(--glass-border)", cursor: "pointer" }}
+                          >
+                            <option value="">Select partner...</option>
+                            {partners.map((p) => (
+                              <option key={p.id} value={p.id}>{p.name}{p.company_name ? ` (${p.company_name})` : ""}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <button type="button" className="btn-sm" onClick={() => setAssigningOrderId(o.id)}
+                            style={{ background: "#8b5cf6", color: "white", border: "none", fontSize: "0.75rem" }}>
+                            Assign
+                          </button>
+                        )
                       )}
 
                       {/* Notes button */}

@@ -111,6 +111,20 @@ function fmtDate(iso: string | null): string {
   });
 }
 
+type SlaLevel = "green" | "yellow" | "red";
+
+function getSlaLevel(completionRate: number, avgHours: number): SlaLevel {
+  if (completionRate < 70 || avgHours > 72) return "red";
+  if (completionRate < 90 || avgHours > 48) return "yellow";
+  return "green";
+}
+
+const SLA_STYLES: Record<SlaLevel, { bg: string; color: string; label: string }> = {
+  green: { bg: "#dcfce7", color: "#166534", label: "Meets SLA" },
+  yellow: { bg: "#fef9c3", color: "#854d0e", label: "At Risk" },
+  red: { bg: "#fee2e2", color: "#991b1b", label: "Below SLA" },
+};
+
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
@@ -367,62 +381,130 @@ export function AdminPartnerAnalyticsPage() {
         </div>
       )}
 
-      {/* ---- Partner Leaderboard Table ---- */}
-      {partners.length > 0 && (
-        <div className="card" style={{ marginBottom: "var(--space-4)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
-            <span style={{ fontSize: "1.2rem" }}>🥇</span>
-            <h3 style={{ margin: 0 }}>Partner Leaderboard</h3>
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="order-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Partner</th>
-                  <th>Company</th>
-                  <th>Completed</th>
-                  <th>Total</th>
-                  <th>Rate</th>
-                  <th>Avg Time</th>
-                  <th>Earned</th>
-                </tr>
-              </thead>
-              <tbody>
-                {partners.map((p, i) => (
-                  <tr key={p.id}>
-                    <td>
-                      <span style={{
-                        display: "inline-flex", alignItems: "center", justifyContent: "center",
-                        width: 28, height: 28, borderRadius: "50%", fontSize: "0.75rem", fontWeight: 700,
-                        background: i === 0 ? "#fbbf24" : i === 1 ? "#d1d5db" : i === 2 ? "#d97706" : "#f1f5f9",
-                        color: i < 3 ? "#1e293b" : "#64748b",
-                      }}>
-                        {i + 1}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{p.name}</td>
-                    <td style={{ color: "var(--color-text-secondary)" }}>{p.companyName || "—"}</td>
-                    <td style={{ fontWeight: 600, color: "#22c55e" }}>{p.completedOrders}</td>
-                    <td>{p.totalOrders}</td>
-                    <td>
-                      <span style={{
-                        padding: "2px 8px", borderRadius: 12, fontSize: "0.75rem", fontWeight: 600,
-                        background: p.completionRate >= 80 ? "#dcfce7" : p.completionRate >= 50 ? "#fef9c3" : "#fee2e2",
-                        color: p.completionRate >= 80 ? "#166534" : p.completionRate >= 50 ? "#854d0e" : "#991b1b",
-                      }}>
-                        {fmtPct(p.completionRate)}
-                      </span>
-                    </td>
-                    <td>{p.avgFulfillmentHours > 0 ? `${p.avgFulfillmentHours.toFixed(1)}h` : "—"}</td>
-                    <td style={{ fontWeight: 600 }}>{fmtMoney(p.totalEarned)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {/* ---- SLA Summary + Partner Leaderboard Table ---- */}
+      {partners.length > 0 && (() => {
+        const slaCounts = partners.reduce((acc, p) => {
+          const level = getSlaLevel(p.completionRate, p.avgFulfillmentHours);
+          acc[level]++;
+          return acc;
+        }, { green: 0, yellow: 0, red: 0 } as Record<SlaLevel, number>);
+
+        return (
+          <>
+            {/* SLA Summary */}
+            <div className="card" style={{ marginBottom: "var(--space-4)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+                <span style={{ fontSize: "1.2rem" }}>📋</span>
+                <h3 style={{ margin: 0 }}>SLA Overview</h3>
+              </div>
+              <p style={{ fontSize: "0.82rem", color: "var(--color-text-secondary)", margin: "0 0 16px" }}>
+                Targets: completion rate above 90% and average fulfillment under 48 hours.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+                <div style={{
+                  background: "#dcfce7", borderRadius: 12, padding: "16px 20px",
+                  border: "1px solid #bbf7d0", textAlign: "center",
+                }}>
+                  <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "#166534" }}>{slaCounts.green}</div>
+                  <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#166534" }}>Meets SLA</div>
+                  <div style={{ fontSize: "0.68rem", color: "#15803d", marginTop: 2 }}>Rate &gt; 90% &amp; &lt; 48h</div>
+                </div>
+                <div style={{
+                  background: "#fef9c3", borderRadius: 12, padding: "16px 20px",
+                  border: "1px solid #fde68a", textAlign: "center",
+                }}>
+                  <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "#854d0e" }}>{slaCounts.yellow}</div>
+                  <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#854d0e" }}>At Risk</div>
+                  <div style={{ fontSize: "0.68rem", color: "#a16207", marginTop: 2 }}>Rate 70-90% or 48-72h</div>
+                </div>
+                <div style={{
+                  background: "#fee2e2", borderRadius: 12, padding: "16px 20px",
+                  border: "1px solid #fecaca", textAlign: "center",
+                }}>
+                  <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "#991b1b" }}>{slaCounts.red}</div>
+                  <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#991b1b" }}>Below SLA</div>
+                  <div style={{ fontSize: "0.68rem", color: "#b91c1c", marginTop: 2 }}>Rate &lt; 70% or &gt; 72h</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Partner Leaderboard Table */}
+            <div className="card" style={{ marginBottom: "var(--space-4)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+                <span style={{ fontSize: "1.2rem" }}>🥇</span>
+                <h3 style={{ margin: 0 }}>Partner Leaderboard</h3>
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table className="order-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Partner</th>
+                      <th>Company</th>
+                      <th>Completed</th>
+                      <th>Total</th>
+                      <th>Rate</th>
+                      <th>Avg Time</th>
+                      <th>SLA Score</th>
+                      <th>Earned</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {partners.map((p, i) => {
+                      const sla = getSlaLevel(p.completionRate, p.avgFulfillmentHours);
+                      const slaStyle = SLA_STYLES[sla];
+                      return (
+                        <tr key={p.id}>
+                          <td>
+                            <span style={{
+                              display: "inline-flex", alignItems: "center", justifyContent: "center",
+                              width: 28, height: 28, borderRadius: "50%", fontSize: "0.75rem", fontWeight: 700,
+                              background: i === 0 ? "#fbbf24" : i === 1 ? "#d1d5db" : i === 2 ? "#d97706" : "#f1f5f9",
+                              color: i < 3 ? "#1e293b" : "#64748b",
+                            }}>
+                              {i + 1}
+                            </span>
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{p.name}</td>
+                          <td style={{ color: "var(--color-text-secondary)" }}>{p.companyName || "—"}</td>
+                          <td style={{ fontWeight: 600, color: "#22c55e" }}>{p.completedOrders}</td>
+                          <td>{p.totalOrders}</td>
+                          <td>
+                            <span style={{
+                              padding: "2px 8px", borderRadius: 12, fontSize: "0.75rem", fontWeight: 600,
+                              background: slaStyle.bg, color: slaStyle.color,
+                            }}>
+                              {fmtPct(p.completionRate)}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{
+                              color: p.avgFulfillmentHours > 72 ? "#991b1b" : p.avgFulfillmentHours > 48 ? "#854d0e" : "inherit",
+                              fontWeight: p.avgFulfillmentHours > 48 ? 600 : 400,
+                            }}>
+                              {p.avgFulfillmentHours > 0 ? `${p.avgFulfillmentHours.toFixed(1)}h` : "—"}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{
+                              padding: "3px 10px", borderRadius: 12, fontSize: "0.72rem", fontWeight: 700,
+                              background: slaStyle.bg, color: slaStyle.color,
+                              whiteSpace: "nowrap",
+                            }}>
+                              {slaStyle.label}
+                            </span>
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{fmtMoney(p.totalEarned)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       {/* ---- Recent Partner Orders Table ---- */}
       <div className="card" style={{ marginBottom: "var(--space-4)" }}>

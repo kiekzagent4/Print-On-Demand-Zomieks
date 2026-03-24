@@ -819,18 +819,24 @@ aiGenerationRouter.put("/admin/ai/config", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await c.req.json() as AiConfig;
+  try {
+    const config = await c.req.json() as AiConfig;
 
-  await db
-    .prepare(
-      `INSERT INTO sys_settings (key, value, updated_at)
-       VALUES ('ai_config', ?1, CURRENT_TIMESTAMP)
-       ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = CURRENT_TIMESTAMP`,
-    )
-    .bind(JSON.stringify(config))
-    .run();
+    await db
+      .prepare(
+        `INSERT INTO sys_settings (key, value, updated_at)
+         VALUES ('ai_config', ?1, CURRENT_TIMESTAMP)
+         ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = CURRENT_TIMESTAMP`,
+      )
+      .bind(JSON.stringify(config))
+      .run();
 
-  return c.json({ ok: true });
+    return c.json({ ok: true });
+  } catch (err: unknown) {
+    console.error("Failed to save AI config:", err);
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return c.json({ error: `Failed to save AI config: ${message}` }, 500);
+  }
 });
 
 /* ------------------------------------------------------------------ */

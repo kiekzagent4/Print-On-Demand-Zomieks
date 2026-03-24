@@ -95,6 +95,10 @@ export function AdminDashboardPage() {
     { icon: "📈", label: "Revenue (30d)", value: `R${Number(summary.revenue_30d ?? 0).toFixed(2)}`, color: "#22c55e" },
     { icon: "🏦", label: "Platform Fee Revenue", value: `R${Number(summary.total_platform_fees ?? 0).toFixed(2)}`, color: "#06b6d4" },
     { icon: "👁", label: "Page Views (30d)", value: String(summary.views_30d ?? 0), color: "#ec4899" },
+    { icon: "📊", label: "Shipping Revenue", value: `R${Number(summary.total_shipping_revenue ?? 0).toFixed(2)}`, color: "#14b8a6" },
+    { icon: "🚚", label: "Shipping Profit", value: `R${Number(summary.total_shipping_profit ?? 0).toFixed(2)}`, color: "#059669" },
+    { icon: "🖨️", label: "Partner Costs", value: `R${Number(summary.total_partner_costs ?? 0).toFixed(2)}`, color: "#ef4444" },
+    { icon: "💎", label: "Net Profit", value: `R${(Number(summary.total_platform_fees ?? 0) + Number(summary.total_shipping_profit ?? 0) - Number(summary.total_partner_costs ?? 0)).toFixed(2)}`, color: "#10b981" },
   ];
 
   const quickLinks = [

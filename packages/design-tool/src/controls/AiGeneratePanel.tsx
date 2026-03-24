@@ -71,6 +71,24 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
   const selectedModel = models.find((m) => m.id === selectedModelId);
+  const [refreshingCredits, setRefreshingCredits] = useState(false);
+
+  // Refresh only credits (lightweight)
+  const refreshCredits = useCallback(async () => {
+    setRefreshingCredits(true);
+    try {
+      const res = await fetch(`${apiBase}/seller/ai/credits`, {
+        headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        const cData = await res.json();
+        setCredits({ balance: cData.balance || 0, freeMonthlyBalance: cData.freeMonthlyBalance || 0 });
+        if (cData.isPro !== undefined) setIsPro(cData.isPro);
+      }
+    } catch { /* ignore */ } finally {
+      setRefreshingCredits(false);
+    }
+  }, [apiBase, authToken]);
 
   // Load data
   const loadData = useCallback(async () => {
@@ -105,6 +123,14 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   }, [apiBase, authToken]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // Auto-refresh credits every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      refreshCredits();
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [refreshCredits]);
 
   const handleGenerate = async () => {
     if (!selectedModel || !prompt.trim()) return;
@@ -258,11 +284,28 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         }}>
           <div>
             <div style={{ fontSize: "0.62rem", opacity: 0.8, letterSpacing: "0.05em", textTransform: "uppercase" }}>Credits</div>
-            <div style={{ fontSize: "1.3rem", fontWeight: 800, lineHeight: 1.1 }}>
+            <div style={{ fontSize: "1.3rem", fontWeight: 800, lineHeight: 1.1, display: "flex", alignItems: "center", gap: 4 }}>
               {totalCredits}
               <span style={{ fontSize: "0.6rem", fontWeight: 400, opacity: 0.7, marginLeft: 4 }}>
                 {credits.freeMonthlyBalance > 0 ? `(${credits.freeMonthlyBalance} free)` : ""}
               </span>
+              <button
+                type="button"
+                onClick={refreshCredits}
+                disabled={refreshingCredits}
+                title="Refresh credits"
+                style={{
+                  background: "none", border: "none", cursor: refreshingCredits ? "wait" : "pointer",
+                  fontSize: "0.85rem", padding: "2px 4px", opacity: refreshingCredits ? 0.4 : 0.7,
+                  color: "#fff", lineHeight: 1,
+                  transition: "opacity 0.15s",
+                  animation: refreshingCredits ? "spin 1s linear infinite" : "none",
+                }}
+                onMouseEnter={(e) => { if (!refreshingCredits) e.currentTarget.style.opacity = "1"; }}
+                onMouseLeave={(e) => { if (!refreshingCredits) e.currentTarget.style.opacity = "0.7"; }}
+              >
+                &#x21bb;
+              </button>
             </div>
           </div>
           <button

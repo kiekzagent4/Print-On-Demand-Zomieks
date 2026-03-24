@@ -52,6 +52,10 @@ export function AdminPartnersPage() {
   const fetchPartners = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/partners`, { headers: getHeaders() });
+      if (res.status === 403) {
+        setMessage("Session expired or wrong account. Please log out and log in again via the Admin login page.");
+        return;
+      }
       const data = await res.json();
       setPartners(data.partners || []);
     } catch { /* ignore */ } finally {
@@ -72,7 +76,10 @@ export function AdminPartnersPage() {
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({ error: "Unknown error" }));
+        if (res.status === 403) {
+          throw new Error("Session expired or wrong account. Please log out and log in again via the Admin login page.");
+        }
         throw new Error(err.error || "Failed to create partner");
       }
       setMessage("Partner created successfully.");

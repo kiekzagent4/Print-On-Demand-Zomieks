@@ -95,7 +95,7 @@ ordersRouter.post("/checkout", async (context) => {
   }
   if (!settings.shipping_flat_zar) {
     const settingsRows = await database
-      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'vat_rate_percent', 'platform_fee_percent')`)
+      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'actual_shipping_cost_zar', 'shipping_markup_zar', 'vat_rate_percent', 'platform_fee_percent')`)
       .all();
     for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
       settings[r.key] = r.value;
@@ -104,7 +104,9 @@ ordersRouter.post("/checkout", async (context) => {
       await kvCache.put(cacheKey, JSON.stringify(settings), { expirationTtl: 3600 });
     }
   }
-  const shippingAmount = Number(settings.shipping_flat_zar || "100");
+  const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
+  const shippingMarkup = Number(settings.shipping_markup_zar || "35");
+  const shippingAmount = actualShippingCost + shippingMarkup;
   const vatRatePercent = Number(settings.vat_rate_percent || "15");
 
   const productName = String(productResult.name);
@@ -143,8 +145,8 @@ ordersRouter.post("/checkout", async (context) => {
       .prepare(
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
-          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'pending_payment', 'awaiting_payment')`
+          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, actual_shipping_cost, shipping_markup, status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
@@ -153,7 +155,7 @@ ordersRouter.post("/checkout", async (context) => {
         payload.shippingAddress?.trim() || null,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
         context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF", tshirtSize,
-        shippingAmount, vatAmount
+        shippingAmount, vatAmount, actualShippingCost, shippingMarkup
       ),
     database
       .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)

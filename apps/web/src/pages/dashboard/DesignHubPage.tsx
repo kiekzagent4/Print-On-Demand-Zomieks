@@ -316,16 +316,38 @@ export function DesignHubPage() {
                   position: "relative",
                 }}>
                   {design.previewImageUrl ? (
-                    <img
-                      src={design.previewImageUrl}
-                      alt={design.name}
-                      style={{ maxWidth: "90%", maxHeight: "90%", objectFit: "contain", borderRadius: 8 }}
-                      loading="lazy"
-                    />
+                    <>
+                      <img
+                        src={design.previewImageUrl}
+                        alt={design.name}
+                        style={{ maxWidth: "90%", maxHeight: "90%", objectFit: "contain", borderRadius: 8 }}
+                        loading="lazy"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = "none";
+                          const sibling = (e.target as HTMLImageElement).nextElementSibling as HTMLElement | null;
+                          if (sibling) sibling.style.display = "flex";
+                        }}
+                      />
+                      <div style={{
+                        display: "none",
+                        flexDirection: "column", alignItems: "center", justifyContent: "center",
+                        height: "100%", width: "100%", color: "#94a3b8", fontSize: "0.8rem",
+                        background: "linear-gradient(135deg, #f3f4f6, #e5e7eb)",
+                        position: "absolute", top: 0, left: 0,
+                      }}>
+                        <span style={{ fontSize: "2rem", marginBottom: 8 }}>👕</span>
+                        <span>Preview not available</span>
+                      </div>
+                    </>
                   ) : (
-                    <div style={{ textAlign: "center", color: "#94a3b8" }}>
-                      <div style={{ fontSize: "3.5rem", opacity: 0.3, marginBottom: 4 }}>👕</div>
-                      <span style={{ fontSize: "0.8rem" }}>No preview</span>
+                    <div style={{
+                      display: "flex",
+                      flexDirection: "column", alignItems: "center", justifyContent: "center",
+                      height: "100%", width: "100%", color: "#94a3b8", fontSize: "0.8rem",
+                      background: "linear-gradient(135deg, #f3f4f6, #e5e7eb)",
+                    }}>
+                      <span style={{ fontSize: "2rem", marginBottom: 8 }}>👕</span>
+                      <span>Preview not available</span>
                     </div>
                   )}
 

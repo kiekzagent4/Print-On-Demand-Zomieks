@@ -221,12 +221,15 @@ export function AdminAiSettingsPage() {
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Failed to save");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({ error: "Unknown error" }));
+        throw new Error(errData.error || `Server error (${res.status})`);
+      }
       setConfig(body as AiConfig);
       setMessage("Settings saved successfully.");
     } catch (err) {
       console.error("Failed to save AI config", err);
-      setMessage("Failed to save settings.");
+      setMessage(err instanceof Error ? err.message : "Failed to save settings.");
     } finally {
       setSaving(false);
     }
