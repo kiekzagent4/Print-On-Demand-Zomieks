@@ -24,7 +24,7 @@ type Variables = {
 
 interface AiModel {
   id: string;
-  provider: "openai" | "anthropic";
+  provider: "openai" | "anthropic" | "gemini";
   model: string;
   label: string;
   credits: number;
@@ -44,6 +44,7 @@ interface AiConfig {
   enabled: boolean;
   openai_api_key: string;
   anthropic_api_key: string;
+  gemini_api_key: string;
   models: AiModel[];
   credit_packs: CreditPack[];
   free_monthly_credits_pro: number;
@@ -57,11 +58,17 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   enabled: true,
   openai_api_key: "",
   anthropic_api_key: "",
+  gemini_api_key: "",
   models: [
+    // OpenAI models (PNG)
     { id: "gpt-image-mini", provider: "openai", model: "gpt-image-1-mini", label: "Quick (Fast & Cheap)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.015 },
     { id: "gpt-image-1", provider: "openai", model: "gpt-image-1", label: "Standard", credits: 3, quality: "medium", enabled: true, cost_usd: 0.07 },
     { id: "gpt-image-1-hd", provider: "openai", model: "gpt-image-1", label: "HD (Best Quality)", credits: 5, quality: "high", enabled: true, cost_usd: 0.167 },
     { id: "gpt-image-1.5", provider: "openai", model: "gpt-image-1.5", label: "Latest (GPT 1.5)", credits: 7, quality: "high", enabled: true, cost_usd: 0.20 },
+    // Gemini models (PNG)
+    { id: "gemini-flash-image", provider: "gemini", model: "gemini-2.5-flash-preview-image-generation", label: "Gemini Flash (Fast)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.039 },
+    { id: "gemini-pro-image", provider: "gemini", model: "gemini-2.5-pro-preview-image-generation", label: "Gemini Pro (Best)", credits: 4, quality: "high", enabled: true, cost_usd: 0.134 },
+    // Anthropic models (SVG)
     { id: "claude-haiku-svg", provider: "anthropic", model: "claude-haiku-4-5-20251001", label: "Claude Haiku (SVG Art)", credits: 1, quality: "svg", enabled: true, cost_usd: 0.01 },
     { id: "claude-sonnet-svg", provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet (SVG Art)", credits: 2, quality: "svg", enabled: true, cost_usd: 0.03 },
   ],
@@ -73,7 +80,7 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   ],
   free_monthly_credits_pro: 200,
   free_credits_free_tier: 10,
-  free_tier_model_ids: ["gpt-image-mini", "claude-haiku-svg"],
+  free_tier_model_ids: ["gpt-image-mini", "gemini-flash-image", "claude-haiku-svg"],
   max_prompt_length: 1000,
   usd_to_zar_rate: 16.30,
 };
@@ -85,6 +92,7 @@ const DEFAULT_AI_CONFIG: AiConfig = {
 const PROVIDER_LIMITS: Record<string, number> = {
   anthropic: 50,
   openai: 500,
+  gemini: 10,  // Free tier: 2 IPM, Tier 1: 10 IPM — adjustable via admin
 };
 
 // In-memory global counters (per worker instance — good enough for single-instance dev,
@@ -464,6 +472,37 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
       if (!imgData) return { error: "No image data in response" };
       return { imageData: imgData, format: "png" };
 
+    } else if (model.provider === "gemini") {
+      if (!config.gemini_api_key) return { error: "Google Gemini API key not configured" };
+
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model.model}:generateContent?key=${config.gemini_api_key}`;
+
+      const response = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: genPrompt }] }],
+          generationConfig: {
+            responseModalities: ["TEXT", "IMAGE"],
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text();
+        await logGeneration(db, crypto.randomUUID(), user.id, model, genPrompt, "error", null, errBody);
+        return { error: "Gemini API returned an error" };
+      }
+
+      type GeminiPart = { text?: string; inlineData?: { mimeType: string; data: string } };
+      type GeminiResponse = { candidates?: Array<{ content?: { parts?: GeminiPart[] } }> };
+      const result = (await response.json()) as GeminiResponse;
+      const parts = result.candidates?.[0]?.content?.parts || [];
+      const imagePart = parts.find((p) => p.inlineData?.data);
+      if (!imagePart?.inlineData?.data) return { error: "No image data in Gemini response" };
+
+      return { imageData: imagePart.inlineData.data, format: "png" };
+
     } else if (model.provider === "anthropic") {
       if (!config.anthropic_api_key) return { error: "Anthropic API key not configured" };
 
@@ -574,7 +613,7 @@ aiGenerationRouter.get("/seller/ai/queue-status", async (c) => {
 
   const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
   const bucket = Math.floor(Date.now() / 60000);
-  const providers = ["openai", "anthropic"];
+  const providers = ["openai", "anthropic", "gemini"];
   const status: Record<string, { used: number; limit: number; available: number }> = {};
 
   for (const provider of providers) {

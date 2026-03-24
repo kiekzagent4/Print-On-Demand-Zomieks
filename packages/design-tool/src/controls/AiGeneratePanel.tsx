@@ -409,7 +409,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                         {locked && "🔒 "}{model.label}
                       </div>
                       <div style={{ fontSize: "0.65rem", color: "#6b7280" }}>
-                        {locked ? "Pro or purchased credits" : model.provider === "openai" ? "Image" : "SVG Art"}
+                        {locked ? "Pro or purchased credits" : model.provider === "openai" ? "Image" : model.provider === "gemini" ? "Image (Gemini)" : "SVG Art"}
                       </div>
                     </div>
                     <span style={{

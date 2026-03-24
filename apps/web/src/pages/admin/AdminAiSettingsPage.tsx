@@ -27,6 +27,7 @@ interface AiConfig {
   enabled: boolean;
   openai_api_key: string;
   anthropic_api_key: string;
+  gemini_api_key: string;
   models: ModelConfig[];
   credit_packs: CreditPack[];
   free_monthly_credits_pro: number;
@@ -60,6 +61,8 @@ const DEFAULT_MODELS: ModelConfig[] = [
   { id: "gpt-image-1", provider: "openai", model: "gpt-image-1", label: "Standard", credits: 3, quality: "medium", enabled: true, cost_usd: 0.07 },
   { id: "gpt-image-1-hd", provider: "openai", model: "gpt-image-1", label: "HD (Best Quality)", credits: 5, quality: "high", enabled: true, cost_usd: 0.167 },
   { id: "gpt-image-1.5", provider: "openai", model: "gpt-image-1.5", label: "Latest (GPT 1.5)", credits: 7, quality: "high", enabled: true, cost_usd: 0.20 },
+  { id: "gemini-flash-image", provider: "gemini", model: "gemini-2.5-flash-preview-image-generation", label: "Gemini Flash (Fast)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.039 },
+  { id: "gemini-pro-image", provider: "gemini", model: "gemini-2.5-pro-preview-image-generation", label: "Gemini Pro (Best)", credits: 4, quality: "high", enabled: true, cost_usd: 0.134 },
   { id: "claude-haiku-svg", provider: "anthropic", model: "claude-haiku-4-5-20251001", label: "Claude Haiku (SVG Art)", credits: 1, quality: "svg", enabled: true, cost_usd: 0.01 },
   { id: "claude-sonnet-svg", provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet (SVG Art)", credits: 2, quality: "svg", enabled: true, cost_usd: 0.03 },
 ];
@@ -75,6 +78,7 @@ const DEFAULT_CONFIG: AiConfig = {
   enabled: false,
   openai_api_key: "",
   anthropic_api_key: "",
+  gemini_api_key: "",
   models: DEFAULT_MODELS,
   credit_packs: DEFAULT_PACKS,
   free_monthly_credits_pro: 200,
@@ -113,7 +117,7 @@ export function AdminAiSettingsPage() {
   const [editingKeys, setEditingKeys] = useState(false);
   const [dashSection, setDashSection] = useState<string | null>(null);
 
-  const isConfigured = !!(config.openai_api_key || config.anthropic_api_key);
+  const isConfigured = !!(config.openai_api_key || config.anthropic_api_key || config.gemini_api_key);
 
   // ---- Data fetching ----
 
@@ -133,6 +137,7 @@ export function AdminAiSettingsPage() {
           enabled: data.enabled ?? false,
           openai_api_key: data.openai_api_key ?? "",
           anthropic_api_key: data.anthropic_api_key ?? "",
+          gemini_api_key: (data as Record<string, unknown>).gemini_api_key as string ?? "",
           models: data.models && data.models.length > 0 ? data.models : DEFAULT_MODELS,
           credit_packs: data.credit_packs && data.credit_packs.length > 0 ? data.credit_packs : DEFAULT_PACKS,
           free_monthly_credits_pro: data.free_monthly_credits_pro ?? 200,
@@ -291,7 +296,7 @@ export function AdminAiSettingsPage() {
   // -- Step 2: API Keys --------------------------------------------------
 
   function renderStep2() {
-    const hasKey = !!(config.openai_api_key || config.anthropic_api_key);
+    const hasKey = !!(config.openai_api_key || config.anthropic_api_key || config.gemini_api_key);
     return (
       <div style={cardStyle}>
         <h2 style={{ fontSize: 24, fontWeight: 700, color: "#111827", marginBottom: 8 }}>
@@ -338,6 +343,39 @@ export function AdminAiSettingsPage() {
           </div>
         </div>
 
+        {/* Google Gemini */}
+        <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 20, marginBottom: 20 }}>
+          <h3 style={{ fontSize: 18, fontWeight: 600, color: "#374151", marginBottom: 4 }}>
+            Google Gemini (Image Generation)
+          </h3>
+          <p style={{ fontSize: 13, color: "#6b7280", marginBottom: 12 }}>
+            Generates images using Google&apos;s Gemini models. Fast and cost-effective. Gemini Flash is included as a free-tier model.
+          </p>
+          <details style={{ marginBottom: 12 }}>
+            <summary style={{ fontSize: 13, color: "#4f46e5", cursor: "pointer", fontWeight: 500 }}>
+              How to get your key
+            </summary>
+            <ol style={{ fontSize: 13, color: "#4b5563", paddingLeft: 20, marginTop: 8, lineHeight: 1.8 }}>
+              <li>Go to aistudio.google.com</li>
+              <li>Sign in with your Google account</li>
+              <li>Click &quot;Get API key&quot; in the left sidebar</li>
+              <li>Click &quot;Create API key&quot;</li>
+              <li>Copy the key and paste it below</li>
+            </ol>
+          </details>
+          <label style={labelStyle}>Gemini API Key</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              type="password"
+              value={config.gemini_api_key}
+              onChange={(e) => setConfig({ ...config, gemini_api_key: e.target.value })}
+              placeholder="AIza..."
+              style={{ ...inputStyle, flex: 1 }}
+              autoComplete="new-password"
+            />
+          </div>
+        </div>
+
         {/* Anthropic */}
         <div style={{ border: "1px solid #e5e7eb", borderRadius: 10, padding: 20, marginBottom: 20 }}>
           <h3 style={{ fontSize: 18, fontWeight: 600, color: "#374151", marginBottom: 4 }}>
@@ -379,7 +417,7 @@ export function AdminAiSettingsPage() {
         </div>
 
         <p style={{ fontSize: 13, color: "#6b7280", marginBottom: 20 }}>
-          You can set up one or both providers. At least one is required.
+          You can set up one, two, or all three providers. At least one is required.
         </p>
 
         <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -631,8 +669,9 @@ export function AdminAiSettingsPage() {
   }
 
   function renderApiKeysSection() {
-    const keys: Array<{ label: string; value: string; field: "openai_api_key" | "anthropic_api_key" }> = [
+    const keys: Array<{ label: string; value: string; field: "openai_api_key" | "anthropic_api_key" | "gemini_api_key" }> = [
       { label: "OpenAI", value: config.openai_api_key, field: "openai_api_key" },
+      { label: "Google Gemini", value: config.gemini_api_key, field: "gemini_api_key" },
       { label: "Anthropic", value: config.anthropic_api_key, field: "anthropic_api_key" },
     ];
 
@@ -673,6 +712,17 @@ export function AdminAiSettingsPage() {
                 value={config.openai_api_key}
                 onChange={(e) => setConfig({ ...config, openai_api_key: e.target.value })}
                 placeholder="sk-..."
+                style={inputStyle}
+                autoComplete="new-password"
+              />
+            </div>
+            <div style={{ marginBottom: 12 }}>
+              <label style={labelStyle}>Google Gemini API Key</label>
+              <input
+                type="password"
+                value={config.gemini_api_key}
+                onChange={(e) => setConfig({ ...config, gemini_api_key: e.target.value })}
+                placeholder="AIza..."
                 style={inputStyle}
                 autoComplete="new-password"
               />
@@ -797,10 +847,10 @@ export function AdminAiSettingsPage() {
                 <td style={cellStyle}>
                   <span style={{
                     padding: "2px 8px", borderRadius: 10, fontSize: 11, fontWeight: 600,
-                    background: m.provider === "openai" ? "#ede9fe" : "#fce7f3",
-                    color: m.provider === "openai" ? "#5b21b6" : "#9d174d",
+                    background: m.provider === "openai" ? "#ede9fe" : m.provider === "gemini" ? "#dbeafe" : "#fce7f3",
+                    color: m.provider === "openai" ? "#5b21b6" : m.provider === "gemini" ? "#1d4ed8" : "#9d174d",
                   }}>
-                    {m.provider === "openai" ? "OpenAI" : "Anthropic"}
+                    {m.provider === "openai" ? "OpenAI" : m.provider === "gemini" ? "Gemini" : "Anthropic"}
                   </span>
                 </td>
                 <td style={cellStyle}>
