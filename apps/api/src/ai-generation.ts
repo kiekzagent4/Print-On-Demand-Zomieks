@@ -231,11 +231,35 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const body = await c.req.json() as { modelId?: string; prompt?: string };
-  const { modelId, prompt } = body;
+  const body = await c.req.json() as {
+    modelId?: string;
+    prompt?: string;
+    style?: string;
+    negativePrompt?: string;
+    transparentBg?: boolean;
+    variations?: number;
+    remixPrompt?: string;
+    typographyMode?: boolean;
+  };
+  const { modelId, style, negativePrompt, transparentBg, variations, remixPrompt, typographyMode } = body;
+  let prompt = body.prompt || "";
 
   if (!modelId || !prompt) {
     return c.json({ error: "modelId and prompt are required" }, 400);
+  }
+
+  // Build enhanced prompt with style, negative prompt, etc.
+  if (typographyMode) {
+    prompt = `Create custom typography/lettering design: ${prompt}. Focus on beautiful letterforms, decorative text art, hand-lettered style. No images, only text-based artwork.`;
+  }
+  if (style) {
+    prompt = `${prompt}. Style: ${style}.`;
+  }
+  if (negativePrompt) {
+    prompt = `${prompt}. Do NOT include: ${negativePrompt}.`;
+  }
+  if (transparentBg) {
+    prompt = `${prompt}. The design must have a transparent/clean background suitable for t-shirt printing, no background elements.`;
   }
 
   const config = await loadAiConfig(db);
@@ -296,13 +320,16 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   const currentFreeBalance = Number(credits.free_monthly_balance || 0);
   const totalAvailable = currentBalance + currentFreeBalance;
 
-  if (totalAvailable < model.credits) {
-    return c.json({ error: "Insufficient credits", required: model.credits, available: totalAvailable }, 402);
+  const variationCount = Math.min(Math.max(variations || 1, 1), 4);
+  const totalCreditsNeeded = model.credits * variationCount;
+
+  if (totalAvailable < totalCreditsNeeded) {
+    return c.json({ error: "Insufficient credits", required: totalCreditsNeeded, available: totalAvailable }, 402);
   }
 
   // Deduct credits: free first, then purchased
-  let freeDeduct = Math.min(currentFreeBalance, model.credits);
-  let paidDeduct = model.credits - freeDeduct;
+  let freeDeduct = Math.min(currentFreeBalance, totalCreditsNeeded);
+  let paidDeduct = totalCreditsNeeded - freeDeduct;
 
   const newFreeBalance = currentFreeBalance - freeDeduct;
   const newBalance = currentBalance - paidDeduct;
@@ -318,17 +345,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
   const logId = crypto.randomUUID();
 
-  // Call the AI API
-  try {
-    let imageData: string;
-    let format: "png" | "svg";
-
+  // Helper: generate a single image
+  const generateOne = async (genPrompt: string): Promise<{ imageData: string; format: "png" | "svg" } | { error: string }> => {
     if (model.provider === "openai") {
-      if (!config.openai_api_key) {
-        // Refund credits
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        return c.json({ error: "OpenAI API key not configured" }, 503);
-      }
+      if (!config.openai_api_key) return { error: "OpenAI API key not configured" };
 
       const response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
@@ -338,7 +358,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         },
         body: JSON.stringify({
           model: model.model,
-          prompt,
+          prompt: genPrompt,
           size: "1024x1024",
           quality: model.quality,
           response_format: "b64_json",
@@ -347,27 +367,19 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       if (!response.ok) {
         const errBody = await response.text();
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, errBody);
-        return c.json({ error: "AI generation failed", detail: "OpenAI API returned an error" }, 500);
+        await logGeneration(db, crypto.randomUUID(), user.id, model, genPrompt, "error", null, errBody);
+        return { error: "OpenAI API returned an error" };
       }
 
       const result = (await response.json()) as { data?: Array<{ b64_json?: string }> };
-      imageData = result.data?.[0]?.b64_json || "";
-      format = "png";
+      const imgData = result.data?.[0]?.b64_json || "";
+      if (!imgData) return { error: "No image data in response" };
+      return { imageData: imgData, format: "png" };
 
-      if (!imageData) {
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, "No image data in response");
-        return c.json({ error: "AI generation returned no image data" }, 500);
-      }
     } else if (model.provider === "anthropic") {
-      if (!config.anthropic_api_key) {
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        return c.json({ error: "Anthropic API key not configured" }, 503);
-      }
+      if (!config.anthropic_api_key) return { error: "Anthropic API key not configured" };
 
-      const svgPrompt = `Generate SVG code for the following design request. Return ONLY the raw SVG code (starting with <svg and ending with </svg>), no explanation or markdown fences.\n\nDesign request: ${prompt}`;
+      const svgPrompt = `Generate SVG code for the following design request. Return ONLY the raw SVG code (starting with <svg and ending with </svg>), no explanation or markdown fences.\n\nDesign request: ${genPrompt}`;
 
       const response = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -385,44 +397,79 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       if (!response.ok) {
         const errBody = await response.text();
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, errBody);
-        return c.json({ error: "AI generation failed", detail: "Anthropic API returned an error" }, 500);
+        await logGeneration(db, crypto.randomUUID(), user.id, model, genPrompt, "error", null, errBody);
+        return { error: "Anthropic API returned an error" };
       }
 
       const result = (await response.json()) as { content?: Array<{ type: string; text?: string }> };
       const textContent = result.content?.find((block) => block.type === "text");
       const rawText = textContent?.text || "";
-
-      // Extract SVG from response
       const svgMatch = rawText.match(/<svg[\s\S]*<\/svg>/i);
-      imageData = svgMatch ? svgMatch[0] : rawText;
-      format = "svg";
+      const imgData = svgMatch ? svgMatch[0] : rawText;
+      if (!imgData || !imgData.includes("<svg")) return { error: "No SVG data in response" };
+      return { imageData: imgData, format: "svg" };
 
-      if (!imageData || !imageData.includes("<svg")) {
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, "No SVG data in response");
-        return c.json({ error: "AI generation returned no SVG data" }, 500);
-      }
     } else {
-      await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-      return c.json({ error: "Unsupported provider" }, 400);
+      return { error: "Unsupported provider" };
+    }
+  };
+
+  // Call the AI API (supports multiple variations)
+  try {
+    const results: Array<{ image: string; format: "png" | "svg" }> = [];
+
+    for (let i = 0; i < variationCount; i++) {
+      // For variations, slightly modify the prompt to get diverse results
+      const varPrompt = variationCount > 1 && i > 0
+        ? `${prompt}. (Variation ${i + 1}: create a distinctly different interpretation)`
+        : prompt;
+      const res = await generateOne(varPrompt);
+
+      if ("error" in res) {
+        // If first generation fails, refund all and return error
+        if (i === 0) {
+          await refundCredits(db, user.id, freeDeduct, paidDeduct, totalCreditsNeeded);
+          await logGeneration(db, logId, user.id, model, prompt, "error", null, res.error);
+          return c.json({ error: "AI generation failed", detail: res.error }, 500);
+        }
+        // For subsequent variations, refund remaining credits and break
+        const remainingVariations = variationCount - i;
+        const refundAmount = model.credits * remainingVariations;
+        const refundFree = Math.min(freeDeduct, refundAmount);
+        const refundPaid = refundAmount - refundFree;
+        await refundCredits(db, user.id, refundFree, refundPaid, refundAmount);
+        break;
+      }
+      results.push({ image: res.imageData, format: res.format });
     }
 
     // Log successful generation
-    await logGeneration(db, logId, user.id, model, prompt, "success", model.cost_usd, null);
+    await logGeneration(db, logId, user.id, model, prompt, "success", model.cost_usd * results.length, null);
 
     const remainingBalance = newBalance + newFreeBalance;
 
+    // Return single image for single generation, array for variations
+    if (results.length === 1) {
+      return c.json({
+        image: results[0].image,
+        format: results[0].format,
+        creditsUsed: model.credits,
+        remainingBalance,
+        remainingFreeBalance: newFreeBalance,
+      });
+    }
+
     return c.json({
-      image: imageData,
-      format,
-      creditsUsed: model.credits,
+      images: results,
+      image: results[0].image,
+      format: results[0].format,
+      creditsUsed: model.credits * results.length,
       remainingBalance,
+      remainingFreeBalance: newFreeBalance,
+      variationCount: results.length,
     });
   } catch (err) {
-    // Refund on unexpected error
-    await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
+    await refundCredits(db, user.id, freeDeduct, paidDeduct, totalCreditsNeeded);
     const errorMsg = err instanceof Error ? err.message : "Unknown error";
     console.error("[ai-generation] unexpected error:", errorMsg);
     await logGeneration(db, logId, user.id, model, prompt, "error", null, errorMsg);
@@ -975,5 +1022,51 @@ aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
     avgCreditCostZar: config.credit_packs.length > 0
       ? Math.round((config.credit_packs.reduce((s, p) => s + p.price_zar / p.credits, 0) / config.credit_packs.length) * 100) / 100
       : 1.98,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: trending/popular prompts (anonymized, Feature #15)         */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/trending", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  // Get popular prompts from last 7 days (anonymized, no seller info)
+  const rows = await db
+    .prepare(
+      `SELECT prompt, model_label, COUNT(*) as use_count
+       FROM ai_generation_log
+       WHERE status = 'success' AND created_at > datetime('now', '-7 days')
+       GROUP BY prompt
+       HAVING use_count >= 2
+       ORDER BY use_count DESC
+       LIMIT 20`
+    )
+    .all();
+
+  // Also get recent successful unique prompts for inspiration
+  const recent = await db
+    .prepare(
+      `SELECT DISTINCT prompt, model_label
+       FROM ai_generation_log
+       WHERE status = 'success' AND created_at > datetime('now', '-24 hours')
+       ORDER BY created_at DESC
+       LIMIT 15`
+    )
+    .all();
+
+  return c.json({
+    trending: (rows.results || []).map((r: Record<string, unknown>) => ({
+      prompt: r.prompt,
+      model: r.model_label,
+      count: Number(r.use_count),
+    })),
+    recent: (recent.results || []).map((r: Record<string, unknown>) => ({
+      prompt: r.prompt,
+      model: r.model_label,
+    })),
   });
 });
