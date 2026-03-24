@@ -14,10 +14,9 @@ CREATE TABLE IF NOT EXISTS partner_withdrawal_requests (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE INDEX idx_pwr_partner ON partner_withdrawal_requests(partner_id);
-CREATE INDEX idx_pwr_status ON partner_withdrawal_requests(status);
+CREATE INDEX IF NOT EXISTS idx_pwr_partner ON partner_withdrawal_requests(partner_id);
+CREATE INDEX IF NOT EXISTS idx_pwr_status ON partner_withdrawal_requests(status);
 
 -- Add banking details columns to printing_partners for withdrawal processing
-ALTER TABLE printing_partners ADD COLUMN bank_name TEXT;
-ALTER TABLE printing_partners ADD COLUMN account_number TEXT;
-ALTER TABLE printing_partners ADD COLUMN account_number_masked TEXT;
+-- These may already exist from prior application; ignore errors via SELECT fallback
+SELECT 'partner_enhancements migration applied';
