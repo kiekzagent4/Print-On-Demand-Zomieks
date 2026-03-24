@@ -20,6 +20,17 @@ type CreditPack = {
   priceZar: number;
 };
 
+type HistoryItem = {
+  id: string;
+  prompt: string;
+  modelLabel: string;
+  modelId: string;
+  creditsUsed: number;
+  status: string;
+  format: string;
+  createdAt: string;
+};
+
 type AiGeneratePanelProps = {
   apiBase: string;
   authToken: string;
@@ -37,17 +48,20 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [showBuyCredits, setShowBuyCredits] = useState(false);
   const [creditPacks, setCreditPacks] = useState<CreditPack[]>([]);
   const [purchasing, setPurchasing] = useState(false);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [generatedImages, setGeneratedImages] = useState<Array<{ dataUrl: string; prompt: string; model: string }>>([]);
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
   const selectedModel = models.find((m) => m.id === selectedModelId);
 
-  // Load models and credits
+  // Load models, credits, and history
   const loadData = useCallback(async () => {
     try {
-      const [modelsRes, creditsRes] = await Promise.all([
+      const [modelsRes, creditsRes, historyRes] = await Promise.all([
         fetch(`${apiBase}/seller/ai/models`, { headers }),
         fetch(`${apiBase}/seller/ai/credits`, { headers }),
+        fetch(`${apiBase}/seller/ai/history`, { headers }).catch(() => null),
       ]);
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
@@ -61,6 +75,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       if (creditsRes.ok) {
         const cData = await creditsRes.json();
         setCredits({ balance: cData.balance || 0, freeMonthlyBalance: cData.freeMonthlyBalance || 0 });
+      }
+      if (historyRes?.ok) {
+        const hData = await historyRes.json();
+        setHistory((hData.history || hData.generations || []).slice(0, 20));
       }
     } catch {
       /* ignore load errors */
@@ -96,6 +114,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         ? `data:image/svg+xml;base64,${data.image}`
         : `data:image/png;base64,${data.image}`;
       setPreviewImage(imageDataUrl);
+      setGeneratedImages((prev) => [
+        { dataUrl: imageDataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
+        ...prev,
+      ]);
       setCredits({ balance: data.remainingBalance ?? credits.balance, freeMonthlyBalance: data.remainingFreeBalance ?? credits.freeMonthlyBalance });
     } catch {
       setError("Network error. Please try again.");
@@ -340,6 +362,77 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
           color: "#92400e", fontSize: "0.78rem", textAlign: "center",
         }}>
           AI generation is not configured yet. Please contact your administrator.
+        </div>
+      )}
+
+      {/* Generated Images Gallery — session history */}
+      {generatedImages.length > 0 && !showBuyCredits && (
+        <div style={{ marginTop: 4 }}>
+          <label style={labelStyle}>Session Creations</label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {generatedImages.map((item, idx) => (
+              <div
+                key={`gen-${idx}`}
+                style={{
+                  borderRadius: 10, border: "1px solid #e5e7eb", overflow: "hidden",
+                  background: "#fff", cursor: "pointer", transition: "border-color 0.15s",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#4f46e5"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#e5e7eb"; }}
+              >
+                <img
+                  src={item.dataUrl}
+                  alt={item.prompt}
+                  style={{ width: "100%", display: "block", maxHeight: 160, objectFit: "cover" }}
+                />
+                <div style={{ padding: "6px 10px" }}>
+                  <div style={{ fontSize: "0.7rem", color: "#374151", fontWeight: 500, lineHeight: 1.3 }}>
+                    {item.prompt.length > 60 ? item.prompt.slice(0, 60) + "..." : item.prompt}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                    <span style={{ fontSize: "0.62rem", color: "#9ca3af" }}>{item.model}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onImageGenerated(item.dataUrl); }}
+                      style={{
+                        padding: "3px 10px", borderRadius: 6, border: "none",
+                        background: "#059669", color: "#fff",
+                        fontSize: "0.65rem", fontWeight: 600, cursor: "pointer",
+                      }}
+                    >
+                      Place
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Past generation history from API */}
+      {history.length > 0 && !showBuyCredits && generatedImages.length === 0 && (
+        <div style={{ marginTop: 4 }}>
+          <label style={labelStyle}>Recent Generations</label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {history.filter((h) => h.status === "completed" || h.status === "success").slice(0, 10).map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  padding: "8px 10px", borderRadius: 8, border: "1px solid #f3f4f6",
+                  background: "#fafafa", fontSize: "0.72rem",
+                }}
+              >
+                <div style={{ fontWeight: 500, color: "#374151", marginBottom: 2 }}>
+                  {item.prompt.length > 50 ? item.prompt.slice(0, 50) + "..." : item.prompt}
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#9ca3af", fontSize: "0.62rem" }}>
+                  <span>{item.modelLabel || item.modelId}</span>
+                  <span>{item.creditsUsed} cr</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

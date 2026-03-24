@@ -6,19 +6,21 @@ import { API_BASE } from "../../lib/api";
 // ---------------------------------------------------------------------------
 
 interface ModelConfig {
-  key: string;
-  label: string;
+  id: string;
   provider: string;
+  model: string;
+  label: string;
   credits: number;
-  costZar: number;
-  profitPct: number;
+  quality: string;
   enabled: boolean;
+  cost_usd: number;
 }
 
 interface CreditPack {
+  id: string;
   name: string;
   credits: number;
-  priceZar: number;
+  price_zar: number;
 }
 
 interface AiConfig {
@@ -27,8 +29,9 @@ interface AiConfig {
   anthropic_api_key: string;
   models: ModelConfig[];
   credit_packs: CreditPack[];
-  pro_monthly_credits: number;
-  usd_zar_rate: number;
+  free_monthly_credits_pro: number;
+  max_prompt_length: number;
+  usd_to_zar_rate: number;
 }
 
 interface UsageRow {
@@ -53,19 +56,19 @@ interface UsageStats {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_MODELS: ModelConfig[] = [
-  { key: "quick", label: "Quick (GPT Mini)", provider: "OpenAI", credits: 1, costZar: 0.24, profitPct: 88, enabled: true },
-  { key: "standard", label: "Standard (GPT Image 1)", provider: "OpenAI", credits: 3, costZar: 1.14, profitPct: 81, enabled: true },
-  { key: "hd", label: "HD (GPT Image 1 HD)", provider: "OpenAI", credits: 5, costZar: 2.72, profitPct: 73, enabled: true },
-  { key: "latest", label: "Latest (GPT 1.5)", provider: "OpenAI", credits: 7, costZar: 3.26, profitPct: 77, enabled: true },
-  { key: "haiku_svg", label: "Claude Haiku SVG", provider: "Anthropic", credits: 1, costZar: 0.16, profitPct: 92, enabled: true },
-  { key: "sonnet_svg", label: "Claude Sonnet SVG", provider: "Anthropic", credits: 2, costZar: 0.49, profitPct: 88, enabled: true },
+  { id: "gpt-image-mini", provider: "openai", model: "gpt-image-1-mini", label: "Quick (Fast & Cheap)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.015 },
+  { id: "gpt-image-1", provider: "openai", model: "gpt-image-1", label: "Standard", credits: 3, quality: "medium", enabled: true, cost_usd: 0.07 },
+  { id: "gpt-image-1-hd", provider: "openai", model: "gpt-image-1", label: "HD (Best Quality)", credits: 5, quality: "high", enabled: true, cost_usd: 0.167 },
+  { id: "gpt-image-1.5", provider: "openai", model: "gpt-image-1.5", label: "Latest (GPT 1.5)", credits: 7, quality: "high", enabled: true, cost_usd: 0.20 },
+  { id: "claude-haiku-svg", provider: "anthropic", model: "claude-haiku-4-5-20251001", label: "Claude Haiku (SVG Art)", credits: 1, quality: "svg", enabled: true, cost_usd: 0.01 },
+  { id: "claude-sonnet-svg", provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet (SVG Art)", credits: 2, quality: "svg", enabled: true, cost_usd: 0.03 },
 ];
 
 const DEFAULT_PACKS: CreditPack[] = [
-  { name: "Starter", credits: 50, priceZar: 99 },
-  { name: "Popular", credits: 150, priceZar: 249 },
-  { name: "Pro", credits: 500, priceZar: 699 },
-  { name: "Mega", credits: 1000, priceZar: 1199 },
+  { id: "starter", name: "Starter", credits: 50, price_zar: 99 },
+  { id: "popular", name: "Popular", credits: 150, price_zar: 249 },
+  { id: "pro", name: "Pro Pack", credits: 500, price_zar: 699 },
+  { id: "mega", name: "Mega Pack", credits: 1000, price_zar: 1199 },
 ];
 
 const DEFAULT_CONFIG: AiConfig = {
@@ -74,8 +77,9 @@ const DEFAULT_CONFIG: AiConfig = {
   anthropic_api_key: "",
   models: DEFAULT_MODELS,
   credit_packs: DEFAULT_PACKS,
-  pro_monthly_credits: 200,
-  usd_zar_rate: 16.3,
+  free_monthly_credits_pro: 200,
+  max_prompt_length: 1000,
+  usd_to_zar_rate: 16.3,
 };
 
 // ---------------------------------------------------------------------------
@@ -122,15 +126,18 @@ export function AdminAiSettingsPage() {
       setLoading(true);
       const res = await fetch(`${API_BASE}/admin/ai/config`, { headers: authHeaders() });
       if (res.ok) {
-        const data: Partial<AiConfig> = await res.json();
+        const raw = await res.json();
+        // API returns { config: {...} } — unwrap it
+        const data: Partial<AiConfig> = raw.config ?? raw;
         setConfig({
           enabled: data.enabled ?? false,
           openai_api_key: data.openai_api_key ?? "",
           anthropic_api_key: data.anthropic_api_key ?? "",
           models: data.models && data.models.length > 0 ? data.models : DEFAULT_MODELS,
           credit_packs: data.credit_packs && data.credit_packs.length > 0 ? data.credit_packs : DEFAULT_PACKS,
-          pro_monthly_credits: data.pro_monthly_credits ?? 200,
-          usd_zar_rate: data.usd_zar_rate ?? 16.3,
+          free_monthly_credits_pro: data.free_monthly_credits_pro ?? 200,
+          max_prompt_length: data.max_prompt_length ?? 1000,
+          usd_to_zar_rate: data.usd_to_zar_rate ?? 16.3,
         });
       }
     } catch (err) {
@@ -433,8 +440,8 @@ export function AdminAiSettingsPage() {
             <label style={labelStyle}>Pro Plan Monthly Credits</label>
             <input
               type="number"
-              value={config.pro_monthly_credits}
-              onChange={(e) => setConfig({ ...config, pro_monthly_credits: Number(e.target.value) })}
+              value={config.free_monthly_credits_pro}
+              onChange={(e) => setConfig({ ...config, free_monthly_credits_pro: Number(e.target.value) })}
               style={inputStyle}
             />
           </div>
@@ -443,8 +450,8 @@ export function AdminAiSettingsPage() {
             <input
               type="number"
               step="0.01"
-              value={config.usd_zar_rate}
-              onChange={(e) => setConfig({ ...config, usd_zar_rate: Number(e.target.value) })}
+              value={config.usd_to_zar_rate}
+              onChange={(e) => setConfig({ ...config, usd_to_zar_rate: Number(e.target.value) })}
               style={inputStyle}
             />
           </div>
@@ -535,8 +542,8 @@ export function AdminAiSettingsPage() {
               <label style={labelStyle}>Pro Plan Monthly Credits</label>
               <input
                 type="number"
-                value={config.pro_monthly_credits}
-                onChange={(e) => setConfig({ ...config, pro_monthly_credits: Number(e.target.value) })}
+                value={config.free_monthly_credits_pro}
+                onChange={(e) => setConfig({ ...config, free_monthly_credits_pro: Number(e.target.value) })}
                 style={inputStyle}
               />
             </div>
@@ -545,8 +552,8 @@ export function AdminAiSettingsPage() {
               <input
                 type="number"
                 step="0.01"
-                value={config.usd_zar_rate}
-                onChange={(e) => setConfig({ ...config, usd_zar_rate: Number(e.target.value) })}
+                value={config.usd_to_zar_rate}
+                onChange={(e) => setConfig({ ...config, usd_to_zar_rate: Number(e.target.value) })}
                 style={inputStyle}
               />
             </div>
@@ -770,8 +777,14 @@ export function AdminAiSettingsPage() {
             </tr>
           </thead>
           <tbody>
-            {models.map((m, i) => (
-              <tr key={m.key} style={{ borderBottom: "1px solid #f3f4f6" }}>
+            {models.map((m, i) => {
+              const zarRate = config.usd_to_zar_rate || 16.3;
+              const costZar = m.cost_usd * zarRate;
+              const creditValue = 99 / 50; // Starter pack rate: R99 for 50 credits
+              const revenuePerUse = m.credits * creditValue;
+              const profitPct = revenuePerUse > 0 ? Math.round(((revenuePerUse - costZar) / revenuePerUse) * 100) : 0;
+              return (
+              <tr key={m.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
                 <td style={cellStyle}>
                   <input
                     type="checkbox"
@@ -784,10 +797,10 @@ export function AdminAiSettingsPage() {
                 <td style={cellStyle}>
                   <span style={{
                     padding: "2px 8px", borderRadius: 10, fontSize: 11, fontWeight: 600,
-                    background: m.provider === "OpenAI" ? "#ede9fe" : "#fce7f3",
-                    color: m.provider === "OpenAI" ? "#5b21b6" : "#9d174d",
+                    background: m.provider === "openai" ? "#ede9fe" : "#fce7f3",
+                    color: m.provider === "openai" ? "#5b21b6" : "#9d174d",
                   }}>
-                    {m.provider}
+                    {m.provider === "openai" ? "OpenAI" : "Anthropic"}
                   </span>
                 </td>
                 <td style={cellStyle}>
@@ -799,12 +812,13 @@ export function AdminAiSettingsPage() {
                     style={{ width: 60, padding: "4px 8px", border: "1px solid #d1d5db", borderRadius: 6, fontSize: 13, textAlign: "center" }}
                   />
                 </td>
-                <td style={cellStyle}>R{m.costZar.toFixed(2)}</td>
+                <td style={cellStyle}>R{costZar.toFixed(2)}</td>
                 <td style={cellStyle}>
-                  <span style={{ color: "#16a34a", fontWeight: 600 }}>{m.profitPct}%</span>
+                  <span style={{ color: profitPct >= 50 ? "#16a34a" : "#ef4444", fontWeight: 600 }}>{profitPct}%</span>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -851,8 +865,8 @@ export function AdminAiSettingsPage() {
                     <input
                       type="number"
                       min={1}
-                      value={p.priceZar}
-                      onChange={(e) => updatePack(i, { priceZar: Number(e.target.value) })}
+                      value={p.price_zar}
+                      onChange={(e) => updatePack(i, { price_zar: Number(e.target.value) })}
                       style={{ width: 80, padding: "4px 8px", border: "1px solid #d1d5db", borderRadius: 6, fontSize: 13, textAlign: "center" }}
                     />
                   </div>

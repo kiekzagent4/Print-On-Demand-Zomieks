@@ -197,6 +197,7 @@ export function DesignSidebar({
     { id: "settings", icon: "\u2699", label: "Settings" },
     { id: "preview", icon: "\u{1F441}", label: "Preview" },
     { id: "stock-photos", icon: "\u{1F4F7}", label: "Photos" },
+    { id: "ai", icon: "\u2728", label: "AI Designs" },
   ];
 
   /* ---- Styling constants -------------------------------------------- */

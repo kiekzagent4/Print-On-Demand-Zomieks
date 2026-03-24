@@ -54,7 +54,9 @@ adminOrdersRouter.get("/admin/orders", async (context) => {
               p.design_json, p.design_json_back,
               p.mockup_image_url_front, p.mockup_image_url_back,
               o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
-              o.status, o.fulfillment_status, o.tshirt_color, o.tracking_number, o.courier, o.created_at,
+              o.status, o.fulfillment_status, o.tshirt_color, o.tshirt_size,
+              o.tracking_number, o.courier, o.created_at,
+              o.print_downloaded_at, o.print_downloaded_by,
               s.name AS seller_name, s.store_slug
        FROM orders o
        LEFT JOIN products p ON p.id = o.product_id

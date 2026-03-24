@@ -623,6 +623,80 @@ function getColorName(hex: string): string {
   return COLOR_NAMES[hex?.toUpperCase()] || hex?.replace("#", "") || "Unknown";
 }
 
+/** #7 — Build filename with quantity: ZOM-REF_Size_Color_xQty_side.png */
+function buildFilename(ref: string, size: string, colorName: string, quantity: number, side: string, ext = "png"): string {
+  return `${ref}_${size}_${colorName}_x${quantity}_${side}.${ext}`;
+}
+
+/** #10 — Validate design JSON and return warnings */
+interface PrintWarning { type: "low_resolution" | "outside_safezone" | "low_contrast" | "small_text"; message: string }
+
+function validateDesignJson(designJsonStr: string | null, tshirtColor: string, side: "front" | "back"): PrintWarning[] {
+  if (!designJsonStr) return [];
+  const warnings: PrintWarning[] = [];
+  try {
+    const objects = JSON.parse(designJsonStr);
+    if (!Array.isArray(objects) || objects.length === 0) return [];
+
+    const safezone = side === "front"
+      ? { x: 170, y: 110, width: 160, height: 226 }
+      : { x: 170, y: 130, width: 160, height: 226 };
+
+    for (const obj of objects) {
+      if (!obj || obj.visible === false) continue;
+
+      // Check outside safezone
+      const objRight = (obj.x || 0) + (obj.width || 0) * (obj.scaleX || 1);
+      const objBottom = (obj.y || 0) + (obj.height || 0) * (obj.scaleY || 1);
+      if ((obj.x || 0) < safezone.x || (obj.y || 0) < safezone.y ||
+          objRight > safezone.x + safezone.width || objBottom > safezone.y + safezone.height) {
+        warnings.push({ type: "outside_safezone", message: `Element "${obj.name || obj.type || "object"}" extends beyond the print area and may be cropped.` });
+      }
+
+      // Check low resolution for images
+      if (obj.type === "image" && obj.naturalWidth && obj.naturalHeight) {
+        const printWidth = (obj.width || 100) * (obj.scaleX || 1);
+        const dpiMultiplier = 15.5; // 300 DPI mapping
+        const effectiveDpi = (obj.naturalWidth / printWidth) * (300 / dpiMultiplier);
+        if (effectiveDpi < 150) {
+          warnings.push({ type: "low_resolution", message: `Image "${obj.name || "image"}" is ~${Math.round(effectiveDpi)} DPI — may appear blurry when printed (min 150 recommended).` });
+        }
+      }
+
+      // Check low contrast (text color vs t-shirt color)
+      if (obj.type === "text" && obj.fill && tshirtColor) {
+        const textHex = String(obj.fill).toUpperCase();
+        const shirtHex = tshirtColor.toUpperCase();
+        if (textHex === shirtHex) {
+          warnings.push({ type: "low_contrast", message: `Text "${(obj.text || "").slice(0, 20)}" color matches t-shirt color — will be invisible when printed.` });
+        }
+        // Check near-match (both very light or both very dark)
+        const lum = (hex: string) => {
+          const r = parseInt(hex.slice(1, 3), 16) || 0;
+          const g = parseInt(hex.slice(3, 5), 16) || 0;
+          const b = parseInt(hex.slice(5, 7), 16) || 0;
+          return 0.299 * r + 0.587 * g + 0.114 * b;
+        };
+        if (Math.abs(lum(textHex) - lum(shirtHex)) < 30) {
+          warnings.push({ type: "low_contrast", message: `Text "${(obj.text || "").slice(0, 20)}" has very low contrast against t-shirt color.` });
+        }
+      }
+
+      // Check small text
+      if (obj.type === "text") {
+        const effectiveSize = (obj.fontSize || 16) * (obj.scaleY || 1);
+        if (effectiveSize < 8) {
+          warnings.push({ type: "small_text", message: `Text "${(obj.text || "").slice(0, 20)}" is very small (${Math.round(effectiveSize)}px) — may be illegible when printed.` });
+        }
+      }
+    }
+  } catch { /* invalid JSON, skip validation */ }
+
+  // Deduplicate by message
+  const seen = new Set<string>();
+  return warnings.filter((w) => { if (seen.has(w.message)) return false; seen.add(w.message); return true; });
+}
+
 templatesRouter.get("/admin/orders/:orderId/download/:type", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
@@ -649,7 +723,8 @@ templatesRouter.get("/admin/orders/:orderId/download/:type", async (context) => 
     .prepare(
       `SELECT o.order_ref, o.product_id, o.tshirt_color, o.tshirt_size, o.quantity,
               o.buyer_name, o.shipping_address,
-              p.name AS product_name, ${columnMap[fileType]} AS file_url
+              p.name AS product_name, p.design_json, p.design_json_back,
+              ${columnMap[fileType]} AS file_url
        FROM orders o
        JOIN products p ON p.id = o.product_id
        WHERE o.id = ?1`
@@ -661,11 +736,18 @@ templatesRouter.get("/admin/orders/:orderId/download/:type", async (context) => 
     return context.json({ error: "File not found for this order." }, 404);
   }
 
-  // Print-ready filename: ZOM-REF_Size_Color_side.png
   const colorName = getColorName(String(order.tshirt_color || "#FFFFFF"));
   const size = String(order.tshirt_size || "M");
+  const qty = Number(order.quantity) || 1;
   const side = fileType.replace("print-", "").replace("mockup-", "");
-  const filename = `${order.order_ref}_${size}_${colorName}_${side}.png`;
+  const filename = buildFilename(String(order.order_ref), size, colorName, qty, side);
+
+  // #8 — Track download
+  const userCtx = getUserContext(context);
+  await database
+    .prepare(`UPDATE orders SET print_downloaded_at = CURRENT_TIMESTAMP, print_downloaded_by = ?1 WHERE id = ?2`)
+    .bind(userCtx?.id || "admin", orderId)
+    .run();
 
   return context.json({
     url: String(order.file_url),
@@ -676,7 +758,7 @@ templatesRouter.get("/admin/orders/:orderId/download/:type", async (context) => 
       tshirtColor: String(order.tshirt_color),
       colorName,
       tshirtSize: size,
-      quantity: Number(order.quantity),
+      quantity: qty,
       buyerName: order.buyer_name ? String(order.buyer_name) : null,
       shippingAddress: order.shipping_address ? String(order.shipping_address) : null,
     },
@@ -707,7 +789,8 @@ templatesRouter.post("/admin/orders/download-batch", async (context) => {
       `SELECT o.id, o.order_ref, o.tshirt_color, o.tshirt_size, o.quantity,
               o.buyer_name, o.buyer_email, o.shipping_address, o.subtotal,
               p.name AS product_name, p.design_image_url, p.design_image_url_back,
-              p.mockup_image_url_front, p.mockup_image_url_back
+              p.mockup_image_url_front, p.mockup_image_url_back,
+              p.design_json, p.design_json_back
        FROM orders o
        JOIN products p ON p.id = o.product_id
        WHERE o.id IN (${placeholders})`
@@ -715,41 +798,96 @@ templatesRouter.post("/admin/orders/download-batch", async (context) => {
     .bind(...body.orderIds)
     .all();
 
+  // #8 — Track download for all orders in batch
+  const userCtx = getUserContext(context);
+  const adminId = userCtx?.id || "admin";
+  for (const oid of body.orderIds) {
+    await database
+      .prepare(`UPDATE orders SET print_downloaded_at = CURRENT_TIMESTAMP, print_downloaded_by = ?1 WHERE id = ?2`)
+      .bind(adminId, oid)
+      .run();
+  }
+
   const orders = (result.results || []).map((row: Record<string, unknown>) => {
     const colorName = getColorName(String(row.tshirt_color || "#FFFFFF"));
     const size = String(row.tshirt_size || "M");
     const ref = String(row.order_ref);
+    const qty = Number(row.quantity) || 1;
+    const tshirtColor = String(row.tshirt_color || "#FFFFFF");
+
+    // #10 — Validation warnings
+    const frontWarnings = validateDesignJson(row.design_json as string | null, tshirtColor, "front");
+    const backWarnings = validateDesignJson(row.design_json_back as string | null, tshirtColor, "back");
 
     return {
       orderId: String(row.id),
       orderRef: ref,
       productName: String(row.product_name),
-      tshirtColor: String(row.tshirt_color),
+      tshirtColor,
       colorName,
       tshirtSize: size,
-      quantity: Number(row.quantity),
+      quantity: qty,
       buyerName: row.buyer_name ? String(row.buyer_name) : null,
+      buyerEmail: row.buyer_email ? String(row.buyer_email) : null,
       shippingAddress: row.shipping_address ? String(row.shipping_address) : null,
+      subtotal: Number(row.subtotal) || 0,
+      warnings: [...frontWarnings, ...backWarnings],
       files: {
         printFront: row.design_image_url ? {
           url: String(row.design_image_url),
-          filename: `${ref}_${size}_${colorName}_front.png`,
+          filename: buildFilename(ref, size, colorName, qty, "front"),
         } : null,
         printBack: row.design_image_url_back ? {
           url: String(row.design_image_url_back),
-          filename: `${ref}_${size}_${colorName}_back.png`,
+          filename: buildFilename(ref, size, colorName, qty, "back"),
         } : null,
         mockupFront: row.mockup_image_url_front ? {
           url: String(row.mockup_image_url_front),
-          filename: `${ref}_${size}_${colorName}_mockup-front.png`,
+          filename: buildFilename(ref, size, colorName, qty, "mockup-front"),
         } : null,
         mockupBack: row.mockup_image_url_back ? {
           url: String(row.mockup_image_url_back),
-          filename: `${ref}_${size}_${colorName}_mockup-back.png`,
+          filename: buildFilename(ref, size, colorName, qty, "mockup-back"),
         } : null,
       },
     };
   });
 
   return context.json({ orders });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Validate order design (print-readiness check)                */
+/* ------------------------------------------------------------------ */
+templatesRouter.get("/admin/orders/:orderId/validate", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const orderId = context.req.param("orderId");
+  const order = await database
+    .prepare(
+      `SELECT o.tshirt_color, p.design_json, p.design_json_back,
+              p.design_image_url, p.design_image_url_back
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       WHERE o.id = ?1`
+    )
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+
+  if (!order) return context.json({ error: "Order not found." }, 404);
+
+  const tshirtColor = String(order.tshirt_color || "#FFFFFF");
+  const frontWarnings = validateDesignJson(order.design_json as string | null, tshirtColor, "front");
+  const backWarnings = validateDesignJson(order.design_json_back as string | null, tshirtColor, "back");
+  const hasDesign = !!(order.design_image_url || order.design_image_url_back);
+
+  return context.json({
+    valid: hasDesign && frontWarnings.length === 0 && backWarnings.length === 0,
+    hasDesign,
+    warnings: { front: frontWarnings, back: backWarnings },
+  });
 });
