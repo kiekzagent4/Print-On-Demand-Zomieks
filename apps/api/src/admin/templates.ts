@@ -548,12 +548,12 @@ templatesRouter.put("/admin/sellers/:id/credits", async (context) => {
 
   const credits = Math.round(body.balance);
 
-  // Upsert seller_ai_credits row
+  // Upsert seller_ai_credits row (seller_id is the PRIMARY KEY — no separate id column)
   await database.prepare(
-    `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used, updated_at)
-     VALUES (?1, ?2, ?3, 0, 0, CURRENT_TIMESTAMP)
-     ON CONFLICT(seller_id) DO UPDATE SET balance = ?3, updated_at = CURRENT_TIMESTAMP`,
-  ).bind(crypto.randomUUID(), sellerId, credits).run();
+    `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, updated_at)
+     VALUES (?1, ?2, 0, 0, CURRENT_TIMESTAMP)
+     ON CONFLICT(seller_id) DO UPDATE SET balance = ?2, updated_at = CURRENT_TIMESTAMP`,
+  ).bind(sellerId, credits).run();
 
   return context.json({ ok: true, balance: credits });
 });

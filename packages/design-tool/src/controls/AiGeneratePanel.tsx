@@ -42,6 +42,7 @@ type AiGeneratePanelProps = {
 const MODEL_INFO: Record<string, { desc: string; badge: string; color: string }> = {
   "gpt-image-mini": { desc: "Fast, good quality PNG images. Best for quick iterations.", badge: "Fast", color: "#10b981" },
   "gpt-image-full": { desc: "Highest quality PNG images with fine detail and photorealism.", badge: "HD", color: "#3b82f6" },
+  "gpt-image-1-hd": { desc: "HD quality PNG images with fine detail and photorealism.", badge: "HD", color: "#3b82f6" },
   "claude-haiku-svg": { desc: "Lightweight SVG vector art. Infinitely scalable, small file size.", badge: "Vector", color: "#f59e0b" },
   "claude-sonnet-svg": { desc: "Premium SVG vectors with complex detail and artistry.", badge: "Pro Vector", color: "#8b5cf6" },
   "gemini-flash-image": { desc: "Google Gemini fast image generation. Great balance of speed and quality.", badge: "Fast", color: "#06b6d4" },
@@ -312,15 +313,16 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
             type="button"
             onClick={() => { setShowBuyCredits(!showBuyCredits); setShowModelPicker(false); }}
             style={{
-              padding: "7px 14px", borderRadius: 8,
-              background: "rgba(255,255,255,0.2)", color: "#fff",
-              border: "1px solid rgba(255,255,255,0.3)",
-              fontSize: "0.72rem", fontWeight: 700, cursor: "pointer",
-              backdropFilter: "blur(4px)",
+              padding: "8px 18px", borderRadius: 8,
+              background: "#fff", color: "#7c3aed",
+              border: "2px solid #fff",
+              fontSize: "0.75rem", fontWeight: 800, cursor: "pointer",
+              letterSpacing: "0.02em",
+              boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
               transition: "all 0.15s",
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.35)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.2)"; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "#f5f3ff"; e.currentTarget.style.transform = "scale(1.05)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.transform = "scale(1)"; }}
           >
             Top Up
           </button>

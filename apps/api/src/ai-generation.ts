@@ -253,10 +253,10 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
 
     await db
       .prepare(
-        `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
-         VALUES (?1, ?2, 0, ?3, 0, CURRENT_TIMESTAMP)`,
+        `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+         VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
       )
-      .bind(crypto.randomUUID(), user.id, freeMonthlyBalance)
+      .bind(user.id, freeMonthlyBalance)
       .run();
   }
 
@@ -409,10 +409,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   if (!credits) {
     await db
       .prepare(
-        `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used)
-         VALUES (?1, ?2, 0, 0, 0)`,
+        `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used)
+         VALUES (?1, 0, 0, 0)`,
       )
-      .bind(crypto.randomUUID(), user.id)
+      .bind(user.id)
       .run();
     credits = { balance: 0, free_monthly_balance: 0, total_used: 0 };
   }
@@ -672,13 +672,13 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   const purchaseId = crypto.randomUUID();
   const paymentRef = `AICRED-${purchaseId.slice(0, 8).toUpperCase()}`;
 
-  // Create purchase record as pending
+  // Create purchase record as pending (table uses pack_name and purchased_at columns)
   await db
     .prepare(
-      `INSERT INTO ai_credit_purchases (id, seller_id, pack_id, credits, amount_zar, payment_ref, status, created_at)
+      `INSERT INTO ai_credit_purchases (id, seller_id, pack_name, credits, amount_zar, payment_ref, status, purchased_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', CURRENT_TIMESTAMP)`,
     )
-    .bind(purchaseId, user.id, pack.id, pack.credits, pack.price_zar, paymentRef)
+    .bind(purchaseId, user.id, pack.name, pack.credits, pack.price_zar, paymentRef)
     .run();
 
   const siteCode = c.env.OZOW_SITE_CODE;
@@ -741,8 +741,8 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   } else {
     newBalance = pack.credits;
     await db
-      .prepare(`INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, ?3, 0, 0)`)
-      .bind(crypto.randomUUID(), user.id, newBalance)
+      .prepare(`INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)`)
+      .bind(user.id, newBalance)
       .run();
   }
 
@@ -1078,7 +1078,7 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
       await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, sellerId).run();
     } else {
       newBalance = credits;
-      await db.prepare("INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, ?3, 0, 0)").bind(crypto.randomUUID(), sellerId, newBalance).run();
+      await db.prepare("INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)").bind(sellerId, newBalance).run();
     }
 
     await addLedgerEntry(db, {
