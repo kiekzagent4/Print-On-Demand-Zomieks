@@ -428,9 +428,11 @@ templatesRouter.get("/admin/sellers", async (context) => {
                       COALESCE(sb.available_amount, 0) AS available_amount,
                       COALESCE(sb.pending_amount, 0) AS pending_amount,
                       (SELECT COUNT(*) FROM products WHERE seller_id = s.id) AS product_count,
-                      (SELECT COUNT(*) FROM orders WHERE seller_id = s.id) AS order_count
+                      (SELECT COUNT(*) FROM orders WHERE seller_id = s.id) AS order_count,
+                      COALESCE(ac.balance, 0) AS ai_credits
                FROM sellers s
-               LEFT JOIN seller_balances sb ON sb.seller_id = s.id`;
+               LEFT JOIN seller_balances sb ON sb.seller_id = s.id
+               LEFT JOIN seller_ai_credits ac ON ac.seller_id = s.id`;
 
   const conditions: string[] = [];
   const binds: unknown[] = [];
@@ -528,6 +530,32 @@ templatesRouter.put("/admin/sellers/:id/suspend", async (context) => {
   }
 
   return context.json({ ok: true });
+});
+
+/** PUT /admin/sellers/:id/credits — set AI credit balance for a seller */
+templatesRouter.put("/admin/sellers/:id/credits", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("id");
+  const body = await context.req.json<{ balance: number }>();
+
+  if (typeof body.balance !== "number" || body.balance < 0) {
+    return context.json({ error: "balance must be a non-negative number" }, 400);
+  }
+
+  const credits = Math.round(body.balance);
+
+  // Upsert seller_ai_credits row
+  await database.prepare(
+    `INSERT INTO seller_ai_credits (seller_id, balance, updated_at)
+     VALUES (?1, ?2, CURRENT_TIMESTAMP)
+     ON CONFLICT(seller_id) DO UPDATE SET balance = ?2, updated_at = CURRENT_TIMESTAMP`,
+  ).bind(sellerId, credits).run();
+
+  return context.json({ ok: true, balance: credits });
 });
 
 /* ------------------------------------------------------------------ */
