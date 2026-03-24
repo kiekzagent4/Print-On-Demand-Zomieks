@@ -497,11 +497,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           </div>
         </button>
 
-        {/* Model picker dropdown */}
+        {/* Model picker dropdown — compact, scrollable */}
         {showModelPicker && (
           <div style={{
-            marginTop: 6, borderRadius: 12, border: "1px solid #e5e7eb",
-            background: "#fff", overflow: "hidden",
+            marginTop: 4, borderRadius: 10, border: "1px solid #e5e7eb",
+            background: "#fff", overflowY: "auto", maxHeight: 260,
             boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
           }}>
             {models.map((model) => {
@@ -519,42 +519,40 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                     }
                   }}
                   style={{
-                    width: "100%", padding: "10px 14px",
+                    width: "100%", padding: "5px 10px",
                     border: "none", borderBottom: "1px solid #f3f4f6",
                     background: isSelected ? "#f5f3ff" : locked ? "#fafafa" : "#fff",
                     cursor: locked ? "not-allowed" : "pointer",
                     opacity: locked ? 0.5 : 1,
-                    textAlign: "left", transition: "background 0.15s",
+                    textAlign: "left", transition: "background 0.1s",
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    gap: 4,
                   }}
                   onMouseEnter={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = "#fafafe"; }}
                   onMouseLeave={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = "#fff"; }}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ fontSize: "0.85rem" }}>{info.icon}</span>
-                      {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.7rem" }}>\u25CF</span>}
-                      {locked && <span style={{ fontSize: "0.7rem" }}>\uD83D\uDD12</span>}
-                      <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "#111827" }}>
-                        {model.label}
-                      </span>
-                      <span style={{
-                        padding: "1px 6px", borderRadius: 4, fontSize: "0.58rem", fontWeight: 700,
-                        background: info.color + "18", color: info.color,
-                      }}>
-                        {info.badge}
-                      </span>
-                    </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                    <span style={{ fontSize: "0.75rem", flexShrink: 0 }}>{info.icon}</span>
+                    {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.55rem", flexShrink: 0 }}>{"\u25CF"}</span>}
+                    {locked && <span style={{ fontSize: "0.6rem", flexShrink: 0 }}>{"\uD83D\uDD12"}</span>}
+                    <span style={{ fontWeight: 600, fontSize: "0.68rem", color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {model.label}
+                    </span>
                     <span style={{
-                      padding: "2px 8px", borderRadius: 10, fontSize: "0.68rem", fontWeight: 800,
-                      background: isSelected ? "#7c3aed" : "#f3f4f6",
-                      color: isSelected ? "#fff" : "#374151",
+                      padding: "0 4px", borderRadius: 3, fontSize: "0.5rem", fontWeight: 700,
+                      background: info.color + "18", color: info.color, whiteSpace: "nowrap", flexShrink: 0,
                     }}>
-                      {model.credits} cr
+                      {info.badge}
                     </span>
                   </div>
-                  <div style={{ fontSize: "0.66rem", color: "#6b7280", lineHeight: 1.3, paddingLeft: 22 }}>
-                    {locked ? "Requires Pro plan or purchased credits" : info.desc}
-                  </div>
+                  <span style={{
+                    padding: "1px 6px", borderRadius: 8, fontSize: "0.6rem", fontWeight: 700,
+                    background: isSelected ? "#7c3aed" : "#f3f4f6",
+                    color: isSelected ? "#fff" : "#374151",
+                    whiteSpace: "nowrap", flexShrink: 0,
+                  }}>
+                    {model.credits} cr
+                  </span>
                 </button>
               );
             })}
