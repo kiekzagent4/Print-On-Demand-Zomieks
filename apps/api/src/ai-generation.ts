@@ -349,6 +349,9 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     prompt = `${prompt}. The design must have a transparent/clean background suitable for t-shirt printing, no background elements.`;
   }
 
+  // Always add t-shirt print dimension awareness
+  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The print area is A4 size (210mm x 297mm / 2480x3508px at 300 DPI), portrait orientation with a 1:1.414 aspect ratio. Design should be centered, fill the printable area well, and look great when printed on fabric. Avoid tiny details that won't print clearly. Use bold, high-contrast elements.`;
+
   const config = await loadAiConfig(db);
 
   if (!config.enabled) {

@@ -23,7 +23,7 @@ import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
 import { AiGeneratePanel } from "../controls/AiGeneratePanel";
-import { StockPhotosPanel } from "../controls/StockPhotosPanel";
+// StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
 import { StorefrontPreview } from "../preview/StorefrontPreview";
@@ -37,7 +37,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai" | "stock-photos"
+  | "preview" | "ai"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -192,7 +192,6 @@ export function DesignSidebar({
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "images", icon: "\u{1F5BC}", label: "Images" },
-    { id: "stock-photos", icon: "\u{1F4F7}", label: "Photos" },
     { id: "clipart", icon: "\u273F", label: "Clipart" },
     { id: "templates", icon: "\u{1F4CB}", label: "Templates" },
     { id: "layers", icon: "\u2630", label: "Layers" },
@@ -735,7 +734,7 @@ export function DesignSidebar({
             <AiGeneratePanel
               apiBase={aiApiBase}
               authToken={aiAuthToken || ""}
-              onImageGenerated={(dataUrl: string) => {
+              onImageGenerated={(dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
                 const engine = canvasHandle.current;
                 if (engine) {
                   engine.addImage(dataUrl, "ai-generated.png").then(() => {
@@ -751,20 +750,8 @@ export function DesignSidebar({
             />
           )}
 
-          {/* STOCK PHOTOS PANEL */}
-          {activeTab === "stock-photos" && aiApiBase && (
-            <StockPhotosPanel
-              apiBase={aiApiBase}
-              authToken={aiAuthToken || ""}
-              onImageSelected={(dataUrl: string) => {
-                const engine = canvasHandle.current;
-                if (engine) {
-                  engine.addImage(dataUrl, "stock-photo.jpg");
-                  handleCanvasModified();
-                }
-              }}
-            />
-          )}
+
+
 
         </div>
       )}
