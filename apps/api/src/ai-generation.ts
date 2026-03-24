@@ -78,6 +78,85 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   usd_to_zar_rate: 16.30,
 };
 
+/* ------------------------------------------------------------------ */
+/*  Global API rate limiter with queue/retry                            */
+/*  Anthropic: 50 RPM, OpenAI: 500 RPM (generous)                     */
+/* ------------------------------------------------------------------ */
+const PROVIDER_LIMITS: Record<string, number> = {
+  anthropic: 50,
+  openai: 500,
+};
+
+// In-memory global counters (per worker instance — good enough for single-instance dev,
+// and KV-backed for production across multiple workers)
+const globalApiCounters = new Map<string, number>();
+
+async function acquireApiSlot(
+  provider: string,
+  kv?: KVNamespace,
+): Promise<{ allowed: boolean; retryAfterMs?: number; queuePosition?: number }> {
+  const maxRpm = PROVIDER_LIMITS[provider] || 100;
+  const bucket = Math.floor(Date.now() / 60000);
+  const key = `api_global:${provider}:${bucket}`;
+
+  if (kv) {
+    // KV-backed global rate limiting (works across workers)
+    const current = await kv.get(key).catch(() => null);
+    const count = current ? parseInt(current, 10) : 0;
+
+    if (count >= maxRpm) {
+      // Calculate time until next minute window
+      const nextBucketStart = (bucket + 1) * 60000;
+      const waitMs = nextBucketStart - Date.now();
+      return { allowed: false, retryAfterMs: waitMs, queuePosition: count - maxRpm + 1 };
+    }
+
+    // Increment (non-blocking)
+    kv.put(key, String(count + 1), { expirationTtl: 120 }).catch(() => {});
+    return { allowed: true };
+  }
+
+  // In-memory fallback
+  const count = globalApiCounters.get(key) || 0;
+  if (count >= maxRpm) {
+    const nextBucketStart = (bucket + 1) * 60000;
+    const waitMs = nextBucketStart - Date.now();
+    return { allowed: false, retryAfterMs: waitMs, queuePosition: count - maxRpm + 1 };
+  }
+  globalApiCounters.set(key, count + 1);
+  // Clean old buckets
+  for (const [k] of globalApiCounters) {
+    if (!k.endsWith(`:${bucket}`)) globalApiCounters.delete(k);
+  }
+  return { allowed: true };
+}
+
+/** Wait for an API slot, retrying up to maxWaitMs */
+async function waitForApiSlot(
+  provider: string,
+  maxWaitMs: number = 30000,
+  kv?: KVNamespace,
+): Promise<{ allowed: boolean; waitedMs: number; queuePosition?: number }> {
+  const start = Date.now();
+  let attempts = 0;
+
+  while (Date.now() - start < maxWaitMs) {
+    const slot = await acquireApiSlot(provider, kv);
+    if (slot.allowed) {
+      return { allowed: true, waitedMs: Date.now() - start };
+    }
+
+    attempts++;
+    // Wait with exponential backoff: 1s, 2s, 4s, 8s (capped)
+    const waitTime = Math.min(slot.retryAfterMs || 2000, 8000, maxWaitMs - (Date.now() - start));
+    if (waitTime <= 0) break;
+
+    await new Promise((resolve) => setTimeout(resolve, waitTime));
+  }
+
+  return { allowed: false, waitedMs: Date.now() - start };
+}
+
 async function loadAiConfig(db: D1Database): Promise<AiConfig> {
   const row = await db
     .prepare("SELECT value FROM sys_settings WHERE key = 'ai_config'")
@@ -345,8 +424,17 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
   const logId = crypto.randomUUID();
 
-  // Helper: generate a single image
+  // Get KV binding if available (for global rate limiting across workers)
+  const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+
+  // Helper: generate a single image (with global rate limit queue)
   const generateOne = async (genPrompt: string): Promise<{ imageData: string; format: "png" | "svg" } | { error: string }> => {
+    // Wait for global API rate limit slot (queue up to 30s)
+    const slot = await waitForApiSlot(model.provider, 30000, kv);
+    if (!slot.allowed) {
+      return { error: `API rate limit reached. All ${PROVIDER_LIMITS[model.provider] || 50} requests/minute are in use. Please try again in a few seconds.` };
+    }
+
     if (model.provider === "openai") {
       if (!config.openai_api_key) return { error: "OpenAI API key not configured" };
 
@@ -475,6 +563,33 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     await logGeneration(db, logId, user.id, model, prompt, "error", null, errorMsg);
     return c.json({ error: "AI generation failed. Please try again." }, 500);
   }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: check API queue status                                      */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/queue-status", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+
+  const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+  const bucket = Math.floor(Date.now() / 60000);
+  const providers = ["openai", "anthropic"];
+  const status: Record<string, { used: number; limit: number; available: number }> = {};
+
+  for (const provider of providers) {
+    const limit = PROVIDER_LIMITS[provider] || 100;
+    let used = 0;
+    if (kv) {
+      const val = await kv.get(`api_global:${provider}:${bucket}`).catch(() => null);
+      used = val ? parseInt(val, 10) : 0;
+    } else {
+      used = globalApiCounters.get(`api_global:${provider}:${bucket}`) || 0;
+    }
+    status[provider] = { used, limit, available: Math.max(0, limit - used) };
+  }
+
+  return c.json({ status });
 });
 
 /* ------------------------------------------------------------------ */

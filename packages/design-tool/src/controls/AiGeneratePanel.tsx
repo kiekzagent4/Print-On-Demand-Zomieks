@@ -187,6 +187,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         if (data.code === "PRO_REQUIRED") {
           setError("This model requires Pro or purchased credits. Buy credits or try a free model.");
           setShowBuyCredits(true);
+        } else if (res.status === 429) {
+          setError("Busy — too many requests right now. Please wait a moment and try again.");
+        } else if (data.error?.includes("rate limit")) {
+          setError("API queue is full. Please wait 30-60 seconds and try again.");
         } else {
           setError(data.error || "Generation failed");
         }
