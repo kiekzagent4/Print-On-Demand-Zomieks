@@ -335,13 +335,11 @@ import { isOzowConfigLoaded, markOzowConfigLoaded } from "./ozow-config-cache";
 app.use("*", async (context, next) => {
   if (isOzowConfigLoaded()) return next();
   const env = context.env as Record<string, unknown>;
-  // Skip if Worker secrets are already configured
-  if (env.OZOW_SITE_CODE && env.OZOW_PRIVATE_KEY) {
+  const database = context.env.DB as D1Database | undefined;
+  if (!database) {
     markOzowConfigLoaded();
     return next();
   }
-  const database = context.env.DB as D1Database | undefined;
-  if (!database) return next();
   try {
     const row = await database
       .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
@@ -355,10 +353,11 @@ app.use("*", async (context, next) => {
       const privateKey = isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key;
       const apiKey = isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key;
 
-      if (siteCode && !env.OZOW_SITE_CODE) env.OZOW_SITE_CODE = siteCode;
-      if (privateKey && !env.OZOW_PRIVATE_KEY) env.OZOW_PRIVATE_KEY = privateKey;
-      if (apiKey && !env.OZOW_API_KEY) env.OZOW_API_KEY = apiKey;
-      if (!env.OZOW_IS_TEST) env.OZOW_IS_TEST = isTest ? "true" : "false";
+      // DB config OVERRIDES Worker secrets so the admin panel is the source of truth
+      if (siteCode) env.OZOW_SITE_CODE = siteCode;
+      if (privateKey) env.OZOW_PRIVATE_KEY = privateKey;
+      if (apiKey) env.OZOW_API_KEY = apiKey;
+      env.OZOW_IS_TEST = isTest ? "true" : "false";
       console.log(`[ozow-config] Loaded Ozow credentials from D1 (mode: ${isTest ? "test" : "live"})`);
     }
   } catch (e) {
