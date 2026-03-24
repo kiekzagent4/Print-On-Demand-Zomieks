@@ -275,9 +275,20 @@ export class CanvasEngine {
     const currentKey = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
     const currentUrl = images[currentKey];
     if (currentUrl) this.loadMockupImage(currentUrl);
-    // Then preload the rest
+    // Then preload the rest in the background
     for (const url of Object.values(images)) {
       this.loadMockupImage(url);
+    }
+    // Also inject <link rel="preload"> hints into <head> for browser-level prioritisation
+    for (const url of Object.values(images)) {
+      if (url.startsWith("data:")) continue;
+      if (document.querySelector(`link[rel="preload"][href="${url}"]`)) continue;
+      const link = document.createElement("link");
+      link.rel = "preload";
+      link.as = "image";
+      link.href = url;
+      link.crossOrigin = "anonymous";
+      document.head.appendChild(link);
     }
   }
 
@@ -285,20 +296,68 @@ export class CanvasEngine {
     if (this._loadedMockups.has(url)) return;
     if (attempt === 0 && this._loadingMockups.has(url)) return;
     this._loadingMockups.add(url);
+
+    // Use fetch + blob for faster loading with proper caching headers
+    const loadViaFetch = async () => {
+      try {
+        const res = await fetch(url, { mode: "cors", credentials: "omit" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        // Create ImageBitmap directly from blob (fastest path, avoids decode on main thread)
+        if (typeof createImageBitmap === "function") {
+          const bitmap = await createImageBitmap(blob);
+          this._loadingMockups.delete(url);
+          this._loadedMockups.set(url, bitmap);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+          this.markDirty();
+          return;
+        }
+        // Fallback: blob URL → Image
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          this._loadingMockups.delete(url);
+          this._loadedMockups.set(url, img);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+          this.markDirty();
+          URL.revokeObjectURL(objUrl);
+        };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); throw new Error("img decode failed"); };
+        img.src = objUrl;
+      } catch {
+        // Fallback to classic Image loading
+        this.loadMockupImageClassic(url, attempt);
+      }
+    };
+
+    // For data: URIs, use classic path (no fetch needed)
+    if (url.startsWith("data:")) {
+      this.loadMockupImageClassic(url, attempt);
+    } else {
+      loadViaFetch();
+    }
+  }
+
+  /** Classic Image() loader as fallback */
+  private loadMockupImageClassic(url: string, attempt: number): void {
     const img = new Image();
     img.crossOrigin = "anonymous";
+    img.decoding = "async";
     img.onload = () => {
       this._loadingMockups.delete(url);
-      // Store the HTMLImageElement immediately so rendering can proceed
       this._loadedMockups.set(url, img);
       this._scaffoldCache = null;
       this.scaffoldDirty = true;
-      // Optionally upgrade to ImageBitmap for better performance
+      this.markDirty();
+      // Upgrade to ImageBitmap in the background for subsequent renders
       if (typeof createImageBitmap === "function") {
         createImageBitmap(img).then((bitmap) => {
           this._loadedMockups.set(url, bitmap);
           this._scaffoldCache = null;
           this.scaffoldDirty = true;
+          this.markDirty();
         }).catch(() => { /* already stored as img above */ });
       }
     };
@@ -306,7 +365,7 @@ export class CanvasEngine {
       this._loadingMockups.delete(url);
       // Retry up to 2 times with a small delay
       if (attempt < 2) {
-        setTimeout(() => this.loadMockupImage(url, attempt + 1), 500 * (attempt + 1));
+        setTimeout(() => this.loadMockupImage(url, attempt + 1), 300 * (attempt + 1));
       } else {
         // Try without crossOrigin as last resort (some R2 configs don't support it)
         const fallbackImg = new Image();
@@ -314,6 +373,7 @@ export class CanvasEngine {
           this._loadedMockups.set(url, fallbackImg);
           this._scaffoldCache = null;
           this.scaffoldDirty = true;
+          this.markDirty();
         };
         fallbackImg.onerror = () => { /* give up silently */ };
         fallbackImg.src = url;

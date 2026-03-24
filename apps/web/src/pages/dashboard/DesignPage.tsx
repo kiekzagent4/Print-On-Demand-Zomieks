@@ -217,6 +217,7 @@ export function DesignPage() {
   }, [selectedTemplate]);
 
   // Build mockup image map: "front|#ffffff" → full URL
+  // Eagerly preload images via <link rel="preload"> so they're cached before the canvas engine mounts
   const templateMockupImages = useMemo(() => {
     if (!selectedTemplate?.mockups?.length || !selectedTemplate.colors.length) return null;
     const colorIdToHex: Record<string, string> = {};
@@ -229,6 +230,18 @@ export function DesignPage() {
         const isAbsolute = m.mockupUrl.startsWith("http://") || m.mockupUrl.startsWith("https://") || m.mockupUrl.startsWith("data:");
         const url = isAbsolute ? m.mockupUrl : `${API}${m.mockupUrl}`;
         map[`${m.viewName}|${hex}`] = url;
+      }
+    }
+    // Preload all mockup images immediately so they're in the browser cache
+    for (const url of Object.values(map)) {
+      if (url.startsWith("data:")) continue;
+      if (!document.querySelector(`link[rel="preload"][href="${CSS.escape(url)}"]`)) {
+        const link = document.createElement("link");
+        link.rel = "preload";
+        link.as = "image";
+        link.href = url;
+        link.crossOrigin = "anonymous";
+        document.head.appendChild(link);
       }
     }
     return Object.keys(map).length > 0 ? map : null;
