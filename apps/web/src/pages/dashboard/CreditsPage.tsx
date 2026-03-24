@@ -435,7 +435,6 @@ export function CreditsPage() {
               badge: model.quality, gradient: "linear-gradient(135deg, #6b7280, #9ca3af)", format: "PNG",
             };
             const isExpanded = expandedModel === model.id;
-            const isFree = !(model as AiModel).requiresPro;
 
             return (
               <div
@@ -468,14 +467,6 @@ export function CreditsPage() {
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    {isFree && (
-                      <span style={{
-                        padding: "2px 8px", borderRadius: 10, fontSize: "0.58rem",
-                        fontWeight: 700, background: "rgba(255,255,255,0.25)", color: "#fff",
-                      }}>
-                        FREE
-                      </span>
-                    )}
                     {model.credits > 0 && (
                       <span style={{
                         padding: "4px 10px", borderRadius: 10, fontSize: "0.72rem",
