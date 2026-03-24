@@ -22,6 +22,7 @@ type CreditPack = {
   name: string;
   credits: number;
   priceZar: number;
+  price_zar?: number;
 };
 
 type GeneratedItem = {
@@ -72,16 +73,23 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
 
   // Load data
   const loadData = useCallback(async () => {
+    const hdrs = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
     try {
       const [modelsRes, creditsRes] = await Promise.all([
-        fetch(`${apiBase}/seller/ai/models`, { headers }),
-        fetch(`${apiBase}/seller/ai/credits`, { headers }),
+        fetch(`${apiBase}/seller/ai/models`, { headers: hdrs }),
+        fetch(`${apiBase}/seller/ai/credits`, { headers: hdrs }),
       ]);
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
         const enabledModels = (mData.models || []).filter((m: AiModel) => m.enabled);
         setModels(enabledModels);
-        setCreditPacks(mData.creditPacks || []);
+        const rawPacks = mData.creditPacks || [];
+        setCreditPacks(rawPacks.map((p: Record<string, unknown>) => ({
+          id: p.id as string,
+          name: p.name as string,
+          credits: p.credits as number,
+          priceZar: (p.priceZar as number) || (p.price_zar as number) || 0,
+        })));
         if (mData.isPro !== undefined) setIsPro(mData.isPro);
         if (enabledModels.length > 0 && !selectedModelId) {
           setSelectedModelId(enabledModels[0].id);
@@ -191,11 +199,31 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         setError(data.error || "Purchase failed");
         return;
       }
-      if (data.paymentUrl) {
-        window.open(data.paymentUrl, "_blank");
+      // Handle Ozow form_post redirect
+      if (data.method === "form_post" && data.action && data.fields) {
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = data.action;
+        form.target = "_blank";
+        for (const [key, val] of Object.entries(data.fields)) {
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = key;
+          input.value = String(val);
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+        document.body.removeChild(form);
+        setShowBuyCredits(false);
+        return;
       }
-      setCredits({ balance: data.newBalance ?? credits.balance, freeMonthlyBalance: credits.freeMonthlyBalance });
+      // Dev mode: credits added immediately
+      if (data.newBalance !== undefined) {
+        setCredits({ balance: data.newBalance, freeMonthlyBalance: credits.freeMonthlyBalance });
+      }
       setShowBuyCredits(false);
+      loadData(); // refresh credits
     } catch {
       setError("Purchase failed. Please try again.");
     } finally {
