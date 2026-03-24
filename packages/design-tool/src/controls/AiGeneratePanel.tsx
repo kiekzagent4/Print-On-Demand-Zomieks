@@ -11,6 +11,7 @@ type AiModel = {
   credits: number;
   quality: string;
   enabled: boolean;
+  requiresPro?: boolean;
 };
 
 type CreditPack = {
@@ -50,6 +51,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [purchasing, setPurchasing] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [generatedImages, setGeneratedImages] = useState<Array<{ dataUrl: string; prompt: string; model: string }>>([]);
+  const [isPro, setIsPro] = useState(false);
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
@@ -68,6 +70,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         const enabledModels = (mData.models || []).filter((m: AiModel) => m.enabled);
         setModels(enabledModels);
         setCreditPacks(mData.creditPacks || []);
+        if (mData.isPro !== undefined) setIsPro(mData.isPro);
         if (enabledModels.length > 0 && !selectedModelId) {
           setSelectedModelId(enabledModels[0].id);
         }
@@ -75,6 +78,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       if (creditsRes.ok) {
         const cData = await creditsRes.json();
         setCredits({ balance: cData.balance || 0, freeMonthlyBalance: cData.freeMonthlyBalance || 0 });
+        if (cData.isPro !== undefined) setIsPro(cData.isPro);
       }
       if (historyRes?.ok) {
         const hData = await historyRes.json();
@@ -107,7 +111,12 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Generation failed");
+        if (data.code === "PRO_REQUIRED") {
+          setError("This model requires Pro or purchased credits. Buy credits or try a free model.");
+          setShowBuyCredits(true);
+        } else {
+          setError(data.error || "Generation failed");
+        }
         return;
       }
       const imageDataUrl = data.format === "svg"
@@ -223,35 +232,41 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
           <div>
             <label style={labelStyle}>AI Model</label>
             <div style={{ display: "grid", gap: 4 }}>
-              {models.map((model) => (
-                <button
-                  key={model.id}
-                  type="button"
-                  onClick={() => setSelectedModelId(model.id)}
-                  style={{
-                    display: "flex", justifyContent: "space-between", alignItems: "center",
-                    padding: "8px 10px", borderRadius: 8,
-                    border: selectedModelId === model.id ? "2px solid #4f46e5" : "1px solid #e5e7eb",
-                    background: selectedModelId === model.id ? "#f5f3ff" : "#fff",
-                    cursor: "pointer", transition: "all 0.15s",
-                  }}
-                >
-                  <div style={{ textAlign: "left" }}>
-                    <div style={{ fontWeight: 600, fontSize: "0.78rem", color: "#111827" }}>{model.label}</div>
-                    <div style={{ fontSize: "0.65rem", color: "#6b7280" }}>
-                      {model.provider === "openai" ? "Image" : "SVG Art"}
+              {models.map((model) => {
+                const locked = model.requiresPro && !isPro && credits.balance <= 0;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => !locked && setSelectedModelId(model.id)}
+                    style={{
+                      display: "flex", justifyContent: "space-between", alignItems: "center",
+                      padding: "8px 10px", borderRadius: 8,
+                      border: selectedModelId === model.id ? "2px solid #4f46e5" : "1px solid #e5e7eb",
+                      background: locked ? "#f9fafb" : selectedModelId === model.id ? "#f5f3ff" : "#fff",
+                      cursor: locked ? "not-allowed" : "pointer", transition: "all 0.15s",
+                      opacity: locked ? 0.6 : 1,
+                    }}
+                  >
+                    <div style={{ textAlign: "left" }}>
+                      <div style={{ fontWeight: 600, fontSize: "0.78rem", color: "#111827" }}>
+                        {locked && "🔒 "}{model.label}
+                      </div>
+                      <div style={{ fontSize: "0.65rem", color: "#6b7280" }}>
+                        {locked ? "Pro or purchased credits" : model.provider === "openai" ? "Image" : "SVG Art"}
+                      </div>
                     </div>
-                  </div>
-                  <span style={{
-                    padding: "2px 8px", borderRadius: 12,
-                    background: selectedModelId === model.id ? "#4f46e5" : "#f3f4f6",
-                    color: selectedModelId === model.id ? "#fff" : "#6b7280",
-                    fontSize: "0.7rem", fontWeight: 700,
-                  }}>
-                    {model.credits} cr
-                  </span>
-                </button>
-              ))}
+                    <span style={{
+                      padding: "2px 8px", borderRadius: 12,
+                      background: selectedModelId === model.id ? "#4f46e5" : "#f3f4f6",
+                      color: selectedModelId === model.id ? "#fff" : "#6b7280",
+                      fontSize: "0.7rem", fontWeight: 700,
+                    }}>
+                      {model.credits} cr
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
