@@ -176,9 +176,13 @@ async function loadAiConfig(db: D1Database): Promise<AiConfig> {
     const saved = JSON.parse(String(row.value)) as AiConfig;
     // Merge in any new default models that were added after initial setup
     if (saved.models) {
+      // Ensure all models have enabled defaulted to true
+      saved.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
       const ids = new Set(saved.models.map((m) => m.id));
       const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
       if (missing.length > 0) saved.models = [...saved.models, ...missing];
+    } else {
+      saved.models = [...DEFAULT_AI_CONFIG.models];
     }
     return saved;
   } catch {
@@ -357,7 +361,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   }
 
   // Always add t-shirt print dimension awareness
-  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The print area is A4 size (210mm x 297mm / 2480x3508px at 300 DPI), portrait orientation with a 1:1.414 aspect ratio. Design should be centered, fill the printable area well, and look great when printed on fabric. Avoid tiny details that won't print clearly. Use bold, high-contrast elements.`;
+  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt within a strict safe zone. The printable area is A4 portrait (210×297mm / 2480×3508px at 300 DPI, aspect ratio 1:1.414). ALL design elements MUST stay inside this rectangular safe zone — nothing should extend beyond its edges. The design should be centered within the safe zone, leaving a small margin from the edges. Keep the design compact and well-composed. Avoid tiny details that won't print clearly on fabric. Use bold, high-contrast elements. The output image must be in portrait orientation matching the 1:1.414 aspect ratio.`;
 
   const config = await loadAiConfig(db);
 

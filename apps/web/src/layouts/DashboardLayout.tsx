@@ -245,8 +245,10 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
   { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
+  { to: "/admin/design-hub", icon: TagIcon, label: "Design Hub" },
   { to: "/admin/ledger", icon: WalletIcon, label: "Ledger" },
   { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
+  { to: "/admin/partner-withdrawals", icon: CardIcon, label: "Partner Withdrawals" },
   { to: "/admin/admin-users", icon: UsersIcon, label: "Admin Users" },
 ];
 
@@ -310,6 +312,8 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
   "/admin/ledger": { title: "Platform Ledger", breadcrumb: ["Admin", "Ledger"] },
   "/admin/withdrawals": { title: "Withdrawals", breadcrumb: ["Admin", "Withdrawals"] },
+  "/admin/design-hub": { title: "Design Hub", breadcrumb: ["Admin", "Design Hub"] },
+  "/admin/partner-withdrawals": { title: "Partner Withdrawals", breadcrumb: ["Admin", "Partner Withdrawals"] },
   "/admin/admin-users": { title: "Admin Users", breadcrumb: ["Admin", "Admin Users"] },
 };
 

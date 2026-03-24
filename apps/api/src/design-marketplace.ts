@@ -988,3 +988,150 @@ designMarketplaceRouter.get("/seller/marketplace/collections", async (context) =
     })),
   });
 });
+
+/* ================================================================== *
+ *  ADMIN: Design Hub management endpoints                             *
+ * ================================================================== */
+
+/* ------------------------------------------------------------------ *
+ *  Admin: list all marketplace designs (with seller name, pagination)  *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.get("/admin/design-marketplace", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const status = context.req.query("status") || "";
+  const q = context.req.query("q")?.trim() || "";
+  const cursor = context.req.query("cursor") || "";
+  const limit = Math.min(100, Math.max(1, parseInt(context.req.query("limit") || "50", 10) || 50));
+
+  const conditions: string[] = [];
+  const params: (string | number)[] = [];
+  let paramIdx = 1;
+
+  if (status && ["active", "draft", "delisted", "paused"].includes(status)) {
+    conditions.push(`dm.status = ?${paramIdx}`);
+    params.push(status);
+    paramIdx++;
+  }
+
+  if (q) {
+    conditions.push(`(dm.name LIKE ?${paramIdx} OR dm.description LIKE ?${paramIdx})`);
+    params.push(`%${q}%`);
+    paramIdx++;
+  }
+
+  if (cursor) {
+    conditions.push(`dm.created_at < ?${paramIdx}`);
+    params.push(cursor);
+    paramIdx++;
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const sql = `
+    SELECT dm.id, dm.name, dm.description, dm.category, dm.preview_image_url,
+           dm.price, dm.status, dm.sales_count, dm.view_count, dm.total_revenue,
+           dm.tags, dm.created_at, dm.seller_id,
+           COALESCE(u.name, u.email, 'Unknown') AS seller_name
+    FROM design_marketplace dm
+    LEFT JOIN sellers u ON u.id = dm.seller_id
+    ${whereClause}
+    ORDER BY dm.created_at DESC
+    LIMIT ?${paramIdx}
+  `;
+  params.push(limit + 1);
+
+  const result = await database.prepare(sql).bind(...params).all();
+  const rows = (result.results || []) as Record<string, unknown>[];
+  const hasMore = rows.length > limit;
+
+  const designs = (hasMore ? rows.slice(0, limit) : rows).map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    description: String(r.description || ""),
+    category: String(r.category),
+    previewImageUrl: r.preview_image_url ? String(r.preview_image_url) : null,
+    price: Number(r.price),
+    status: String(r.status),
+    salesCount: Number(r.sales_count),
+    viewCount: Number(r.view_count),
+    totalRevenue: Number(r.total_revenue),
+    tags: String(r.tags || ""),
+    sellerId: String(r.seller_id),
+    sellerName: String(r.seller_name || "Unknown"),
+    createdAt: String(r.created_at),
+  }));
+
+  const nextCursor = hasMore && designs.length > 0 ? designs[designs.length - 1].createdAt : null;
+
+  return context.json({ designs, nextCursor });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Admin: update marketplace design (status, name, price)              *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.put("/admin/design-marketplace/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const id = context.req.param("id");
+  const payload = (await context.req.json()) as {
+    name?: string;
+    price?: number;
+    status?: string;
+  };
+
+  const sets: string[] = ["updated_at = datetime('now')"];
+  const params: (string | number)[] = [];
+  let idx = 1;
+
+  if (payload.name !== undefined) {
+    sets.push(`name = ?${idx}`);
+    params.push(payload.name.trim().slice(0, 200));
+    idx++;
+  }
+  if (typeof payload.price === "number" && isFinite(payload.price) && payload.price >= 0 && payload.price <= 1000000) {
+    sets.push(`price = ?${idx}`);
+    params.push(Math.round(payload.price));
+    idx++;
+  }
+  if (payload.status !== undefined && ["active", "paused", "draft", "delisted"].includes(payload.status)) {
+    sets.push(`status = ?${idx}`);
+    params.push(payload.status);
+    idx++;
+  }
+
+  params.push(id);
+  await database.prepare(
+    `UPDATE design_marketplace SET ${sets.join(", ")} WHERE id = ?${idx}`,
+  ).bind(...params).run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ *
+ *  Admin: hard-delete a marketplace design                             *
+ * ------------------------------------------------------------------ */
+designMarketplaceRouter.delete("/admin/design-marketplace/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const id = context.req.param("id");
+
+  await database.batch([
+    database.prepare(`DELETE FROM design_marketplace_wishlist WHERE design_id = ?1`).bind(id),
+    database.prepare(`DELETE FROM design_marketplace WHERE id = ?1`).bind(id),
+  ]);
+
+  return context.json({ ok: true });
+});

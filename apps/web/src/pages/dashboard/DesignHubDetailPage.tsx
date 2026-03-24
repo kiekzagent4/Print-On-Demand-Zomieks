@@ -140,6 +140,21 @@ export function DesignHubDetailPage() {
 
   return (
     <>
+      {/* Back button */}
+      <button
+        type="button"
+        onClick={() => navigate("/dashboard/design-hub")}
+        style={{
+          display: "inline-flex", alignItems: "center", gap: 6,
+          background: "none", border: "none", cursor: "pointer",
+          color: "#7c3aed", fontWeight: 600, fontSize: "0.88rem",
+          padding: "4px 0", marginBottom: 12,
+        }}
+      >
+        <span style={{ fontSize: "1.1rem", lineHeight: 1 }}>&larr;</span>
+        Back to Design Hub
+      </button>
+
       {/* Breadcrumb */}
       <div style={{
         marginBottom: 24, fontSize: "0.85rem", color: "#94a3b8",

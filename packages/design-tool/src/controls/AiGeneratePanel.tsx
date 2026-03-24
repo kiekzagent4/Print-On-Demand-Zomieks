@@ -46,6 +46,8 @@ const MODEL_INFO: Record<string, { desc: string; badge: string; color: string }>
   "claude-sonnet-svg": { desc: "Premium SVG vectors with complex detail and artistry.", badge: "Pro Vector", color: "#8b5cf6" },
   "gemini-flash-image": { desc: "Google Gemini fast image generation. Great balance of speed and quality.", badge: "Fast", color: "#06b6d4" },
   "gemini-pro-image": { desc: "Google Gemini Pro — highest detail and creative quality.", badge: "Best", color: "#ec4899" },
+  "gpt-image-1": { desc: "Standard quality PNG images with good detail.", badge: "Standard", color: "#6366f1" },
+  "gpt-image-1.5": { desc: "Latest GPT model — best detail, photorealism, and creativity.", badge: "Latest", color: "#dc2626" },
 };
 
 export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGeneratePanelProps) {
@@ -179,8 +181,8 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   };
 
   const handlePlaceOnCanvas = (dataUrl: string) => {
-    // Place in safe zone: centered, A4-ratio area on the chest
-    const placement = { x: 600, y: 400, width: 1200, height: 1200 };
+    // Place in safe zone: centered, A4-ratio area (1:1.414) on the chest
+    const placement = { x: 640, y: 300, width: 1200, height: 1697 };
     onImageGenerated(dataUrl, placement);
   };
 
@@ -281,54 +283,76 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
           </button>
         </div>
 
-        {/* Buy credits panel */}
+        {/* Buy credits panel — pricing packages */}
         {showBuyCredits && (
           <div style={{
             background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb",
             padding: 12, marginBottom: 10,
             boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
           }}>
-            <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#111827", marginBottom: 8 }}>
-              Top Up Credits via Ozow
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+              <span style={{ fontSize: "1rem" }}>💎</span>
+              <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#111827" }}>
+                Credit Packages
+              </div>
             </div>
             <div style={{ fontSize: "0.68rem", color: "#6b7280", marginBottom: 10, lineHeight: 1.4 }}>
-              Instant EFT payment. Credits added immediately after payment.
+              Pay via Ozow (instant EFT). Credits added immediately.
             </div>
             <div style={{ display: "grid", gap: 6 }}>
-              {creditPacks.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  disabled={purchasing}
-                  onClick={() => handlePurchasePack(pack.id)}
-                  style={{
-                    display: "flex", justifyContent: "space-between", alignItems: "center",
-                    padding: "10px 14px", borderRadius: 10,
-                    border: "1px solid #e5e7eb", background: "#fff",
-                    cursor: purchasing ? "wait" : "pointer", transition: "all 0.15s",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.background = "#f5f3ff"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#e5e7eb"; e.currentTarget.style.background = "#fff"; }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: "0.82rem", color: "#111827" }}>{pack.name}</div>
-                    <div style={{ fontSize: "0.68rem", color: "#6b7280" }}>{pack.credits} credits</div>
-                  </div>
-                  <div style={{
-                    fontWeight: 800, color: "#fff", fontSize: "0.82rem",
-                    background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
-                    padding: "5px 12px", borderRadius: 8,
-                  }}>
-                    R{pack.priceZar}
-                  </div>
-                </button>
-              ))}
+              {creditPacks.map((pack, i) => {
+                const isPopular = i === 1;
+                const perCredit = pack.priceZar > 0 ? (pack.priceZar / pack.credits).toFixed(2) : "0";
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    disabled={purchasing}
+                    onClick={() => handlePurchasePack(pack.id)}
+                    style={{
+                      position: "relative",
+                      display: "flex", justifyContent: "space-between", alignItems: "center",
+                      padding: "10px 14px", borderRadius: 10,
+                      border: isPopular ? "2px solid #7c3aed" : "1px solid #e5e7eb",
+                      background: isPopular ? "#faf5ff" : "#fff",
+                      cursor: purchasing ? "wait" : "pointer", transition: "all 0.15s",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.background = "#f5f3ff"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = isPopular ? "#7c3aed" : "#e5e7eb"; e.currentTarget.style.background = isPopular ? "#faf5ff" : "#fff"; }}
+                  >
+                    {isPopular && (
+                      <span style={{
+                        position: "absolute", top: -8, right: 10,
+                        background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff",
+                        fontSize: "0.55rem", fontWeight: 800, padding: "2px 8px", borderRadius: 10,
+                        textTransform: "uppercase", letterSpacing: "0.05em",
+                      }}>Most Popular</span>
+                    )}
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: "0.82rem", color: "#111827" }}>{pack.name}</div>
+                      <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>
+                        {pack.credits} credits · R{perCredit}/credit
+                      </div>
+                    </div>
+                    <div style={{
+                      fontWeight: 800, color: "#fff", fontSize: "0.82rem",
+                      background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
+                      padding: "5px 12px", borderRadius: 8,
+                    }}>
+                      R{pack.priceZar}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: "0.6rem", color: "#94a3b8", textAlign: "center", marginTop: 8, lineHeight: 1.4 }}>
+              Secure payment via Ozow · Credits never expire
             </div>
             <button
               type="button"
               onClick={() => setShowBuyCredits(false)}
               style={{
-                width: "100%", marginTop: 8, padding: "6px", borderRadius: 8,
+                width: "100%", marginTop: 6, padding: "6px", borderRadius: 8,
                 border: "1px solid #e5e7eb", background: "#fff",
                 fontSize: "0.72rem", color: "#6b7280", cursor: "pointer",
               }}
