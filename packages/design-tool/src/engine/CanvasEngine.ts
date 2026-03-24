@@ -427,7 +427,7 @@ export class CanvasEngine {
     const mockupDrawable = this.getCurrentMockup();
 
     // Fill background at full canvas size BEFORE zoom transform (prevents black edges when zoomed out)
-    ctx.fillStyle = "#e8eaf0";
+    ctx.fillStyle = "#edeff1";
     ctx.fillRect(0, 0, w, h);
 
     // Apply zoom/pan transform so scaffold matches user layer

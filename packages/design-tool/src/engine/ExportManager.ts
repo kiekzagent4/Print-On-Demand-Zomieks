@@ -233,9 +233,9 @@ function drawNeutralBackground(
   ctx: CanvasRenderingContext2D,
 ): void {
   const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-  grad.addColorStop(0, "#f8faff");
-  grad.addColorStop(0.5, "#f1f5ff");
-  grad.addColorStop(1, "#e8eeff");
+  grad.addColorStop(0, "#edeff1");
+  grad.addColorStop(0.5, "#edeff1");
+  grad.addColorStop(1, "#edeff1");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 }

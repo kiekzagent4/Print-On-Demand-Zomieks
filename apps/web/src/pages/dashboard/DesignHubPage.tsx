@@ -308,7 +308,7 @@ export function DesignHubPage() {
                 {/* T-shirt mockup preview */}
                 <div style={{
                   height: 240,
-                  background: "linear-gradient(145deg, #f8f9ff 0%, #eef1ff 50%, #e8eeff 100%)",
+                  background: "#edeff1",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",

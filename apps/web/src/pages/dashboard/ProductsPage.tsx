@@ -302,7 +302,7 @@ export function ProductsPage() {
                           ) : product.designImageUrl ? (
                             <img src={product.designImageUrl} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
                           ) : (
-                            <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center", background: "#f1f5f9", borderRadius: "var(--radius-md)" }}>
+                            <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center", background: "#edeff1", borderRadius: "var(--radius-md)" }}>
                               <span style={{ fontSize: "3rem", color: "#cbd5e1" }}>👕</span>
                             </div>
                           )}

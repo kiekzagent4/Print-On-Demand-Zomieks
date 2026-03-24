@@ -165,7 +165,7 @@ export function DesignHubDetailPage() {
         }}>
           {/* Mockup display */}
           <div style={{
-            background: "linear-gradient(145deg, #f8f9ff 0%, #eef1ff 50%, #e8eeff 100%)",
+            background: "#edeff1",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

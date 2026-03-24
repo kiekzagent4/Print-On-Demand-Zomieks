@@ -296,7 +296,7 @@ export function ProductDetailPage() {
         storeName={store.storeName}
       />
 
-      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem)", fontFamily, background: "linear-gradient(180deg, #f1f5ff 0%, #ffffff 40%)", color: "inherit" }}>
+      <div onContextMenu={handleContextMenu} style={{ maxWidth: "100%", margin: 0, padding: "clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem)", fontFamily, background: "#edeff1", color: "inherit" }}>
         {/* Breadcrumb */}
         <motion.div
           initial={{ opacity: 0, x: -12 }}
@@ -317,7 +317,7 @@ export function ProductDetailPage() {
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
-              background: "linear-gradient(145deg, #f8faff 0%, #f1f5ff 50%, #e8eeff 100%)",
+              background: "#edeff1",
               borderRadius: 24, padding: 0,
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
@@ -677,7 +677,7 @@ export function ProductDetailPage() {
                     onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.transform = "translateY(-4px)"; (e.currentTarget as HTMLElement).style.boxShadow = "0 8px 24px rgba(0,0,0,0.1)"; }}
                     onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = ""; (e.currentTarget as HTMLElement).style.boxShadow = "0 2px 8px rgba(0,0,0,0.06)"; }}
                   >
-                    <div style={{ width: "100%", aspectRatio: "1", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                    <div style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
                       onContextMenu={(e) => e.preventDefault()}>
                       {/* Transparent overlay for protection */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 1 }} />

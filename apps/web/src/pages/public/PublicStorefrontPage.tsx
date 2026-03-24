@@ -677,7 +677,7 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                      style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
@@ -905,7 +905,7 @@ export function PublicStorefrontPage() {
 
               {/* Product image */}
               <div style={{
-                width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
+                width: "100%", aspectRatio: "1", background: "#edeff1",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 margin: "0 auto", maxWidth: 360,
               }}>

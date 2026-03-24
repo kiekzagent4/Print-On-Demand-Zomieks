@@ -864,7 +864,7 @@ export function DesignTool({
       overflow: "hidden",
       touchAction: isMobile ? "none" : undefined,
       overscrollBehavior: "none",
-      background: "#e8eaf0",
+      background: "#edeff1",
     }}>
       {/* Auto-save restore banner */}
       {autoSave.showRestore && (
