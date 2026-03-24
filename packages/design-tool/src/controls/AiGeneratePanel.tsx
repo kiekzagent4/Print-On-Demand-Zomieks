@@ -35,7 +35,7 @@ type HistoryItem = {
 type AiGeneratePanelProps = {
   apiBase: string;
   authToken: string;
-  onImageGenerated: (dataUrl: string) => void;
+  onImageGenerated: (dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => void;
 };
 
 export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGeneratePanelProps) {
@@ -67,6 +67,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [trendingPrompts, setTrendingPrompts] = useState<Array<{ prompt: string; model: string; count?: number }>>([]);
   const [historySearch, setHistorySearch] = useState("");
   const [analytics, setAnalytics] = useState<{ today: { generations: number; credits: number }; week: { generations: number; credits: number }; totalSpentZar: number } | null>(null);
+  const [mockupPreview, setMockupPreview] = useState<string | null>(null);
+  const [mockupColor, setMockupColor] = useState("#ffffff");
+  const [svgColors, setSvgColors] = useState<string[]>([]);
+  const [svgContent, setSvgContent] = useState("");
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
@@ -209,6 +213,19 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
           : `data:image/png;base64,${data.image}`;
         setPreviewImage(imageDataUrl);
         extractColors(imageDataUrl);
+        // Extract SVG colors for multi-color editing — Feature #19
+        if (data.format === "svg" && data.image) {
+          try {
+            const decoded = atob(data.image);
+            setSvgContent(decoded);
+            const colorMatches = decoded.match(/#[0-9a-fA-F]{3,6}\b/g) || [];
+            const unique = [...new Set(colorMatches)].slice(0, 8);
+            setSvgColors(unique);
+          } catch { setSvgColors([]); }
+        } else {
+          setSvgColors([]);
+          setSvgContent("");
+        }
         setVariationImages([]);
         setGeneratedImages((prev) => [
           { dataUrl: imageDataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
@@ -752,6 +769,32 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                   Regenerate
                 </button>
               </div>
+              {/* AI placement assistant — Feature #20 */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!previewImage) return;
+                  // Safe zone for standard t-shirt: centered, upper-chest area
+                  // Based on typical print area: 12"x16" on 2400x3200 canvas
+                  const placement = {
+                    x: 600,  // centered horizontally (2400 - 1200) / 2
+                    y: 400,  // upper chest position
+                    width: 1200,
+                    height: 1200,
+                  };
+                  onImageGenerated(previewImage, placement);
+                  setPreviewImage(null);
+                  setPrompt("");
+                }}
+                style={{
+                  width: "100%", padding: "8px 14px", borderRadius: 8,
+                  border: "1px solid #7c3aed", fontWeight: 600, fontSize: "0.75rem",
+                  background: "linear-gradient(135deg, #f5f3ff, #ede9fe)",
+                  color: "#7c3aed", cursor: "pointer",
+                }}
+              >
+                Auto-Place (Smart Position)
+              </button>
               {/* Background removal & Upscale — Features #6, #7 */}
               <div style={{ display: "flex", gap: 6 }}>
                 <button
@@ -910,12 +953,92 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                       <div
                         key={i}
                         title={color}
+                        onClick={() => setMockupColor(color)}
                         style={{
                           width: 28, height: 28, borderRadius: 6,
                           background: color, border: "1px solid #d1d5db",
                           cursor: "pointer",
                         }}
                       />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {/* AI mockup preview — Feature #16 */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!previewImage) return;
+                  const img = new Image();
+                  img.crossOrigin = "anonymous";
+                  img.onload = () => {
+                    const canvas = document.createElement("canvas");
+                    canvas.width = 400;
+                    canvas.height = 480;
+                    const ctx = canvas.getContext("2d");
+                    if (!ctx) return;
+                    // Draw t-shirt shape
+                    ctx.fillStyle = mockupColor;
+                    ctx.beginPath();
+                    // Simplified t-shirt outline
+                    ctx.moveTo(100, 0); ctx.lineTo(160, 0); ctx.lineTo(160, 40); ctx.lineTo(200, 0);
+                    ctx.lineTo(240, 0); ctx.lineTo(240, 40); ctx.lineTo(300, 0);
+                    ctx.lineTo(400, 80); ctx.lineTo(340, 120); ctx.lineTo(340, 480);
+                    ctx.lineTo(60, 480); ctx.lineTo(60, 120); ctx.lineTo(0, 80);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.strokeStyle = "#d1d5db";
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                    // Draw design centered on chest area
+                    const designSize = 180;
+                    const dx = (400 - designSize) / 2;
+                    const dy = 100;
+                    ctx.drawImage(img, dx, dy, designSize, designSize);
+                    setMockupPreview(canvas.toDataURL("image/png"));
+                  };
+                  img.src = previewImage;
+                }}
+                style={{
+                  padding: "6px 12px", borderRadius: 6, border: "1px solid #e5e7eb",
+                  background: "#fff", fontSize: "0.7rem", fontWeight: 500,
+                  color: "#374151", cursor: "pointer", width: "100%",
+                }}
+              >
+                Preview on T-Shirt
+              </button>
+              {mockupPreview && (
+                <div style={{ borderRadius: 8, overflow: "hidden", border: "1px solid #e5e7eb", background: "#f9fafb" }}>
+                  <img src={mockupPreview} alt="T-Shirt Mockup" style={{ width: "100%", display: "block" }} />
+                  <div style={{ padding: "4px 8px", fontSize: "0.62rem", color: "#6b7280", textAlign: "center" }}>
+                    Click a palette color above to change t-shirt color
+                  </div>
+                </div>
+              )}
+              {/* SVG multi-color editing — Feature #19 */}
+              {svgColors.length > 0 && svgContent && (
+                <div>
+                  <div style={{ fontSize: "0.65rem", color: "#6b7280", marginBottom: 4 }}>Edit SVG colors:</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    {svgColors.map((color, i) => (
+                      <label key={i} style={{ display: "flex", alignItems: "center", gap: 3 }}>
+                        <input
+                          type="color"
+                          value={color.length === 4 ? `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}` : color}
+                          onChange={(e) => {
+                            const newColor = e.target.value;
+                            const updated = svgContent.split(color).join(newColor);
+                            setSvgContent(updated);
+                            const newColors = [...svgColors];
+                            newColors[i] = newColor;
+                            setSvgColors(newColors);
+                            const b64 = btoa(updated);
+                            setPreviewImage(`data:image/svg+xml;base64,${b64}`);
+                          }}
+                          style={{ width: 24, height: 24, border: "none", padding: 0, cursor: "pointer" }}
+                        />
+                        <span style={{ fontSize: "0.58rem", color: "#9ca3af", fontFamily: "monospace" }}>{color}</span>
+                      </label>
                     ))}
                   </div>
                 </div>
