@@ -81,10 +81,9 @@ export function usePointerInteraction(
         return;
       }
     }
-    // Double-tap empty space → toggle zoom
+    // Double-tap empty space → reset view (instead of zoom, which caused accidental panning)
     if (!result.objectId && lastClickId.current === null && now - lastClickTime.current < 350) {
-      const targetZoom = engine.getZoom() > 1.2 ? 1 : 2;
-      engine.setZoom(targetZoom);
+      engine.resetView();
       lastClickTime.current = 0;
       return;
     }
@@ -355,10 +354,10 @@ export function usePointerInteraction(
           // Apply easing: dampen extreme jumps for smoother pinch
           const smoothedScale = 1 + (rawScale - 1) * 0.7;
           const currentZoom = engine.getZoom();
-          const targetZoom = Math.max(0.2, Math.min(5, currentZoom * smoothedScale));
+          const targetZoom = Math.max(0.5, Math.min(3, currentZoom * smoothedScale));
           // Lerp for extra smoothness
           const newZoom = currentZoom + (targetZoom - currentZoom) * 0.8;
-          engine.setZoom(Math.max(0.2, Math.min(5, newZoom)));
+          engine.setZoom(Math.max(0.5, Math.min(3, newZoom)));
         }
         lastTouchDist = dist;
 

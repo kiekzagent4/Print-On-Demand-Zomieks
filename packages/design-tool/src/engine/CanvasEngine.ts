@@ -1651,13 +1651,34 @@ export class CanvasEngine {
     this._panX = pivotX - ratio * (pivotX - this._panX);
     this._panY = pivotY - ratio * (pivotY - this._panY);
     this._zoom = clamped;
+    // At zoom=1, always reset pan to origin (no panning in normal view)
+    if (clamped <= 1) {
+      this._panX = 0;
+      this._panY = 0;
+    } else {
+      this.clampPan();
+    }
     this.markAllDirty();
   }
 
   setPan(x: number, y: number): void {
     this._panX = x;
     this._panY = y;
+    // At zoom=1, pan is locked to origin
+    if (this._zoom <= 1) {
+      this._panX = 0;
+      this._panY = 0;
+    } else {
+      this.clampPan();
+    }
     this.markAllDirty();
+  }
+
+  /** Clamp pan so the canvas content stays at least partially visible. */
+  private clampPan(): void {
+    const maxPan = CANVAS_W * (this._zoom - 1) * 0.5;
+    this._panX = Math.max(-maxPan, Math.min(maxPan, this._panX));
+    this._panY = Math.max(-maxPan, Math.min(maxPan, this._panY));
   }
 
   resetView(): void {

@@ -792,12 +792,17 @@ export function DesignPage() {
               <button type="button" disabled={!hubName.trim() || hubSubmitting}
                 onClick={async () => {
                   const payload = pendingPayload.current;
-                  if (!payload) return;
+                  if (!payload) {
+                    alert("Design export data is missing. Please close this dialog, click 'Finish Design' again, then try listing.");
+                    return;
+                  }
                   setHubSubmitting(true);
                   try {
                     const { state } = payload;
                     const mockupBlob = payload.frontMockup;
+                    if (!mockupBlob) throw new Error("Front mockup image is missing. Please re-export your design.");
                     const mockupUrl = await vm.uploadDesignAsset(mockupBlob);
+                    if (!mockupUrl) throw new Error("Failed to upload design preview image. Please check your connection and try again.");
                     let mockupUrlBack: string | null = null;
                     if (payload.backMockup) mockupUrlBack = await vm.uploadDesignAsset(payload.backMockup);
 
