@@ -64,6 +64,9 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [favorites, setFavorites] = useState<Array<{ id: string; prompt: string; model_id: string; image_url: string }>>([]);
   const [batchMode, setBatchMode] = useState(false);
+  const [trendingPrompts, setTrendingPrompts] = useState<Array<{ prompt: string; model: string; count?: number }>>([]);
+  const [historySearch, setHistorySearch] = useState("");
+  const [analytics, setAnalytics] = useState<{ today: { generations: number; credits: number }; week: { generations: number; credits: number }; totalSpentZar: number } | null>(null);
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
@@ -72,11 +75,13 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   // Load models, credits, and history
   const loadData = useCallback(async () => {
     try {
-      const [modelsRes, creditsRes, historyRes, favoritesRes] = await Promise.all([
+      const [modelsRes, creditsRes, historyRes, favoritesRes, trendingRes, analyticsRes] = await Promise.all([
         fetch(`${apiBase}/seller/ai/models`, { headers }),
         fetch(`${apiBase}/seller/ai/credits`, { headers }),
         fetch(`${apiBase}/seller/ai/history`, { headers }).catch(() => null),
         fetch(`${apiBase}/seller/ai/favorites`, { headers }).catch(() => null),
+        fetch(`${apiBase}/seller/ai/trending`, { headers }).catch(() => null),
+        fetch(`${apiBase}/seller/ai/analytics`, { headers }).catch(() => null),
       ]);
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
@@ -100,6 +105,14 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       if (favoritesRes?.ok) {
         const fData = await favoritesRes.json();
         setFavorites(fData.favorites || []);
+      }
+      if (trendingRes?.ok) {
+        const tData = await trendingRes.json();
+        setTrendingPrompts([...(tData.trending || []), ...(tData.recent || [])].slice(0, 10));
+      }
+      if (analyticsRes?.ok) {
+        const aData = await analyticsRes.json();
+        setAnalytics(aData);
       }
     } catch {
       /* ignore load errors */
@@ -981,26 +994,118 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         </div>
       )}
 
-      {/* Past generation history from API */}
-      {history.length > 0 && !showBuyCredits && generatedImages.length === 0 && (
+      {/* Credit usage analytics — Feature #18 */}
+      {analytics && !showBuyCredits && (
+        <div style={{ marginTop: 4, padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+          <label style={labelStyle}>Your Usage</label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "1rem", fontWeight: 700, color: "#4f46e5" }}>{analytics.today.generations}</div>
+              <div style={{ fontSize: "0.58rem", color: "#94a3b8" }}>Today</div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "1rem", fontWeight: 700, color: "#4f46e5" }}>{analytics.week.generations}</div>
+              <div style={{ fontSize: "0.58rem", color: "#94a3b8" }}>This Week</div>
+            </div>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "1rem", fontWeight: 700, color: "#4f46e5" }}>R{analytics.totalSpentZar}</div>
+              <div style={{ fontSize: "0.58rem", color: "#94a3b8" }}>Total Spent</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Past generation history with search — Features #17 */}
+      {history.length > 0 && !showBuyCredits && (
         <div style={{ marginTop: 4 }}>
           <label style={labelStyle}>Recent Generations</label>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {history.filter((h) => h.status === "completed" || h.status === "success").slice(0, 10).map((item) => (
-              <div
-                key={item.id}
+          <input
+            type="text"
+            value={historySearch}
+            onChange={(e) => setHistorySearch(e.target.value)}
+            placeholder="Search prompts..."
+            style={{
+              width: "100%", padding: "6px 10px", borderRadius: 6,
+              border: "1px solid #e5e7eb", fontSize: "0.72rem",
+              marginBottom: 6, outline: "none",
+            }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 200, overflowY: "auto" }}>
+            {history
+              .filter((h) => (h.status === "completed" || h.status === "success") && (!historySearch || h.prompt.toLowerCase().includes(historySearch.toLowerCase())))
+              .slice(0, 10)
+              .map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    padding: "8px 10px", borderRadius: 8, border: "1px solid #f3f4f6",
+                    background: "#fafafa", fontSize: "0.72rem", cursor: "pointer",
+                  }}
+                  onClick={() => setPrompt(item.prompt)}
+                >
+                  <div style={{ fontWeight: 500, color: "#374151", marginBottom: 2 }}>
+                    {item.prompt.length > 50 ? item.prompt.slice(0, 50) + "..." : item.prompt}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#9ca3af", fontSize: "0.62rem" }}>
+                    <span>{item.modelLabel || item.modelId}</span>
+                    <span>{item.creditsUsed} cr</span>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Design trend feed — Feature #15 */}
+      {trendingPrompts.length > 0 && !showBuyCredits && (
+        <div style={{ marginTop: 4 }}>
+          <label style={labelStyle}>Trending Designs</label>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {trendingPrompts.map((t, i) => (
+              <button
+                key={`trend-${i}`}
+                type="button"
+                onClick={() => setPrompt(t.prompt)}
                 style={{
-                  padding: "8px 10px", borderRadius: 8, border: "1px solid #f3f4f6",
-                  background: "#fafafa", fontSize: "0.72rem",
+                  padding: "6px 10px", borderRadius: 8, border: "1px solid #f3f4f6",
+                  background: "#fafafa", fontSize: "0.7rem", textAlign: "left",
+                  cursor: "pointer", transition: "background 0.15s",
+                  display: "flex", justifyContent: "space-between", alignItems: "center",
                 }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "#f5f3ff"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "#fafafa"; }}
               >
-                <div style={{ fontWeight: 500, color: "#374151", marginBottom: 2 }}>
-                  {item.prompt.length > 50 ? item.prompt.slice(0, 50) + "..." : item.prompt}
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", color: "#9ca3af", fontSize: "0.62rem" }}>
-                  <span>{item.modelLabel || item.modelId}</span>
-                  <span>{item.creditsUsed} cr</span>
-                </div>
+                <span style={{ color: "#374151" }}>
+                  {t.prompt.length > 45 ? t.prompt.slice(0, 45) + "..." : t.prompt}
+                </span>
+                {t.count && <span style={{ fontSize: "0.58rem", color: "#9ca3af" }}>{t.count}x</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Favorites gallery — Feature #11 */}
+      {favorites.length > 0 && !showBuyCredits && (
+        <div style={{ marginTop: 4 }}>
+          <label style={labelStyle}>Favorites ({favorites.length})</label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+            {favorites.slice(0, 9).map((fav) => (
+              <div
+                key={fav.id}
+                style={{
+                  borderRadius: 6, overflow: "hidden", border: "1px solid #e5e7eb",
+                  cursor: "pointer", position: "relative",
+                }}
+                onClick={() => { if (fav.image_url) onImageGenerated(fav.image_url); }}
+              >
+                {fav.image_url ? (
+                  <img src={fav.image_url} alt={fav.prompt} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
+                ) : (
+                  <div style={{ padding: 8, fontSize: "0.6rem", color: "#6b7280" }}>
+                    {fav.prompt.slice(0, 30)}
+                  </div>
+                )}
               </div>
             ))}
           </div>
