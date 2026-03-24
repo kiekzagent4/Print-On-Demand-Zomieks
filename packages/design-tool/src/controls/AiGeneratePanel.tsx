@@ -13,7 +13,6 @@ type AiModel = {
   provider: string;
   credits: number;
   quality: string;
-  enabled: boolean;
   requiresPro?: boolean;
 };
 
@@ -81,8 +80,8 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       ]);
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
-        const enabledModels = (mData.models || []).filter((m: AiModel) => m.enabled);
-        setModels(enabledModels);
+        const availableModels: AiModel[] = (mData.models || []);
+        setModels(availableModels);
         const rawPacks = mData.creditPacks || [];
         setCreditPacks(rawPacks.map((p: Record<string, unknown>) => ({
           id: p.id as string,
@@ -91,8 +90,8 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
           priceZar: (p.priceZar as number) || (p.price_zar as number) || 0,
         })));
         if (mData.isPro !== undefined) setIsPro(mData.isPro);
-        if (enabledModels.length > 0 && !selectedModelId) {
-          setSelectedModelId(enabledModels[0].id);
+        if (availableModels.length > 0 && !selectedModelId) {
+          setSelectedModelId(availableModels[0].id);
         }
       }
       if (creditsRes.ok) {
