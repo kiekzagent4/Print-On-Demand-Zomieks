@@ -189,8 +189,9 @@ export function ProductsPage() {
             const salePrice = product.basePrice + product.markup;
             const platformFee = product.markup * (platformFeePercent / 100);
             const sellerPayout = product.markup - platformFee;
-            const vatAmount = salePrice * (vatRatePercent / 100);
-            const customerPays = salePrice + vatAmount + shippingFlat;
+            // Prices are VAT-inclusive; extract included VAT (same formula as checkout API)
+            const customerPays = salePrice + shippingFlat;
+            const vatAmount = customerPays * (vatRatePercent / (100 + vatRatePercent));
             const markupBand = getMarkupBand(product.markup);
             const insight = vm.productInsights[product.id];
             const isSelected = selected.has(product.id);

@@ -388,8 +388,8 @@ export function DesignPage() {
 
   // Profit calculations for listing dialog
   const salePrice = activeBasePrice + designMarkup;
-  const platformFee = salePrice * (pricingSettings.platformFeePercent / 100);
-  const profit = salePrice - platformFee - activeBasePrice + activeBasePrice * (pricingSettings.platformFeePercent / 100);
+  // Platform fee is on markup only (matches checkout API logic)
+  const platformFee = designMarkup * (pricingSettings.platformFeePercent / 100);
   const profitPerSale = designMarkup * (1 - pricingSettings.platformFeePercent / 100);
   const profitMargin = salePrice > 0 ? ((profitPerSale / salePrice) * 100).toFixed(1) : "0.0";
 
