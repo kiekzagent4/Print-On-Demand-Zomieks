@@ -76,6 +76,7 @@ const PartnerSettingsPage = lazyRetry(() => import("./pages/partner/PartnerSetti
 const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
 const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
 const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
+const CreditsPage = lazyRetry(() => import("./pages/dashboard/CreditsPage").then(m => ({ default: m.CreditsPage })));
 const CompetitionsPage = lazyRetry(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
 const MarketplacePage = lazyRetry(() => import("./pages/dashboard/MarketplacePage").then(m => ({ default: m.MarketplacePage })));
 const AdminDesignHubPage = lazyRetry(() => import("./pages/admin/AdminDesignHubPage").then(m => ({ default: m.AdminDesignHubPage })));
@@ -161,6 +162,7 @@ export function App() {
               <Route path="/dashboard/settings" element={<SettingsPage />} />
               <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
               <Route path="/dashboard/marketplace" element={<MarketplacePage />} />
+              <Route path="/dashboard/credits" element={<CreditsPage />} />
               <Route path="/dashboard/design-hub" element={<DesignHubPage />} />
               <Route path="/dashboard/design-hub/:designId" element={<DesignHubDetailPage />} />
               <Route path="/dashboard/kyc" element={<KycPage />} />

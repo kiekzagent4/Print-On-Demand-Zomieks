@@ -41,21 +41,33 @@ type AiGeneratePanelProps = {
 };
 
 /* Model descriptions for the selector cards */
-const MODEL_INFO: Record<string, { desc: string; badge: string; color: string }> = {
-  "gpt-image-mini": { desc: "Fast, good quality PNG images. Best for quick iterations.", badge: "Fast", color: "#10b981" },
-  "gpt-image-full": { desc: "Highest quality PNG images with fine detail and photorealism.", badge: "HD", color: "#3b82f6" },
-  "gpt-image-1-hd": { desc: "HD quality PNG images with fine detail and photorealism.", badge: "HD", color: "#3b82f6" },
-  "claude-haiku-svg": { desc: "Lightweight SVG vector art. Infinitely scalable, small file size.", badge: "Vector", color: "#f59e0b" },
-  "claude-sonnet-svg": { desc: "Premium SVG vectors with complex detail and artistry.", badge: "Pro Vector", color: "#8b5cf6" },
-  "gemini-flash-image": { desc: "Google Gemini fast image generation. Great balance of speed and quality.", badge: "Fast", color: "#06b6d4" },
-  "gemini-pro-image": { desc: "Google Gemini Pro — highest detail and creative quality.", badge: "Best", color: "#ec4899" },
-  "gpt-image-1": { desc: "Standard quality PNG images with good detail.", badge: "Standard", color: "#6366f1" },
-  "gpt-image-1.5": { desc: "Latest GPT model — best detail, photorealism, and creativity.", badge: "Latest", color: "#dc2626" },
+const MODEL_INFO: Record<string, { desc: string; badge: string; color: string; icon: string }> = {
+  "gpt-image-mini": { desc: "Fast PNG images. Best for quick iterations.", badge: "Fast", color: "#10b981", icon: "\u26A1" },
+  "gpt-image-full": { desc: "Highest quality PNG with fine detail.", badge: "HD", color: "#3b82f6", icon: "\uD83D\uDC8E" },
+  "gpt-image-1-hd": { desc: "HD quality PNG with fine detail.", badge: "HD", color: "#3b82f6", icon: "\uD83D\uDC8E" },
+  "claude-haiku-svg": { desc: "Clean SVG vector art. Scalable logos & icons.", badge: "Vector", color: "#f59e0b", icon: "\u2702\uFE0F" },
+  "claude-sonnet-svg": { desc: "Premium SVG with complex detail.", badge: "Pro Vector", color: "#8b5cf6", icon: "\uD83C\uDFAD" },
+  "gemini-flash-image": { desc: "Google Gemini fast. Great speed & quality.", badge: "Fast", color: "#06b6d4", icon: "\uD83C\uDF1F" },
+  "gemini-pro-image": { desc: "Google Gemini Pro \u2014 highest creative quality.", badge: "Best", color: "#ec4899", icon: "\uD83C\uDFA8" },
+  "gpt-image-1": { desc: "Standard PNG with good detail.", badge: "Standard", color: "#6366f1", icon: "\u2B50" },
+  "gpt-image-1.5": { desc: "Latest GPT \u2014 best detail & creativity.", badge: "Latest", color: "#dc2626", icon: "\uD83D\uDE80" },
 };
 
+/* Fallback models when API can't be reached — matches API defaults */
+const FALLBACK_MODELS: AiModel[] = [
+  { id: "gpt-image-mini", label: "Quick (Fast & Cheap)", provider: "openai", credits: 1, quality: "medium" },
+  { id: "gpt-image-1", label: "Standard", provider: "openai", credits: 3, quality: "medium" },
+  { id: "gpt-image-1-hd", label: "HD (Best Quality)", provider: "openai", credits: 5, quality: "high" },
+  { id: "gpt-image-1.5", label: "Latest (GPT 1.5)", provider: "openai", credits: 7, quality: "high" },
+  { id: "gemini-flash-image", label: "Gemini Flash (Fast)", provider: "gemini", credits: 1, quality: "medium" },
+  { id: "gemini-pro-image", label: "Gemini Pro (Best)", provider: "gemini", credits: 4, quality: "high" },
+  { id: "claude-haiku-svg", label: "Claude Haiku (SVG Art)", provider: "anthropic", credits: 1, quality: "svg" },
+  { id: "claude-sonnet-svg", label: "Claude Sonnet (SVG Art)", provider: "anthropic", credits: 2, quality: "svg" },
+];
+
 export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh }: AiGeneratePanelProps) {
-  const [models, setModels] = useState<AiModel[]>([]);
-  const [selectedModelId, setSelectedModelId] = useState("");
+  const [models, setModels] = useState<AiModel[]>(FALLBACK_MODELS);
+  const [selectedModelId, setSelectedModelId] = useState(FALLBACK_MODELS[0].id);
   const [prompt, setPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
   const [credits, setCredits] = useState({ balance: 0, freeMonthlyBalance: 0 });
@@ -120,23 +132,25 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
         const availableModels: AiModel[] = (mData.models || []);
-        setModels(availableModels);
+        if (availableModels.length > 0) {
+          setModels(availableModels);
+          if (!selectedModelId || selectedModelId === FALLBACK_MODELS[0].id) {
+            setSelectedModelId(availableModels[0].id);
+          }
+        }
         const rawPacks = mData.creditPacks || [];
-        setCreditPacks(rawPacks.map((p: Record<string, unknown>) => ({
-          id: p.id as string,
-          name: p.name as string,
-          credits: p.credits as number,
-          priceZar: (p.priceZar as number) || (p.price_zar as number) || 0,
-        })));
+        if (rawPacks.length > 0) {
+          setCreditPacks(rawPacks.map((p: Record<string, unknown>) => ({
+            id: p.id as string,
+            name: p.name as string,
+            credits: p.credits as number,
+            priceZar: (p.priceZar as number) || (p.price_zar as number) || 0,
+          })));
+        }
         if (mData.isPro !== undefined) setIsPro(mData.isPro);
-        if (availableModels.length > 0 && !selectedModelId) {
-          setSelectedModelId(availableModels[0].id);
-        }
       } else {
-        console.error("[AI] models error:", modelsRes.status);
-        if (modelsRes.status === 403) {
-          setError("Session expired. Please sign out and sign back in.");
-        }
+        console.error("[AI] models fetch status:", modelsRes.status);
+        // Keep fallback models — don't clear them
       }
       if (creditsRes.ok) {
         const cData = await creditsRes.json();
@@ -294,7 +308,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     }
   };
 
-  const modelInfo = selectedModel ? (MODEL_INFO[selectedModel.id] || { desc: selectedModel.label, badge: selectedModel.quality, color: "#6b7280" }) : null;
+  const modelInfo = selectedModel ? (MODEL_INFO[selectedModel.id] || { desc: selectedModel.label, badge: selectedModel.quality, color: "#6b7280", icon: "\uD83E\uDD16" }) : null;
 
   return (
     <div style={{
@@ -339,7 +353,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           </div>
           <button
             type="button"
-            onClick={() => { setShowBuyCredits(!showBuyCredits); setShowModelPicker(false); }}
+            onClick={() => {
+              // Navigate to the credits page
+              try { window.location.href = "/dashboard/credits"; } catch { /* ignore */ }
+            }}
             style={{
               padding: "8px 18px", borderRadius: 8,
               background: "#fff", color: "#7c3aed",
@@ -453,12 +470,15 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {modelInfo && (
-              <span style={{
-                padding: "2px 8px", borderRadius: 6, fontSize: "0.62rem", fontWeight: 700,
-                background: modelInfo.color + "18", color: modelInfo.color,
-              }}>
-                {modelInfo.badge}
-              </span>
+              <>
+                <span style={{ fontSize: "0.9rem" }}>{modelInfo.icon}</span>
+                <span style={{
+                  padding: "2px 8px", borderRadius: 6, fontSize: "0.62rem", fontWeight: 700,
+                  background: modelInfo.color + "18", color: modelInfo.color,
+                }}>
+                  {modelInfo.badge}
+                </span>
+              </>
             )}
             <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#111827" }}>
               {selectedModel?.label || "Select Model"}
@@ -485,7 +505,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
           }}>
             {models.map((model) => {
-              const info = MODEL_INFO[model.id] || { desc: model.label, badge: model.quality, color: "#6b7280" };
+              const info = MODEL_INFO[model.id] || { desc: model.label, badge: model.quality, color: "#6b7280", icon: "\uD83E\uDD16" };
               const locked = model.requiresPro && !isPro && credits.balance <= 0;
               const isSelected = selectedModelId === model.id;
               return (
@@ -511,8 +531,9 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.8rem" }}>●</span>}
-                      {locked && <span style={{ fontSize: "0.75rem" }}>🔒</span>}
+                      <span style={{ fontSize: "0.85rem" }}>{info.icon}</span>
+                      {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.7rem" }}>\u25CF</span>}
+                      {locked && <span style={{ fontSize: "0.7rem" }}>\uD83D\uDD12</span>}
                       <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "#111827" }}>
                         {model.label}
                       </span>
@@ -531,7 +552,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                       {model.credits} cr
                     </span>
                   </div>
-                  <div style={{ fontSize: "0.66rem", color: "#6b7280", lineHeight: 1.3, paddingLeft: isSelected ? 14 : 0 }}>
+                  <div style={{ fontSize: "0.66rem", color: "#6b7280", lineHeight: 1.3, paddingLeft: 22 }}>
                     {locked ? "Requires Pro plan or purchased credits" : info.desc}
                   </div>
                 </button>
@@ -814,14 +835,14 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         }
       `}</style>
 
-      {/* No models warning */}
-      {models.length === 0 && !showBuyCredits && (
+      {/* No models warning — should never show now with fallbacks */}
+      {models.length === 0 && (
         <div style={{
           padding: "16px 14px", borderRadius: 10,
           background: "#fef3c7", border: "1px solid #fde68a",
           color: "#92400e", fontSize: "0.78rem", textAlign: "center",
         }}>
-          AI generation is not configured yet. Contact your administrator.
+          AI generation is loading... If this persists, try refreshing.
         </div>
       )}
     </div>
