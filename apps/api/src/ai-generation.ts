@@ -173,7 +173,14 @@ async function loadAiConfig(db: D1Database): Promise<AiConfig> {
   if (!row || !row.value) return { ...DEFAULT_AI_CONFIG };
 
   try {
-    return JSON.parse(String(row.value)) as AiConfig;
+    const saved = JSON.parse(String(row.value)) as AiConfig;
+    // Merge in any new default models that were added after initial setup
+    if (saved.models) {
+      const ids = new Set(saved.models.map((m) => m.id));
+      const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
+      if (missing.length > 0) saved.models = [...saved.models, ...missing];
+    }
+    return saved;
   } catch {
     return { ...DEFAULT_AI_CONFIG };
   }

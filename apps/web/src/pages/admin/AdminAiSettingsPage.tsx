@@ -97,6 +97,14 @@ const DEFAULT_CONFIG: AiConfig = {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Merge saved models with defaults so newly-added models always appear. */
+function mergeModels(saved?: ModelConfig[]): ModelConfig[] {
+  if (!saved || saved.length === 0) return DEFAULT_MODELS;
+  const ids = new Set(saved.map((m) => m.id));
+  const missing = DEFAULT_MODELS.filter((m) => !ids.has(m.id));
+  return [...saved, ...missing];
+}
+
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = localStorage.getItem("zomieks_token");
   return { Authorization: `Bearer ${token}`, ...extra };
@@ -145,7 +153,7 @@ export function AdminAiSettingsPage() {
           openai_api_key: data.openai_api_key ?? "",
           anthropic_api_key: data.anthropic_api_key ?? "",
           gemini_api_key: (data as Record<string, unknown>).gemini_api_key as string ?? "",
-          models: data.models && data.models.length > 0 ? data.models : DEFAULT_MODELS,
+          models: mergeModels(data.models),
           credit_packs: data.credit_packs && data.credit_packs.length > 0 ? data.credit_packs : DEFAULT_PACKS,
           free_monthly_credits_pro: data.free_monthly_credits_pro ?? 200,
           max_prompt_length: data.max_prompt_length ?? 1000,
