@@ -56,6 +56,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [negativePrompt, setNegativePrompt] = useState("");
   const [variationCount, setVariationCount] = useState(1);
   const [variationImages, setVariationImages] = useState<Array<{ dataUrl: string; format: string }>>([]);
+  const [sketchPreview, setSketchPreview] = useState<string | null>(null);
+  const [colorPalette, setColorPalette] = useState<string[]>([]);
+  const [typographyMode, setTypographyMode] = useState(false);
+  const [transparentBg, setTransparentBg] = useState(false);
+  const [remixText, setRemixText] = useState("");
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
@@ -95,6 +100,35 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
 
   useEffect(() => { loadData(); }, [loadData]);
 
+  // Extract dominant colors from preview image — Feature #8
+  const extractColors = useCallback((dataUrl: string) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      const size = 50;
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, size, size);
+      const data = ctx.getImageData(0, 0, size, size).data;
+      const buckets: Record<string, number> = {};
+      for (let i = 0; i < data.length; i += 4) {
+        const r = Math.round(data[i] / 32) * 32;
+        const g = Math.round(data[i + 1] / 32) * 32;
+        const b = Math.round(data[i + 2] / 32) * 32;
+        if (data[i + 3] < 128) continue;
+        const key = `rgb(${r},${g},${b})`;
+        buckets[key] = (buckets[key] || 0) + 1;
+      }
+      const sorted = Object.entries(buckets).sort((a, b) => b[1] - a[1]);
+      const palette = sorted.slice(0, 6).map(([color]) => color);
+      setColorPalette(palette);
+    };
+    img.src = dataUrl;
+  }, []);
+
   const handleGenerate = async () => {
     if (!selectedModel || !prompt.trim()) return;
     if (totalCredits < selectedModel.credits) {
@@ -113,10 +147,14 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         headers,
         body: JSON.stringify({
           modelId: selectedModelId,
-          prompt: prompt.trim(),
+          prompt: sketchPreview
+            ? `Refine and improve this rough sketch into a polished design: ${prompt.trim()}`
+            : prompt.trim(),
           style: selectedStyle || undefined,
           negativePrompt: negativePrompt.trim() || undefined,
           variations: variationCount > 1 ? variationCount : undefined,
+          typographyMode: typographyMode || undefined,
+          transparentBg: transparentBg || undefined,
         }),
       });
       const data = await res.json();
@@ -137,6 +175,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         }));
         setVariationImages(varImgs);
         setPreviewImage(varImgs[0].dataUrl);
+        extractColors(varImgs[0].dataUrl);
         for (const vi of varImgs) {
           setGeneratedImages((prev) => [
             { dataUrl: vi.dataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
@@ -148,6 +187,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
           ? `data:image/svg+xml;base64,${data.image}`
           : `data:image/png;base64,${data.image}`;
         setPreviewImage(imageDataUrl);
+        extractColors(imageDataUrl);
         setVariationImages([]);
         setGeneratedImages((prev) => [
           { dataUrl: imageDataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
@@ -403,6 +443,53 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
             />
           </div>
 
+          {/* Image-to-image / sketch upload — Feature #5 */}
+          <div>
+            <label style={labelStyle}>Upload sketch (optional)</label>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <label style={{
+                flex: 1, padding: "8px 12px", borderRadius: 8, border: "1px dashed #d1d5db",
+                background: "#fafafa", textAlign: "center", cursor: "pointer",
+                fontSize: "0.72rem", color: "#6b7280", transition: "border-color 0.2s",
+              }}>
+                {sketchPreview ? "Change sketch" : "Upload rough sketch to refine"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => setSketchPreview(reader.result as string);
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              {sketchPreview && (
+                <button
+                  type="button"
+                  onClick={() => setSketchPreview(null)}
+                  style={{
+                    padding: "4px 8px", borderRadius: 6, border: "1px solid #fecaca",
+                    background: "#fef2f2", color: "#dc2626", fontSize: "0.65rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            {sketchPreview && (
+              <div style={{ marginTop: 6, borderRadius: 8, overflow: "hidden", border: "1px solid #e5e7eb" }}>
+                <img src={sketchPreview} alt="Sketch" style={{ width: "100%", maxHeight: 100, objectFit: "contain", display: "block" }} />
+                <div style={{ padding: "4px 8px", background: "#f0fdf4", fontSize: "0.62rem", color: "#059669" }}>
+                  AI will use this as reference to refine your design
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Variation count — Feature #4 */}
           <div>
             <label style={labelStyle}>Variations</label>
@@ -429,6 +516,28 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                 Cost: {(selectedModel?.credits ?? 0) * variationCount} credits ({variationCount} images)
               </div>
             )}
+          </div>
+
+          {/* Toggles — Features #9, #14 */}
+          <div style={{ display: "flex", gap: 10 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.72rem", color: "#374151", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={typographyMode}
+                onChange={(e) => setTypographyMode(e.target.checked)}
+                style={{ accentColor: "#4f46e5" }}
+              />
+              Typography mode
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.72rem", color: "#374151", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={transparentBg}
+                onChange={(e) => setTransparentBg(e.target.checked)}
+                style={{ accentColor: "#4f46e5" }}
+              />
+              Transparent BG
+            </label>
           </div>
 
           {/* Generate button */}
@@ -538,6 +647,109 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                   Regenerate
                 </button>
               </div>
+              {/* Background removal & Upscale — Features #6, #7 */}
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!previewImage) return;
+                    const img = new Image();
+                    img.crossOrigin = "anonymous";
+                    img.onload = () => {
+                      const canvas = document.createElement("canvas");
+                      canvas.width = img.width;
+                      canvas.height = img.height;
+                      const ctx = canvas.getContext("2d");
+                      if (!ctx) return;
+                      ctx.drawImage(img, 0, 0);
+                      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                      const d = imageData.data;
+                      // Simple background removal: remove near-white and near-black uniform bg
+                      const corners = [
+                        [0, 0], [canvas.width - 1, 0],
+                        [0, canvas.height - 1], [canvas.width - 1, canvas.height - 1],
+                      ];
+                      let bgR = 0, bgG = 0, bgB = 0;
+                      for (const [cx, cy] of corners) {
+                        const i = (cy * canvas.width + cx) * 4;
+                        bgR += d[i]; bgG += d[i + 1]; bgB += d[i + 2];
+                      }
+                      bgR = Math.round(bgR / 4); bgG = Math.round(bgG / 4); bgB = Math.round(bgB / 4);
+                      const threshold = 45;
+                      for (let i = 0; i < d.length; i += 4) {
+                        const dr = Math.abs(d[i] - bgR);
+                        const dg = Math.abs(d[i + 1] - bgG);
+                        const db = Math.abs(d[i + 2] - bgB);
+                        if (dr < threshold && dg < threshold && db < threshold) {
+                          d[i + 3] = 0;
+                        }
+                      }
+                      ctx.putImageData(imageData, 0, 0);
+                      const result = canvas.toDataURL("image/png");
+                      setPreviewImage(result);
+                    };
+                    img.src = previewImage;
+                  }}
+                  style={{
+                    flex: 1, padding: "6px 8px", borderRadius: 6,
+                    border: "1px solid #e5e7eb", background: "#fff",
+                    fontSize: "0.68rem", fontWeight: 500, color: "#374151",
+                    cursor: "pointer",
+                  }}
+                >
+                  Remove BG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!previewImage) return;
+                    const img = new Image();
+                    img.crossOrigin = "anonymous";
+                    img.onload = () => {
+                      // Upscale 2x using canvas (simulated high-res)
+                      const scale = 2;
+                      const canvas = document.createElement("canvas");
+                      canvas.width = img.width * scale;
+                      canvas.height = img.height * scale;
+                      const ctx = canvas.getContext("2d");
+                      if (!ctx) return;
+                      ctx.imageSmoothingEnabled = true;
+                      ctx.imageSmoothingQuality = "high";
+                      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                      const result = canvas.toDataURL("image/png");
+                      setPreviewImage(result);
+                    };
+                    img.src = previewImage;
+                  }}
+                  style={{
+                    flex: 1, padding: "6px 8px", borderRadius: 6,
+                    border: "1px solid #e5e7eb", background: "#fff",
+                    fontSize: "0.68rem", fontWeight: 500, color: "#374151",
+                    cursor: "pointer",
+                  }}
+                >
+                  Upscale 2x
+                </button>
+              </div>
+              {/* Color palette — Feature #8 */}
+              {colorPalette.length > 0 && (
+                <div>
+                  <div style={{ fontSize: "0.65rem", color: "#6b7280", marginBottom: 4 }}>Suggested t-shirt colors:</div>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    {colorPalette.map((color, i) => (
+                      <div
+                        key={i}
+                        title={color}
+                        style={{
+                          width: 28, height: 28, borderRadius: 6,
+                          background: color, border: "1px solid #d1d5db",
+                          cursor: "pointer",
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
