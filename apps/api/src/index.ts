@@ -331,13 +331,13 @@ app.use("*", async (context, next) => {
 // ── Load Ozow config from D1 if Worker secrets are not set ────────────────
 // This allows the admin settings page to be the single source of truth for
 // Ozow credentials, without requiring `wrangler secret put`.
-let ozowConfigLoaded = false;
+import { isOzowConfigLoaded, markOzowConfigLoaded } from "./ozow-config-cache";
 app.use("*", async (context, next) => {
-  if (ozowConfigLoaded) return next();
+  if (isOzowConfigLoaded()) return next();
   const env = context.env as Record<string, unknown>;
   // Skip if Worker secrets are already configured
   if (env.OZOW_SITE_CODE && env.OZOW_PRIVATE_KEY) {
-    ozowConfigLoaded = true;
+    markOzowConfigLoaded();
     return next();
   }
   const database = context.env.DB as D1Database | undefined;
@@ -347,17 +347,24 @@ app.use("*", async (context, next) => {
       .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
       .first<{ value: string }>();
     if (row?.value) {
-      const cfg = JSON.parse(row.value);
-      if (cfg.ozow_site_code && !env.OZOW_SITE_CODE) env.OZOW_SITE_CODE = cfg.ozow_site_code;
-      if (cfg.ozow_private_key && !env.OZOW_PRIVATE_KEY) env.OZOW_PRIVATE_KEY = cfg.ozow_private_key;
-      if (cfg.ozow_api_key && !env.OZOW_API_KEY) env.OZOW_API_KEY = cfg.ozow_api_key;
-      if (cfg.ozow_is_test !== undefined && !env.OZOW_IS_TEST) env.OZOW_IS_TEST = cfg.ozow_is_test ? "true" : "false";
-      console.log("[ozow-config] Loaded Ozow credentials from D1 sys_settings");
+      const cfg = JSON.parse(row.value) as Record<string, unknown>;
+      const isTest = cfg.ozow_is_test !== false;
+
+      // Select test or live keys based on the admin toggle
+      const siteCode = isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code;
+      const privateKey = isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key;
+      const apiKey = isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key;
+
+      if (siteCode && !env.OZOW_SITE_CODE) env.OZOW_SITE_CODE = siteCode;
+      if (privateKey && !env.OZOW_PRIVATE_KEY) env.OZOW_PRIVATE_KEY = privateKey;
+      if (apiKey && !env.OZOW_API_KEY) env.OZOW_API_KEY = apiKey;
+      if (!env.OZOW_IS_TEST) env.OZOW_IS_TEST = isTest ? "true" : "false";
+      console.log(`[ozow-config] Loaded Ozow credentials from D1 (mode: ${isTest ? "test" : "live"})`);
     }
   } catch (e) {
     console.warn("[ozow-config] Failed to load from D1:", (e as Error)?.message || e);
   }
-  ozowConfigLoaded = true;
+  markOzowConfigLoaded();
   await next();
 });
 

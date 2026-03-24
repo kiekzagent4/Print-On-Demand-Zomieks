@@ -3,6 +3,7 @@ import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { checkRateLimit, hashPassword } from "../security";
 import { kvCacheInvalidate } from "../kv-cache";
+import { resetOzowConfigCache } from "../ozow-config-cache";
 
 type Variables = {
   user: {
@@ -427,6 +428,9 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
     )
     .bind(value)
     .run();
+
+  // Force the Ozow config middleware to reload credentials on the next request
+  resetOzowConfigCache();
 
   return context.json({ ok: true });
 });
