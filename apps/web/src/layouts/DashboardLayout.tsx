@@ -812,6 +812,7 @@ export function DashboardLayout() {
         id="main-content"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
+        style={isDesignToolPage ? { background: "#edeff1" } : undefined}
       >
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>

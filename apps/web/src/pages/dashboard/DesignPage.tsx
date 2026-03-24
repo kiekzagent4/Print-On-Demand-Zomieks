@@ -465,7 +465,7 @@ export function DesignPage() {
     <div style={{
       position: "relative",
       width: "100%",
-      margin: "-var(--space-4, 16px) -var(--space-4, 16px) 0",
+      margin: 0,
       padding: 0,
       height: "100%",
       maxHeight: "100%",
