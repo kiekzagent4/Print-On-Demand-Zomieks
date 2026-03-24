@@ -1006,7 +1006,7 @@ export function DesignTool({
         {/* CANVAS — fills available space */}
         <div className="dt-canvas-area" role="application" aria-label="Design canvas" style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: isMobile ? "0" : "48px 4px 0",
+          padding: isMobile ? "0" : "8px 4px 0",
           overflow: "hidden",
           touchAction: isMobile ? "none" : undefined,
         }}
@@ -1066,20 +1066,19 @@ export function DesignTool({
             safezones={safezones}
             mockupImages={mockupImages}
             maxDisplayWidth={(() => {
-              // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
+              // Dynamic scaling — fill available space, making canvas as large as possible
               const vh = window.innerHeight - 64; // subtract header
-              const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
-              const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
-              const canvasPadding = isMobile ? 0 : 56; // no padding on mobile — full bleed
+              const toolbarHeight = 36;
+              const bottomBarHeight = isMobile ? 64 : 36;
+              const canvasPadding = isMobile ? 0 : 16;
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
-              // On mobile, fill as much height as possible
-              const targetHeight = isMobile ? available * 0.95 : available * 0.93;
+              const targetHeight = isMobile ? available * 0.98 : available * 0.98;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
               const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
-              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 16);
-              return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2000);
+              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 8);
+              return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2400);
             })()}
             onSelectionChange={handleSelectionChange}
             onModified={handleCanvasModified}
