@@ -47,6 +47,8 @@ interface AiConfig {
   models: AiModel[];
   credit_packs: CreditPack[];
   free_monthly_credits_pro: number;
+  free_credits_free_tier: number;
+  free_tier_model_ids: string[];
   max_prompt_length: number;
   usd_to_zar_rate: number;
 }
@@ -70,6 +72,8 @@ const DEFAULT_AI_CONFIG: AiConfig = {
     { id: "mega", name: "Mega Pack", credits: 1000, price_zar: 1199 },
   ],
   free_monthly_credits_pro: 200,
+  free_credits_free_tier: 10,
+  free_tier_model_ids: ["gpt-image-mini", "claude-haiku-svg"],
   max_prompt_length: 1000,
   usd_to_zar_rate: 16.30,
 };
@@ -144,29 +148,50 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
 
     if (sub) {
       freeMonthlyBalance = config.free_monthly_credits_pro;
-      await db
-        .prepare(
-          `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
-           VALUES (?1, ?2, 0, ?3, 0, CURRENT_TIMESTAMP)`,
-        )
-        .bind(crypto.randomUUID(), user.id, freeMonthlyBalance)
-        .run();
+    } else {
+      // Free tier: give free_credits_free_tier credits
+      freeMonthlyBalance = config.free_credits_free_tier;
     }
+
+    await db
+      .prepare(
+        `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+         VALUES (?1, ?2, 0, ?3, 0, CURRENT_TIMESTAMP)`,
+      )
+      .bind(crypto.randomUUID(), user.id, freeMonthlyBalance)
+      .run();
   }
 
-  return c.json({ balance, freeMonthlyBalance, totalUsed });
+  // Determine seller tier
+  const proSub = await db
+    .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+  const isPro = !!proSub;
+
+  return c.json({ balance, freeMonthlyBalance, totalUsed, isPro });
 });
 
 /* ------------------------------------------------------------------ */
 /*  Seller: list available AI models                                   */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/models", async (c) => {
+  const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const config = await loadAiConfig(db);
+
+  // Determine if seller has pro plan
+  const proSub = await db
+    .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+  const isPro = !!proSub;
+
+  const freeTierIds = config.free_tier_model_ids || ["gpt-image-mini", "claude-haiku-svg"];
 
   const models = config.models
     .filter((m) => m.enabled)
@@ -176,12 +201,15 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
       credits: m.credits,
       quality: m.quality,
       provider: m.provider,
+      requiresPro: !freeTierIds.includes(m.id),
     }));
 
   return c.json({
     models,
     creditPacks: config.credit_packs,
     maxPromptLength: config.max_prompt_length,
+    isPro,
+    freeTierModelIds: freeTierIds,
   });
 });
 
@@ -222,6 +250,25 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   }
   if (!model.enabled) {
     return c.json({ error: "This model is currently disabled" }, 400);
+  }
+
+  // Enforce free-tier model restrictions
+  const freeTierIds = config.free_tier_model_ids || ["gpt-image-mini", "claude-haiku-svg"];
+  if (!freeTierIds.includes(model.id)) {
+    const proSub = await db
+      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .bind(user.id)
+      .first<Record<string, unknown>>();
+    if (!proSub) {
+      // Check if they have purchased credits (paid users can use any model)
+      const paidCredits = await db
+        .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
+        .bind(user.id)
+        .first<Record<string, unknown>>();
+      if (!paidCredits || Number(paidCredits.balance || 0) <= 0) {
+        return c.json({ error: "This model requires a Pro plan or purchased credits. Upgrade or buy credits to unlock all models.", code: "PRO_REQUIRED" }, 403);
+      }
+    }
   }
 
   if (prompt.length > config.max_prompt_length) {
@@ -835,4 +882,98 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
     .run();
 
   return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: AI favorites (save/list/delete)                            */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/favorites", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const rows = await db
+    .prepare("SELECT id, prompt, model_id, image_url, created_at FROM ai_favorites WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 50")
+    .bind(user.id)
+    .all();
+
+  return c.json({ favorites: rows.results || [] });
+});
+
+aiGenerationRouter.post("/seller/ai/favorites", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const body = await c.req.json() as { prompt?: string; modelId?: string; imageUrl?: string };
+  if (!body.prompt || !body.imageUrl) return c.json({ error: "prompt and imageUrl required" }, 400);
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO ai_favorites (id, seller_id, prompt, model_id, image_url, created_at) VALUES (?1,?2,?3,?4,?5,CURRENT_TIMESTAMP)")
+    .bind(id, user.id, body.prompt, body.modelId || "", body.imageUrl)
+    .run();
+
+  return c.json({ ok: true, id });
+});
+
+aiGenerationRouter.delete("/seller/ai/favorites/:id", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  await db.prepare("DELETE FROM ai_favorites WHERE id = ?1 AND seller_id = ?2").bind(c.req.param("id"), user.id).run();
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: AI credit usage analytics                                  */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const config = await loadAiConfig(db);
+
+  const today = await db
+    .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND date(created_at) = date('now') AND status = 'success'")
+    .bind(user.id).first<Record<string, unknown>>();
+
+  const week = await db
+    .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND created_at > datetime('now', '-7 days') AND status = 'success'")
+    .bind(user.id).first<Record<string, unknown>>();
+
+  const month = await db
+    .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND created_at > datetime('now', '-30 days') AND status = 'success'")
+    .bind(user.id).first<Record<string, unknown>>();
+
+  const byModel = await db
+    .prepare("SELECT model_label, COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND status = 'success' GROUP BY model_label ORDER BY cnt DESC")
+    .bind(user.id).all();
+
+  const totalSpent = await db
+    .prepare("SELECT SUM(amount_zar) as total FROM ai_credit_purchases WHERE seller_id = ?1 AND status = 'paid'")
+    .bind(user.id).first<Record<string, unknown>>();
+
+  return c.json({
+    today: { generations: Number(today?.cnt || 0), credits: Number(today?.cr || 0) },
+    week: { generations: Number(week?.cnt || 0), credits: Number(week?.cr || 0) },
+    month: { generations: Number(month?.cnt || 0), credits: Number(month?.cr || 0) },
+    byModel: (byModel.results || []).map((r: Record<string, unknown>) => ({
+      model: r.model_label, count: Number(r.cnt), credits: Number(r.cr),
+    })),
+    totalSpentZar: Number(totalSpent?.total || 0),
+    avgCreditCostZar: config.credit_packs.length > 0
+      ? Math.round((config.credit_packs.reduce((s, p) => s + p.price_zar / p.credits, 0) / config.credit_packs.length) * 100) / 100
+      : 1.98,
+  });
 });
