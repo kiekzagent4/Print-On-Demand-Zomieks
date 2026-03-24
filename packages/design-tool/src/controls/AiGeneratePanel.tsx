@@ -373,6 +373,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
               Pay via Ozow (instant EFT). Credits added immediately.
             </div>
             <div style={{ display: "grid", gap: 6 }}>
+              {creditPacks.length === 0 && (
+                <div style={{ padding: "12px 0", textAlign: "center", color: "#9ca3af", fontSize: "0.75rem" }}>
+                  Loading credit packs...
+                </div>
+              )}
               {creditPacks.map((pack, i) => {
                 const isPopular = i === 1;
                 const perCredit = pack.priceZar > 0 ? (pack.priceZar / pack.credits).toFixed(2) : "0";

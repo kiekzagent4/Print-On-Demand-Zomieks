@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { API_BASE } from "../../lib/api";
+import { refreshAccessToken } from "../../context/AuthContext";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -143,7 +144,16 @@ export function AdminAiSettingsPage() {
   const fetchConfig = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE}/admin/ai/config`, { headers: authHeaders() });
+      let res = await fetch(`${API_BASE}/admin/ai/config`, { headers: authHeaders() });
+      // Retry with refreshed token on 403
+      if (res.status === 403) {
+        const newToken = await refreshAccessToken();
+        if (newToken) {
+          res = await fetch(`${API_BASE}/admin/ai/config`, {
+            headers: { Authorization: `Bearer ${newToken}` },
+          });
+        }
+      }
       if (res.ok) {
         const raw = await res.json();
         // API returns { config: {...} } — unwrap it
@@ -216,11 +226,22 @@ export function AdminAiSettingsPage() {
     setMessage("");
     try {
       const body = { ...config, ...overrides };
-      const res = await fetch(`${API_BASE}/admin/ai/config`, {
+      let res = await fetch(`${API_BASE}/admin/ai/config`, {
         method: "PUT",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(body),
       });
+      // If 403 (token expired), try refreshing the token and retry once
+      if (res.status === 403) {
+        const newToken = await refreshAccessToken();
+        if (newToken) {
+          res = await fetch(`${API_BASE}/admin/ai/config`, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${newToken}`, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        }
+      }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({ error: "Unknown error" }));
         throw new Error(errData.error || `Server error (${res.status})`);
