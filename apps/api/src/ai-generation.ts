@@ -192,6 +192,24 @@ async function loadAiConfig(db: D1Database): Promise<AiConfig> {
 
 export const aiGenerationRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+/**
+ * Resolve the effective seller_id for AI endpoints.
+ * When an admin user accesses seller AI endpoints, look up their corresponding
+ * seller account by email so credits/models work correctly.
+ */
+async function resolveSellerIdForAi(
+  user: { id: string; role: string; email?: string },
+  db: D1Database,
+): Promise<string> {
+  if (user.role !== "admin" || !user.email) return user.id;
+  // Admin user — look up their seller account by email
+  const seller = await db
+    .prepare("SELECT id FROM sellers WHERE email = ?1")
+    .bind(user.email)
+    .first<{ id: string }>();
+  return seller?.id || user.id;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Seller: get AI credit balance                                      */
 /* ------------------------------------------------------------------ */
@@ -202,11 +220,12 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
   const config = await loadAiConfig(db);
 
   const credits = await db
     .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
 
   let balance = 0;
@@ -221,7 +240,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
     // Check if seller is pro subscriber
     const sub = await db
       .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-      .bind(user.id)
+      .bind(sellerId)
       .first<Record<string, unknown>>();
 
     if (sub) {
@@ -233,7 +252,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
         freeMonthlyBalance = config.free_monthly_credits_pro;
         await db
           .prepare("UPDATE seller_ai_credits SET free_monthly_balance = ?1, free_monthly_reset_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
-          .bind(freeMonthlyBalance, user.id)
+          .bind(freeMonthlyBalance, sellerId)
           .run();
       }
     }
@@ -241,7 +260,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
     // Check if seller is pro subscriber even when no credits row exists
     const sub = await db
       .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-      .bind(user.id)
+      .bind(sellerId)
       .first<Record<string, unknown>>();
 
     if (sub) {
@@ -256,14 +275,14 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
         `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
          VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
       )
-      .bind(user.id, freeMonthlyBalance)
+      .bind(sellerId, freeMonthlyBalance)
       .run();
   }
 
   // Determine seller tier
   const proSub = await db
     .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
   const isPro = !!proSub;
 
@@ -280,12 +299,13 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
   const config = await loadAiConfig(db);
 
   // Determine if seller has pro plan
   const proSub = await db
     .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
   const isPro = !!proSub;
 
@@ -328,6 +348,8 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
 
   const body = await c.req.json() as {
     modelId?: string;
@@ -382,13 +404,13 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   if (!freeTierIds.includes(model.id)) {
     const proSub = await db
       .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-      .bind(user.id)
+      .bind(sellerId)
       .first<Record<string, unknown>>();
     if (!proSub) {
       // Check if they have purchased credits (paid users can use any model)
       const paidCredits = await db
         .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
-        .bind(user.id)
+        .bind(sellerId)
         .first<Record<string, unknown>>();
       if (!paidCredits || Number(paidCredits.balance || 0) <= 0) {
         return c.json({ error: "This model requires a Pro plan or purchased credits. Upgrade or buy credits to unlock all models.", code: "PRO_REQUIRED" }, 403);
@@ -403,7 +425,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   // Load or create seller credits
   let credits = await db
     .prepare("SELECT balance, free_monthly_balance, total_used FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
 
   if (!credits) {
@@ -412,7 +434,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used)
          VALUES (?1, 0, 0, 0)`,
       )
-      .bind(user.id)
+      .bind(sellerId)
       .run();
     credits = { balance: 0, free_monthly_balance: 0, total_used: 0 };
   }
@@ -441,7 +463,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
        SET balance = ?1, free_monthly_balance = ?2, total_used = total_used + ?3
        WHERE seller_id = ?4`,
     )
-    .bind(newBalance, newFreeBalance, model.credits, user.id)
+    .bind(newBalance, newFreeBalance, model.credits, sellerId)
     .run();
 
   const logId = crypto.randomUUID();
@@ -477,7 +499,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       if (!response.ok) {
         const errBody = await response.text();
-        await logGeneration(db, crypto.randomUUID(), user.id, model, genPrompt, "error", null, errBody);
+        await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
         return { error: "OpenAI API returned an error" };
       }
 
@@ -504,7 +526,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       if (!response.ok) {
         const errBody = await response.text();
-        await logGeneration(db, crypto.randomUUID(), user.id, model, genPrompt, "error", null, errBody);
+        await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
         return { error: "Gemini API returned an error" };
       }
 
@@ -538,7 +560,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       if (!response.ok) {
         const errBody = await response.text();
-        await logGeneration(db, crypto.randomUUID(), user.id, model, genPrompt, "error", null, errBody);
+        await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
         return { error: "Anthropic API returned an error" };
       }
 
@@ -569,8 +591,8 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
       if ("error" in res) {
         // If first generation fails, refund all and return error
         if (i === 0) {
-          await refundCredits(db, user.id, freeDeduct, paidDeduct, totalCreditsNeeded);
-          await logGeneration(db, logId, user.id, model, prompt, "error", null, res.error);
+          await refundCredits(db, sellerId, freeDeduct, paidDeduct, totalCreditsNeeded);
+          await logGeneration(db, logId, sellerId, model, prompt, "error", null, res.error);
           return c.json({ error: "AI generation failed", detail: res.error }, 500);
         }
         // For subsequent variations, refund remaining credits and break
@@ -578,14 +600,14 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         const refundAmount = model.credits * remainingVariations;
         const refundFree = Math.min(freeDeduct, refundAmount);
         const refundPaid = refundAmount - refundFree;
-        await refundCredits(db, user.id, refundFree, refundPaid, refundAmount);
+        await refundCredits(db, sellerId, refundFree, refundPaid, refundAmount);
         break;
       }
       results.push({ image: res.imageData, format: res.format });
     }
 
     // Log successful generation
-    await logGeneration(db, logId, user.id, model, prompt, "success", model.cost_usd * results.length, null);
+    await logGeneration(db, logId, sellerId, model, prompt, "success", model.cost_usd * results.length, null);
 
     const remainingBalance = newBalance + newFreeBalance;
 
@@ -610,10 +632,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
       variationCount: results.length,
     });
   } catch (err) {
-    await refundCredits(db, user.id, freeDeduct, paidDeduct, totalCreditsNeeded);
+    await refundCredits(db, sellerId, freeDeduct, paidDeduct, totalCreditsNeeded);
     const errorMsg = err instanceof Error ? err.message : "Unknown error";
     console.error("[ai-generation] unexpected error:", errorMsg);
-    await logGeneration(db, logId, user.id, model, prompt, "error", null, errorMsg);
+    await logGeneration(db, logId, sellerId, model, prompt, "error", null, errorMsg);
     return c.json({ error: "AI generation failed. Please try again." }, 500);
   }
 });
@@ -655,6 +677,8 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
+
   const body = await c.req.json() as { packId?: string };
   const { packId } = body;
 
@@ -678,7 +702,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
       `INSERT INTO ai_credit_purchases (id, seller_id, pack_name, credits, amount_zar, payment_ref, status, purchased_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', CURRENT_TIMESTAMP)`,
     )
-    .bind(purchaseId, user.id, pack.name, pack.credits, pack.price_zar, paymentRef)
+    .bind(purchaseId, sellerId, pack.name, pack.credits, pack.price_zar, paymentRef)
     .run();
 
   const siteCode = c.env.OZOW_SITE_CODE;
@@ -697,7 +721,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
         Amount: pack.price_zar.toFixed(2),
         TransactionReference: paymentRef,
         BankReference: `Credits-${pack.name}`,
-        Optional1: user.id,
+        Optional1: sellerId,
         Optional2: purchaseId,
         Optional3: pack.id,
         CancelUrl: `${siteBase}/dashboard/ai-credits?cancelled=1`,
@@ -731,23 +755,23 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
 
   const existing = await db
     .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
 
   let newBalance: number;
   if (existing) {
     newBalance = Number(existing.balance || 0) + pack.credits;
-    await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, user.id).run();
+    await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, sellerId).run();
   } else {
     newBalance = pack.credits;
     await db
       .prepare(`INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)`)
-      .bind(user.id, newBalance)
+      .bind(sellerId, newBalance)
       .run();
   }
 
   await addLedgerEntry(db, {
-    sellerId: user.id,
+    sellerId,
     type: "credit_purchase",
     amount: -pack.price_zar,
     referenceType: "credit_purchase",
@@ -769,6 +793,8 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
+
   const rows = await db
     .prepare(
       `SELECT id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, created_at
@@ -777,7 +803,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
        ORDER BY created_at DESC
        LIMIT 50`,
     )
-    .bind(user.id)
+    .bind(sellerId)
     .all();
 
   return c.json({
@@ -1115,9 +1141,10 @@ aiGenerationRouter.get("/seller/ai/favorites", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
   const rows = await db
     .prepare("SELECT id, prompt, model_id, image_url, created_at FROM ai_favorites WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 50")
-    .bind(user.id)
+    .bind(sellerId)
     .all();
 
   return c.json({ favorites: rows.results || [] });
@@ -1130,13 +1157,14 @@ aiGenerationRouter.post("/seller/ai/favorites", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
   const body = await c.req.json() as { prompt?: string; modelId?: string; imageUrl?: string };
   if (!body.prompt || !body.imageUrl) return c.json({ error: "prompt and imageUrl required" }, 400);
 
   const id = crypto.randomUUID();
   await db
     .prepare("INSERT INTO ai_favorites (id, seller_id, prompt, model_id, image_url, created_at) VALUES (?1,?2,?3,?4,?5,CURRENT_TIMESTAMP)")
-    .bind(id, user.id, body.prompt, body.modelId || "", body.imageUrl)
+    .bind(id, sellerId, body.prompt, body.modelId || "", body.imageUrl)
     .run();
 
   return c.json({ ok: true, id });
@@ -1149,7 +1177,8 @@ aiGenerationRouter.delete("/seller/ai/favorites/:id", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  await db.prepare("DELETE FROM ai_favorites WHERE id = ?1 AND seller_id = ?2").bind(c.req.param("id"), user.id).run();
+  const sellerId = await resolveSellerIdForAi(user, db);
+  await db.prepare("DELETE FROM ai_favorites WHERE id = ?1 AND seller_id = ?2").bind(c.req.param("id"), sellerId).run();
   return c.json({ ok: true });
 });
 
@@ -1163,27 +1192,28 @@ aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
   const config = await loadAiConfig(db);
 
   const today = await db
     .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND date(created_at) = date('now') AND status = 'success'")
-    .bind(user.id).first<Record<string, unknown>>();
+    .bind(sellerId).first<Record<string, unknown>>();
 
   const week = await db
     .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND created_at > datetime('now', '-7 days') AND status = 'success'")
-    .bind(user.id).first<Record<string, unknown>>();
+    .bind(sellerId).first<Record<string, unknown>>();
 
   const month = await db
     .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND created_at > datetime('now', '-30 days') AND status = 'success'")
-    .bind(user.id).first<Record<string, unknown>>();
+    .bind(sellerId).first<Record<string, unknown>>();
 
   const byModel = await db
     .prepare("SELECT model_label, COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND status = 'success' GROUP BY model_label ORDER BY cnt DESC")
-    .bind(user.id).all();
+    .bind(sellerId).all();
 
   const totalSpent = await db
     .prepare("SELECT SUM(amount_zar) as total FROM ai_credit_purchases WHERE seller_id = ?1 AND status = 'paid'")
-    .bind(user.id).first<Record<string, unknown>>();
+    .bind(sellerId).first<Record<string, unknown>>();
 
   return c.json({
     today: { generations: Number(today?.cnt || 0), credits: Number(today?.cr || 0) },

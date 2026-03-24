@@ -33,6 +33,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const STORAGE_KEY = "zomieks_auth";
 const TOKEN_KEY = "zomieks_token";
 const REFRESH_TOKEN_KEY = "zomieks_refresh_token";
+const ADMIN_TOKEN_KEY = "zomieks_admin_token";
+const ADMIN_STORAGE_KEY = "zomieks_admin_auth";
 
 function loadStoredUser(): AuthUser | null {
   try {
@@ -196,6 +198,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!res.ok || !data.user) {
       throw new Error(data.error || "Admin login failed");
     }
+    // Store admin token separately so seller pages can still access the seller token.
+    if (data.token) localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+    if (data.user) localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(data.user));
+    // Also set the main token so admin pages work (they use getToken())
     setUser(data.user);
     storeUser(data.user);
     storeToken(data.token || null);
