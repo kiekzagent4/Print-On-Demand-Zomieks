@@ -8,7 +8,10 @@ type ViewportTransform = {
   panY: number;
 };
 
-const SAFEZONE_FIT_PADDING = 0.94;
+const SAFEZONE_FIT_PADDING = 0.92;
+
+/** Extra space above safezone for the "A4 PRINT AREA" label + dimensions text */
+const LABEL_SPACE_ABOVE = 28;
 
 export function getViewportTransform(
   mode: EditorViewportMode,
@@ -20,14 +23,19 @@ export function getViewportTransform(
 
   const safezone = getSafezoneForSide(side);
   const safezoneCenterX = safezone.x + safezone.width / 2;
-  const safezoneCenterY = safezone.y + safezone.height / 2;
+
+  // Include the label text above the safezone in the effective area so
+  // the zoom fits everything (label + dashed rect) within the canvas.
+  const effectiveHeight = safezone.height + LABEL_SPACE_ABOVE;
+  const effectiveCenterY = (safezone.y - LABEL_SPACE_ABOVE) + effectiveHeight / 2;
+
   const zoom = Math.max(
     0.5,
     Math.min(
       3,
       Math.min(
         (CANVAS_W / safezone.width) * SAFEZONE_FIT_PADDING,
-        (CANVAS_H / safezone.height) * SAFEZONE_FIT_PADDING,
+        (CANVAS_H / effectiveHeight) * SAFEZONE_FIT_PADDING,
       ),
     ),
   );
@@ -35,7 +43,7 @@ export function getViewportTransform(
   return {
     zoom,
     panX: CANVAS_W / 2 - safezoneCenterX * zoom,
-    panY: CANVAS_H / 2 - safezoneCenterY * zoom,
+    panY: CANVAS_H / 2 - effectiveCenterY * zoom,
   };
 }
 
