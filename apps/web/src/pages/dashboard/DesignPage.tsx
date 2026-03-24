@@ -2,7 +2,7 @@ import { useCallback, useState, useMemo, useEffect, lazy, Suspense, useRef } fro
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API } from "../../lib/api";
 
 const LazyDesignTool = lazy(() =>
@@ -567,6 +567,7 @@ export function DesignPage() {
           mockupImages={templateMockupImages}
           aiApiBase={API}
           aiAuthToken={localStorage.getItem("zomieks_token") || ""}
+          aiTokenRefresh={refreshAccessToken}
           storeUrl={storeSlug ? `${window.location.origin}/store/${storeSlug}` : null}
         />
       </Suspense>

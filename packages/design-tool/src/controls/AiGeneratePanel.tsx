@@ -36,6 +36,8 @@ type AiGeneratePanelProps = {
   apiBase: string;
   authToken: string;
   onImageGenerated: (dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => void;
+  /** Called when auth token is expired (403). Should refresh and return new token, or null. */
+  onTokenRefresh?: () => Promise<string | null>;
 };
 
 /* Model descriptions for the selector cards */
@@ -51,7 +53,7 @@ const MODEL_INFO: Record<string, { desc: string; badge: string; color: string }>
   "gpt-image-1.5": { desc: "Latest GPT model — best detail, photorealism, and creativity.", badge: "Latest", color: "#dc2626" },
 };
 
-export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGeneratePanelProps) {
+export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh }: AiGeneratePanelProps) {
   const [models, setModels] = useState<AiModel[]>([]);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -91,14 +93,30 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
     }
   }, [apiBase, authToken]);
 
-  // Load data
-  const loadData = useCallback(async () => {
-    const hdrs = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
+  // Load data — fetches models & credits, retries with refreshed token on 403
+  const loadData = useCallback(async (token?: string) => {
+    const currentToken = token || authToken;
+    if (!currentToken) {
+      setError("Not authenticated. Please log in again.");
+      return;
+    }
+    const hdrs = { Authorization: `Bearer ${currentToken}`, "Content-Type": "application/json" };
     try {
       const [modelsRes, creditsRes] = await Promise.all([
         fetch(`${apiBase}/seller/ai/models`, { headers: hdrs }),
         fetch(`${apiBase}/seller/ai/credits`, { headers: hdrs }),
       ]);
+
+      // If 403 and we have a refresh callback, try to refresh token and retry once
+      if (modelsRes.status === 403 && !token && onTokenRefresh) {
+        const newToken = await onTokenRefresh();
+        if (newToken) {
+          return loadData(newToken);
+        }
+        setError("Session expired. Please sign out and sign back in.");
+        return;
+      }
+
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
         const availableModels: AiModel[] = (mData.models || []);
@@ -114,14 +132,24 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         if (availableModels.length > 0 && !selectedModelId) {
           setSelectedModelId(availableModels[0].id);
         }
+      } else {
+        console.error("[AI] models error:", modelsRes.status);
+        if (modelsRes.status === 403) {
+          setError("Session expired. Please sign out and sign back in.");
+        }
       }
       if (creditsRes.ok) {
         const cData = await creditsRes.json();
         setCredits({ balance: cData.balance || 0, freeMonthlyBalance: cData.freeMonthlyBalance || 0 });
         if (cData.isPro !== undefined) setIsPro(cData.isPro);
+      } else {
+        console.error("[AI] credits error:", creditsRes.status);
       }
-    } catch { /* ignore */ }
-  }, [apiBase, authToken]);
+    } catch (err) {
+      console.error("[AI] loadData failed:", err);
+      setError("Failed to load AI configuration. Please refresh the page.");
+    }
+  }, [apiBase, authToken, onTokenRefresh]);
 
   useEffect(() => { loadData(); }, [loadData]);
 

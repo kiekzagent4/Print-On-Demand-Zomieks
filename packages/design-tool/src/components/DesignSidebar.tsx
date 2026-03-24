@@ -114,6 +114,7 @@ export type DesignSidebarProps = {
   /* AI */
   aiApiBase?: string;
   aiAuthToken?: string;
+  aiTokenRefresh?: () => Promise<string | null>;
 
   /* Mobile */
   isMobile?: boolean;
@@ -165,6 +166,7 @@ export function DesignSidebar({
   onBack,
   aiApiBase,
   aiAuthToken,
+  aiTokenRefresh,
   isMobile = false,
 }: DesignSidebarProps) {
   /* ---- Local state -------------------------------------------------- */
@@ -734,6 +736,7 @@ export function DesignSidebar({
             <AiGeneratePanel
               apiBase={aiApiBase}
               authToken={aiAuthToken || ""}
+              onTokenRefresh={aiTokenRefresh}
               onImageGenerated={(dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
                 const engine = canvasHandle.current;
                 if (engine) {

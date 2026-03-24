@@ -173,24 +173,33 @@ async function loadAiConfig(db: D1Database): Promise<AiConfig> {
   if (!row || !row.value) return { ...DEFAULT_AI_CONFIG };
 
   try {
-    const saved = JSON.parse(String(row.value)) as AiConfig;
-    // Merge in any new default models that were added after initial setup
+    const saved = JSON.parse(String(row.value)) as Partial<AiConfig>;
+    // Merge saved config with defaults — ensure ALL fields have valid values
+    const merged: AiConfig = {
+      ...DEFAULT_AI_CONFIG,
+      ...saved,
+    };
+    // Merge models: ensure all models have enabled defaulted to true, and add any new defaults
     if (saved.models) {
-      // Ensure all models have enabled defaulted to true
-      saved.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
-      const ids = new Set(saved.models.map((m) => m.id));
+      merged.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
+      const ids = new Set(merged.models.map((m) => m.id));
       const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
-      if (missing.length > 0) saved.models = [...saved.models, ...missing];
+      if (missing.length > 0) merged.models = [...merged.models, ...missing];
     } else {
-      saved.models = [...DEFAULT_AI_CONFIG.models];
+      merged.models = [...DEFAULT_AI_CONFIG.models];
     }
-    return saved;
+    // Merge credit_packs: use saved if present, otherwise default
+    if (!saved.credit_packs || saved.credit_packs.length === 0) {
+      merged.credit_packs = [...DEFAULT_AI_CONFIG.credit_packs];
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_AI_CONFIG };
   }
 }
 
 export const aiGenerationRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
 
 /**
  * Resolve the effective seller_id for AI endpoints.

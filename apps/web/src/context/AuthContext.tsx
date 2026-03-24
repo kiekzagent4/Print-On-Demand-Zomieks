@@ -78,38 +78,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Hydrate from localStorage on mount, then validate session against server
+  // Hydrate from localStorage on mount, validate session, and auto-refresh JWT
   useEffect(() => {
     const stored = loadStoredUser();
     if (stored) {
       setUser(stored);
-      // Validate the stored session is still valid (seller might have been deleted by DB reset)
       const token = getToken();
       if (token) {
-        fetch(`${API_BASE}/auth/session`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then((res) => {
-            if (!res.ok) {
-              // Session is invalid — clear everything
-              console.warn("Session invalid (account may have been deleted). Logging out.");
-              setUser(null);
-              storeUser(null);
-              storeToken(null);
-              storeRefreshToken(null);
-              return;
+        // Try to refresh the token immediately on mount (handles expired tokens)
+        refreshAccessToken()
+          .then((newToken) => {
+            if (!newToken) {
+              // Refresh failed — validate session to check if we should log out
+              return fetch(`${API_BASE}/auth/session`, {
+                headers: { Authorization: `Bearer ${token}` },
+              }).then((res) => {
+                if (!res.ok) {
+                  console.warn("Session invalid. Logging out.");
+                  setUser(null);
+                  storeUser(null);
+                  storeToken(null);
+                  storeRefreshToken(null);
+                }
+              });
             }
-            return res.json().then((data: { user?: { role?: string } }) => {
-              // If the server says we're a guest/buyer but we think we're admin/seller,
-              // the JWT has expired — clear the stale session
-              if (stored.role && data.user?.role !== stored.role) {
-                console.warn("Token expired (role mismatch). Logging out.");
-                setUser(null);
-                storeUser(null);
-                storeToken(null);
-                storeRefreshToken(null);
-              }
-            });
+            // Token refreshed successfully
           })
           .catch(() => {
             // Network error — keep the stored session for now
@@ -120,6 +113,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setLoading(false);
   }, []);
+
+  // Auto-refresh JWT every 45 minutes (JWT expires after 1 hour)
+  useEffect(() => {
+    if (!user) return;
+    const interval = setInterval(async () => {
+      const newToken = await refreshAccessToken();
+      if (!newToken) {
+        console.warn("Auto-refresh failed. Session may have expired.");
+      }
+    }, 45 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [user]);
 
   const login = useCallback(async (email: string, password: string, turnstileToken?: string) => {
     let res: Response;

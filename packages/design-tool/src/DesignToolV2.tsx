@@ -54,6 +54,8 @@ export type DesignToolProps = {
   aiApiBase?: string;
   /** AI generation: auth token for API calls */
   aiAuthToken?: string;
+  /** AI generation: callback to refresh expired auth token */
+  aiTokenRefresh?: () => Promise<string | null>;
   /** Custom safezones per view (e.g. { front: { x, y, width, height }, back: { ... } }). Overrides defaults when provided. */
   safezones?: Record<string, Rect> | null;
   /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
@@ -79,6 +81,7 @@ export function DesignTool({
   availableColors,
   aiApiBase,
   aiAuthToken,
+  aiTokenRefresh,
   safezones,
   mockupImages,
   storeUrl,
@@ -958,6 +961,7 @@ export function DesignTool({
         onBack={onBack}
         aiApiBase={aiApiBase}
         aiAuthToken={aiAuthToken}
+        aiTokenRefresh={aiTokenRefresh}
         isMobile={isMobile}
       />
 
@@ -1076,7 +1080,9 @@ export function DesignTool({
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
-              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
+              // Note: properties panel (260px) overlaps the canvas — don't include in sidebarWidth
+              // to prevent canvas resizing/jumping when an element is selected
+              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0));
               const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 8);
               return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2400);
             })()}
@@ -1120,7 +1126,13 @@ export function DesignTool({
       {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
       {hasSelection && selectedObject && (
         <div className="dt-right-panel" role="region" aria-label="Object properties" style={{
-          width: isMobile ? "100%" : 260, flexShrink: 0,
+          width: isMobile ? "100%" : 260,
+          // On desktop, overlay the canvas instead of pushing it — prevents canvas resize/jumping
+          position: isMobile ? undefined : "absolute",
+          right: isMobile ? undefined : 0,
+          top: isMobile ? undefined : 36,
+          bottom: isMobile ? undefined : 36,
+          zIndex: isMobile ? undefined : 20,
           background: panelBg, backdropFilter: panelBlur,
           borderLeft: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
           overflowY: isMobile && propsCollapsed ? "hidden" : "auto",
