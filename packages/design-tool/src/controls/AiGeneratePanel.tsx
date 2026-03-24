@@ -52,6 +52,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [generatedImages, setGeneratedImages] = useState<Array<{ dataUrl: string; prompt: string; model: string }>>([]);
   const [isPro, setIsPro] = useState(false);
+  const [selectedStyle, setSelectedStyle] = useState("");
+  const [negativePrompt, setNegativePrompt] = useState("");
+  const [variationCount, setVariationCount] = useState(1);
+  const [variationImages, setVariationImages] = useState<Array<{ dataUrl: string; format: string }>>([]);
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
@@ -107,7 +111,13 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       const res = await fetch(`${apiBase}/seller/ai/generate`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ modelId: selectedModelId, prompt: prompt.trim() }),
+        body: JSON.stringify({
+          modelId: selectedModelId,
+          prompt: prompt.trim(),
+          style: selectedStyle || undefined,
+          negativePrompt: negativePrompt.trim() || undefined,
+          variations: variationCount > 1 ? variationCount : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -119,14 +129,31 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         }
         return;
       }
-      const imageDataUrl = data.format === "svg"
-        ? `data:image/svg+xml;base64,${data.image}`
-        : `data:image/png;base64,${data.image}`;
-      setPreviewImage(imageDataUrl);
-      setGeneratedImages((prev) => [
-        { dataUrl: imageDataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
-        ...prev,
-      ]);
+      // Handle variation response (multiple images) or single image
+      if (data.images && data.images.length > 1) {
+        const varImgs = data.images.map((img: { image: string; format: string }) => ({
+          dataUrl: img.format === "svg" ? `data:image/svg+xml;base64,${img.image}` : `data:image/png;base64,${img.image}`,
+          format: img.format,
+        }));
+        setVariationImages(varImgs);
+        setPreviewImage(varImgs[0].dataUrl);
+        for (const vi of varImgs) {
+          setGeneratedImages((prev) => [
+            { dataUrl: vi.dataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
+            ...prev,
+          ]);
+        }
+      } else {
+        const imageDataUrl = data.format === "svg"
+          ? `data:image/svg+xml;base64,${data.image}`
+          : `data:image/png;base64,${data.image}`;
+        setPreviewImage(imageDataUrl);
+        setVariationImages([]);
+        setGeneratedImages((prev) => [
+          { dataUrl: imageDataUrl, prompt: prompt.trim(), model: selectedModel?.label ?? selectedModelId },
+          ...prev,
+        ]);
+      }
       setCredits({ balance: data.remainingBalance ?? credits.balance, freeMonthlyBalance: data.remainingFreeBalance ?? credits.freeMonthlyBalance });
     } catch {
       setError("Network error. Please try again.");
@@ -270,6 +297,39 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
             </div>
           </div>
 
+          {/* Prompt templates/presets — Feature #1 */}
+          <div>
+            <label style={labelStyle}>Quick Prompts</label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {[
+                { label: "Vintage Logo", prompt: "A vintage retro logo design with distressed textures, classic typography, and muted earth tones" },
+                { label: "Abstract Pattern", prompt: "An abstract geometric pattern with bold shapes, vibrant gradients, and modern composition" },
+                { label: "Sports Design", prompt: "A dynamic sports-themed design with athletic energy, bold typography, and action elements" },
+                { label: "Floral Art", prompt: "An elegant floral illustration with detailed botanical elements, soft colors, and organic flow" },
+                { label: "Street Style", prompt: "An urban streetwear graphic with graffiti influences, bold contrast, and edgy attitude" },
+                { label: "Minimalist", prompt: "A clean minimalist design with simple lines, negative space, and subtle elegance" },
+                { label: "African Print", prompt: "A vibrant African-inspired pattern with bold geometric shapes, rich colors, and cultural motifs" },
+                { label: "Gaming", prompt: "A gaming-themed design with pixel art elements, neon glow effects, and retro arcade vibes" },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setPrompt(preset.prompt)}
+                  style={{
+                    padding: "4px 10px", borderRadius: 14, border: "1px solid #e5e7eb",
+                    background: "#fff", fontSize: "0.68rem", fontWeight: 500,
+                    color: "#374151", cursor: "pointer", transition: "all 0.15s",
+                    whiteSpace: "nowrap",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = "#f5f3ff"; e.currentTarget.style.borderColor = "#4f46e5"; e.currentTarget.style.color = "#4f46e5"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.borderColor = "#e5e7eb"; e.currentTarget.style.color = "#374151"; }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Prompt input */}
           <div>
             <label style={labelStyle}>Describe your design</label>
@@ -289,6 +349,86 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
             <div style={{ fontSize: "0.65rem", color: "#94a3b8", textAlign: "right", marginTop: 2 }}>
               {prompt.length}/1000
             </div>
+          </div>
+
+          {/* Style selector — Feature #2 */}
+          <div>
+            <label style={labelStyle}>Style</label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {[
+                { value: "", label: "None" },
+                { value: "Realistic, photographic quality", label: "Realistic" },
+                { value: "Cartoon, illustrated, fun and playful", label: "Cartoon" },
+                { value: "Minimalist, clean lines, simple shapes", label: "Minimalist" },
+                { value: "Watercolor, soft washes, painterly texture", label: "Watercolor" },
+                { value: "Retro, 70s/80s vintage aesthetic", label: "Retro" },
+                { value: "Neon, glowing colors, dark background", label: "Neon" },
+                { value: "Pop art, bold colors, comic book style", label: "Pop Art" },
+                { value: "Hand-drawn, sketch-like, organic feel", label: "Hand-drawn" },
+              ].map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  onClick={() => setSelectedStyle(s.value)}
+                  style={{
+                    padding: "4px 10px", borderRadius: 14,
+                    border: selectedStyle === s.value ? "2px solid #4f46e5" : "1px solid #e5e7eb",
+                    background: selectedStyle === s.value ? "#f5f3ff" : "#fff",
+                    fontSize: "0.68rem", fontWeight: selectedStyle === s.value ? 700 : 500,
+                    color: selectedStyle === s.value ? "#4f46e5" : "#374151",
+                    cursor: "pointer", transition: "all 0.15s",
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Negative prompt — Feature #3 */}
+          <div>
+            <label style={labelStyle}>Don't include (optional)</label>
+            <input
+              type="text"
+              value={negativePrompt}
+              onChange={(e) => setNegativePrompt(e.target.value.slice(0, 200))}
+              placeholder="e.g. text, faces, certain colors..."
+              style={{
+                width: "100%", padding: "8px 12px", borderRadius: 8,
+                border: "1px solid #d1d5db", fontSize: "0.78rem",
+                fontFamily: "inherit", outline: "none", transition: "border-color 0.2s",
+              }}
+              onFocus={(e) => { e.target.style.borderColor = "#4f46e5"; }}
+              onBlur={(e) => { e.target.style.borderColor = "#d1d5db"; }}
+            />
+          </div>
+
+          {/* Variation count — Feature #4 */}
+          <div>
+            <label style={labelStyle}>Variations</label>
+            <div style={{ display: "flex", gap: 4 }}>
+              {[1, 2, 3, 4].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setVariationCount(n)}
+                  style={{
+                    flex: 1, padding: "6px 0", borderRadius: 8, fontSize: "0.75rem", fontWeight: 600,
+                    border: variationCount === n ? "2px solid #4f46e5" : "1px solid #e5e7eb",
+                    background: variationCount === n ? "#f5f3ff" : "#fff",
+                    color: variationCount === n ? "#4f46e5" : "#6b7280",
+                    cursor: "pointer",
+                  }}
+                >
+                  {n === 1 ? "1" : `${n}x`}
+                </button>
+              ))}
+            </div>
+            {variationCount > 1 && (
+              <div style={{ fontSize: "0.62rem", color: "#6b7280", marginTop: 3 }}>
+                Cost: {(selectedModel?.credits ?? 0) * variationCount} credits ({variationCount} images)
+              </div>
+            )}
           </div>
 
           {/* Generate button */}
@@ -323,8 +463,41 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
             </div>
           )}
 
-          {/* Preview */}
-          {previewImage && (
+          {/* Variation grid — Feature #4 */}
+          {variationImages.length > 1 && (
+            <div style={{ display: "grid", gap: 8 }}>
+              <label style={labelStyle}>Variations ({variationImages.length})</label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                {variationImages.map((vi, idx) => (
+                  <div
+                    key={`var-${idx}`}
+                    style={{
+                      borderRadius: 8, overflow: "hidden",
+                      border: previewImage === vi.dataUrl ? "2px solid #4f46e5" : "1px solid #e5e7eb",
+                      cursor: "pointer", transition: "border-color 0.15s",
+                    }}
+                    onClick={() => setPreviewImage(vi.dataUrl)}
+                  >
+                    <img src={vi.dataUrl} alt={`Variation ${idx + 1}`} style={{ width: "100%", display: "block", aspectRatio: "1", objectFit: "cover" }} />
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onImageGenerated(vi.dataUrl); }}
+                      style={{
+                        width: "100%", padding: "4px 0", border: "none",
+                        background: "#059669", color: "#fff",
+                        fontSize: "0.62rem", fontWeight: 600, cursor: "pointer",
+                      }}
+                    >
+                      Place #{idx + 1}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Preview (single image) */}
+          {previewImage && variationImages.length <= 1 && (
             <div style={{ display: "grid", gap: 8 }}>
               <label style={labelStyle}>Generated Image</label>
               <div style={{
