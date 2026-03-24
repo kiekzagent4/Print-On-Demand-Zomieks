@@ -187,10 +187,12 @@ export function DesignSidebar({
 
   /* ---- Sidebar tab definitions -------------------------------------- */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
+    { id: "ai", icon: "\u{1F9E0}", label: "AI Design" },
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "images", icon: "\u{1F5BC}", label: "Images" },
+    { id: "stock-photos", icon: "\u{1F4F7}", label: "Photos" },
     { id: "clipart", icon: "\u273F", label: "Clipart" },
     { id: "templates", icon: "\u{1F4CB}", label: "Templates" },
     { id: "layers", icon: "\u2630", label: "Layers" },
@@ -198,8 +200,6 @@ export function DesignSidebar({
     { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
     { id: "settings", icon: "\u2699", label: "Settings" },
     { id: "preview", icon: "\u{1F441}", label: "Preview" },
-    { id: "stock-photos", icon: "\u{1F4F7}", label: "Photos" },
-    { id: "ai", icon: "\u2728", label: "AI Designs" },
   ];
 
   /* ---- Styling constants -------------------------------------------- */
@@ -242,29 +242,37 @@ export function DesignSidebar({
         )}
 
         {/* Tool tabs */}
-        {SIDEBAR_TABS.map((tab) => (
+        {SIDEBAR_TABS.map((tab) => {
+          const isAi = tab.id === "ai";
+          const isActive = activeTab === tab.id;
+          return (
           <button
             key={tab.id}
             type="button"
             onClick={() => toggleTab(tab.id)}
             title={tab.label}
             style={{
-              width: 36, height: 36, borderRadius: 10, border: "none",
-              background: activeTab === tab.id ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-              color: activeTab === tab.id ? "#fff" : "#64748b",
+              width: isAi ? 40 : 36, height: isAi ? 40 : 36, borderRadius: 10,
+              border: isAi && !isActive ? "1.5px solid rgba(124,58,237,0.3)" : "none",
+              background: isActive
+                ? "linear-gradient(135deg, #7c3aed, #a855f7)"
+                : isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent",
+              color: isActive ? "#fff" : isAi ? "#7c3aed" : "#64748b",
               cursor: "pointer",
-              fontSize: tab.id === "text" ? "1rem" : "0.9rem",
-              fontWeight: tab.id === "text" ? 800 : 400,
+              fontSize: isAi ? "1.1rem" : tab.id === "text" ? "1rem" : "0.9rem",
+              fontWeight: tab.id === "text" ? 800 : isAi ? 600 : 400,
               display: "flex", alignItems: "center", justifyContent: "center",
               transition: "all 0.15s ease",
-              boxShadow: activeTab === tab.id ? "0 2px 8px rgba(124,58,237,0.25)" : "none",
+              boxShadow: isActive ? "0 2px 8px rgba(124,58,237,0.25)" : isAi ? "0 1px 4px rgba(124,58,237,0.12)" : "none",
+              marginBottom: isAi ? 4 : 0,
             }}
-            onMouseEnter={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.background = "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
-            onMouseLeave={(e) => { if (activeTab !== tab.id) e.currentTarget.style.background = "transparent"; }}
+            onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.15), rgba(168,85,247,0.2))" : "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
+            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent"; }}
           >
             {tab.icon}
           </button>
-        ))}
+          );
+        })}
 
         {/* AI Gallery mini-button — shows count of generated images */}
         {aiGalleryImages.length > 0 && (

@@ -470,6 +470,7 @@ export function DesignPage() {
       height: "100%",
       maxHeight: "100%",
       overflow: "hidden",
+      background: "#edeff1",
     }}>
       {/* Auto-save restore prompt */}
       {showRestorePrompt && (

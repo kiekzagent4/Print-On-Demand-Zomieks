@@ -130,7 +130,7 @@ export function MockupPreview({
     const sy = h / CANVAS_H;
 
     // Studio background — matches CanvasEngine scaffold
-    ctx.fillStyle = "#e8eaf0";
+    ctx.fillStyle = "#edeff1";
     ctx.fillRect(0, 0, w, h);
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);

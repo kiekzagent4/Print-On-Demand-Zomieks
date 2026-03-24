@@ -447,7 +447,7 @@ export class CanvasEngine {
       ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
       // No admin mockup — draw a t-shirt silhouette so users see the garment shape
-      // Background already filled with #e8eaf0 above
+      // Background already filled with #edeff1 above
 
       // Draw t-shirt body
       const [first, ...rest] = TSHIRT_PATH;
