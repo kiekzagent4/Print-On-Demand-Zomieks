@@ -7,12 +7,6 @@ interface KeySet {
   api_key: string;
 }
 
-const DEFAULT_TEST_KEYS: KeySet = {
-  site_code: "TSTSTE0001",
-  private_key: "REDACTED_OZOW_SANDBOX_PRIVATE_KEY",
-  api_key: "REDACTED_OZOW_SANDBOX_API_KEY",
-};
-
 const EMPTY_KEYS: KeySet = { site_code: "", private_key: "", api_key: "" };
 
 const FIELDS: { icon: string; key: keyof KeySet; label: string; placeholder: string; type: string }[] = [
@@ -27,7 +21,7 @@ export function AdminOzowSettingsPage() {
   const [pushing, setPushing] = useState(false);
   const [message, setMessage] = useState("");
   const [isTestMode, setIsTestMode] = useState(true);
-  const [testKeys, setTestKeys] = useState<KeySet>({ ...DEFAULT_TEST_KEYS });
+  const [testKeys, setTestKeys] = useState<KeySet>({ ...EMPTY_KEYS });
   const [liveKeys, setLiveKeys] = useState<KeySet>({ ...EMPTY_KEYS });
 
   useEffect(() => {
@@ -45,9 +39,9 @@ export function AdminOzowSettingsPage() {
       if (data) {
         setIsTestMode(data.ozow_is_test ?? true);
         setTestKeys({
-          site_code: data.ozow_test_site_code || DEFAULT_TEST_KEYS.site_code,
-          private_key: data.ozow_test_private_key || DEFAULT_TEST_KEYS.private_key,
-          api_key: data.ozow_test_api_key || DEFAULT_TEST_KEYS.api_key,
+          site_code: data.ozow_test_site_code || "",
+          private_key: data.ozow_test_private_key || "",
+          api_key: data.ozow_test_api_key || "",
         });
         setLiveKeys({
           site_code: data.ozow_live_site_code || "",

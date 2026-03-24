@@ -55,16 +55,28 @@ export function AdminUsersPage() {
     fetchSellers(search);
   };
 
+  const [creditError, setCreditError] = useState<string | null>(null);
+
   const handleSaveCredits = async (sellerId: string) => {
     if (!user) return;
+    setCreditError(null);
     const balance = Math.max(0, Math.round(Number(creditInput) || 0));
-    await fetch(`${API_BASE}/admin/sellers/${sellerId}/credits`, {
-      method: "PUT",
-      headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
-      body: JSON.stringify({ balance }),
-    });
-    setEditingCredits(null);
-    setSellers((prev) => prev.map((s) => s.id === sellerId ? { ...s, ai_credits: balance } : s));
+    try {
+      const res = await fetch(`${API_BASE}/admin/sellers/${sellerId}/credits`, {
+        method: "PUT",
+        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+        body: JSON.stringify({ balance }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Failed to save credits" }));
+        setCreditError(data.error || `Failed to save credits (${res.status})`);
+        return;
+      }
+      setEditingCredits(null);
+      setSellers((prev) => prev.map((s) => s.id === sellerId ? { ...s, ai_credits: balance } : s));
+    } catch {
+      setCreditError("Network error — could not reach the server.");
+    }
   };
 
   const handleSuspend = async (sellerId: string, suspended: boolean) => {
@@ -80,6 +92,11 @@ export function AdminUsersPage() {
 
   return (
     <>
+      {creditError && (
+        <div style={{ padding: "8px 16px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#dc2626", fontSize: "0.85rem", marginBottom: 12 }}>
+          {creditError}
+        </div>
+      )}
       <div className="page-header">
         <h1 className="page-header__title">Seller Management</h1>
         <p className="page-header__subtitle">View and manage all sellers on the platform.</p>
