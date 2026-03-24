@@ -61,6 +61,9 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   const [typographyMode, setTypographyMode] = useState(false);
   const [transparentBg, setTransparentBg] = useState(false);
   const [remixText, setRemixText] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [favorites, setFavorites] = useState<Array<{ id: string; prompt: string; model_id: string; image_url: string }>>([]);
+  const [batchMode, setBatchMode] = useState(false);
 
   const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
@@ -69,10 +72,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
   // Load models, credits, and history
   const loadData = useCallback(async () => {
     try {
-      const [modelsRes, creditsRes, historyRes] = await Promise.all([
+      const [modelsRes, creditsRes, historyRes, favoritesRes] = await Promise.all([
         fetch(`${apiBase}/seller/ai/models`, { headers }),
         fetch(`${apiBase}/seller/ai/credits`, { headers }),
         fetch(`${apiBase}/seller/ai/history`, { headers }).catch(() => null),
+        fetch(`${apiBase}/seller/ai/favorites`, { headers }).catch(() => null),
       ]);
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
@@ -92,6 +96,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       if (historyRes?.ok) {
         const hData = await historyRes.json();
         setHistory((hData.history || hData.generations || []).slice(0, 20));
+      }
+      if (favoritesRes?.ok) {
+        const fData = await favoritesRes.json();
+        setFavorites(fData.favorites || []);
       }
     } catch {
       /* ignore load errors */
@@ -195,6 +203,33 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
         ]);
       }
       setCredits({ balance: data.remainingBalance ?? credits.balance, freeMonthlyBalance: data.remainingFreeBalance ?? credits.freeMonthlyBalance });
+
+      // Batch mode: auto-generate back design — Feature #13
+      if (batchMode) {
+        try {
+          const backRes = await fetch(`${apiBase}/seller/ai/generate`, {
+            method: "POST", headers,
+            body: JSON.stringify({
+              modelId: selectedModelId,
+              prompt: `Back design companion for: ${prompt.trim()}. Create a complementary back-of-shirt design.`,
+              style: selectedStyle || undefined,
+              negativePrompt: negativePrompt.trim() || undefined,
+              transparentBg: transparentBg || undefined,
+            }),
+          });
+          const backData = await backRes.json();
+          if (backRes.ok) {
+            const backUrl = backData.format === "svg"
+              ? `data:image/svg+xml;base64,${backData.image}`
+              : `data:image/png;base64,${backData.image}`;
+            setGeneratedImages((prev) => [
+              { dataUrl: backUrl, prompt: `[Back] ${prompt.trim()}`, model: selectedModel?.label ?? selectedModelId },
+              ...prev,
+            ]);
+            setCredits({ balance: backData.remainingBalance ?? credits.balance, freeMonthlyBalance: backData.remainingFreeBalance ?? credits.freeMonthlyBalance });
+          }
+        } catch { /* ignore back generation failure */ }
+      }
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -230,6 +265,26 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
       setError("Purchase failed. Please try again.");
     } finally {
       setPurchasing(false);
+    }
+  };
+
+  // Toggle favorite — Feature #11
+  const handleToggleFavorite = async (promptText: string, modelId: string, imageUrl: string) => {
+    const existing = favorites.find((f) => f.image_url === imageUrl);
+    if (existing) {
+      await fetch(`${apiBase}/seller/ai/favorites/${existing.id}`, { method: "DELETE", headers }).catch(() => {});
+      setFavorites((prev) => prev.filter((f) => f.id !== existing.id));
+    } else {
+      try {
+        const res = await fetch(`${apiBase}/seller/ai/favorites`, {
+          method: "POST", headers,
+          body: JSON.stringify({ prompt: promptText, modelId, imageUrl }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setFavorites((prev) => [...prev, { id: data.id, prompt: promptText, model_id: modelId, image_url: imageUrl }]);
+        }
+      } catch { /* ignore */ }
     }
   };
 
@@ -383,12 +438,40 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                 fontSize: "0.8rem", fontFamily: "inherit", resize: "vertical",
                 outline: "none", transition: "border-color 0.2s",
               }}
-              onFocus={(e) => { e.target.style.borderColor = "#4f46e5"; }}
-              onBlur={(e) => { e.target.style.borderColor = "#d1d5db"; }}
+              onFocus={(e) => { e.target.style.borderColor = "#4f46e5"; setShowSuggestions(true); }}
+              onBlur={(e) => { e.target.style.borderColor = "#d1d5db"; setTimeout(() => setShowSuggestions(false), 200); }}
             />
             <div style={{ fontSize: "0.65rem", color: "#94a3b8", textAlign: "right", marginTop: 2 }}>
               {prompt.length}/1000
             </div>
+            {/* Smart prompt suggestions — Feature #10 */}
+            {showSuggestions && prompt.length > 2 && history.length > 0 && (
+              <div style={{
+                border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff",
+                maxHeight: 120, overflowY: "auto", marginTop: 2,
+                boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+              }}>
+                {history
+                  .filter((h) => h.prompt.toLowerCase().includes(prompt.toLowerCase()))
+                  .slice(0, 5)
+                  .map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onMouseDown={(e) => { e.preventDefault(); setPrompt(h.prompt); setShowSuggestions(false); }}
+                      style={{
+                        display: "block", width: "100%", padding: "6px 10px",
+                        border: "none", background: "transparent", textAlign: "left",
+                        fontSize: "0.7rem", color: "#374151", cursor: "pointer",
+                        borderBottom: "1px solid #f3f4f6",
+                      }}
+                    >
+                      {h.prompt.length > 60 ? h.prompt.slice(0, 60) + "..." : h.prompt}
+                    </button>
+                  ))
+                }
+              </div>
+            )}
           </div>
 
           {/* Style selector — Feature #2 */}
@@ -537,6 +620,15 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                 style={{ accentColor: "#4f46e5" }}
               />
               Transparent BG
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.72rem", color: "#374151", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={batchMode}
+                onChange={(e) => setBatchMode(e.target.checked)}
+                style={{ accentColor: "#4f46e5" }}
+              />
+              Front + Back
             </label>
           </div>
 
@@ -731,6 +823,71 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                   Upscale 2x
                 </button>
               </div>
+              {/* AI design remix — Feature #12 */}
+              <div style={{ display: "flex", gap: 4 }}>
+                <input
+                  type="text"
+                  value={remixText}
+                  onChange={(e) => setRemixText(e.target.value)}
+                  placeholder="Remix: &quot;Make it more colorful&quot;..."
+                  style={{
+                    flex: 1, padding: "6px 10px", borderRadius: 6,
+                    border: "1px solid #d1d5db", fontSize: "0.72rem",
+                    outline: "none",
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={!remixText.trim() || generating}
+                  onClick={async () => {
+                    if (!remixText.trim() || !selectedModel) return;
+                    setGenerating(true);
+                    setError("");
+                    try {
+                      const res = await fetch(`${apiBase}/seller/ai/generate`, {
+                        method: "POST", headers,
+                        body: JSON.stringify({
+                          modelId: selectedModelId,
+                          prompt: `${prompt.trim()}. Modification: ${remixText.trim()}`,
+                          style: selectedStyle || undefined,
+                          negativePrompt: negativePrompt.trim() || undefined,
+                          remixPrompt: remixText.trim(),
+                        }),
+                      });
+                      const data = await res.json();
+                      if (res.ok) {
+                        const url = data.format === "svg"
+                          ? `data:image/svg+xml;base64,${data.image}`
+                          : `data:image/png;base64,${data.image}`;
+                        setPreviewImage(url);
+                        extractColors(url);
+                        setVariationImages([]);
+                        setGeneratedImages((prev) => [
+                          { dataUrl: url, prompt: `${prompt} [remix: ${remixText}]`, model: selectedModel.label },
+                          ...prev,
+                        ]);
+                        setCredits({ balance: data.remainingBalance ?? credits.balance, freeMonthlyBalance: data.remainingFreeBalance ?? credits.freeMonthlyBalance });
+                        setRemixText("");
+                      } else {
+                        setError(data.error || "Remix failed");
+                      }
+                    } catch {
+                      setError("Network error");
+                    } finally {
+                      setGenerating(false);
+                    }
+                  }}
+                  style={{
+                    padding: "6px 12px", borderRadius: 6, border: "none",
+                    background: remixText.trim() ? "#7c3aed" : "#d1d5db",
+                    color: "#fff", fontSize: "0.68rem", fontWeight: 600,
+                    cursor: remixText.trim() ? "pointer" : "not-allowed",
+                  }}
+                >
+                  Remix
+                </button>
+              </div>
+
               {/* Color palette — Feature #8 */}
               {colorPalette.length > 0 && (
                 <div>
@@ -791,17 +948,31 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated }: AiGene
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
                     <span style={{ fontSize: "0.62rem", color: "#9ca3af" }}>{item.model}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); onImageGenerated(item.dataUrl); }}
-                      style={{
-                        padding: "3px 10px", borderRadius: 6, border: "none",
-                        background: "#059669", color: "#fff",
-                        fontSize: "0.65rem", fontWeight: 600, cursor: "pointer",
-                      }}
-                    >
-                      Place
-                    </button>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleToggleFavorite(item.prompt, "", item.dataUrl); }}
+                        style={{
+                          padding: "3px 8px", borderRadius: 6, border: "1px solid #e5e7eb",
+                          background: favorites.some((f) => f.image_url === item.dataUrl) ? "#fef3c7" : "#fff",
+                          fontSize: "0.65rem", cursor: "pointer",
+                        }}
+                        title={favorites.some((f) => f.image_url === item.dataUrl) ? "Remove from favorites" : "Add to favorites"}
+                      >
+                        {favorites.some((f) => f.image_url === item.dataUrl) ? "\u2605" : "\u2606"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onImageGenerated(item.dataUrl); }}
+                        style={{
+                          padding: "3px 10px", borderRadius: 6, border: "none",
+                          background: "#059669", color: "#fff",
+                          fontSize: "0.65rem", fontWeight: 600, cursor: "pointer",
+                        }}
+                      >
+                        Place
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
