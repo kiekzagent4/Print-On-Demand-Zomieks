@@ -44,12 +44,19 @@ interface UsageRow {
   status: string;
 }
 
+interface PeriodStats {
+  generations: number;
+  credits: number;
+  costUsd: number;
+}
+
 interface UsageStats {
-  today: { generations: number; credits: number; revenue: number; profit: number };
-  week: { generations: number; credits: number; revenue: number; profit: number };
-  month: { generations: number; credits: number; revenue: number; profit: number };
-  top_models: { model: string; count: number }[];
-  recent: UsageRow[];
+  allTime: PeriodStats;
+  last7Days: PeriodStats;
+  last30Days: PeriodStats;
+  revenue: { totalRevenueZar: number; totalCostZar: number; profitZar: number };
+  topModels: { modelId: string; modelLabel: string; usageCount: number }[];
+  recentGenerations: UsageRow[];
 }
 
 // ---------------------------------------------------------------------------
@@ -156,8 +163,35 @@ export function AdminAiSettingsPage() {
     try {
       const res = await fetch(`${API_BASE}/admin/ai/usage`, { headers: authHeaders() });
       if (res.ok) {
-        const data: UsageStats = await res.json();
-        setUsage(data);
+        const raw = await res.json();
+        const mapPeriod = (p: Record<string, unknown>): PeriodStats => ({
+          generations: Number(p?.totalGenerations || 0),
+          credits: Number(p?.totalCreditsUsed || 0),
+          costUsd: Number(p?.totalCostUsd || 0),
+        });
+        setUsage({
+          allTime: mapPeriod(raw.allTime),
+          last7Days: mapPeriod(raw.last7Days),
+          last30Days: mapPeriod(raw.last30Days),
+          revenue: {
+            totalRevenueZar: Number(raw.revenue?.totalRevenueZar || 0),
+            totalCostZar: Number(raw.revenue?.totalCostZar || 0),
+            profitZar: Number(raw.revenue?.profitZar || 0),
+          },
+          topModels: (raw.topModels || []).map((m: Record<string, unknown>) => ({
+            modelId: String(m.modelId || ""),
+            modelLabel: String(m.modelLabel || ""),
+            usageCount: Number(m.usageCount || 0),
+          })),
+          recentGenerations: (raw.recentGenerations || []).map((r: Record<string, unknown>) => ({
+            date: String(r.createdAt || ""),
+            seller: String(r.sellerId || ""),
+            model: String(r.modelLabel || r.modelId || ""),
+            credits: Number(r.creditsUsed || 0),
+            cost: Number(r.costUsd || 0) * (config.usd_to_zar_rate || 16.3),
+            status: String(r.status || ""),
+          })),
+        });
       }
     } catch (err) {
       console.error("Failed to load AI usage", err);
@@ -621,44 +655,51 @@ export function AdminAiSettingsPage() {
       );
     }
 
-    const periods: Array<{ label: string; data: UsageStats["today"] }> = [
-      { label: "Today", data: usage.today },
-      { label: "Last 7 Days", data: usage.week },
-      { label: "Last 30 Days", data: usage.month },
+    const zarRate = config.usd_to_zar_rate || 16.3;
+    const periods: Array<{ label: string; data: PeriodStats }> = [
+      { label: "All Time", data: usage.allTime },
+      { label: "Last 7 Days", data: usage.last7Days },
+      { label: "Last 30 Days", data: usage.last30Days },
     ];
 
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {/* Revenue summary */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+          <StatCard label="Total Revenue" value={`R${usage.revenue.totalRevenueZar.toFixed(2)}`} />
+          <StatCard label="Total Cost" value={`R${usage.revenue.totalCostZar.toFixed(2)}`} />
+          <StatCard label="Profit" value={`R${usage.revenue.profitZar.toFixed(2)}`} />
+        </div>
+
         {periods.map((p) => (
           <div key={p.label}>
             <h4 style={{ fontSize: 13, fontWeight: 600, color: "#6b7280", marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>
               {p.label}
             </h4>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-              <StatCard label="Total Generations" value={String(p.data.generations)} />
+              <StatCard label="Generations" value={String(p.data.generations)} />
               <StatCard label="Credits Used" value={String(p.data.credits)} />
-              <StatCard label="Revenue (ZAR)" value={`R${p.data.revenue.toFixed(2)}`} />
-              <StatCard label="Profit (ZAR)" value={`R${p.data.profit.toFixed(2)}`} />
+              <StatCard label="Cost (ZAR)" value={`R${(p.data.costUsd * zarRate).toFixed(2)}`} />
             </div>
           </div>
         ))}
 
         {/* Top Models */}
-        {usage.top_models && usage.top_models.length > 0 && (
+        {usage.topModels && usage.topModels.length > 0 && (
           <div style={cardStyle}>
             <h4 style={{ fontSize: 14, fontWeight: 600, color: "#374151", marginBottom: 12 }}>Top Models by Usage</h4>
             {(() => {
-              const max = Math.max(...usage.top_models.map((m) => m.count), 1);
-              return usage.top_models.map((m) => (
-                <div key={m.model} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
-                  <span style={{ fontSize: 13, color: "#374151", width: 160, flexShrink: 0 }}>{m.model}</span>
+              const max = Math.max(...usage.topModels.map((m) => m.usageCount), 1);
+              return usage.topModels.map((m) => (
+                <div key={m.modelId} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+                  <span style={{ fontSize: 13, color: "#374151", width: 160, flexShrink: 0 }}>{m.modelLabel || m.modelId}</span>
                   <div style={{ flex: 1, background: "#f3f4f6", borderRadius: 4, height: 20, overflow: "hidden" }}>
                     <div style={{
-                      width: `${(m.count / max) * 100}%`, height: "100%",
+                      width: `${(m.usageCount / max) * 100}%`, height: "100%",
                       background: "linear-gradient(90deg, #4f46e5, #7c3aed)", borderRadius: 4,
                     }} />
                   </div>
-                  <span style={{ fontSize: 13, color: "#6b7280", width: 40, textAlign: "right" }}>{m.count}</span>
+                  <span style={{ fontSize: 13, color: "#6b7280", width: 40, textAlign: "right" }}>{m.usageCount}</span>
                 </div>
               ));
             })()}
@@ -755,7 +796,7 @@ export function AdminAiSettingsPage() {
   }
 
   function renderRecentGenerations() {
-    const recent = usage?.recent;
+    const recent = usage?.recentGenerations;
     if (!recent || recent.length === 0) {
       return (
         <div style={{ ...cardStyle, textAlign: "center", color: "#6b7280", fontSize: 14 }}>
