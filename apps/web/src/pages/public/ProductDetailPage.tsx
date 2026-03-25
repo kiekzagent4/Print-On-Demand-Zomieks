@@ -2,7 +2,7 @@
  *  ProductDetailPage — PDP with themed nav/footer via StorefrontShell  *
  * ------------------------------------------------------------------ */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, memo } from "react";
 import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
@@ -12,6 +12,39 @@ import { useCart } from "../../context/CartContext";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
+
+/* ---- HD Mockup Image — instant PDP render with blur-up ----------- */
+const HdMockupImage = memo(function HdMockupImage({ src, alt, width }: { src: string; alt: string; width: number }) {
+  const [loaded, setLoaded] = useState(false);
+  const height = Math.round(width * 1.2); // 5:6 aspect ratio matching CANVAS_H/CANVAS_W
+  return (
+    <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden", background: "#edeff1" }}>
+      {!loaded && (
+        <div style={{
+          position: "absolute", inset: 0,
+          background: "linear-gradient(110deg, rgba(237,239,241,0.8) 30%, rgba(250,250,252,0.8) 50%, rgba(237,239,241,0.8) 70%)",
+          backgroundSize: "200% 100%",
+          animation: "shimmer 1.4s ease-in-out infinite",
+          borderRadius: 10,
+        }} />
+      )}
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading="eager"
+        decoding="async"
+        fetchPriority="high"
+        onLoad={() => setLoaded(true)}
+        style={{
+          width: "100%", height: "100%", objectFit: "contain", borderRadius: 10,
+          opacity: loaded ? 1 : 0, transition: "opacity 0.25s ease",
+        }}
+      />
+    </div>
+  );
+});
 
 /* ---- Types ------------------------------------------------------- */
 
@@ -375,7 +408,12 @@ export function ProductDetailPage() {
                   transition: isZoomed ? "transform 0.1s ease-out" : "transform 0.3s ease",
                 }}
               >
-                {viewSide === "front" && currentMockupFront ? (
+                {/* Use instant <img> when pre-rendered HD mockup exists, canvas fallback otherwise */}
+                {viewSide === "front" && currentMockupFront && isHeroColor ? (
+                  <HdMockupImage src={currentMockupFront} alt={product.name} width={560} />
+                ) : viewSide === "back" && currentMockupBack && isHeroColor ? (
+                  <HdMockupImage src={currentMockupBack} alt={`${product.name} back`} width={560} />
+                ) : viewSide === "front" && currentMockupFront ? (
                   <MockupPreview
                     designImageUrl={product.designImageUrl}
                     tshirtColor={selectedColor}
@@ -814,7 +852,15 @@ export function ProductDetailPage() {
               {/* Transparent overlay for protection */}
               <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
 
-              {viewSide === "front" && currentMockupFront ? (
+              {viewSide === "front" && currentMockupFront && isHeroColor ? (
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
+                  <HdMockupImage src={currentMockupFront} alt={product.name} width={600} />
+                </div>
+              ) : viewSide === "back" && currentMockupBack && isHeroColor ? (
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
+                  <HdMockupImage src={currentMockupBack} alt={`${product.name} back`} width={600} />
+                </div>
+              ) : viewSide === "front" && currentMockupFront ? (
                 <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
                   <MockupPreview
                     designImageUrl={product.designImageUrl}

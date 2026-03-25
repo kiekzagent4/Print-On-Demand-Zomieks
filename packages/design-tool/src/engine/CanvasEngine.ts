@@ -56,6 +56,34 @@ import {
 
 const SNAP_THRESHOLD = 5;
 
+/**
+ * Lightweight unsharp mask for cached bitmaps — restores perceived sharpness
+ * after downscale. Uses a 3×3 Laplacian approximation for speed (~1-2ms for 1024×1024).
+ * @param data - RGBA pixel data (modified in-place)
+ * @param w - Image width
+ * @param h - Image height
+ * @param amount - Sharpening strength (0.0 – 1.0, recommended 0.2–0.4)
+ */
+function applyUnsharpMask(data: Uint8ClampedArray, w: number, h: number, amount: number): void {
+  const len = data.length;
+  const copy = new Uint8ClampedArray(len);
+  copy.set(data);
+  const stride = w * 4;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        // 3×3 Laplacian: center*5 - top - bottom - left - right
+        const center = copy[idx + c] * 5;
+        const neighbors = copy[idx - stride + c] + copy[idx + stride + c]
+          + copy[idx - 4 + c] + copy[idx + 4 + c];
+        const sharp = center - neighbors;
+        data[idx + c] = Math.max(0, Math.min(255, copy[idx + c] + sharp * amount));
+      }
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ *
  *  CanvasEngine                                                       *
  * ------------------------------------------------------------------ */
@@ -185,7 +213,7 @@ export class CanvasEngine {
     if (this._interacting) return;
     this._interacting = true;
     if (this._resUpgradeTimer) { clearTimeout(this._resUpgradeTimer); this._resUpgradeTimer = null; }
-    const lowDpr = Math.max(1, this._fullDpr * 0.5);
+    const lowDpr = Math.max(1, this._fullDpr * 0.75);
     if (this.dpr !== lowDpr) {
       this.dpr = lowDpr;
       this.resizeCanvases();
@@ -728,14 +756,25 @@ export class CanvasEngine {
     // DT-5: Cache the rendered result at zoom-aware resolution for future frames
     try {
       if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
-        const cw = Math.min(Math.round(w * this.dpr * this._zoom), 4096);
-        const ch = Math.min(Math.round(h * this.dpr * this._zoom), 4096);
-        if (cw > 0 && ch > 0 && cw <= 4096 && ch <= 4096) {
+        const cw = Math.min(Math.round(w * this.dpr * this._zoom), 8192);
+        const ch = Math.min(Math.round(h * this.dpr * this._zoom), 8192);
+        if (cw > 0 && ch > 0 && cw <= 8192 && ch <= 8192) {
           const oc = new OffscreenCanvas(cw, ch);
           const octx = oc.getContext("2d")!;
           octx.imageSmoothingEnabled = true;
           octx.imageSmoothingQuality = "high";
           octx.drawImage(drawable, 0, 0, cw, ch);
+          // Apply lightweight unsharp mask when image was downscaled significantly
+          // This restores perceived sharpness lost during bilinear interpolation
+          const srcArea = (drawable instanceof HTMLImageElement ? drawable.naturalWidth * drawable.naturalHeight : w * h);
+          const dstArea = cw * ch;
+          if (dstArea < srcArea * 0.6 && cw <= 2048 && ch <= 2048) {
+            try {
+              const imgData = octx.getImageData(0, 0, cw, ch);
+              applyUnsharpMask(imgData.data, cw, ch, 0.3);
+              octx.putImageData(imgData, 0, 0);
+            } catch { /* security or perf — skip sharpening */ }
+          }
           this._scaledBitmapCache.set(cacheKey, { canvas: oc, w: cw, h: ch });
           // Evict oldest entries if cache too large (max 20 images)
           if (this._scaledBitmapCache.size > 20) {

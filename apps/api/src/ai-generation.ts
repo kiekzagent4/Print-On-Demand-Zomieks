@@ -531,7 +531,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         body: JSON.stringify({
           model: model.model,
           prompt: genPrompt,
-          size: "1024x1536",
+          size: model.quality === "hd" ? "1536x2048" : "1024x1536",
           quality: model.quality,
           response_format: "b64_json",
           background: transparentBg ? "transparent" : "auto",
@@ -669,7 +669,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
           for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
           body = bytes;
         }
-        await bucket.put(r2Key, body, { httpMetadata: { contentType } });
+        await bucket.put(r2Key, body, {
+          httpMetadata: { contentType },
+          customMetadata: { originalSize: String(body.byteLength), format: firstResult.format },
+        });
         imageUrl = `/ai-images/${logId}`;
       }
     } catch (uploadErr) {

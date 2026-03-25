@@ -15,6 +15,66 @@ import {
   type Rect,
 } from "../templates/tshirt";
 
+/* ---- IndexedDB mockup cache for instant re-display ---------------- */
+const IDB_NAME = "zomieks-mockup-cache";
+const IDB_STORE = "renders";
+const IDB_VERSION = 1;
+const IDB_MAX_ENTRIES = 50;
+
+function openMockupCacheDB(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") { resolve(null); return; }
+    try {
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+async function getCachedMockup(key: string): Promise<Blob | null> {
+  const db = await openMockupCacheDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+async function setCachedMockup(key: string, blob: Blob): Promise<void> {
+  const db = await openMockupCacheDB();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    const store = tx.objectStore(IDB_STORE);
+    store.put(blob, key);
+    // Evict oldest if too many entries
+    const countReq = store.count();
+    countReq.onsuccess = () => {
+      if (countReq.result > IDB_MAX_ENTRIES) {
+        const cursor = store.openCursor();
+        let deleted = 0;
+        const toDelete = countReq.result - IDB_MAX_ENTRIES;
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (c && deleted < toDelete) { c.delete(); deleted++; c.continue(); }
+        };
+      }
+    };
+  } catch { /* ignore write failures */ }
+}
+
 type MockupPreviewProps = {
   /** URL of the design image to overlay on the chest area. */
   designImageUrl: string | null;
@@ -101,7 +161,7 @@ export function MockupPreview({
   const [mockupImg, setMockupImg] = useState<HTMLImageElement | null>(null);
   const [loading, setLoading] = useState(true);
   // HiDPI: scale canvas buffer for sharp rendering on retina displays
-  const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
+  const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 3);
 
   // Load both images in parallel when URLs change
   useEffect(() => {
@@ -217,15 +277,45 @@ export function MockupPreview({
     }
   }, [sideView, tshirtColor, customSafezone, dpr]);
 
+  // Cache key based on visual inputs
+  const cacheKey = `${designImageUrl || ""}|${mockupImageUrl || ""}|${tshirtColor}|${sideView}|${dpr}`;
+
+  // Try to display cached render immediately on mount
+  useEffect(() => {
+    let cancelled = false;
+    getCachedMockup(cacheKey).then((blob) => {
+      if (cancelled || !blob) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const blobImg = new Image();
+      const url = URL.createObjectURL(blob);
+      blobImg.onload = () => {
+        if (cancelled) { URL.revokeObjectURL(url); return; }
+        const ctx = canvas.getContext("2d");
+        if (ctx) { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(blobImg, 0, 0); }
+        URL.revokeObjectURL(url);
+      };
+      blobImg.src = url;
+    });
+    return () => { cancelled = true; };
+  }, [cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Paint t-shirt silhouette immediately on mount (visible placeholder while images load)
   useEffect(() => {
     paint(null, null);
   }, [paint]);
 
-  // Repaint whenever images change
+  // Repaint whenever images change, then cache result
   useEffect(() => {
     paint(img, mockupImg);
-  }, [img, mockupImg, paint]);
+    // Save to IndexedDB cache after painting
+    const canvas = canvasRef.current;
+    if (canvas && (img || mockupImg)) {
+      canvas.toBlob((blob) => {
+        if (blob) setCachedMockup(cacheKey, blob);
+      }, "image/png", 0.92);
+    }
+  }, [img, mockupImg, paint, cacheKey]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
