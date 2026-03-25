@@ -346,19 +346,22 @@ app.use("*", async (context, next) => {
       .first<{ value: string }>();
     if (row?.value) {
       const cfg = JSON.parse(row.value) as Record<string, unknown>;
-      const isTest = cfg.ozow_is_test !== false;
+      // Strict check: only false means live mode (handles string "false" from legacy data too)
+      const isTest = cfg.ozow_is_test !== false && cfg.ozow_is_test !== "false";
 
       // Select test or live keys based on the admin toggle
-      const siteCode = isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code;
-      const privateKey = isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key;
-      const apiKey = isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key;
+      const siteCode = (isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code) as string | undefined;
+      const privateKey = (isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key) as string | undefined;
+      const apiKey = (isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key) as string | undefined;
 
-      // DB config OVERRIDES Worker secrets so the admin panel is the source of truth
-      if (siteCode) env.OZOW_SITE_CODE = siteCode;
-      if (privateKey) env.OZOW_PRIVATE_KEY = privateKey;
-      if (apiKey) env.OZOW_API_KEY = apiKey;
+      // DB config ALWAYS overrides Worker secrets so the admin panel is the single source of truth.
+      // We set env vars unconditionally (even to empty string) to prevent stale wrangler secrets
+      // from the wrong mode leaking through.
+      env.OZOW_SITE_CODE = siteCode || "";
+      env.OZOW_PRIVATE_KEY = privateKey || "";
+      env.OZOW_API_KEY = apiKey || "";
       env.OZOW_IS_TEST = isTest ? "true" : "false";
-      console.log(`[ozow-config] Loaded Ozow credentials from D1 (mode: ${isTest ? "test" : "live"})`);
+      console.log(`[ozow-config] Loaded Ozow credentials from D1 (mode: ${isTest ? "test" : "live"}, siteCode: ${(siteCode || "").substring(0, 4)}...)`);
     }
   } catch (e) {
     console.warn("[ozow-config] Failed to load from D1:", (e as Error)?.message || e);

@@ -89,50 +89,23 @@ export function AdminOzowSettingsPage() {
     }
   };
 
-  const handlePushToCF = async () => {
-    const activeKeys = isTestMode ? testKeys : liveKeys;
-    const modeLabel = isTestMode ? "test" : "live";
-    const secrets: { name: string; value: string }[] = [];
-
-    if (activeKeys.site_code && activeKeys.site_code !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")
-      secrets.push({ name: "OZOW_SITE_CODE", value: activeKeys.site_code });
-    if (activeKeys.private_key && activeKeys.private_key !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")
-      secrets.push({ name: "OZOW_PRIVATE_KEY", value: activeKeys.private_key });
-    if (activeKeys.api_key && activeKeys.api_key !== "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")
-      secrets.push({ name: "OZOW_API_KEY", value: activeKeys.api_key });
-    secrets.push({ name: "OZOW_IS_TEST", value: isTestMode ? "true" : "false" });
-
-    if (secrets.length <= 1) {
-      setMessage("Enter real key values first (not masked).");
-      return;
-    }
-
+  const handleTestConnection = async () => {
     setPushing(true);
     setMessage("");
     try {
       const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/settings/push-secrets`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ secrets }),
+      // Ping a lightweight endpoint that verifies Ozow credentials are loaded
+      const res = await fetch(`${API_BASE}/admin/settings/ozow/verify`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (data.ok) {
-        setMessage(
-          `Pushed ${secrets.length} ${modeLabel} secret(s) to Cloudflare successfully.`
-        );
+        setMessage(`Settings saved successfully. Active mode: ${data.mode}. Site code: ${data.siteCode || "(empty)"}`);
       } else {
-        const errors = (data.results || [])
-          .filter((r: { ok: boolean }) => !r.ok)
-          .map((r: { name: string; error?: string }) => `${r.name}: ${r.error}`)
-          .join("; ");
-        setMessage(`Push issues: ${errors || "Unknown error"}`);
+        setMessage(data.error || "Credentials not loaded — try saving again.");
       }
     } catch {
-      setMessage("Network error pushing to Cloudflare.");
+      setMessage("Network error verifying Ozow configuration.");
     } finally {
       setPushing(false);
     }
@@ -264,10 +237,10 @@ export function AdminOzowSettingsPage() {
             borderRadius: "var(--radius-md)",
             fontSize: "0.88rem",
             fontWeight: 500,
-            background: message.includes("success")
+            background: message.includes("successfully") || message === "Settings saved successfully."
               ? "var(--color-success-light)"
               : "var(--color-danger-light)",
-            color: message.includes("success")
+            color: message.includes("successfully") || message === "Settings saved successfully."
               ? "var(--color-success)"
               : "var(--color-danger)",
             display: "flex",
@@ -275,7 +248,7 @@ export function AdminOzowSettingsPage() {
             gap: "var(--space-2)",
           }}
         >
-          {message.includes("success") ? "\u2713" : "\u26A0"} {message}
+          {message.includes("successfully") || message === "Settings saved successfully." ? "\u2713" : "\u26A0"} {message}
         </div>
       )}
 
@@ -462,11 +435,11 @@ export function AdminOzowSettingsPage() {
               type="button"
               className="btn btn--secondary"
               disabled={pushing}
-              onClick={handlePushToCF}
+              onClick={handleTestConnection}
             >
               {pushing
-                ? "Pushing\u2026"
-                : `\uD83D\uDE80 Push ${isTestMode ? "Test" : "Live"} Keys to Cloudflare`}
+                ? "Verifying\u2026"
+                : "\uD83D\uDD0D Verify Active Credentials"}
             </button>
           </div>
           <p
@@ -476,9 +449,8 @@ export function AdminOzowSettingsPage() {
               marginTop: "var(--space-2)",
             }}
           >
-            "Save All Settings" stores both test and live keys in the database.
-            "Push to Cloudflare" pushes only the <strong>{modeLabel}</strong> keys
-            (the currently active set) to Cloudflare worker secrets.
+            "Save All Settings" stores both test and live keys. The <strong>{modeLabel}</strong> keys
+            will be used for all payments. Use "Verify" to confirm the active credentials are loaded.
           </p>
         </div>
       </form>

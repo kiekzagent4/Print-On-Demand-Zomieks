@@ -436,6 +436,55 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Ozow credential verification (reloads from D1 and echoes mode)     */
+/* ------------------------------------------------------------------ */
+settingsRouter.get("/admin/settings/ozow/verify", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  // Force a fresh reload from D1
+  resetOzowConfigCache();
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const row = await database
+    .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
+    .first<{ value: string }>();
+
+  if (!row?.value) {
+    return context.json({ ok: false, error: "No Ozow config found in database. Save settings first." });
+  }
+
+  try {
+    const cfg = JSON.parse(row.value) as Record<string, unknown>;
+    const isTest = cfg.ozow_is_test !== false && cfg.ozow_is_test !== "false";
+    const siteCode = (isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code) as string || "";
+    const hasPrivateKey = !!(isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key);
+    const hasApiKey = !!(isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key);
+
+    if (!siteCode || !hasPrivateKey) {
+      return context.json({
+        ok: false,
+        mode: isTest ? "test" : "live",
+        siteCode,
+        error: `Missing ${isTest ? "test" : "live"} credentials. Please enter Site Code, Private Key, and API Key.`,
+      });
+    }
+
+    return context.json({
+      ok: true,
+      mode: isTest ? "test" : "live",
+      siteCode,
+      hasPrivateKey,
+      hasApiKey,
+    });
+  } catch {
+    return context.json({ ok: false, error: "Failed to parse Ozow config." });
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /*  Admin User Management                                              */
 /* ------------------------------------------------------------------ */
 
