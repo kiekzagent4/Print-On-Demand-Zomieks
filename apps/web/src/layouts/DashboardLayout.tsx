@@ -250,6 +250,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
   { to: "/admin/partner-withdrawals", icon: CardIcon, label: "Partner Withdrawals" },
   { to: "/admin/admin-users", icon: UsersIcon, label: "Admin Users" },
+  { to: "/admin/sandbox", icon: SparklesIcon, label: "Sandbox Demo" },
 ];
 
 /* ---- Mobile: 4 primary tabs + "More" -------------------------------- */
@@ -315,6 +316,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/design-hub": { title: "Design Hub", breadcrumb: ["Admin", "Design Hub"] },
   "/admin/partner-withdrawals": { title: "Partner Withdrawals", breadcrumb: ["Admin", "Partner Withdrawals"] },
   "/admin/admin-users": { title: "Admin Users", breadcrumb: ["Admin", "Admin Users"] },
+  "/admin/sandbox": { title: "Sandbox Demo", breadcrumb: ["Admin", "Sandbox Demo"] },
 };
 
 function getGreeting(name: string): string {
@@ -816,7 +818,7 @@ export function DashboardLayout() {
         id="main-content"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        style={isDesignToolPage ? { background: "#edeff1" } : undefined}
+        style={isDesignToolPage ? { background: "#edeff1", display: "flex", flexDirection: "column" as const, height: "100vh", overflow: "hidden" } : undefined}
       >
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -954,8 +956,8 @@ export function DashboardLayout() {
           marginTop: -1,
         }} />
 
-        <EmailVerifyBanner />
-        <SubscriptionBanner />
+        {!isDesignToolPage && <EmailVerifyBanner />}
+        {!isDesignToolPage && <SubscriptionBanner />}
 
         <div className={`dashboard-content${isFullBleedPage ? " dashboard-content--full-bleed" : ""}`}>
           <AnimatePresence mode="wait">

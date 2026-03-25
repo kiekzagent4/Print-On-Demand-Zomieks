@@ -13,6 +13,9 @@ type Env = {
   API_BASE_URL?: string;
   SITE_BASE_URL?: string;
   RESEND_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  GEMINI_API_KEY?: string;
 };
 
 type Variables = {
@@ -165,37 +168,53 @@ async function waitForApiSlot(
   return { allowed: false, waitedMs: Date.now() - start };
 }
 
-async function loadAiConfig(db: D1Database): Promise<AiConfig> {
+async function loadAiConfig(db: D1Database, env?: Partial<Env>): Promise<AiConfig> {
   const row = await db
     .prepare("SELECT value FROM sys_settings WHERE key = 'ai_config'")
     .first<Record<string, unknown>>();
 
-  if (!row || !row.value) return { ...DEFAULT_AI_CONFIG };
-
-  try {
-    const saved = JSON.parse(String(row.value)) as Partial<AiConfig>;
-    // Merge saved config with defaults — ensure ALL fields have valid values
-    const merged: AiConfig = {
-      ...DEFAULT_AI_CONFIG,
-      ...saved,
-    };
-    // Merge models: ensure all models have enabled defaulted to true, and add any new defaults
-    if (saved.models) {
-      merged.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
-      const ids = new Set(merged.models.map((m) => m.id));
-      const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
-      if (missing.length > 0) merged.models = [...merged.models, ...missing];
-    } else {
-      merged.models = [...DEFAULT_AI_CONFIG.models];
+  let config: AiConfig;
+  if (!row || !row.value) {
+    config = { ...DEFAULT_AI_CONFIG };
+  } else {
+    try {
+      const saved = JSON.parse(String(row.value)) as Partial<AiConfig>;
+      // Merge saved config with defaults — ensure ALL fields have valid values
+      const merged: AiConfig = {
+        ...DEFAULT_AI_CONFIG,
+        ...saved,
+      };
+      // Merge models: ensure all models have enabled defaulted to true, and add any new defaults
+      if (saved.models) {
+        merged.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
+        const ids = new Set(merged.models.map((m) => m.id));
+        const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
+        if (missing.length > 0) merged.models = [...merged.models, ...missing];
+      } else {
+        merged.models = [...DEFAULT_AI_CONFIG.models];
+      }
+      // Merge credit_packs: use saved if present, otherwise default
+      if (!saved.credit_packs || saved.credit_packs.length === 0) {
+        merged.credit_packs = [...DEFAULT_AI_CONFIG.credit_packs];
+      }
+      config = merged;
+    } catch {
+      config = { ...DEFAULT_AI_CONFIG };
     }
-    // Merge credit_packs: use saved if present, otherwise default
-    if (!saved.credit_packs || saved.credit_packs.length === 0) {
-      merged.credit_packs = [...DEFAULT_AI_CONFIG.credit_packs];
-    }
-    return merged;
-  } catch {
-    return { ...DEFAULT_AI_CONFIG };
   }
+
+  // Fall back to environment variables for API keys if not set in DB config
+  if (!config.openai_api_key && env?.OPENAI_API_KEY) {
+    config.openai_api_key = env.OPENAI_API_KEY;
+  }
+  if (!config.anthropic_api_key && env?.ANTHROPIC_API_KEY) {
+    config.anthropic_api_key = env.ANTHROPIC_API_KEY;
+  }
+  if (!config.gemini_api_key && env?.GEMINI_API_KEY) {
+    config.gemini_api_key = env.GEMINI_API_KEY;
+  }
+
+  return config;
 }
 
 export const aiGenerationRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -231,7 +250,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
     if (!db) return c.json({ error: "Database not configured" }, 503);
 
     const sellerId = await resolveSellerIdForAi(user, db);
-    const config = await loadAiConfig(db);
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
 
     const credits = await db
       .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
@@ -312,7 +331,7 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const sellerId = await resolveSellerIdForAi(user, db);
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   // Determine if seller has pro plan
   const proSub = await db
@@ -398,7 +417,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   // Always add t-shirt print dimension awareness
   prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The printable area is A4 portrait (taller than wide). ALL design elements must be centered and compact, leaving margins from the edges. Use bold, high-contrast elements that print clearly on fabric. The image MUST be portrait orientation (taller than wide). Do NOT place any elements near the edges.`;
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   if (!config.enabled) {
     return c.json({ error: "AI generation is currently disabled" }, 503);
@@ -443,7 +462,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
   if (!credits) {
     // Give free-tier users their initial free credits
-    const config = await loadAiConfig(db);
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
     const proSub = await db
       .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
       .bind(sellerId)
@@ -741,7 +760,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
     return c.json({ error: "packId is required" }, 400);
   }
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
   const pack = config.credit_packs.find((p) => p.id === packId);
 
   if (!pack) {
@@ -996,7 +1015,7 @@ aiGenerationRouter.get("/admin/ai/config", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   return c.json({ config });
 });
@@ -1039,7 +1058,7 @@ aiGenerationRouter.get("/admin/ai/usage", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   // Total generations all time
   const allTime = await db
@@ -1370,7 +1389,7 @@ aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const sellerId = await resolveSellerIdForAi(user, db);
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   const today = await db
     .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND date(created_at) = date('now') AND status = 'success'")

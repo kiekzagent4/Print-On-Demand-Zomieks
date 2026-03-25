@@ -1,0 +1,247 @@
+import { Hono } from "hono";
+import { requireRole, getUserContext } from "../auth";
+import { requireDatabase } from "../db";
+import { hashPassword } from "../security";
+
+type Variables = {
+  user: {
+    id: string;
+    role: "buyer" | "seller" | "admin";
+  };
+};
+
+export const sandboxRouter = new Hono<{ Variables: Variables }>();
+
+/* ------------------------------------------------------------------ */
+/*  POST /admin/sandbox — Create a sandbox seller account              */
+/* ------------------------------------------------------------------ */
+sandboxRouter.post("/admin/sandbox", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{
+    name: string;
+    email: string;
+    password: string;
+    storeSlug: string;
+  }>();
+
+  if (!body.name || !body.email || !body.password || !body.storeSlug) {
+    return context.json({ error: "name, email, password, and storeSlug are required." }, 400);
+  }
+
+  const id = crypto.randomUUID();
+  const passwordHash = await hashPassword(body.password);
+  const now = new Date().toISOString();
+
+  try {
+    // Create seller with is_sandbox = true
+    await database
+      .prepare(
+        `INSERT INTO sellers (id, email, name, store_slug, password_hash, role, is_sandbox, kyc_status, is_email_verified, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'seller', TRUE, 'verified', TRUE, ?6, ?6)`
+      )
+      .bind(id, body.email.toLowerCase().trim(), body.name, body.storeSlug.toLowerCase().trim(), passwordHash, now)
+      .run();
+
+    // Create subscription (free plan)
+    await database
+      .prepare(
+        `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, listing_limit)
+         VALUES (?1, 'free', 'active', 5)`
+      )
+      .bind(id)
+      .run();
+
+    // Create balance
+    await database
+      .prepare(
+        `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount)
+         VALUES (?1, 0, 0)`
+      )
+      .bind(id)
+      .run();
+
+    // Create storefront settings
+    await database
+      .prepare(
+        `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json)
+         VALUES (?1, '[]', '{}', '{}', '{}')`
+      )
+      .bind(id)
+      .run();
+
+    // Create sandbox overrides with default fake data
+    const defaultAnalytics = {
+      totalOrders: 47,
+      grossSales: 12450,
+      sellerEarnings: 8715,
+      totalProducts: 12,
+      avgOrdersPerProduct: 3.9,
+      totalViews: 2840,
+      conversionRate: 1.65,
+      averageOrderValue: 264.89,
+      revenueOverTime: [],
+      topProducts: [],
+    };
+
+    const defaultFinances = {
+      availableBalance: 4250,
+      pendingBalance: 1380,
+      totalWithdrawn: 3085,
+      lifetimeEarnings: 8715,
+    };
+
+    await database
+      .prepare(
+        `INSERT OR IGNORE INTO sandbox_overrides (seller_id, analytics_json, finances_json)
+         VALUES (?1, ?2, ?3)`
+      )
+      .bind(id, JSON.stringify(defaultAnalytics), JSON.stringify(defaultFinances))
+      .run();
+
+    return context.json({
+      ok: true,
+      seller: { id, name: body.name, email: body.email, storeSlug: body.storeSlug },
+    }, 201);
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message?.includes("UNIQUE constraint")) {
+      return context.json({ error: "Email or store slug already exists." }, 409);
+    }
+    console.error("Failed to create sandbox seller:", err);
+    return context.json({ error: "Failed to create sandbox seller." }, 500);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  GET /admin/sandbox — List all sandbox sellers                      */
+/* ------------------------------------------------------------------ */
+sandboxRouter.get("/admin/sandbox", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const result = await database
+    .prepare(
+      `SELECT s.id, s.name, s.email, s.store_slug, s.kyc_status, s.created_at,
+              so.analytics_json, so.finances_json
+       FROM sellers s
+       LEFT JOIN sandbox_overrides so ON so.seller_id = s.id
+       WHERE s.is_sandbox = TRUE
+       ORDER BY s.created_at DESC`
+    )
+    .all();
+
+  return context.json({ sellers: result.results || [] });
+});
+
+/* ------------------------------------------------------------------ */
+/*  GET /admin/sandbox/:sellerId — Get sandbox overrides               */
+/* ------------------------------------------------------------------ */
+sandboxRouter.get("/admin/sandbox/:sellerId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+
+  const seller = await database
+    .prepare("SELECT id, name, email, store_slug, is_sandbox FROM sellers WHERE id = ?1")
+    .bind(sellerId)
+    .first();
+  if (!seller) return context.json({ error: "Seller not found." }, 404);
+
+  const overrides = await database
+    .prepare("SELECT analytics_json, finances_json FROM sandbox_overrides WHERE seller_id = ?1")
+    .bind(sellerId)
+    .first<Record<string, unknown>>();
+
+  let analytics = {};
+  let finances = {};
+  try {
+    if (overrides?.analytics_json) analytics = JSON.parse(String(overrides.analytics_json));
+    if (overrides?.finances_json) finances = JSON.parse(String(overrides.finances_json));
+  } catch { /* ignore parse errors */ }
+
+  return context.json({ seller, analytics, finances });
+});
+
+/* ------------------------------------------------------------------ */
+/*  PUT /admin/sandbox/:sellerId — Update sandbox overrides            */
+/* ------------------------------------------------------------------ */
+sandboxRouter.put("/admin/sandbox/:sellerId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const body = await context.req.json<{
+    analytics?: Record<string, unknown>;
+    finances?: Record<string, unknown>;
+  }>();
+
+  // Verify seller is sandbox
+  const seller = await database
+    .prepare("SELECT id, is_sandbox FROM sellers WHERE id = ?1")
+    .bind(sellerId)
+    .first<Record<string, unknown>>();
+  if (!seller) return context.json({ error: "Seller not found." }, 404);
+  if (!seller.is_sandbox) return context.json({ error: "Seller is not a sandbox account." }, 400);
+
+  // Update sandbox overrides
+  await database
+    .prepare(
+      `INSERT INTO sandbox_overrides (seller_id, analytics_json, finances_json, updated_at)
+       VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP)
+       ON CONFLICT(seller_id) DO UPDATE SET
+         analytics_json = ?2,
+         finances_json = ?3,
+         updated_at = CURRENT_TIMESTAMP`
+    )
+    .bind(sellerId, JSON.stringify(body.analytics || {}), JSON.stringify(body.finances || {}))
+    .run();
+
+  // Also update seller_balances to match finance overrides
+  if (body.finances) {
+    const f = body.finances as Record<string, number>;
+    if (f.availableBalance !== undefined || f.pendingBalance !== undefined) {
+      await database
+        .prepare(
+          `UPDATE seller_balances SET
+            available_amount = COALESCE(?2, available_amount),
+            pending_amount = COALESCE(?3, pending_amount),
+            updated_at = CURRENT_TIMESTAMP
+          WHERE seller_id = ?1`
+        )
+        .bind(sellerId, f.availableBalance ?? null, f.pendingBalance ?? null)
+        .run();
+    }
+  }
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  PUT /admin/sandbox/:sellerId/toggle — Enable/disable sandbox mode  */
+/* ------------------------------------------------------------------ */
+sandboxRouter.put("/admin/sandbox/:sellerId/toggle", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const body = await context.req.json<{ enabled: boolean }>();
+
+  await database
+    .prepare("UPDATE sellers SET is_sandbox = ?1 WHERE id = ?2")
+    .bind(body.enabled ? 1 : 0, sellerId)
+    .run();
+
+  return context.json({ ok: true });
+});

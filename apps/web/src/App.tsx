@@ -57,6 +57,7 @@ const AdminProductTemplatesPage = lazyRetry(() => import("./pages/admin/AdminPro
 const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
 const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
 const AdminAdminUsersPage = lazyRetry(() => import("./pages/admin/AdminAdminUsersPage").then(m => ({ default: m.AdminAdminUsersPage })));
+const AdminSandboxPage = lazyRetry(() => import("./pages/admin/AdminSandboxPage").then(m => ({ default: m.AdminSandboxPage })));
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
@@ -192,6 +193,7 @@ export function App() {
               <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} />
               <Route path="/admin/design-hub" element={<AdminDesignHubPage />} />
               <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
+              <Route path="/admin/sandbox" element={<AdminSandboxPage />} />
             </Route>
           </Route>
 

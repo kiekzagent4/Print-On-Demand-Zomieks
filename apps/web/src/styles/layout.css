@@ -378,6 +378,8 @@
   max-width: none;
   width: 100%;
   padding: 0;
+  flex: 1;
+  min-height: 0;
   height: calc(100vh - var(--topbar-height) - 3px);
   overflow: hidden;
 }
