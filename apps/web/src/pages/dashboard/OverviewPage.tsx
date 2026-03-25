@@ -6,9 +6,9 @@ import {
 } from "recharts";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 import { SkeletonDashboard } from "../../components/Skeleton";
 
 interface DailyStat {
@@ -129,10 +129,9 @@ export function OverviewPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const headers = getAuthHeaders(user);
     Promise.all([
-      fetch(`${API}/seller/analytics/daily?days=30`, { headers }).then((r) => r.json()),
-      fetch(`${API}/seller/analytics/summary`, { headers }).then((r) => r.json()),
+      authFetch(`${API}/seller/analytics/daily?days=30`).then((r) => r.json()),
+      authFetch(`${API}/seller/analytics/summary`).then((r) => r.json()),
     ])
       .then(([dailyData, summaryData]) => {
         setDailyRaw({ views: dailyData.views || [], orders: dailyData.orders || [] });

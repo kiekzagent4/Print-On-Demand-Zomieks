@@ -522,10 +522,8 @@ function AddViewModal({
     setSaving(true);
     setError("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views`, {
+      const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/views`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ view_name: viewName, mockup_url: mockupUrl, safezone }),
       });
       const data = await res.json();
@@ -543,12 +541,10 @@ function AddViewModal({
     setError("");
     setSuccess("");
     try {
-      const token = localStorage.getItem("zomieks_token");
       let ok = 0;
       for (const v of existingViews) {
-        const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
+        const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
           method: "PUT",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ safezone }),
         });
         if (res.ok) ok++;
@@ -848,10 +844,8 @@ function SizesSection({
     if (!newSizeCode.trim()) return;
     setAdding(true);
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/sizes`, {
+      const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/sizes`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           sizeCode: newSizeCode.trim().toUpperCase(),
           displayName: newDisplayName.trim() || newSizeCode.trim().toUpperCase(),
@@ -863,10 +857,8 @@ function SizesSection({
   };
 
   const handleDelete = async (sizeId: string) => {
-    const token = localStorage.getItem("zomieks_token");
-    await fetch(`${API_BASE}/admin/templates/${templateId}/sizes/${sizeId}`, {
+    await authFetch(`${API_BASE}/admin/templates/${templateId}/sizes/${sizeId}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
     });
     onRefresh();
   };
@@ -940,10 +932,8 @@ function BasePriceSection({
     if (!Number.isFinite(val) || val < 0) return;
     setSaving(true);
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/price`, {
+      const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/price`, {
         method: "PUT",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ basePriceZar: val }),
       });
       if (res.ok) { setSaved(true); setTimeout(() => setSaved(false), 2000); onRefresh(); }
@@ -1033,10 +1023,8 @@ function MockupGrid({
     setSavingZone(true);
     setZoneMsg("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views/${viewId}/safezone`, {
+      const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/views/${viewId}/safezone`, {
         method: "PUT",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ safezone: sz }),
       });
       if (!res.ok) {
@@ -1064,12 +1052,10 @@ function MockupGrid({
     setApplyingAll(true);
     setZoneMsg("");
     try {
-      const token = localStorage.getItem("zomieks_token");
       let ok = 0;
       for (const v of views) {
-        const res = await fetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
+        const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
           method: "PUT",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ safezone: sz }),
         });
         if (res.ok) ok++;
@@ -1098,13 +1084,10 @@ function MockupGrid({
     setUploading(cellKey);
 
     try {
-      const token = localStorage.getItem("zomieks_token");
-
       const form = new FormData();
       form.append("file", file);
-      const uploadRes = await fetch(`${API_BASE}/seller/assets`, {
+      const uploadRes = await authFetch(`${API_BASE}/seller/assets`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
         body: form,
       });
       if (!uploadRes.ok) {
@@ -1114,9 +1097,8 @@ function MockupGrid({
       }
       const { assetUrl } = await uploadRes.json();
 
-      const mockupRes = await fetch(`${API_BASE}/admin/templates/${templateId}/mockups`, {
+      const mockupRes = await authFetch(`${API_BASE}/admin/templates/${templateId}/mockups`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           view_name: pendingCell.viewName,
           color_id: pendingCell.colorId,
@@ -1138,10 +1120,8 @@ function MockupGrid({
 
   const handleDeleteMockup = async (mockupId: string) => {
     if (!confirm("Remove this mockup image?")) return;
-    const token = localStorage.getItem("zomieks_token");
-    await fetch(`${API_BASE}/admin/templates/${templateId}/mockups/${mockupId}`, {
+    await authFetch(`${API_BASE}/admin/templates/${templateId}/mockups/${mockupId}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
     });
     onRefresh();
   };
@@ -1579,18 +1559,7 @@ export function AdminProductTemplatesPage() {
     setLoading(true);
     setError("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/templates`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401 || res.status === 403) {
-        // Token expired or invalid — clear stale session and redirect to admin login
-        localStorage.removeItem("zomieks_token");
-        localStorage.removeItem("zomieks_refresh_token");
-        localStorage.removeItem("zomieks_user");
-        window.location.href = "/admin/login";
-        return;
-      }
+      const res = await authFetch(`${API_BASE}/admin/templates`);
       const data = await res.json();
       if (!res.ok) { setError(data.error || "Failed to load templates."); return; }
       setTemplates(data.templates || []);
@@ -1608,10 +1577,8 @@ export function AdminProductTemplatesPage() {
     setCreating(true);
     setError("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/templates`, {
+      const res = await authFetch(`${API_BASE}/admin/templates`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ name: newName.trim(), description: newDesc.trim() }),
       });
       const data = await res.json();
@@ -1627,29 +1594,23 @@ export function AdminProductTemplatesPage() {
 
   const handleDeleteTemplate = async (id: string) => {
     if (!confirm("Delete this product and all its views?")) return;
-    const token = localStorage.getItem("zomieks_token");
-    await fetch(`${API_BASE}/admin/templates/${id}`, {
+    await authFetch(`${API_BASE}/admin/templates/${id}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
     });
     fetchTemplates();
   };
 
   const handleDeleteView = async (templateId: string, viewId: string) => {
     if (!confirm("Delete this view?")) return;
-    const token = localStorage.getItem("zomieks_token");
-    await fetch(`${API_BASE}/admin/templates/${templateId}/views/${viewId}`, {
+    await authFetch(`${API_BASE}/admin/templates/${templateId}/views/${viewId}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
     });
     fetchTemplates();
   };
 
   const handleAddColor = async (templateId: string, colorName: string, hexCode: string) => {
-    const token = localStorage.getItem("zomieks_token");
-    const res = await fetch(`${API_BASE}/admin/templates/${templateId}/colors`, {
+    const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/colors`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ colorName, hexCode }),
     });
     if (res.ok) fetchTemplates();
@@ -1660,10 +1621,8 @@ export function AdminProductTemplatesPage() {
   };
 
   const handleDeleteColor = async (templateId: string, colorId: string) => {
-    const token = localStorage.getItem("zomieks_token");
-    await fetch(`${API_BASE}/admin/templates/${templateId}/colors/${colorId}`, {
+    await authFetch(`${API_BASE}/admin/templates/${templateId}/colors/${colorId}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
     });
     fetchTemplates();
   };

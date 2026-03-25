@@ -1,6 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useAuth, getAuthHeaders, refreshAccessToken } from "../../../context/AuthContext";
-import { API_BASE } from "../../../lib/api";
+import { API_BASE, authFetch } from "../../../lib/api";
 import type { ThemeData, SectionSettings, PaidThemeConfig, HistoryEntry } from "./types";
 import { TEMPLATES, DEFAULT_SECTIONS, FIXED_NAV_LINKS, MAX_HISTORY } from "./constants";
 
@@ -85,9 +84,6 @@ export function useUndoRedo(
 /*  File upload helpers                                                 */
 /* ------------------------------------------------------------------ */
 export function useFileUpload() {
-  const { user } = useAuth();
-  const headers = getAuthHeaders(user);
-
   const fileToDataUrl = useCallback(
     (file: File): Promise<string> =>
       new Promise((resolve, reject) => {
@@ -104,9 +100,8 @@ export function useFileUpload() {
       try {
         const fd = new FormData();
         fd.append("file", file);
-        const res = await fetch(`${API_BASE}/seller/assets`, {
+        const res = await authFetch(`${API_BASE}/seller/assets`, {
           method: "POST",
-          headers,
           body: fd,
         });
         if (res.ok) {
@@ -116,7 +111,7 @@ export function useFileUpload() {
       } catch { /* server upload failed, fall back */ }
       return fileToDataUrl(file);
     },
-    [headers, fileToDataUrl],
+    [fileToDataUrl],
   );
 
   return { uploadFile };
@@ -131,18 +126,16 @@ export function useLoadWebsiteData(
   setPurchasedThemes: React.Dispatch<React.SetStateAction<Set<string>>>,
   setPaidThemeConfig: React.Dispatch<React.SetStateAction<PaidThemeConfig>>,
 ) {
-  const { user } = useAuth();
-  const headers = getAuthHeaders(user);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function load() {
       try {
         const [themeRes, sectionsRes, themesRes, configRes] = await Promise.all([
-          fetch(`${API_BASE}/seller/theme`, { headers }),
-          fetch(`${API_BASE}/seller/storefront`, { headers }),
-          fetch(`${API_BASE}/seller/themes`, { headers }),
-          fetch(`${API_BASE}/seller/theme-config`, { headers }),
+          authFetch(`${API_BASE}/seller/theme`),
+          authFetch(`${API_BASE}/seller/storefront`),
+          authFetch(`${API_BASE}/seller/themes`),
+          authFetch(`${API_BASE}/seller/theme-config`),
         ]);
         if (themeRes.ok) {
           const data = await themeRes.json() as ThemeData;
@@ -196,8 +189,6 @@ export function useSave(
   previewingPaidTheme: string | null,
   loading: boolean,
 ) {
-  const { user } = useAuth();
-  const headers = getAuthHeaders(user);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const [autoSaveStatus, setAutoSaveStatus] = useState<"" | "saving" | "saved" | "error">("");
@@ -214,25 +205,22 @@ export function useSave(
     setSaving(true);
     setSaveMessage("");
 
-    const doSave = async (authHeaders: Record<string, string>) => {
+    const doSave = async () => {
       const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
       const saveRequests: Promise<Response>[] = [
-        fetch(`${API_BASE}/seller/theme`, {
+        authFetch(`${API_BASE}/seller/theme`, {
           method: "PUT",
-          headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify(theme),
         }),
-        fetch(`${API_BASE}/seller/storefront`, {
+        authFetch(`${API_BASE}/seller/storefront`, {
           method: "PUT",
-          headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify(sections),
         }),
       ];
       if (activeTmpl && !activeTmpl.isFree) {
         saveRequests.push(
-          fetch(`${API_BASE}/seller/theme-config`, {
+          authFetch(`${API_BASE}/seller/theme-config`, {
             method: "PUT",
-            headers: { ...authHeaders, "Content-Type": "application/json" },
             body: JSON.stringify(paidThemeConfig),
           })
         );
@@ -241,16 +229,7 @@ export function useSave(
     };
 
     try {
-      let [themeRes, sectionsRes] = await doSave(headers);
-
-      // Auto-refresh token on 401/403 and retry once
-      if (themeRes.status === 401 || themeRes.status === 403 || sectionsRes.status === 401 || sectionsRes.status === 403) {
-        const newToken = await refreshAccessToken();
-        if (newToken) {
-          const freshHeaders = { Authorization: `Bearer ${newToken}` };
-          [themeRes, sectionsRes] = await doSave(freshHeaders);
-        }
-      }
+      const [themeRes, sectionsRes] = await doSave();
 
       if (!themeRes.ok || !sectionsRes.ok) {
         const errors: string[] = [];
@@ -283,7 +262,7 @@ export function useSave(
     } finally {
       setSaving(false);
     }
-  }, [theme, sections, headers, paidThemeConfig, previewingPaidTheme]);
+  }, [theme, sections, paidThemeConfig, previewingPaidTheme]);
 
   // Auto-save
   useEffect(() => {
@@ -324,9 +303,6 @@ export function useThemeMarketplace(
   planCode: string,
   setSaveMessage: (msg: string) => void,
 ) {
-  const { user } = useAuth();
-  const headers = getAuthHeaders(user);
-
   const [previewingPaidTheme, setPreviewingPaidTheme] = useState<string | null>(null);
   const [savedThemeBeforePreview, setSavedThemeBeforePreview] = useState<{ theme: ThemeData; sections: SectionSettings } | null>(null);
   const [showPurchaseModal, setShowPurchaseModal] = useState<string | null>(null);
@@ -341,9 +317,8 @@ export function useThemeMarketplace(
     }
     setPurchasing(true);
     try {
-      const res = await fetch(`${API_BASE}/seller/themes/${themeId}/purchase`, {
+      const res = await authFetch(`${API_BASE}/seller/themes/${themeId}/purchase`, {
         method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
       });
       if (res.ok) {
         setPurchasedThemes((prev) => new Set([...prev, themeId]));
@@ -383,7 +358,7 @@ export function useThemeMarketplace(
     } finally {
       setPurchasing(false);
     }
-  }, [planCode, headers, theme.templateId, setTheme, setSections, setPurchasedThemes, setSaveMessage]);
+  }, [planCode, theme.templateId, setTheme, setSections, setPurchasedThemes, setSaveMessage]);
 
   const applyTemplate = useCallback((templateId: string) => {
     const tmpl = TEMPLATES.find((t) => t.id === templateId);

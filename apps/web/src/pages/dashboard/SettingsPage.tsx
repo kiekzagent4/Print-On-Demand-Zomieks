@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 import { PasswordStrengthMeter } from "../../components/PasswordStrengthMeter";
 import { ProFeatureGate } from "../../components/ProFeatureGate";
 
@@ -31,12 +31,12 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (!user) return;
-    fetch(`${API_BASE}/seller/profile`, { headers: getAuthHeaders(user) })
+    authFetch(`${API_BASE}/seller/profile`)
       .then((r) => r.json())
       .then((data) => { if (data.profile?.name) setName(data.profile.name); })
       .catch(() => {});
     // Load custom domain
-    fetch(`${API_BASE}/seller/custom-domain`, { headers: getAuthHeaders(user) })
+    authFetch(`${API_BASE}/seller/custom-domain`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data?.customDomain) setCustomDomain(data.customDomain); })
       .catch(() => {});
@@ -47,9 +47,8 @@ export function SettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/seller/profile`, {
+      const res = await authFetch(`${API_BASE}/seller/profile`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
       if (res.ok) setMessage("Profile updated successfully.");
@@ -68,9 +67,8 @@ export function SettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/seller/change-password`, {
+      const res = await authFetch(`${API_BASE}/seller/change-password`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword: currentPw, newPassword: newPw }),
       });
       const data = await res.json();
@@ -246,9 +244,8 @@ export function SettingsPage() {
                     if (!user) return;
                     setSaving(true); setMessage("");
                     try {
-                      const res = await fetch(`${API_BASE}/seller/subscription/renew`, {
+                      const res = await authFetch(`${API_BASE}/seller/subscription/renew`, {
                         method: "POST",
-                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                         body: JSON.stringify({ billingCycle: "monthly" }),
                       });
                       const data = await res.json().catch(() => ({})) as Record<string, unknown>;
@@ -283,9 +280,8 @@ export function SettingsPage() {
                     if (!user) return;
                     setSaving(true); setMessage("");
                     try {
-                      const res = await fetch(`${API_BASE}/seller/subscription/renew`, {
+                      const res = await authFetch(`${API_BASE}/seller/subscription/renew`, {
                         method: "POST",
-                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                         body: JSON.stringify({ billingCycle: "yearly" }),
                       });
                       const data = await res.json().catch(() => ({})) as Record<string, unknown>;
@@ -375,9 +371,8 @@ export function SettingsPage() {
                       if (!user) return;
                       setSaving(true); setMessage("");
                       try {
-                        const res = await fetch(`${API_BASE}/seller/subscription/upgrade`, {
+                        const res = await authFetch(`${API_BASE}/seller/subscription/upgrade`, {
                           method: "POST",
-                          headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                           body: JSON.stringify({ planCode: "pro", billingCycle: "monthly" }),
                         });
                         const data = await res.json().catch(() => ({})) as Record<string, unknown>;
@@ -415,9 +410,8 @@ export function SettingsPage() {
                       if (!user) return;
                       setSaving(true); setMessage("");
                       try {
-                        const res = await fetch(`${API_BASE}/seller/subscription/upgrade`, {
+                        const res = await authFetch(`${API_BASE}/seller/subscription/upgrade`, {
                           method: "POST",
-                          headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                           body: JSON.stringify({ planCode: "pro", billingCycle: "yearly" }),
                         });
                         const data = await res.json().catch(() => ({})) as Record<string, unknown>;

@@ -1,8 +1,8 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 import { Sidebar } from "./website-builder/Sidebar";
 import { PreviewFrame } from "./website-builder/PreviewFrame";
@@ -23,7 +23,6 @@ export function WebsiteBuilderPage() {
   const { user } = useAuth();
   const { planCode: rawPlanCode, subscriptionStatus } = useDashboard();
   const planCode = rawPlanCode === "pro" && subscriptionStatus === "expired" ? "free" : rawPlanCode;
-  const headers = getAuthHeaders(user);
 
   /* ---- Core state ---- */
   const [theme, setTheme] = useState<ThemeData>({
@@ -164,13 +163,12 @@ export function WebsiteBuilderPage() {
   const savePaidThemeConfig = useCallback(async (config: PaidThemeConfig) => {
     setPaidThemeConfig(config);
     try {
-      await fetch(`${API_BASE}/seller/theme-config`, {
+      await authFetch(`${API_BASE}/seller/theme-config`, {
         method: "PUT",
-        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(config),
       });
     } catch { /* silent */ }
-  }, [headers]);
+  }, []);
 
   /* ---- Mobile panel opener for website builder ---- */
   const handleMobileTab = useCallback((panel: ActivePanel) => {

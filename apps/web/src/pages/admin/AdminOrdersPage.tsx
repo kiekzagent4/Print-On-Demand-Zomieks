@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 import JSZip from "jszip";
 
 type PrintWarning = {
@@ -61,7 +60,6 @@ const STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shi
 const FULFILLMENT_STATUSES = ["awaiting_payment", "processing", "submitted", "printing", "shipped", "delivered", "cancelled"];
 
 export function AdminOrdersPage() {
-  const { user } = useAuth();
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
@@ -120,31 +118,28 @@ export function AdminOrdersPage() {
   const [aiPurchaseFilter, setAiPurchaseFilter] = useState("all");
   const [aiNextCursor, setAiNextCursor] = useState<string | null>(null);
 
-  const headers = useCallback(() => getAuthHeaders(user), [user]);
-  const jsonHeaders = useCallback(() => ({ ...getAuthHeaders(user), "Content-Type": "application/json" }), [user]);
-
   const load = useCallback(() => {
     setLoading(true);
-    fetch(`${API}/admin/orders`, { headers: headers() })
+    authFetch(`${API}/admin/orders`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => setOrders(data.orders || []))
       .catch(() => setOrders([]))
       .finally(() => setLoading(false));
-  }, [headers]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
   const loadPartners = useCallback(() => {
-    fetch(`${API}/admin/partners`, { headers: headers() })
+    authFetch(`${API}/admin/partners`)
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((data) => {
         setPartners((data.partners || []).filter((p: {isActive: boolean}) => p.isActive).map((p: {id: string; name: string; companyName: string | null}) => ({ id: p.id, name: p.name, company_name: p.companyName })));
       })
       .catch(() => {});
-  }, [headers]);
+  }, []);
 
   const loadAssignments = useCallback(() => {
-    fetch(`${API}/admin/partner-orders`, { headers: headers() })
+    authFetch(`${API}/admin/partner-orders`)
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((data) => {
         const map: Record<string, string> = {};
@@ -154,7 +149,7 @@ export function AdminOrdersPage() {
         setAssignedPartners(map);
       })
       .catch(() => {});
-  }, [headers]);
+  }, []);
 
   useEffect(() => { loadPartners(); loadAssignments(); }, [loadPartners, loadAssignments]);
 
@@ -164,7 +159,7 @@ export function AdminOrdersPage() {
       const params = new URLSearchParams();
       if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
       if (cursor) params.set("cursor", cursor);
-      const res = await fetch(`${API}/admin/ai/credit-purchases?${params}`, { headers: headers() });
+      const res = await authFetch(`${API}/admin/ai/credit-purchases?${params}`);
       if (res.ok) {
         const data = await res.json();
         setAiPurchases(cursor ? (prev) => [...prev, ...data.purchases] : data.purchases);
@@ -173,7 +168,7 @@ export function AdminOrdersPage() {
       }
     } catch { /* silent */ }
     setAiPurchasesLoading(false);
-  }, [headers]);
+  }, []);
 
   useEffect(() => {
     if (activeTab === "ai-purchases") loadAiPurchases(aiPurchaseFilter);
@@ -181,9 +176,8 @@ export function AdminOrdersPage() {
 
   const assignToPartner = async (orderId: string, partnerId: string) => {
     try {
-      const res = await fetch(`${API}/admin/orders/${orderId}/assign-partner`, {
+      const res = await authFetch(`${API}/admin/orders/${orderId}/assign-partner`, {
         method: "POST",
-        headers: jsonHeaders(),
         body: JSON.stringify({ partner_id: partnerId }),
       });
       if (res.ok) {
@@ -201,9 +195,8 @@ export function AdminOrdersPage() {
   // ---- Actions ----
 
   const updateStatus = async (orderId: string, status: string, fulfillmentStatus?: string, tracking?: { trackingNumber?: string; courier?: string }) => {
-    await fetch(`${API}/admin/orders/${orderId}/status`, {
+    await authFetch(`${API}/admin/orders/${orderId}/status`, {
       method: "PUT",
-      headers: jsonHeaders(),
       body: JSON.stringify({ status, fulfillmentStatus, ...tracking }),
     });
     load();
@@ -211,9 +204,8 @@ export function AdminOrdersPage() {
 
   const batchUpdate = async () => {
     if (selectedIds.size === 0) return;
-    await fetch(`${API}/admin/orders/batch-status`, {
+    await authFetch(`${API}/admin/orders/batch-status`, {
       method: "PUT",
-      headers: jsonHeaders(),
       body: JSON.stringify({
         orderIds: [...selectedIds],
         status: batchStatus || undefined,
@@ -230,7 +222,7 @@ export function AdminOrdersPage() {
     setNotesOrderId(orderId);
     setNotesLoading(true);
     try {
-      const res = await fetch(`${API}/admin/orders/${orderId}/notes`, { headers: headers() });
+      const res = await authFetch(`${API}/admin/orders/${orderId}/notes`);
       const data = await res.json();
       setNotes(data.notes || []);
     } catch { setNotes([]); }
@@ -239,9 +231,8 @@ export function AdminOrdersPage() {
 
   const addNote = async () => {
     if (!notesOrderId || !newNote.trim()) return;
-    await fetch(`${API}/admin/orders/${notesOrderId}/notes`, {
+    await authFetch(`${API}/admin/orders/${notesOrderId}/notes`, {
       method: "POST",
-      headers: jsonHeaders(),
       body: JSON.stringify({ note: newNote.trim() }),
     });
     setNewNote("");
@@ -252,7 +243,7 @@ export function AdminOrdersPage() {
     setTimelineOrderId(orderId);
     setTimelineLoading(true);
     try {
-      const res = await fetch(`${API}/admin/orders/${orderId}/timeline`, { headers: headers() });
+      const res = await authFetch(`${API}/admin/orders/${orderId}/timeline`);
       const data = await res.json();
       setTimeline(data.events || []);
     } catch { setTimeline([]); }
@@ -261,9 +252,8 @@ export function AdminOrdersPage() {
 
   const refundOrder = async () => {
     if (!refundOrderId || !refundReason.trim()) return;
-    await fetch(`${API}/admin/orders/${refundOrderId}/refund`, {
+    await authFetch(`${API}/admin/orders/${refundOrderId}/refund`, {
       method: "POST",
-      headers: jsonHeaders(),
       body: JSON.stringify({ reason: refundReason.trim() }),
     });
     setRefundOrderId(null);
@@ -274,10 +264,7 @@ export function AdminOrdersPage() {
   /** Download a file via the authenticated admin download endpoint */
   const downloadFileAuth = async (orderId: string, type: string, _fallbackFilename: string) => {
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API}/admin/orders/${orderId}/download/${type}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API}/admin/orders/${orderId}/download/${type}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         alert((data as { error?: string }).error || "Download failed.");
@@ -376,7 +363,6 @@ export function AdminOrdersPage() {
   /** #4: Download all files for a single order */
   const downloadAllForOrder = async (order: AdminOrder) => {
     const zip = new JSZip();
-    const token = localStorage.getItem("zomieks_token");
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
 
     const fetchFile = async (url: string): Promise<Blob | null> => {
@@ -390,9 +376,7 @@ export function AdminOrdersPage() {
     const types = ["print-front", "print-back", "mockup-front", "mockup-back"];
     for (const type of types) {
       try {
-        const res = await fetch(`${API}/admin/orders/${order.id}/download/${type}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await authFetch(`${API}/admin/orders/${order.id}/download/${type}`);
         if (!res.ok) continue;
         const data = await res.json() as { url: string; filename: string };
         const blob = await fetchFile(data.url);
@@ -420,7 +404,6 @@ export function AdminOrdersPage() {
     setDownloadingZip(true);
     try {
       const zip = new JSZip();
-      const token = localStorage.getItem("zomieks_token");
       const selectedOrders = orders.filter(o => selectedIds.has(o.id));
 
       for (const order of selectedOrders) {
@@ -430,9 +413,7 @@ export function AdminOrdersPage() {
         const types = ["print-front", "print-back", "mockup-front", "mockup-back"];
         for (const type of types) {
           try {
-            const res = await fetch(`${API}/admin/orders/${order.id}/download/${type}`, {
-              headers: { Authorization: `Bearer ${token}` },
-            });
+            const res = await authFetch(`${API}/admin/orders/${order.id}/download/${type}`);
             if (!res.ok) continue;
             const data = await res.json() as { url: string; filename: string };
             const fileRes = await fetch(data.url);
@@ -551,9 +532,8 @@ export function AdminOrdersPage() {
   /** #9: Bulk status update after download — set selected orders to "submitted" */
   const batchMarkSubmitted = async () => {
     if (selectedIds.size === 0) return;
-    await fetch(`${API}/admin/orders/batch-status`, {
+    await authFetch(`${API}/admin/orders/batch-status`, {
       method: "PUT",
-      headers: jsonHeaders(),
       body: JSON.stringify({
         orderIds: [...selectedIds],
         fulfillmentStatus: "submitted",

@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../context/DashboardContext";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
-import { API_BASE } from "../../lib/api";
+import { useAuth } from "../../context/AuthContext";
+import { API_BASE, authFetch } from "../../lib/api";
 
 interface BankDetails {
   bank_name: string;
@@ -50,9 +50,8 @@ export function FinancesPage() {
 
   const loadBankDetails = useCallback(() => {
     if (!user) return;
-    const headers = getAuthHeaders(user);
     setBankLoading(true);
-    fetch(`${API_BASE}/bank_details`, { headers })
+    authFetch(`${API_BASE}/bank_details`)
       .then((r) => r.json())
       .then((data) => {
         if (data.bank_details) {
@@ -71,10 +70,8 @@ export function FinancesPage() {
     if (!bankDetails.bank_name || !bankDetails.account_holder || !bankDetails.account_number || !bankDetails.branch_code) return;
     setBankSaving(true);
     try {
-      const headers = getAuthHeaders(user);
-      await fetch(`${API_BASE}/bank_details`, {
+      await authFetch(`${API_BASE}/bank_details`, {
         method: "PUT",
-        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ bank_details: JSON.stringify(bankDetails) }),
       });
       setBankSaved(true);
@@ -84,9 +81,8 @@ export function FinancesPage() {
 
   useEffect(() => {
     if (!user) return;
-    const headers = getAuthHeaders(user);
     setLoadingSummary(true);
-    fetch(`${API_BASE}/seller/financial-summary`, { headers })
+    authFetch(`${API_BASE}/seller/financial-summary`)
       .then((r) => r.json())
       .then((data) => {
         setSummary(data.summary || []);
