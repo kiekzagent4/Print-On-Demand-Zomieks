@@ -7,9 +7,12 @@ import {
   StatsBarSection,
   SocialProofSection,
   FeaturesSection,
+  DesignDemoSection,
   HowItWorksSection,
   TestimonialsSection,
+  CreatorShowcaseSection,
   PricingSection,
+  FaqSection,
   CtaSection,
   FooterSection,
   LuluEasterEgg,
@@ -98,8 +101,10 @@ export function LandingPage() {
     /*  LANDING PAGE — Mobile Responsive                             */
     /* ------------------------------------------------------------ */
 
-    /* Navbar — hide hamburger on desktop (>768px) */
-    .landing-mobile-menu-btn { display: none !important; }
+    /* Navbar — desktop defaults */
+    .landing-nav-links { display: flex; }
+    .landing-nav-actions { display: flex; }
+    .landing-mobile-menu-btn { display: none; }
 
     /* Navbar — show hamburger, hide desktop links on mobile */
     @media (max-width: 768px) {
@@ -164,9 +169,12 @@ export function LandingPage() {
       <StatsBarSection heroStats={heroStats} />
       <SocialProofSection />
       <FeaturesSection />
+      <DesignDemoSection />
       <HowItWorksSection />
       <TestimonialsSection />
+      <CreatorShowcaseSection />
       <PricingSection />
+      <FaqSection />
       <CtaSection />
       <FooterSection onShowLuluEgg={() => setShowLuluEgg(true)} />
 

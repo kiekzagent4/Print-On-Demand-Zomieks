@@ -1,11 +1,11 @@
 import { useEffect, useState, useMemo } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
   LineChart, Line, Legend, ComposedChart,
 } from "recharts";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 /* ---------- Types ---------- */
 type AnalyticsData = {
@@ -120,11 +120,10 @@ export function AnalyticsPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const headers = getAuthHeaders(user);
         const [mainRes, dailyRes, advRes] = await Promise.all([
-          fetch(`${API_BASE}/seller/analytics?period=${period}`, { headers }),
-          fetch(`${API_BASE}/seller/analytics/daily?days=${days}`, { headers }),
-          fetch(`${API_BASE}/seller/analytics/advanced?period=${period}`, { headers }),
+          authFetch(`${API_BASE}/seller/analytics?period=${period}`),
+          authFetch(`${API_BASE}/seller/analytics/daily?days=${days}`),
+          authFetch(`${API_BASE}/seller/analytics/advanced?period=${period}`),
         ]);
         if (active) {
           if (mainRes.ok) setData(await mainRes.json() as AnalyticsData);

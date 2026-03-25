@@ -2,14 +2,18 @@
  *  ColorPicker — expanded shirt colour selector (12 colours)          *
  * ------------------------------------------------------------------ */
 
-import { TSHIRT_COLORS } from "../templates/tshirt";
-
 export type AvailableColor = { name: string; hex: string };
+
+/** Minimal fallback — only used when no admin-configured colours exist. */
+const DEFAULT_COLORS: AvailableColor[] = [
+  { name: "White", hex: "#FFFFFF" },
+  { name: "Black", hex: "#1A1A1A" },
+];
 
 type ColorPickerProps = {
   selectedColor: string;
   onColorChange: (hex: string) => void;
-  /** Dynamic colour list from admin. Falls back to TSHIRT_COLORS. */
+  /** Dynamic colour list from admin/template. Falls back to White + Black. */
   availableColors?: AvailableColor[];
 };
 
@@ -25,7 +29,7 @@ function isLightHex(hex: string): boolean {
 export function ColorPicker({ selectedColor, onColorChange, availableColors }: ColorPickerProps) {
   const colors = (availableColors && availableColors.length > 0)
     ? availableColors
-    : TSHIRT_COLORS;
+    : DEFAULT_COLORS;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

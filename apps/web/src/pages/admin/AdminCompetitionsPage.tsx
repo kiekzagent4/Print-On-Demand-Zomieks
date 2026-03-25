@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 interface Competition {
   id: string;
@@ -90,18 +90,13 @@ export function AdminCompetitionsPage() {
   const [winners, setWinners] = useState<Winner[]>([]);
   const [drawingId, setDrawingId] = useState<string | null>(null);
 
-  const getHeaders = () => {
-    const token = localStorage.getItem("zomieks_token");
-    return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  };
-
   useEffect(() => {
     fetchCompetitions();
   }, []);
 
   const fetchCompetitions = async () => {
     try {
-      const res = await fetch(`${API_BASE}/admin/competitions`, { headers: getHeaders() });
+      const res = await authFetch(`${API_BASE}/admin/competitions`);
       const data = await res.json();
       setCompetitions(data.competitions || []);
     } catch { /* ignore */ } finally {
@@ -126,9 +121,8 @@ export function AdminCompetitionsPage() {
         ? `${API_BASE}/admin/competitions/${editingId}`
         : `${API_BASE}/admin/competitions`;
       const method = editingId ? "PUT" : "POST";
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
-        headers: getHeaders(),
         body: JSON.stringify(body),
       });
       if (!res.ok) {
@@ -175,7 +169,7 @@ export function AdminCompetitionsPage() {
     setEntrantsCompId(compId);
     setEntrantsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/admin/competitions/${compId}/entrants`, { headers: getHeaders() });
+      const res = await authFetch(`${API_BASE}/admin/competitions/${compId}/entrants`);
       const data = await res.json();
       setEntrants(data.entrants || []);
     } catch {
@@ -189,9 +183,8 @@ export function AdminCompetitionsPage() {
     setDrawingId(compId);
     setWinners([]);
     try {
-      const res = await fetch(`${API_BASE}/admin/competitions/${compId}/draw`, {
+      const res = await authFetch(`${API_BASE}/admin/competitions/${compId}/draw`, {
         method: "POST",
-        headers: getHeaders(),
       });
       if (!res.ok) {
         const err = await res.json();

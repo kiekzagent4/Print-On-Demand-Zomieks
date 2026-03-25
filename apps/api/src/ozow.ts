@@ -129,6 +129,107 @@ export async function buildOzowPaymentForm(
 }
 
 /* ------------------------------------------------------------------ */
+/* Payment initiation via REST API (PostPaymentRequest)                  */
+/* ------------------------------------------------------------------ */
+
+export type PostPaymentRequestResponse = {
+  url: string;
+  paymentRequestId: string;
+} | {
+  error: string;
+};
+
+/**
+ * Create a payment URL via Ozow's PostPaymentRequest REST API.
+ *
+ * Unlike the form POST approach (buildOzowPaymentForm), this returns a
+ * redirect URL that the merchant can send to the buyer or redirect to.
+ *
+ * Endpoint: POST https://api.ozow.com/PostPaymentRequest
+ * Auth: ApiKey header
+ *
+ * Supports optional `bankId` for bank pullout buttons (Capitec Pay, ABSA Pay).
+ * When bankId is provided, the buyer is routed directly to that bank's flow.
+ */
+export async function postPaymentRequest(
+  fields: OzowPaymentFields,
+  apiKey: string,
+  privateKey: string,
+  bankId?: string,
+): Promise<PostPaymentRequestResponse> {
+  try {
+    const hashCheck = await generatePaymentHash(fields, privateKey);
+    const body: Record<string, unknown> = {
+      siteCode: fields.SiteCode,
+      countryCode: fields.CountryCode,
+      currencyCode: fields.CurrencyCode,
+      amount: parseFloat(fields.Amount),
+      transactionReference: fields.TransactionReference,
+      bankReference: fields.BankReference,
+      optional1: fields.Optional1 ?? "",
+      optional2: fields.Optional2 ?? "",
+      optional3: fields.Optional3 ?? "",
+      optional4: fields.Optional4 ?? "",
+      optional5: fields.Optional5 ?? "",
+      customer: fields.Customer ?? "",
+      cancelUrl: fields.CancelUrl,
+      errorUrl: fields.ErrorUrl,
+      successUrl: fields.SuccessUrl,
+      notifyUrl: fields.NotifyUrl,
+      isTest: fields.IsTest === "true",
+      hashCheck,
+    };
+
+    // Bank pullout: if a specific bank is requested, include bankId
+    // so Ozow routes the buyer directly to that bank's payment flow.
+    if (bankId) {
+      body.bankId = bankId;
+    }
+
+    const res = await fetch(`${OZOW_API_BASE}/PostPaymentRequest`, {
+      method: "POST",
+      headers: {
+        ApiKey: apiKey,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      console.error("[Ozow] PostPaymentRequest failed:", res.status, text);
+      return { error: `Ozow API error ${res.status}: ${text}` };
+    }
+
+    const data = await res.json() as {
+      url?: string;
+      Url?: string;
+      paymentRequestId?: string;
+      PaymentRequestId?: string;
+      errorMessage?: string | null;
+      ErrorMessage?: string | null;
+    };
+
+    const errorMessage = data.errorMessage ?? data.ErrorMessage;
+    if (errorMessage) {
+      return { error: errorMessage };
+    }
+
+    const url = data.url ?? data.Url;
+    const paymentRequestId = data.paymentRequestId ?? data.PaymentRequestId;
+    if (!url) {
+      return { error: "Ozow did not return a payment URL" };
+    }
+
+    return { url, paymentRequestId: paymentRequestId ?? "" };
+  } catch (err) {
+    console.error("[Ozow] PostPaymentRequest error:", err);
+    return { error: String(err) };
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Payment webhook verification                                         */
 /* ------------------------------------------------------------------ */
 

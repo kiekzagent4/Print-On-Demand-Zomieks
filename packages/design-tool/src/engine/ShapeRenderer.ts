@@ -81,6 +81,13 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
   }
 
   ctx.beginPath();
+  // Apply shadow if set
+  if (obj.shadow) {
+    ctx.shadowOffsetX = obj.shadow.offsetX;
+    ctx.shadowOffsetY = obj.shadow.offsetY;
+    ctx.shadowBlur = obj.shadow.blur;
+    ctx.shadowColor = obj.shadow.color;
+  }
   switch (obj.shapeType) {
     case "rectangle":
       if (obj.cornerRadius > 0) {
@@ -310,13 +317,21 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
   if (obj.stroke && obj.strokeWidth > 0) {
     ctx.strokeStyle = obj.stroke;
     ctx.lineWidth = obj.strokeWidth;
+    // Apply stroke dash pattern
+    if (obj.strokeDash === "dashed") ctx.setLineDash([8, 4]);
+    else if (obj.strokeDash === "dotted") ctx.setLineDash([2, 3]);
     ctx.stroke();
+    ctx.setLineDash([]);
   } else if (obj.shapeType === "line" || obj.shapeType === "arrow" || obj.shapeType === "spiral") {
     // Lines/spirals always have a stroke
     const fillStyle = createFillStyle(ctx, obj.fill, obj.width, obj.height);
     ctx.strokeStyle = fillStyle as string;
     ctx.lineWidth = obj.strokeWidth || 3;
+    // Apply stroke dash pattern
+    if (obj.strokeDash === "dashed") ctx.setLineDash([8, 4]);
+    else if (obj.strokeDash === "dotted") ctx.setLineDash([2, 3]);
     ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   // Arrow heads
@@ -340,5 +355,13 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
       ctx.closePath();
       ctx.fill();
     }
+  }
+
+  // Reset shadow
+  if (obj.shadow) {
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
   }
 }

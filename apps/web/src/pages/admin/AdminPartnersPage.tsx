@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 interface Partner {
   id: string;
@@ -40,18 +40,17 @@ export function AdminPartnersPage() {
   const [newProductType, setNewProductType] = useState("tshirt");
   const [newPrice, setNewPrice] = useState("");
 
-  const getHeaders = () => {
-    const token = localStorage.getItem("zomieks_token");
-    return { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  };
-
   useEffect(() => {
     fetchPartners();
   }, []);
 
   const fetchPartners = async () => {
     try {
-      const res = await fetch(`${API_BASE}/admin/partners`, { headers: getHeaders() });
+      const res = await authFetch(`${API_BASE}/admin/partners`);
+      if (res.status === 403) {
+        setMessage("Session expired or wrong account. Please log out and log in again via the Admin login page.");
+        return;
+      }
       const data = await res.json();
       setPartners(data.partners || []);
     } catch { /* ignore */ } finally {
@@ -63,16 +62,18 @@ export function AdminPartnersPage() {
     e.preventDefault();
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/admin/partners`, {
+      const res = await authFetch(`${API_BASE}/admin/partners`, {
         method: "POST",
-        headers: getHeaders(),
         body: JSON.stringify({
           name: newName, email: newEmail, password: newPassword,
           company_name: newCompany || undefined, phone: newPhone || undefined,
         }),
       });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({ error: "Unknown error" }));
+        if (res.status === 403) {
+          throw new Error("Session expired or wrong account. Please log out and log in again via the Admin login page.");
+        }
         throw new Error(err.error || "Failed to create partner");
       }
       setMessage("Partner created successfully.");
@@ -86,9 +87,8 @@ export function AdminPartnersPage() {
 
   const toggleActive = async (partner: Partner) => {
     try {
-      await fetch(`${API_BASE}/admin/partners/${partner.id}`, {
+      await authFetch(`${API_BASE}/admin/partners/${partner.id}`, {
         method: "PUT",
-        headers: getHeaders(),
         body: JSON.stringify({ is_active: partner.is_active ? 0 : 1 }),
       });
       fetchPartners();
@@ -97,7 +97,7 @@ export function AdminPartnersPage() {
 
   const loadPrices = async (partnerId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/admin/partners/${partnerId}/prices`, { headers: getHeaders() });
+      const res = await authFetch(`${API_BASE}/admin/partners/${partnerId}/prices`);
       const data = await res.json();
       setPrices(data.prices || []);
       setEditingPrices(partnerId);
@@ -107,9 +107,8 @@ export function AdminPartnersPage() {
   const addPrice = async (partnerId: string) => {
     if (!newPrice || isNaN(Number(newPrice))) return;
     try {
-      await fetch(`${API_BASE}/admin/partners/${partnerId}/prices`, {
+      await authFetch(`${API_BASE}/admin/partners/${partnerId}/prices`, {
         method: "POST",
-        headers: getHeaders(),
         body: JSON.stringify({ product_type: newProductType, price_zar: Number(newPrice) }),
       });
       setNewPrice("");

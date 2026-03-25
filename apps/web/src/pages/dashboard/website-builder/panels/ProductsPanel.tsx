@@ -21,7 +21,7 @@ export function ProductsPanel({ theme, sections, updateTheme, updateSection }: P
       </div>
       <div className="wb-panel__group">
         <label>Layout</label>
-        <select value={sections.products.layout} onChange={(e) => updateSection("products", { layout: e.target.value })}>
+        <select value={sections.products?.layout || "grid"} onChange={(e) => updateSection("products", { layout: e.target.value })}>
           <option value="grid">Grid (2 columns)</option>
           <option value="list">List (1 column)</option>
           <option value="carousel">Carousel</option>

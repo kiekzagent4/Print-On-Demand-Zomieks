@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 import { PasswordStrengthMeter } from "../../components/PasswordStrengthMeter";
 import { ProFeatureGate } from "../../components/ProFeatureGate";
 
@@ -31,12 +31,12 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (!user) return;
-    fetch(`${API_BASE}/seller/profile`, { headers: getAuthHeaders(user) })
+    authFetch(`${API_BASE}/seller/profile`)
       .then((r) => r.json())
       .then((data) => { if (data.profile?.name) setName(data.profile.name); })
       .catch(() => {});
     // Load custom domain
-    fetch(`${API_BASE}/seller/custom-domain`, { headers: getAuthHeaders(user) })
+    authFetch(`${API_BASE}/seller/custom-domain`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data?.customDomain) setCustomDomain(data.customDomain); })
       .catch(() => {});
@@ -47,9 +47,8 @@ export function SettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/seller/profile`, {
+      const res = await authFetch(`${API_BASE}/seller/profile`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
       if (res.ok) setMessage("Profile updated successfully.");
@@ -68,9 +67,8 @@ export function SettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/seller/change-password`, {
+      const res = await authFetch(`${API_BASE}/seller/change-password`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword: currentPw, newPassword: newPw }),
       });
       const data = await res.json();
@@ -200,103 +198,7 @@ export function SettingsPage() {
             Go to Website Builder
           </a>
 
-          {/* Custom Domain (Pro only) */}
-          <div style={{ borderTop: "1px solid var(--color-border)", paddingTop: "var(--space-5)", marginTop: "var(--space-5)" }}>
-            <h4 style={{ marginBottom: "var(--space-3)", fontWeight: 700, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              Custom Domain
-              {planCode === "pro" && <span style={{ background: "#7c3aed", color: "#fff", fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: 600 }}>PRO</span>}
-            </h4>
-            {planCode !== "pro" ? (
-              <ProFeatureGate
-                icon="🌐"
-                title="Custom Domain"
-                description="Use your own domain name for your store — like mystore.com. Build brand trust and look professional with a custom URL."
-                benefits={[
-                  "Your own domain (e.g. mystore.com)",
-                  "Free SSL certificate included",
-                  "One-time setup fee of R199",
-                ]}
-                ctaLabel="Upgrade to Pro"
-                ctaLink="/dashboard/settings"
-                delay={0.1}
-              />
-            ) : (
-              <>
-                <div className="form-group">
-                  <label className="form-label">Domain Name</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={customDomain}
-                    onChange={(e) => setCustomDomain(e.target.value.toLowerCase().trim())}
-                    placeholder="mystore.com"
-                  />
-                  <small style={{ color: "var(--color-text-muted)", display: "block", marginTop: "0.25rem" }}>
-                    Enter your domain without http:// or www.
-                  </small>
-                </div>
-                <div style={{
-                  background: "var(--color-surface-alt, #f8f9fa)", padding: "1rem", borderRadius: "var(--radius-md)",
-                  fontSize: "0.8rem", color: "var(--color-text-muted)", marginBottom: "var(--space-4)",
-                  lineHeight: 1.6,
-                }}>
-                  <strong style={{ color: "var(--color-text)" }}>DNS Setup Instructions:</strong><br />
-                  1. Go to your domain registrar's DNS settings<br />
-                  2. Add a CNAME record pointing to <code style={{ background: "rgba(0,0,0,0.05)", padding: "1px 4px", borderRadius: "3px" }}>zomieks.com</code><br />
-                  3. Save the domain here and allow up to 24 hours for propagation
-                </div>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={domainSaving}
-                  onClick={async () => {
-                    if (!user) return;
-                    setDomainSaving(true);
-                    setDomainMessage("");
-                    try {
-                      const res = await fetch(`${API_BASE}/seller/custom-domain`, {
-                        method: "PUT",
-                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
-                        body: JSON.stringify({ customDomain: customDomain || null }),
-                      });
-                      const data = await res.json() as { ok?: boolean; error?: string };
-                      if (res.ok) setDomainMessage("Custom domain saved successfully.");
-                      else setDomainMessage(data.error || "Failed to save domain.");
-                    } catch {
-                      setDomainMessage("Network error.");
-                    } finally {
-                      setDomainSaving(false);
-                    }
-                  }}
-                >
-                  {domainSaving ? "Saving..." : "Save Domain"}
-                </button>
-                {customDomain && (
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    style={{ marginLeft: "0.5rem" }}
-                    onClick={async () => {
-                      if (!user) return;
-                      setDomainSaving(true);
-                      try {
-                        const res = await fetch(`${API_BASE}/seller/custom-domain`, {
-                          method: "PUT",
-                          headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
-                          body: JSON.stringify({ customDomain: null }),
-                        });
-                        if (res.ok) { setCustomDomain(""); setDomainMessage("Domain removed."); }
-                      } catch { /* silent */ }
-                      finally { setDomainSaving(false); }
-                    }}
-                  >
-                    Remove Domain
-                  </button>
-                )}
-                {domainMessage && <p style={{ color: domainMessage.includes("success") ? "var(--color-success)" : "var(--color-danger)", fontSize: "0.85rem", marginTop: "var(--space-2)" }}>{domainMessage}</p>}
-              </>
-            )}
-          </div>
+          {/* Custom Domain — hidden (not yet available) */}
         </div>
       )}
 
@@ -342,13 +244,30 @@ export function SettingsPage() {
                     if (!user) return;
                     setSaving(true); setMessage("");
                     try {
-                      const res = await fetch(`${API_BASE}/seller/subscription/renew`, {
+                      const res = await authFetch(`${API_BASE}/seller/subscription/renew`, {
                         method: "POST",
-                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                         body: JSON.stringify({ billingCycle: "monthly" }),
                       });
-                      if (res.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
-                      else { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Renewal failed."); }
+                      const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                      if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                        const action = checkout.action;
+                        if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                          setMessage("Invalid payment URL."); return;
+                        }
+                        const form = document.createElement("form");
+                        form.method = "POST"; form.action = action; form.style.display = "none";
+                        for (const [k, v] of Object.entries(checkout.fields)) {
+                          const inp = document.createElement("input");
+                          inp.type = "hidden"; inp.name = k; inp.value = v;
+                          form.appendChild(inp);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                        return;
+                      }
+                      if (data.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
+                      else setMessage((data as { error?: string }).error || "Renewal failed.");
                     } catch { setMessage("Network error."); }
                     finally { setSaving(false); }
                   }}
@@ -361,13 +280,30 @@ export function SettingsPage() {
                     if (!user) return;
                     setSaving(true); setMessage("");
                     try {
-                      const res = await fetch(`${API_BASE}/seller/subscription/renew`, {
+                      const res = await authFetch(`${API_BASE}/seller/subscription/renew`, {
                         method: "POST",
-                        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                         body: JSON.stringify({ billingCycle: "yearly" }),
                       });
-                      if (res.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
-                      else { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Renewal failed."); }
+                      const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                      if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                        const action = checkout.action;
+                        if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                          setMessage("Invalid payment URL."); return;
+                        }
+                        const form = document.createElement("form");
+                        form.method = "POST"; form.action = action; form.style.display = "none";
+                        for (const [k, v] of Object.entries(checkout.fields)) {
+                          const inp = document.createElement("input");
+                          inp.type = "hidden"; inp.name = k; inp.value = v;
+                          form.appendChild(inp);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                        return;
+                      }
+                      if (data.ok) { setMessage("Renewed! Reloading..."); window.location.reload(); }
+                      else setMessage((data as { error?: string }).error || "Renewal failed.");
                     } catch { setMessage("Network error."); }
                     finally { setSaving(false); }
                   }}
@@ -435,13 +371,30 @@ export function SettingsPage() {
                       if (!user) return;
                       setSaving(true); setMessage("");
                       try {
-                        const res = await fetch(`${API_BASE}/seller/subscription/upgrade`, {
+                        const res = await authFetch(`${API_BASE}/seller/subscription/upgrade`, {
                           method: "POST",
-                          headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                           body: JSON.stringify({ planCode: "pro", billingCycle: "monthly" }),
                         });
-                        if (res.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
-                        else setMessage("Upgrade failed.");
+                        const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                        if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                          const action = checkout.action;
+                          if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                            setMessage("Invalid payment URL."); return;
+                          }
+                          const form = document.createElement("form");
+                          form.method = "POST"; form.action = action; form.style.display = "none";
+                          for (const [k, v] of Object.entries(checkout.fields)) {
+                            const inp = document.createElement("input");
+                            inp.type = "hidden"; inp.name = k; inp.value = v;
+                            form.appendChild(inp);
+                          }
+                          document.body.appendChild(form);
+                          form.submit();
+                          return;
+                        }
+                        if (data.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
+                        else setMessage((data as { error?: string }).error || "Upgrade failed.");
                       } catch { setMessage("Network error."); }
                       finally { setSaving(false); }
                     }}
@@ -457,13 +410,30 @@ export function SettingsPage() {
                       if (!user) return;
                       setSaving(true); setMessage("");
                       try {
-                        const res = await fetch(`${API_BASE}/seller/subscription/upgrade`, {
+                        const res = await authFetch(`${API_BASE}/seller/subscription/upgrade`, {
                           method: "POST",
-                          headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
                           body: JSON.stringify({ planCode: "pro", billingCycle: "yearly" }),
                         });
-                        if (res.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
-                        else setMessage("Upgrade failed.");
+                        const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                        if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
+                          const action = checkout.action;
+                          if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+                            setMessage("Invalid payment URL."); return;
+                          }
+                          const form = document.createElement("form");
+                          form.method = "POST"; form.action = action; form.style.display = "none";
+                          for (const [k, v] of Object.entries(checkout.fields)) {
+                            const inp = document.createElement("input");
+                            inp.type = "hidden"; inp.name = k; inp.value = v;
+                            form.appendChild(inp);
+                          }
+                          document.body.appendChild(form);
+                          form.submit();
+                          return;
+                        }
+                        if (data.ok) { setMessage("Upgraded to Pro! Reload to see changes."); window.location.reload(); }
+                        else setMessage((data as { error?: string }).error || "Upgrade failed.");
                       } catch { setMessage("Network error."); }
                       finally { setSaving(false); }
                     }}

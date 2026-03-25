@@ -15,13 +15,13 @@ describe("subscription constants", () => {
     expect(PRO_PLAN_CODE).toBe("pro");
   });
 
-  it("should set listing limits to 9999 (unlimited model)", () => {
-    expect(FREE_LISTING_LIMIT).toBe(9999);
-    expect(PRO_LISTING_LIMIT).toBe(9999);
+  it("should set listing limits correctly per plan tier", () => {
+    expect(FREE_LISTING_LIMIT).toBe(5);
+    expect(PRO_LISTING_LIMIT).toBe(200);
   });
 
-  it("both plans should have the same listing limit (free model)", () => {
-    expect(FREE_LISTING_LIMIT).toBe(PRO_LISTING_LIMIT);
+  it("pro plan should have a higher listing limit than free", () => {
+    expect(PRO_LISTING_LIMIT).toBeGreaterThan(FREE_LISTING_LIMIT);
   });
 
   it("listing limits should be positive numbers", () => {

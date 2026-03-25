@@ -25,6 +25,7 @@ function makeObj(overrides: Partial<TextObject> = {}): TextObject {
     zIndex: 0,
     visible: true,
     locked: false,
+    opacity: 1,
     text: "",
     fontFamily: "Inter",
     fontSize: 16,

@@ -63,10 +63,14 @@ export function CheckoutPage() {
   const checkoutTotal = subtotal + shippingAmount;
   const vatAmount = checkoutTotal * (vatRatePercent / (100 + vatRatePercent));
 
+  /** Validate that a URL belongs to Ozow's payment domains */
+  const isValidOzowUrl = (url: string) =>
+    url.startsWith("https://pay.ozow.com") || url.startsWith("https://paytest.ozow.com");
+
   /** Submit a hidden HTML form to Ozow — the browser does the redirect */
   const submitOzowForm = (action: string, fields: Record<string, string>) => {
     // Validate form action URL — only allow Ozow payment gateway
-    if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
+    if (!isValidOzowUrl(action)) {
       setError("Invalid payment form action URL.");
       return;
     }
@@ -85,7 +89,7 @@ export function CheckoutPage() {
     form.submit();
   };
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (bank?: "capitec" | "absa") => {
     if (items.length === 0) return;
 
     const { valid, errors: newErrors } = validateForm(checkoutSchema, {
@@ -126,6 +130,8 @@ export function CheckoutPage() {
             shippingAddress: shippingAddr,
             tshirtColor: item.tshirtColor,
             tshirtSize: item.size || "M",
+            ...(bank ? { bank } : {}),
+            ...(storeSlug ? { storeSlug } : {}),
           }),
         });
 
@@ -142,14 +148,25 @@ export function CheckoutPage() {
 
         if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
           setState("redirecting");
-          clearCart();
           submitOzowForm(data.checkout.action, data.checkout.fields);
+          clearCart();
+          return;
+        }
+
+        // REST API redirect flow (bank pullout buttons or PostPaymentRequest)
+        if (data.checkout?.method === "redirect" && data.checkout.redirectUrl) {
+          if (!isValidOzowUrl(data.checkout.redirectUrl)) {
+            setError("Invalid payment redirect URL."); return;
+          }
+          setState("redirecting");
+          clearCart();
+          window.location.href = data.checkout.redirectUrl;
           return;
         }
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
           const url = data.checkout.redirectUrl;
-          if ((!url.startsWith("/") || url.startsWith("//")) && !url.startsWith("https://pay.ozow.com")) {
+          if ((!url.startsWith("/") || url.startsWith("//")) && !isValidOzowUrl(url)) {
             setError("Invalid payment redirect URL."); return;
           }
           setState("redirecting");
@@ -173,6 +190,8 @@ export function CheckoutPage() {
             buyerName: name,
             buyerPhone: phone,
             shippingAddress: shippingAddr,
+            ...(bank ? { bank } : {}),
+            ...(storeSlug ? { storeSlug } : {}),
           }),
         });
 
@@ -189,14 +208,25 @@ export function CheckoutPage() {
 
         if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
           setState("redirecting");
-          clearCart();
           submitOzowForm(data.checkout.action, data.checkout.fields);
+          clearCart();
+          return;
+        }
+
+        // REST API redirect flow (bank pullout buttons or PostPaymentRequest)
+        if (data.checkout?.method === "redirect" && data.checkout.redirectUrl) {
+          if (!isValidOzowUrl(data.checkout.redirectUrl)) {
+            setError("Invalid payment redirect URL."); return;
+          }
+          setState("redirecting");
+          clearCart();
+          window.location.href = data.checkout.redirectUrl;
           return;
         }
 
         if (data.checkout?.redirectUrl && !data.checkout.redirectUrl.startsWith("/checkout/simulated")) {
           const url = data.checkout.redirectUrl;
-          if ((!url.startsWith("/") || url.startsWith("//")) && !url.startsWith("https://pay.ozow.com")) {
+          if ((!url.startsWith("/") || url.startsWith("//")) && !isValidOzowUrl(url)) {
             setError("Invalid payment redirect URL."); return;
           }
           setState("redirecting");
@@ -249,7 +279,7 @@ export function CheckoutPage() {
           </p>
           <div className="card" style={{ textAlign: "left", marginBottom: "var(--space-4)" }}>
             <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-              <strong>Note:</strong> All sales are final. No refunds or exchanges.
+              <strong>Note:</strong> You may request a refund within 14 days of receiving your order. See our <a href="/policies/refund" style={{ color: "var(--color-primary)" }}>Refund Policy</a> for details.
             </p>
           </div>
           {orderRefs[0] && (
@@ -270,7 +300,7 @@ export function CheckoutPage() {
           <h2>{state === "redirecting" ? "Redirecting to Ozow..." : "Processing Payment..."}</h2>
           <p style={{ color: "var(--color-text-secondary)" }}>
             {state === "redirecting"
-              ? "You'll be redirected to Ozow for secure instant EFT payment."
+              ? "You'll be redirected to Ozow for secure payment."
               : "Please do not close this window."}
           </p>
         </div>
@@ -325,9 +355,9 @@ export function CheckoutPage() {
             </div>
           </div>
 
-          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(248, 113, 113, 0.1)", borderRadius: "var(--radius-md)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
-            <p style={{ fontSize: "0.8rem", color: "#fca5a5", margin: 0 }}>
-              All sales are final. No refunds or exchanges.
+          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(59, 130, 246, 0.08)", borderRadius: "var(--radius-md)", border: "1px solid rgba(59, 130, 246, 0.15)" }}>
+            <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", margin: 0 }}>
+              14-day refund policy applies. <a href="/policies/refund" style={{ color: "var(--color-primary)", textDecoration: "underline" }}>View Refund Policy</a>
             </p>
           </div>
         </div>
@@ -381,15 +411,49 @@ export function CheckoutPage() {
             type="button"
             className="btn w-full"
             style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", fontSize: "1rem" }}
-            onClick={handleCheckout}
+            onClick={() => handleCheckout()}
             disabled={state !== "form"}
           >
             Pay R{checkoutTotal.toFixed(2)} with OZOW
           </button>
 
+          {/* Bank pullout buttons — direct Capitec Pay & ABSA Pay */}
+          <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-3)" }}>
+            <button
+              type="button"
+              onClick={() => handleCheckout("capitec")}
+              disabled={state !== "form"}
+              style={{
+                flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                padding: "12px 16px", borderRadius: "var(--radius-md)",
+                background: state !== "form" ? "#94a3b8" : "#003B7C", color: "#fff",
+                border: "none", cursor: state !== "form" ? "not-allowed" : "pointer",
+                fontWeight: 600, fontSize: "0.9rem", transition: "opacity 0.15s",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              Capitec Pay
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCheckout("absa")}
+              disabled={state !== "form"}
+              style={{
+                flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                padding: "12px 16px", borderRadius: "var(--radius-md)",
+                background: state !== "form" ? "#94a3b8" : "#AF1832", color: "#fff",
+                border: "none", cursor: state !== "form" ? "not-allowed" : "pointer",
+                fontWeight: 600, fontSize: "0.9rem", transition: "opacity 0.15s",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+              ABSA Pay
+            </button>
+          </div>
+
           <div style={{ textAlign: "center", marginTop: "var(--space-3)" }}>
             <p style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
-              Secure payment via OZOW instant EFT. Bank-to-bank, no card needed.
+              Secure payment via OZOW — instant EFT, Capitec Pay, or ABSA Pay. No card needed.
             </p>
           </div>
         </div>

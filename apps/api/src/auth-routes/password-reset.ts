@@ -37,11 +37,17 @@ passwordResetRouter.post("/auth/forgot-password", async (context) => {
       .bind(token, expires, seller.id)
       .run();
 
-    const origin = new URL(context.req.header("origin") || context.req.header("referer") || "https://www.zomieks.com").origin;
+    const siteBase = String((context.env as unknown as Record<string, string>).SITE_BASE_URL || "")
+      || context.req.header("origin")
+      || context.req.header("referer")?.replace(/\/[^/]*$/, "")
+      || "https://www.zomieks.com";
+    const origin = siteBase.replace(/\/$/, "");
     const resetUrl = `${origin}/reset-password?token=${token}`;
     const resetEmail = passwordResetEmail(seller.name || "there", resetUrl);
     resetEmail.to = email;
-    sendEmail(resetEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:password-reset] email failed:", err?.message || err));
+    context.executionCtx.waitUntil(
+      sendEmail(resetEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:password-reset] email failed:", err?.message || err))
+    );
   }
 
   return context.json({ ok: true, message: "If that email is registered, we've sent a reset link." });

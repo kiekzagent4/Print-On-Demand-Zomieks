@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import type { ThemeData, ViewportSize } from "./types";
@@ -33,6 +34,17 @@ export function ViewportBar({
   handlePurchaseTheme,
 }: ViewportBarProps) {
   const navigate = useNavigate();
+  const [copied, setCopied] = useState(false);
+
+  const copyStoreLink = () => {
+    if (!theme.storeSlug) return;
+    const url = `${window.location.origin}/store/${theme.storeSlug}`;
+    navigator.clipboard.writeText(url).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
   return (
     <>
       <div className="wb-viewport-bar" style={{ display: 'flex', gap: '8px', background: 'var(--color-surface)', padding: '8px 12px', borderRadius: '12px', boxShadow: 'var(--shadow-sm)', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -60,7 +72,40 @@ export function ViewportBar({
           </motion.button>
         ))}
         {theme.storeSlug && (
-          <a href={`/store/${theme.storeSlug}`} target="_blank" rel="noopener noreferrer" className="wb-viewport-link" style={{ background: 'var(--color-primary)', color: '#fff', padding: '6px 12px', borderRadius: '8px', textDecoration: 'none', fontWeight: 600 }}>Open Live Store {"\u2197"}</a>
+          <>
+            <a href={`/store/${theme.storeSlug}`} target="_blank" rel="noopener noreferrer" className="wb-viewport-link" style={{ background: 'var(--color-primary)', color: '#fff', padding: '6px 12px', borderRadius: '8px', textDecoration: 'none', fontWeight: 600 }}>Open Live Store {"\u2197"}</a>
+            <button
+              type="button"
+              onClick={copyStoreLink}
+              title="Copy store link"
+              style={{
+                background: copied ? 'var(--color-success, #22c55e)' : 'transparent',
+                color: copied ? '#fff' : 'var(--color-text-muted)',
+                border: copied ? 'none' : '1px solid var(--color-border)',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontWeight: 600,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+              }}
+            >
+              {copied ? (
+                <>{"\u2713"} Copied!</>
+              ) : (
+                <>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  Copy Link
+                </>
+              )}
+            </button>
+          </>
         )}
         {autoSaveStatus && (
           <span style={{ fontSize: '0.7rem', color: autoSaveStatus === 'saved' ? 'var(--color-success)' : autoSaveStatus === 'error' ? 'var(--color-danger)' : 'var(--color-text-muted)', fontWeight: 500, marginLeft: 'auto' }}>

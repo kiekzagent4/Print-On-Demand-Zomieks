@@ -129,20 +129,24 @@ registerRouter.post("/auth/register", async (context) => {
   const token = await createJWT({ sub: id, role: "seller", email, name, storeSlug: slug }, jwtSecret);
   const refreshToken = await createRefreshToken({ sub: id, role: "seller" }, jwtSecret);
 
-  // Send welcome email (fire and forget)
+  // Send welcome email (kept alive via waitUntil so Workers doesn't kill the promise)
   const welcome = welcomeEmail(name);
   welcome.to = email;
-  sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err));
+  context.executionCtx.waitUntil(
+    sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err))
+  );
 
-  // Send verification email (fire and forget)
+  // Send verification email (kept alive via waitUntil)
   const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(emailVerificationToken)}`;
   const verifyEmail = emailVerificationEmail(name, verifyUrl);
   verifyEmail.to = email;
-  sendEmail(verifyEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] verify email failed:", err?.message || err));
+  context.executionCtx.waitUntil(
+    sendEmail(verifyEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] verify email failed:", err?.message || err))
+  );
 
   return context.json({
-    user: { id, email, role: "seller", name, storeSlug: slug },
+    user: { id, email, role: "seller", name, storeSlug: slug, isEmailVerified: false },
     token,
     refreshToken,
   }, 201);

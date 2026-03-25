@@ -6,8 +6,6 @@
 import {
   CANVAS_W,
   CANVAS_H,
-  TSHIRT_PATH,
-  COLLAR,
 } from "../templates/tshirt";
 import type {
   DesignObject,
@@ -229,118 +227,17 @@ function renderUserObjects(
 }
 
 /**
- * Draw the t-shirt body (background, shadow, fabric shading, collar, seam)
- * onto a context at canvas-coordinate scale.
+ * Draw a neutral studio background when no admin mockup is available.
  */
-function drawMockupTshirt(
+function drawNeutralBackground(
   ctx: CanvasRenderingContext2D,
-  tshirtColor: string,
-  sideView: "front" | "back",
 ): void {
-  // Studio background gradient
   const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-  grad.addColorStop(0, "#f8faff");
-  grad.addColorStop(0.5, "#f1f5ff");
-  grad.addColorStop(1, "#e8eeff");
+  grad.addColorStop(0, "#edeff1");
+  grad.addColorStop(0.5, "#edeff1");
+  grad.addColorStop(1, "#edeff1");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-  // Drop shadow
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.12)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 8;
-  ctx.beginPath();
-  const [first, ...rest] = TSHIRT_PATH;
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.fillStyle = tshirtColor;
-  ctx.fill();
-  ctx.restore();
-
-  // T-shirt body (clean fill)
-  ctx.beginPath();
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.fillStyle = tshirtColor;
-  ctx.fill();
-
-  // Subtle edge stroke
-  ctx.strokeStyle = "rgba(0,0,0,0.10)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Fabric shading gradient overlay
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.clip();
-  const fabricGrad = ctx.createRadialGradient(
-    CANVAS_W / 2, CANVAS_H * 0.38, 30,
-    CANVAS_W / 2, CANVAS_H * 0.38, CANVAS_W * 0.5,
-  );
-  fabricGrad.addColorStop(0, "rgba(255,255,255,0.08)");
-  fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-  fabricGrad.addColorStop(1, "rgba(0,0,0,0.06)");
-  ctx.fillStyle = fabricGrad;
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-  ctx.restore();
-
-  // Seam stitching — vertical centre line
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.clip();
-  ctx.setLineDash([3, 4]);
-  ctx.strokeStyle = "rgba(0,0,0,0.05)";
-  ctx.lineWidth = 0.8;
-  const seamTop = COLLAR.cy + COLLAR.ry + 2;
-  const seamBottom = CANVAS_H - 65;
-  ctx.beginPath();
-  ctx.moveTo(CANVAS_W / 2, seamTop);
-  ctx.lineTo(CANVAS_W / 2, seamBottom);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
-  // Collar
-  if (sideView === "front") {
-    ctx.beginPath();
-    ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-    ctx.closePath();
-    const collarGrad = ctx.createRadialGradient(
-      COLLAR.cx, COLLAR.cy - 4, 5,
-      COLLAR.cx, COLLAR.cy, COLLAR.rx,
-    );
-    collarGrad.addColorStop(0, "#f0f4ff");
-    collarGrad.addColorStop(1, "#e2e8f0");
-    ctx.fillStyle = collarGrad;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.15)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    // Inner collar shadow
-    ctx.beginPath();
-    ctx.ellipse(COLLAR.cx, COLLAR.cy + 3, COLLAR.rx - 4, COLLAR.ry - 4, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(0,0,0,0.06)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
-    ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-    ctx.strokeStyle = "rgba(0,0,0,0.15)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
 }
 
 /* ================================================================ *
@@ -430,7 +327,7 @@ export async function exportFullMockup(
   if (adminMockup) {
     ctx.drawImage(adminMockup as CanvasImageSource, 0, 0, CANVAS_W, CANVAS_H);
   } else {
-    drawMockupTshirt(ctx, tshirtColor, sideView);
+    drawNeutralBackground(ctx);
   }
   renderUserObjects(ctx, objects, renderImageFn);
 
@@ -472,7 +369,7 @@ export async function exportRealisticMockup(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  drawMockupTshirt(ctx, tshirtColor, sideView);
+  drawNeutralBackground(ctx);
   renderUserObjects(ctx, objects, renderImageFn);
 
   // Apply displacement overlay with HD wrinkle map

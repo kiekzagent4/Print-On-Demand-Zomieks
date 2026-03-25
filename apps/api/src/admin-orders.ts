@@ -54,7 +54,9 @@ adminOrdersRouter.get("/admin/orders", async (context) => {
               p.design_json, p.design_json_back,
               p.mockup_image_url_front, p.mockup_image_url_back,
               o.quantity, o.subtotal, o.platform_fee, o.seller_amount,
-              o.status, o.fulfillment_status, o.tshirt_color, o.tracking_number, o.courier, o.created_at,
+              o.status, o.fulfillment_status, o.tshirt_color, o.tshirt_size,
+              o.tracking_number, o.courier, o.created_at,
+              o.print_downloaded_at, o.print_downloaded_by,
               s.name AS seller_name, s.store_slug
        FROM orders o
        LEFT JOIN products p ON p.id = o.product_id
@@ -268,7 +270,9 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
     }
     if (email) {
       email.to = buyerEmail;
-      sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:fulfillment] email failed:", err?.message || err));
+      context.executionCtx.waitUntil(
+        sendEmail(email, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:fulfillment] email failed:", err?.message || err))
+      );
     }
   }
 
@@ -496,7 +500,9 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
 
     const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, refundAmount, body.reason.trim());
     refundEmail.to = buyerEmail;
-    sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:manual-refund] email failed:", err?.message || err));
+    context.executionCtx.waitUntil(
+      sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:manual-refund] email failed:", err?.message || err))
+    );
   }
 
   return context.json({

@@ -818,3 +818,47 @@ export function competitionWonEmail(name: string, place: string, prize: number, 
     `, headerGradient),
   };
 }
+
+export function partnerOrderAssignedEmail(partnerName: string, orderRef: string, productName: string, quantity: number, tshirtColor: string, tshirtSize: string): EmailPayload {
+  return {
+    to: "",
+    subject: `New Order Assigned — ${orderRef}`,
+    html: baseTemplate(`
+      <div style="text-align:center;margin-bottom:32px;">
+        <div style="font-size:52px;line-height:1;margin-bottom:16px;">🖨️</div>
+        <h1 style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0e1318;letter-spacing:-0.5px;">New Print Order!</h1>
+        <p style="margin:0;font-size:15px;color:#6b7581;">A new order has been assigned to you.</p>
+      </div>
+
+      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${partnerName || "Partner"}</strong>, you have a new print order ready for production:</p>
+
+      <div style="background:linear-gradient(135deg,rgba(99,102,241,0.08),rgba(67,56,202,0.05));border:1px solid rgba(99,102,241,0.2);border-radius:12px;padding:20px 24px;margin:0 0 24px;">
+        <table cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Order</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:700;text-align:right;font-family:monospace;">${orderRef}</td>
+          </tr>
+          <tr><td colspan="2" style="padding:2px 0;"><div style="height:1px;background:rgba(99,102,241,0.15);"></div></td></tr>
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Product</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:600;text-align:right;">${productName}</td>
+          </tr>
+          <tr><td colspan="2" style="padding:2px 0;"><div style="height:1px;background:rgba(99,102,241,0.15);"></div></td></tr>
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Quantity</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:700;text-align:right;">${quantity}x</td>
+          </tr>
+          <tr><td colspan="2" style="padding:2px 0;"><div style="height:1px;background:rgba(99,102,241,0.15);"></div></td></tr>
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Color / Size</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;text-align:right;">${tshirtColor} / ${tshirtSize}</td>
+          </tr>
+        </table>
+      </div>
+
+      <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">Log in to your Partner Portal to accept this order and download the print files.</p>
+
+      ${ctaButton("View Order", "https://www.zomieks.com/partner/dashboard/orders", "linear-gradient(135deg,#4338ca,#6366f1)")}
+    `),
+  };
+}

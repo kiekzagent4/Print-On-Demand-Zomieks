@@ -33,6 +33,7 @@ export function FooterSection({ onShowLuluEgg }: FooterSectionProps) {
               <Link to="/policies/terms" style={{ color: "#cbd5e1", textDecoration: "none", fontSize: "0.9rem" }}>Terms</Link>
               <Link to="/policies/privacy" style={{ color: "#cbd5e1", textDecoration: "none", fontSize: "0.9rem" }}>Privacy</Link>
               <Link to="/policies/refund" style={{ color: "#cbd5e1", textDecoration: "none", fontSize: "0.9rem" }}>Refund Policy</Link>
+              <Link to="/refund" style={{ color: "#cbd5e1", textDecoration: "none", fontSize: "0.9rem" }}>Request Refund</Link>
             </div>
           </div>
           <div>

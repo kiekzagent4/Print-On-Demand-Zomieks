@@ -2,8 +2,8 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
-import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
+import { MockupPreview } from "@zomieks/design-tool";
 import { SearchBar } from "../../components/SearchBar";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
@@ -52,8 +52,29 @@ type StoreProduct = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  templateId?: string | null;
+  colorMockups?: Record<string, { front: string | null; back: string | null }>;
+  safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
   createdAt?: string;
 };
+
+/** Find the best mockup URL for a product's display color */
+function getBestMockupUrl(p: StoreProduct): string | null {
+  // 1. Direct mockup URL (seller's exported HD mockup)
+  if (p.mockupImageUrlFront) return p.mockupImageUrlFront;
+  // 2. Template color mockup for the product's preview/tshirt color
+  if (p.colorMockups) {
+    const color = (p.previewColor || p.tshirtColor || "").toUpperCase();
+    for (const [hex, mockup] of Object.entries(p.colorMockups)) {
+      if (hex.toUpperCase() === color && mockup.front) return mockup.front;
+    }
+    // Fall back to any available front mockup from the template
+    for (const mockup of Object.values(p.colorMockups)) {
+      if (mockup.front) return mockup.front;
+    }
+  }
+  return null;
+}
 
 type PaidThemeConfig = {
   countdownEnabled?: boolean;
@@ -232,7 +253,7 @@ export function PublicStorefrontPage() {
         if (!res.ok) throw new Error("Store not found");
         const data = await res.json() as StoreData;
         if (!cancelled) {
-          setStore(data);
+          setStore({ ...data, products: data.products || [] });
           // Check competition badge
           fetch(`${API_BASE}/competitions/badge/${data.sellerId}`)
             .then(r => r.json())
@@ -305,8 +326,9 @@ export function PublicStorefrontPage() {
 
   if (loading) {
     return (
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#f8f9fa" }}>
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#f8f9fa", gap: "1rem" }} aria-live="polite">
         <div className="spinner" />
+        <p style={{ color: "#6b7280", fontSize: "0.95rem", margin: 0 }}>Loading store...</p>
       </div>
     );
   }
@@ -364,12 +386,12 @@ export function PublicStorefrontPage() {
     <div
       style={{
         background: hasFeature(templateId, "parallax") ? undefined : ((heroType === "video" && settings.banner.videoUrl && !themeIsFree) ? gradientBg : heroBg),
-        padding: "6rem 2rem",
+        padding: "clamp(3rem, 8vw, 6rem) clamp(1rem, 4vw, 2rem)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        minHeight: 360,
+        minHeight: "min(360px, 60vh)",
         textAlign: "center",
         position: "relative",
         overflow: "hidden",
@@ -405,7 +427,7 @@ export function PublicStorefrontPage() {
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
-              style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: "3.5rem", margin: 0, fontWeight: 800, lineHeight: 1.1 }}
+              style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: "clamp(1.75rem, 5vw, 3.5rem)", margin: 0, fontWeight: 800, lineHeight: 1.1 }}
             >
               {settings.banner.heading || "Welcome!"}
             </motion.h1>
@@ -414,7 +436,7 @@ export function PublicStorefrontPage() {
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.15 }}
-                style={{ color: "rgba(255,255,255,0.9)", fontSize: "1.25rem", marginTop: "1.25rem", maxWidth: 600, fontWeight: 400, marginLeft: "auto", marginRight: "auto" }}
+                style={{ color: "rgba(255,255,255,0.9)", fontSize: "clamp(0.95rem, 2.5vw, 1.25rem)", marginTop: "1.25rem", maxWidth: 600, fontWeight: 400, marginLeft: "auto", marginRight: "auto" }}
               >
                 {theme.heroSubtitle}
               </motion.p>
@@ -429,8 +451,8 @@ export function PublicStorefrontPage() {
                   style={{
                     marginTop: "2rem", background: "#fff", border: "none",
                     boxShadow: "0 8px 24px rgba(0,0,0,0.15)", color: theme.primaryColor,
-                    padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
-                    fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
+                    padding: "0.75rem clamp(1.5rem, 4vw, 2.5rem)", borderRadius: 30, fontWeight: 700,
+                    fontSize: "clamp(0.95rem, 2.5vw, 1.1rem)", cursor: "pointer", transition: "transform 0.2s",
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
                   onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
@@ -448,8 +470,8 @@ export function PublicStorefrontPage() {
                   style={{
                     marginTop: "2rem", background: "transparent", border: "2px solid rgba(255,255,255,0.8)",
                     boxShadow: "0 4px 12px rgba(0,0,0,0.1)", color: "#fff",
-                    padding: "0.75rem 2.5rem", borderRadius: 30, fontWeight: 700,
-                    fontSize: "1.1rem", cursor: "pointer", transition: "transform 0.2s",
+                    padding: "0.75rem clamp(1.5rem, 4vw, 2.5rem)", borderRadius: 30, fontWeight: 700,
+                    fontSize: "clamp(0.95rem, 2.5vw, 1.1rem)", cursor: "pointer", transition: "transform 0.2s",
                   }}
                   onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
                   onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
@@ -481,7 +503,7 @@ export function PublicStorefrontPage() {
       <SEOHead
         title={store.storeName}
         description={theme.seoDescription || `Shop unique designs at ${store.storeName}`}
-        image={theme.ogImageUrl || (store.products[0]?.mockupImageUrlFront ?? null)}
+        image={theme.ogImageUrl || (store.products[0] ? getBestMockupUrl(store.products[0]) : null)}
         url={typeof window !== "undefined" ? window.location.href : undefined}
         storeName={store.storeName}
       />
@@ -543,14 +565,14 @@ export function PublicStorefrontPage() {
       )}
 
       {/* ---- Products ---- */}
-      <div id="products-section" style={{ background: isGlass ? "transparent" : "#f8f9fa", padding: "4rem 2rem" }}>
+      <div id="products-section" style={{ background: isGlass ? "transparent" : "#f8f9fa", padding: "clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem)" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-          <h2 style={{ textAlign: "center", marginBottom: "2.5rem", color: "#1a1a1a", fontSize: "2.5rem", fontWeight: 800 }}>
+          <h2 style={{ textAlign: "center", marginBottom: "clamp(1.5rem, 4vw, 2.5rem)", color: "#1a1a1a", fontSize: "clamp(1.5rem, 5vw, 2.5rem)", fontWeight: 800 }}>
             {theme.productsTitle || "Featured Collection"}
           </h2>
 
           {store.products.length > 3 && (
-            <div style={{ maxWidth: 400, margin: "0 auto 2rem" }}>
+            <div style={{ maxWidth: "min(400px, 100%)", margin: "0 auto 2rem" }}>
               <SearchBar
                 onSearch={setSearchQuery}
                 placeholder={`Search ${store.storeName}...`}
@@ -599,13 +621,12 @@ export function PublicStorefrontPage() {
             </div>
           ) : (
             <div
+              className="storefront-product-grid"
               style={{
                 display: settings.products.layout === "list" ? "flex" : "grid",
-                gridTemplateColumns: isEditorial
-                  ? "repeat(auto-fill, minmax(280px, 1fr))"
-                  : "repeat(auto-fill, minmax(280px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
                 flexDirection: "column",
-                gap: "2rem",
+                gap: "clamp(1rem, 3vw, 2rem)",
               }}
             >
               {store.products
@@ -657,17 +678,20 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                      style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
-                      {p.mockupImageUrlFront ? (
-                        <img src={p.mockupImageUrlFront} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" draggable={false} />
-                      ) : p.designImageUrl ? (
-                        <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#1A1A1A"} width={280} />
-                      ) : (
-                        <span style={{ fontSize: "4rem" }}>👕</span>
-                      )}
+                      {(() => {
+                        const bestMockup = getBestMockupUrl(p);
+                        if (bestMockup) {
+                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
+                        }
+                        if (p.designImageUrl) {
+                          return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#FFFFFF"} safezone={p.safezones?.front ?? null} width={300} />;
+                        }
+                        return <span style={{ fontSize: "4rem" }}>👕</span>;
+                      })()}
                       {/* "New" badge — top-left */}
                       {(
                         (p.createdAt && (Date.now() - new Date(p.createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
@@ -688,7 +712,7 @@ export function PublicStorefrontPage() {
                         }}
                         style={{
                           position: "absolute", top: "12px", right: "12px", zIndex: 4,
-                          width: 32, height: 32, borderRadius: "50%",
+                          width: 36, height: 36, borderRadius: "50%",
                           background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
                           border: "none", cursor: "pointer",
                           display: "flex", alignItems: "center", justifyContent: "center",
@@ -724,7 +748,7 @@ export function PublicStorefrontPage() {
                         <div style={{ display: "flex", gap: 4, marginTop: "0.4rem", flexWrap: "wrap" }}>
                           {(p.sellableColors ?? []).slice(0, 6).map((hex) => (
                             <div key={hex} style={{
-                              width: 14, height: 14, borderRadius: "50%", background: hex,
+                              width: 16, height: 16, borderRadius: "50%", background: hex,
                               border: `1px solid ${hex.toUpperCase() === "#FFFFFF" || hex.toUpperCase() === "#FFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}`,
                             }} />
                           ))}
@@ -737,11 +761,17 @@ export function PublicStorefrontPage() {
                         <div style={{ color: theme.primaryColor, fontWeight: 800, fontSize: "1.25rem" }}>R{p.salePrice.toFixed(2)}</div>
                         <button
                           type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickViewProduct(p);
+                            setQuickViewColor(p.previewColor || (p.sellableColors?.[0]) || "#1A1A1A");
+                            setQuickViewSize("M");
+                          }}
                           style={{
                             background: theme.primaryColor, color: "#fff", border: "none",
-                            borderRadius: "50%", width: "36px", height: "36px",
+                            borderRadius: "50%", width: "44px", height: "44px",
                             display: "flex", alignItems: "center", justifyContent: "center",
-                            fontWeight: 600, cursor: "pointer", fontSize: "1.2rem",
+                            fontWeight: 600, cursor: "pointer", fontSize: "1.3rem",
                             transition: "transform 0.2s",
                           }}
                           onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.1)")}
@@ -766,13 +796,13 @@ export function PublicStorefrontPage() {
       </div>
 
       {/* ---- Track Order CTA ---- */}
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "4rem 2rem" }}>
+      <div style={{ maxWidth: 800, margin: "0 auto", padding: "clamp(2rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem)" }}>
         <div
           style={{
             background: theme.gradientEnabled ? `linear-gradient(135deg, ${theme.primaryColor}15, ${theme.secondaryColor}15)` : `${theme.primaryColor}15`,
             border: `1px solid ${theme.primaryColor}30`,
             borderRadius: 24,
-            padding: "2.5rem",
+            padding: "clamp(1.5rem, 4vw, 2.5rem)",
             textAlign: "center",
           }}
         >
@@ -793,7 +823,7 @@ export function PublicStorefrontPage() {
       </div>
 
       {/* Share Store */}
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 2rem 4rem", textAlign: "center" }}>
+      <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 clamp(1rem, 4vw, 2rem) clamp(2rem, 6vw, 4rem)", textAlign: "center" }}>
         <p style={{ color: "#6b7280", fontSize: "0.9rem", marginBottom: "0.75rem" }}>Share this store</p>
         <ShareButtons
           url={typeof window !== "undefined" ? window.location.href : ""}
@@ -815,6 +845,17 @@ export function PublicStorefrontPage() {
       )}
       <style>{`
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+        @media (max-width: 480px) {
+          .storefront-product-grid {
+            grid-template-columns: repeat(2, 1fr) !important;
+            gap: 0.75rem !important;
+          }
+        }
+        @media (max-width: 360px) {
+          .storefront-product-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
       `}</style>
 
       {/* ---- Quick-View Modal ---- */}
@@ -840,8 +881,8 @@ export function PublicStorefrontPage() {
               transition={{ duration: 0.25 }}
               onClick={(e) => e.stopPropagation()}
               style={{
-                background: "#fff", borderRadius: 20, maxWidth: 520, width: "100%",
-                maxHeight: "90vh", overflow: "auto",
+                background: "#fff", borderRadius: 20, maxWidth: "min(520px, calc(100vw - 2rem))", width: "100%",
+                maxHeight: "90vh", overflow: "auto", margin: "auto 1rem",
                 boxShadow: "0 24px 48px rgba(0,0,0,0.2)",
                 fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
               }}
@@ -851,6 +892,7 @@ export function PublicStorefrontPage() {
                 <button
                   type="button"
                   onClick={() => setQuickViewProduct(null)}
+                  aria-label="Close quick view"
                   style={{
                     width: 32, height: 32, borderRadius: "50%",
                     background: "#f3f4f6", border: "none", cursor: "pointer",
@@ -864,17 +906,27 @@ export function PublicStorefrontPage() {
 
               {/* Product image */}
               <div style={{
-                width: "100%", aspectRatio: "1", background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
+                width: "100%", aspectRatio: "1", background: "#edeff1",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 margin: "0 auto", maxWidth: 360,
               }}>
                 {(() => {
                   const heroColor = quickViewProduct.previewColor || quickViewProduct.tshirtColor;
                   const isHero = !quickViewColor || quickViewColor === heroColor;
-                  if (isHero && quickViewProduct.mockupImageUrlFront) {
-                    return <img src={quickViewProduct.mockupImageUrlFront} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />;
+                  const qvMockup = (() => {
+                    if (isHero && quickViewProduct.mockupImageUrlFront) return quickViewProduct.mockupImageUrlFront;
+                    if (quickViewProduct.colorMockups) {
+                      const c = (quickViewColor || heroColor || "").toUpperCase();
+                      for (const [hex, m] of Object.entries(quickViewProduct.colorMockups)) {
+                        if (hex.toUpperCase() === c && m.front) return m.front;
+                      }
+                    }
+                    return null;
+                  })();
+                  if (qvMockup) {
+                    return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
                   } else if (quickViewProduct.designImageUrl) {
-                    return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || heroColor || "#1A1A1A"} width={320} />;
+                    return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || quickViewProduct.previewColor || quickViewProduct.tshirtColor || "#FFFFFF"} safezone={quickViewProduct.safezones?.front ?? null} width={360} />;
                   }
                   return <span style={{ fontSize: "5rem" }}>👕</span>;
                 })()}
@@ -946,7 +998,7 @@ export function PublicStorefrontPage() {
                       price: quickViewProduct.salePrice,
                       sellerId: store.sellerId,
                       storeSlug: storeSlug || "",
-                      imageUrl: quickViewProduct.mockupImageUrlFront || quickViewProduct.designImageUrl || undefined,
+                      imageUrl: getBestMockupUrl(quickViewProduct) || quickViewProduct.designImageUrl || undefined,
                       tshirtColor: quickViewColor,
                       size: quickViewSize,
                     });

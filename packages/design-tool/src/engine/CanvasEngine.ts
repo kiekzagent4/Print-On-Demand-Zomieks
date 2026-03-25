@@ -14,9 +14,9 @@
 import {
   CANVAS_W,
   CANVAS_H,
-  getSafezoneForSide,
   TSHIRT_PATH,
   COLLAR,
+  getSafezoneForSide,
   type Rect,
 } from "../templates/tshirt";
 import type {
@@ -90,6 +90,7 @@ export class CanvasEngine {
   private _scaffoldCacheColor: string | null = null;
   private _scaffoldCacheGrid: boolean = false;
   private _scaffoldCacheSide: "front" | "back" = "front";
+  private _scaffoldCacheMockup: boolean = false;
 
   /* ---- Zoom / Pan (C13) ------------------------------------------ */
   private _zoom = 1;
@@ -154,7 +155,28 @@ export class CanvasEngine {
 
     this.resizeCanvases();
     this.startRenderLoop();
+
+    // Context loss recovery
+    this.userCanvas.addEventListener("contextlost", this._handleContextLost);
+    this.userCanvas.addEventListener("contextrestored", this._handleContextRestored);
   }
+
+  private _handleContextLost = (e: Event) => {
+    e.preventDefault();
+    console.warn("CanvasEngine: canvas context lost, pausing render loop.");
+    cancelAnimationFrame(this.animFrameId);
+  };
+
+  private _handleContextRestored = () => {
+    console.info("CanvasEngine: canvas context restored, resuming.");
+    this.scaffoldCtx = this.scaffoldCanvas.getContext("2d", { alpha: false })!;
+    this.userCtx = this.userCanvas.getContext("2d", { alpha: true })!;
+    this.resizeCanvases();
+    this._scaffoldCache = null;
+    this.scaffoldDirty = true;
+    this.userDirty = true;
+    this.startRenderLoop();
+  };
 
   /* ---- D4: Smart resolution scaling -------------------------------- */
 
@@ -191,8 +213,10 @@ export class CanvasEngine {
     for (const c of [this.scaffoldCanvas, this.userCanvas]) {
       c.width = CANVAS_W * dpr;
       c.height = CANVAS_H * dpr;
-      c.style.width = `${CANVAS_W}px`;
-      c.style.height = `${CANVAS_H}px`;
+      // Do NOT set c.style.width / c.style.height here — React controls
+      // the CSS sizing (width:100%, height:auto) for responsive layout.
+      // Overriding it caused canvas jumps during drag interactions and
+      // clipped the bottom in mockup view.
     }
     this.scaffoldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.userCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -246,34 +270,114 @@ export class CanvasEngine {
     this._mockupImages = images;
     this._scaffoldCache = null;
     this.scaffoldDirty = true;
-    // Preload all mockup images
-    if (images) {
-      for (const url of Object.values(images)) {
-        this.loadMockupImage(url);
+    if (!images) return;
+    // Prioritise the current view+color mockup so it renders first
+    const currentKey = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
+    const currentUrl = images[currentKey];
+    if (currentUrl) this.loadMockupImage(currentUrl);
+    // Lazy-load the rest — only adjacent colors/views, not everything at once
+    const otherUrls = new Set<string>();
+    for (const [key, url] of Object.entries(images)) {
+      if (key === currentKey) continue;
+      otherUrls.add(url);
+    }
+    // Load others after a short delay to prioritise the current mockup
+    if (otherUrls.size > 0) {
+      const loadRest = () => { for (const url of otherUrls) this.loadMockupImage(url); };
+      if ("requestIdleCallback" in window) {
+        (window as Window).requestIdleCallback(loadRest, { timeout: 3000 });
+      } else {
+        setTimeout(loadRest, 500);
       }
     }
   }
 
-  private loadMockupImage(url: string): void {
-    if (this._loadedMockups.has(url) || this._loadingMockups.has(url)) return;
+  private loadMockupImage(url: string, attempt = 0): void {
+    if (this._loadedMockups.has(url)) return;
+    if (attempt === 0 && this._loadingMockups.has(url)) return;
     this._loadingMockups.add(url);
+
+    // Use fetch + blob for faster loading with proper caching headers
+    const loadViaFetch = async () => {
+      try {
+        const res = await fetch(url, { mode: "cors", credentials: "omit" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        // Create ImageBitmap directly from blob (fastest path, avoids decode on main thread)
+        if (typeof createImageBitmap === "function") {
+          const bitmap = await createImageBitmap(blob);
+          this._loadingMockups.delete(url);
+          this._loadedMockups.set(url, bitmap);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+          this.markDirty();
+          return;
+        }
+        // Fallback: blob URL → Image
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          this._loadingMockups.delete(url);
+          this._loadedMockups.set(url, img);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+          this.markDirty();
+          URL.revokeObjectURL(objUrl);
+        };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); throw new Error("img decode failed"); };
+        img.src = objUrl;
+      } catch {
+        // Fallback to classic Image loading
+        this.loadMockupImageClassic(url, attempt);
+      }
+    };
+
+    // For data: URIs, use classic path (no fetch needed)
+    if (url.startsWith("data:")) {
+      this.loadMockupImageClassic(url, attempt);
+    } else {
+      loadViaFetch();
+    }
+  }
+
+  /** Classic Image() loader as fallback */
+  private loadMockupImageClassic(url: string, attempt: number): void {
     const img = new Image();
     img.crossOrigin = "anonymous";
+    img.decoding = "async";
     img.onload = () => {
       this._loadingMockups.delete(url);
-      createImageBitmap(img).then((bitmap) => {
-        this._loadedMockups.set(url, bitmap);
-        this._scaffoldCache = null;
-        this.scaffoldDirty = true;
-      }).catch(() => {
-        // Fallback to HTMLImageElement
-        this._loadedMockups.set(url, img);
-        this._scaffoldCache = null;
-        this.scaffoldDirty = true;
-      });
+      this._loadedMockups.set(url, img);
+      this._scaffoldCache = null;
+      this.scaffoldDirty = true;
+      this.markDirty();
+      // Upgrade to ImageBitmap in the background for subsequent renders
+      if (typeof createImageBitmap === "function") {
+        createImageBitmap(img).then((bitmap) => {
+          this._loadedMockups.set(url, bitmap);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+          this.markDirty();
+        }).catch(() => { /* already stored as img above */ });
+      }
     };
     img.onerror = () => {
       this._loadingMockups.delete(url);
+      // Retry up to 2 times with a small delay
+      if (attempt < 2) {
+        setTimeout(() => this.loadMockupImage(url, attempt + 1), 300 * (attempt + 1));
+      } else {
+        // Try without crossOrigin as last resort (some R2 configs don't support it)
+        const fallbackImg = new Image();
+        fallbackImg.onload = () => {
+          this._loadedMockups.set(url, fallbackImg);
+          this._scaffoldCache = null;
+          this.scaffoldDirty = true;
+          this.markDirty();
+        };
+        fallbackImg.onerror = () => { /* give up silently */ };
+        fallbackImg.src = url;
+      }
     };
     img.src = url;
   }
@@ -295,12 +399,17 @@ export class CanvasEngine {
     const h = CANVAS_H;
     const isZoomed = this._zoom !== 1 || this._panX !== 0 || this._panY !== 0;
 
-    // A4: Use cached scaffold if available and colour/grid/zoom hasn't changed
+    // A4: Use cached scaffold if available and colour/grid/zoom/mockup hasn't changed
+    const currentMockupUrl = this._mockupImages?.[`${this.sideView}|${this.tshirtColor.toLowerCase()}`] ?? null;
+    const hasMockupReady = currentMockupUrl ? this._loadedMockups.has(currentMockupUrl) : false;
+    const mockupStillLoading = currentMockupUrl ? this._loadingMockups.has(currentMockupUrl) : false;
     if (
       this._scaffoldCache &&
       this._scaffoldCacheColor === this.tshirtColor &&
       this._scaffoldCacheGrid === this._showGrid &&
       this._scaffoldCacheSide === this.sideView &&
+      this._scaffoldCacheMockup === hasMockupReady &&
+      !mockupStillLoading &&
       !isZoomed
     ) {
       ctx.save();
@@ -314,18 +423,19 @@ export class CanvasEngine {
     // Clear scaffold canvas before drawing (needed when zoomed)
     ctx.clearRect(0, 0, w, h);
 
+    // Check for uploaded mockup image for this view+color
+    const mockupDrawable = this.getCurrentMockup();
+
+    // Fill background at full canvas size BEFORE zoom transform (prevents black edges when zoomed out)
+    ctx.fillStyle = "#edeff1";
+    ctx.fillRect(0, 0, w, h);
+
     // Apply zoom/pan transform so scaffold matches user layer
     ctx.save();
     ctx.translate(this._panX, this._panY);
     ctx.scale(this._zoom, this._zoom);
 
-    // Check for uploaded mockup image for this view+color
-    const mockupDrawable = this.getCurrentMockup();
-
     if (mockupDrawable) {
-      // Neutral background for mockup photos
-      ctx.fillStyle = "#e8eaf0";
-      ctx.fillRect(0, 0, w, h);
       // Draw mockup image, cover-fill the canvas (no white margins)
       const mw = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalWidth : mockupDrawable.width;
       const mh = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalHeight : mockupDrawable.height;
@@ -336,101 +446,38 @@ export class CanvasEngine {
       const dy = (h - dh) / 2;
       ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
-      // Background — studio-style gradient (only for programmatic t-shirt)
-      const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, "#f8faff");
-      grad.addColorStop(0.5, "#f1f5ff");
-      grad.addColorStop(1, "#e8eeff");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      // No admin mockup — draw a t-shirt silhouette so users see the garment shape
+      // Background already filled with #edeff1 above
 
-      // Fallback: programmatic t-shirt shape
-      // Drop shadow for 3D depth
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.10)";
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 6;
-      ctx.beginPath();
+      // Draw t-shirt body
       const [first, ...rest] = TSHIRT_PATH;
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
-      ctx.fillStyle = this.tshirtColor;
-      ctx.fill();
-      ctx.restore();
-
-      // T-shirt body (clean fill without shadow)
       ctx.beginPath();
       ctx.moveTo(first[0], first[1]);
       for (const [px, py] of rest) ctx.lineTo(px, py);
       ctx.closePath();
       ctx.fillStyle = this.tshirtColor;
       ctx.fill();
+      // Subtle outline
+      ctx.beginPath();
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.closePath();
       ctx.strokeStyle = "rgba(0,0,0,0.10)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Fabric shading — radial gradient for natural highlight/shadow
-      ctx.save();
+      // Draw collar
       ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
       ctx.closePath();
-      ctx.clip();
-      const fabricGrad = ctx.createRadialGradient(
-        w / 2, h * 0.38, 25,
-        w / 2, h * 0.38, w * 0.48,
-      );
-      fabricGrad.addColorStop(0, "rgba(255,255,255,0.07)");
-      fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-      fabricGrad.addColorStop(1, "rgba(0,0,0,0.05)");
-      ctx.fillStyle = fabricGrad;
-      ctx.fillRect(0, 0, w, h);
-
-      // Subtle centre seam stitch (from collar to hem)
-      const seamTop = COLLAR.cy + COLLAR.ry + 2;
-      const seamBottom = CANVAS_H - 65;
-      ctx.setLineDash([2.5, 3.5]);
-      ctx.strokeStyle = "rgba(0,0,0,0.04)";
-      ctx.lineWidth = 0.6;
+      ctx.fillStyle = "#f5f8ff";
+      ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(w / 2, seamTop);
-      ctx.lineTo(w / 2, seamBottom);
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
-      // Collar (only on front view)
-      if (this.sideView === "front") {
-        ctx.beginPath();
-        ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-        ctx.closePath();
-        const collarGrad = ctx.createRadialGradient(
-          COLLAR.cx, COLLAR.cy - 3, 4,
-          COLLAR.cx, COLLAR.cy, COLLAR.rx,
-        );
-        collarGrad.addColorStop(0, "#f0f4ff");
-        collarGrad.addColorStop(1, "#e0e6f0");
-        ctx.fillStyle = collarGrad;
-        ctx.fill();
-        ctx.strokeStyle = "rgba(0,0,0,0.14)";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.ellipse(COLLAR.cx, COLLAR.cy + 2, COLLAR.rx - 3, COLLAR.ry - 3, 0, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(0,0,0,0.05)";
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(COLLAR.cx - COLLAR.rx, COLLAR.cy);
-        ctx.quadraticCurveTo(COLLAR.cx, COLLAR.cy - 10, COLLAR.cx + COLLAR.rx, COLLAR.cy);
-        ctx.strokeStyle = "rgba(0,0,0,0.15)";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      }
     }
 
     // Safezone overlay
@@ -444,8 +491,8 @@ export class CanvasEngine {
     // Close the zoom/pan transform
     ctx.restore();
 
-    // A4: Cache the scaffold to an OffscreenCanvas (only when not zoomed)
-    if (!isZoomed) {
+    // A4: Cache the scaffold to an OffscreenCanvas (only when not zoomed and not still loading)
+    if (!isZoomed && !mockupStillLoading) {
       try {
         if (typeof OffscreenCanvas !== "undefined") {
           const cache = new OffscreenCanvas(
@@ -458,6 +505,7 @@ export class CanvasEngine {
           this._scaffoldCacheColor = this.tshirtColor;
           this._scaffoldCacheGrid = this._showGrid;
           this._scaffoldCacheSide = this.sideView;
+          this._scaffoldCacheMockup = hasMockupReady;
         }
       } catch { /* fallback: no caching */ }
     }
@@ -492,11 +540,16 @@ export class CanvasEngine {
       ctx.stroke();
     }
 
-    // Label
+    // Label — title
     ctx.font = "bold 11px Inter, system-ui, sans-serif";
     ctx.fillStyle = "rgba(79, 70, 229, 0.85)";
     ctx.textAlign = "center";
-    ctx.fillText("A4 PRINT AREA", sz.x + sz.width / 2, sz.y - 6);
+    ctx.fillText("A4 PRINT AREA", sz.x + sz.width / 2, sz.y - 16);
+
+    // Label — dimensions (so users know what to design off-platform)
+    ctx.font = "500 9px Inter, system-ui, sans-serif";
+    ctx.fillStyle = "rgba(79, 70, 229, 0.6)";
+    ctx.fillText("2480 × 3508 px  ·  210 × 297 mm  ·  300 DPI", sz.x + sz.width / 2, sz.y - 5);
     ctx.restore();
   }
 
@@ -747,12 +800,22 @@ export class CanvasEngine {
     this._scaffoldCache = null;
     this.scaffoldDirty = true;
     this.markDirty();
+    // Preload mockup for new side view if available
+    if (this._mockupImages) {
+      const url = this._mockupImages[`${side}|${this.tshirtColor.toLowerCase()}`];
+      if (url) this.loadMockupImage(url);
+    }
   }
 
   setTshirtColor(color: string): void {
     this.tshirtColor = color;
     this._scaffoldCache = null; // invalidate cache
     this.scaffoldDirty = true;
+    // Preload mockup for the new color if available
+    if (this._mockupImages) {
+      const url = this._mockupImages[`${this.sideView}|${color.toLowerCase()}`];
+      if (url) this.loadMockupImage(url);
+    }
   }
 
   getTshirtColor(): string {
@@ -805,11 +868,25 @@ export class CanvasEngine {
     const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
     ctx.font = style;
 
+    // Apply letter spacing for accurate measurement (must match rendering)
+    const prevLetterSpacing = (ctx as any).letterSpacing;
+    if (obj.letterSpacing && obj.letterSpacing !== 0) {
+      (ctx as any).letterSpacing = `${obj.letterSpacing}px`;
+    } else {
+      (ctx as any).letterSpacing = "0px";
+    }
+
     const lines = obj.text.split("\n");
     let maxWidth = 0;
+    // Include letter spacing in cache key so different spacings don't collide
+    const cacheStyle = obj.letterSpacing ? `${style}|ls${obj.letterSpacing}` : style;
     for (const line of lines) {
-      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, style));
+      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, cacheStyle));
     }
+
+    // Restore previous letter spacing
+    (ctx as any).letterSpacing = prevLetterSpacing ?? "0px";
+
     const lineHeight = obj.fontSize * 1.25;
     let finalWidth = maxWidth + 4; // small padding
     let finalHeight = lines.length * lineHeight;
@@ -1045,6 +1122,46 @@ export class CanvasEngine {
       }
     }
     this.userDirty = true;
+  }
+
+  /** Group selected objects: record a group id on each. */
+  groupSelected(): string | null {
+    if (this.selectedIds.size < 2) return null;
+    const groupId = uid();
+    for (const id of this.selectedIds) {
+      const obj = this.objects.find(o => o.id === id);
+      if (obj) (obj as any).groupId = groupId;
+    }
+    this.userDirty = true;
+    return groupId;
+  }
+
+  /** Ungroup: remove groupId from selected objects. */
+  ungroupSelected(): void {
+    for (const id of this.selectedIds) {
+      const obj = this.objects.find(o => o.id === id);
+      if (obj) delete (obj as any).groupId;
+    }
+    this.userDirty = true;
+  }
+
+  /** Select all objects in the same group as the given object. */
+  selectGroup(objectId: string): void {
+    const obj = this.objects.find(o => o.id === objectId);
+    if (!obj || !(obj as any).groupId) return;
+    const gid = (obj as any).groupId;
+    this.selectedIds.clear();
+    for (const o of this.objects) {
+      if ((o as any).groupId === gid) this.selectedIds.add(o.id);
+    }
+    this.selectedId = objectId;
+    this.onSelectionChange?.(objectId, obj);
+    this.userDirty = true;
+  }
+
+  /** Get the active safezone rectangle (public API for validation). */
+  getSafezone(): Rect {
+    return this.getActiveSafezone();
   }
 
   /** Delete all selected objects. */
@@ -1534,13 +1651,34 @@ export class CanvasEngine {
     this._panX = pivotX - ratio * (pivotX - this._panX);
     this._panY = pivotY - ratio * (pivotY - this._panY);
     this._zoom = clamped;
+    // At zoom=1, always reset pan to origin (no panning in normal view)
+    if (clamped <= 1) {
+      this._panX = 0;
+      this._panY = 0;
+    } else {
+      this.clampPan();
+    }
     this.markAllDirty();
   }
 
   setPan(x: number, y: number): void {
     this._panX = x;
     this._panY = y;
+    // At zoom=1, pan is locked to origin
+    if (this._zoom <= 1) {
+      this._panX = 0;
+      this._panY = 0;
+    } else {
+      this.clampPan();
+    }
     this.markAllDirty();
+  }
+
+  /** Clamp pan so the canvas content stays at least partially visible. */
+  private clampPan(): void {
+    const maxPan = CANVAS_W * (this._zoom - 1) * 0.5;
+    this._panX = Math.max(-maxPan, Math.min(maxPan, this._panX));
+    this._panY = Math.max(-maxPan, Math.min(maxPan, this._panY));
   }
 
   resetView(): void {
@@ -1599,10 +1737,21 @@ export class CanvasEngine {
       this.objects = result.objects;
       this.nextZIndex = result.nextZIndex;
       this.selectedId = null;
+      this.selectedIds.clear();
       this.markDirty();
     } catch {
       console.warn("Failed to parse design JSON");
     }
+  }
+
+  /** Re-measure all text objects (e.g. after fonts finish loading). */
+  remeasureAllText(): void {
+    for (const obj of this.objects) {
+      if (obj.type === "text") {
+        this.measureText(obj as TextObject);
+      }
+    }
+    this.userDirty = true;
   }
 
   /* ================================================================ *
@@ -1709,6 +1858,8 @@ export class CanvasEngine {
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
     if (this._snapAngleTimer) clearTimeout(this._snapAngleTimer);
     if (this._exportWorker) { this._exportWorker.terminate(); this._exportWorker = null; }
+    this.userCanvas.removeEventListener("contextlost", this._handleContextLost);
+    this.userCanvas.removeEventListener("contextrestored", this._handleContextRestored);
     this._scaffoldCache = null;
     // Release performance caches
     this._textMeasureCache.clear();

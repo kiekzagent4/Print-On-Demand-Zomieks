@@ -14,6 +14,8 @@ interface Seller {
   pending_amount: number;
   product_count: number;
   order_count: number;
+  ai_credits: number;
+  ai_free_credits: number;
 }
 
 export function AdminUsersPage() {
@@ -22,6 +24,8 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [editingCredits, setEditingCredits] = useState<string | null>(null);
+  const [creditInput, setCreditInput] = useState("");
 
   const fetchSellers = useCallback(async (query?: string, cursor?: string) => {
     if (!user) return;
@@ -52,6 +56,30 @@ export function AdminUsersPage() {
     fetchSellers(search);
   };
 
+  const [creditError, setCreditError] = useState<string | null>(null);
+
+  const handleSaveCredits = async (sellerId: string) => {
+    if (!user) return;
+    setCreditError(null);
+    const balance = Math.max(0, Math.round(Number(creditInput) || 0));
+    try {
+      const res = await fetch(`${API_BASE}/admin/sellers/${sellerId}/credits`, {
+        method: "PUT",
+        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+        body: JSON.stringify({ balance }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Failed to save credits" }));
+        setCreditError(data.error || `Failed to save credits (${res.status})`);
+        return;
+      }
+      setEditingCredits(null);
+      setSellers((prev) => prev.map((s) => s.id === sellerId ? { ...s, ai_credits: balance } : s));
+    } catch {
+      setCreditError("Network error — could not reach the server.");
+    }
+  };
+
   const handleSuspend = async (sellerId: string, suspended: boolean) => {
     if (!user) return;
     await fetch(`${API_BASE}/admin/sellers/${sellerId}/suspend`, {
@@ -65,6 +93,11 @@ export function AdminUsersPage() {
 
   return (
     <>
+      {creditError && (
+        <div style={{ padding: "8px 16px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#dc2626", fontSize: "0.85rem", marginBottom: 12 }}>
+          {creditError}
+        </div>
+      )}
       <div className="page-header">
         <h1 className="page-header__title">Seller Management</h1>
         <p className="page-header__subtitle">View and manage all sellers on the platform.</p>
@@ -94,6 +127,7 @@ export function AdminUsersPage() {
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Products</th>
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Orders</th>
               <th style={{ textAlign: "right", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Balance</th>
+              <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>AI Credits</th>
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>KYC</th>
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Actions</th>
             </tr>
@@ -120,6 +154,35 @@ export function AdminUsersPage() {
                   <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
                     +R{Number(s.pending_amount).toFixed(2)} pending
                   </div>
+                </td>
+                <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
+                  {editingCredits === s.id ? (
+                    <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "center" }}>
+                      <input
+                        type="number"
+                        min={0}
+                        value={creditInput}
+                        onChange={(e) => setCreditInput(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") handleSaveCredits(s.id); if (e.key === "Escape") setEditingCredits(null); }}
+                        autoFocus
+                        style={{ width: 70, padding: "2px 6px", border: "1px solid var(--color-border)", borderRadius: 4, fontSize: "0.82rem", textAlign: "center" }}
+                      />
+                      <button type="button" className="btn-sm btn-ghost" onClick={() => handleSaveCredits(s.id)}
+                        style={{ fontSize: "0.72rem", color: "#10b981", padding: "2px 4px" }}>Save</button>
+                    </div>
+                  ) : (
+                    <button type="button" className="btn-sm btn-ghost"
+                      onClick={() => { setEditingCredits(s.id); setCreditInput(String(s.ai_credits || 0)); }}
+                      style={{ fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
+                      title="Click to edit paid AI credits">
+                      {(s.ai_credits || 0) + (s.ai_free_credits || 0)}
+                      {(s.ai_free_credits || 0) > 0 && (
+                        <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", fontWeight: 400 }}>
+                          {" "}({s.ai_free_credits} free)
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </td>
                 <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
                   <span className={`badge badge--${s.kyc_status === "verified" ? "published" : s.kyc_status === "suspended" ? "draft" : "pending"}`}>

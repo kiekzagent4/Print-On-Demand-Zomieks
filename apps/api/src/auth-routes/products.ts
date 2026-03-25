@@ -14,17 +14,20 @@ productsRouter.get("/products", async (context) => {
   }
 
   const user = getUserContext(context);
-  const result = await database
-    .prepare(
-      `
-      SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at
-      FROM products
-      WHERE seller_id = ?1
-      ORDER BY updated_at DESC
-      `
-    )
-    .bind(user.id)
-    .all();
+  const sourceFilter = context.req.query("source");
+  let sql = `
+    SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at, source, source_template_id
+    FROM products
+    WHERE seller_id = ?1`;
+  const params: (string)[] = [user.id];
+
+  if (sourceFilter === "original" || sourceFilter === "marketplace") {
+    sql += ` AND source = ?2`;
+    params.push(sourceFilter);
+  }
+  sql += ` ORDER BY updated_at DESC`;
+
+  const result = await database.prepare(sql).bind(...params).all();
 
   const rows = (result.results || []).map((row) => mapProduct(row as Record<string, unknown>));
   return context.json({ products: rows });
@@ -74,6 +77,20 @@ productsRouter.post("/products", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
+  // Enforce 5-published limit on creation
+  if (payload.status === "published") {
+    const publishedCount = await database
+      .prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`)
+      .bind(user.id)
+      .first<Record<string, unknown>>();
+    if (Number(publishedCount?.cnt || 0) >= 5) {
+      return context.json({
+        error: "You can have a maximum of 5 published products. Unpublish an existing product first, or save as draft.",
+        code: "PUBLISH_LIMIT_REACHED",
+      }, 400);
+    }
+  }
+
   // Validate image URLs: only allow https or relative paths
   const urlFields = [payload.designImageUrl, payload.designImageUrlBack, payload.mockupImageUrlFront, payload.mockupImageUrlBack];
   for (const url of urlFields) {
@@ -117,7 +134,7 @@ productsRouter.post("/products", async (context) => {
       payload.designJson || null, payload.designJsonBack || null,
       payload.mockupImageUrlFront || null, payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A", payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
-      payload.previewColor || "#1A1A1A",
+      payload.previewColor || payload.tshirtColor || "#1A1A1A",
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
       payload.status || "draft"
@@ -170,6 +187,27 @@ productsRouter.patch("/products/:id", async (context) => {
   }
   if (payload.status && payload.status !== "draft" && payload.status !== "published") {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+
+  // Enforce 5-published limit: unlimited drafts, max 5 published
+  if (payload.status === "published") {
+    const currentProduct = await database
+      .prepare(`SELECT status FROM products WHERE id = ?1 AND seller_id = ?2`)
+      .bind(id, user.id)
+      .first<Record<string, unknown>>();
+    // Only check limit if moving from non-published to published
+    if (!currentProduct || String(currentProduct.status) !== "published") {
+      const publishedCount = await database
+        .prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`)
+        .bind(user.id)
+        .first<Record<string, unknown>>();
+      if (Number(publishedCount?.cnt || 0) >= 5) {
+        return context.json({
+          error: "You can have a maximum of 5 published products. Unpublish an existing product first, or save as draft.",
+          code: "PUBLISH_LIMIT_REACHED",
+        }, 400);
+      }
+    }
   }
 
   // Validate image URLs: only allow https or relative paths
@@ -227,7 +265,7 @@ productsRouter.patch("/products/:id", async (context) => {
       payload.mockupImageUrlBack || null,
       payload.tshirtColor || "#1A1A1A",
       payload.sellableColors || '["#FFFFFF","#1A1A1A"]',
-      payload.previewColor || "#1A1A1A",
+      payload.previewColor || payload.tshirtColor || "#1A1A1A",
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
       payload.status || "draft",

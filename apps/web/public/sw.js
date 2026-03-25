@@ -1,4 +1,4 @@
-const CACHE_VERSION = "zomieks-v2";
+const CACHE_VERSION = "zomieks-v3";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -125,14 +125,20 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Hashed static assets (Vite output): cache-first (immutable)
+  // Validate content-type to avoid caching HTML fallback for missing JS chunks
   if (url.pathname.startsWith("/assets/") && url.pathname.match(/\.[a-f0-9]{8}\./)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
           if (response.ok) {
-            const clone = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(request, clone));
+            // Don't cache if server returned HTML for a JS/CSS request (SPA fallback)
+            const ct = response.headers.get("content-type") || "";
+            const isHtmlFallback = (url.pathname.endsWith(".js") || url.pathname.endsWith(".css")) && ct.includes("text/html");
+            if (!isHtmlFallback) {
+              const clone = response.clone();
+              caches.open(STATIC_CACHE).then((cache) => cache.put(request, clone));
+            }
           }
           return response;
         });

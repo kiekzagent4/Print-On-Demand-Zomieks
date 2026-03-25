@@ -20,6 +20,8 @@ export type ProductRecord = {
   availableSizes: string[];
   templateId: string | null;
   status: "draft" | "published";
+  source: "original" | "marketplace";
+  sourceTemplateId: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -47,12 +49,14 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     mockupImageUrlFront: row.mockup_image_url_front ? String(row.mockup_image_url_front) : null,
     mockupImageUrlBack: row.mockup_image_url_back ? String(row.mockup_image_url_back) : null,
     tshirtColor: String(row.tshirt_color || "White"),
-    sellableColors: (() => { try { return JSON.parse(String(row.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
+    sellableColors: (() => { try { const raw = String(row.sellable_colors || '["#FFFFFF","#1A1A1A"]'); if (raw.length > 10240) return ["#FFFFFF", "#1A1A1A"]; const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : ["#FFFFFF", "#1A1A1A"]; } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
     previewColor: String(row.preview_color || "#1A1A1A"),
-    availableSizes: (() => { try { return JSON.parse(String(row.available_sizes || '["S","M","L","XL","2XL","3XL"]')); } catch { return ["S", "M", "L", "XL", "2XL", "3XL"]; } })(),
+    availableSizes: (() => { try { const raw = String(row.available_sizes || '["S","M","L","XL","2XL","3XL"]'); if (raw.length > 10240) return ["S", "M", "L", "XL", "2XL", "3XL"]; const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : ["S", "M", "L", "XL", "2XL", "3XL"]; } catch { return ["S", "M", "L", "XL", "2XL", "3XL"]; } })(),
     templateId: row.template_id ? String(row.template_id) : null,
     description: String(row.description || ""),
     status: (String(row.status) as "draft" | "published") || "draft",
+    source: String(row.source || "original") as "original" | "marketplace",
+    sourceTemplateId: row.source_template_id ? String(row.source_template_id) : null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)
   };

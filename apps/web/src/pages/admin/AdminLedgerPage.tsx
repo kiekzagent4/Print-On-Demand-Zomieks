@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 
 type LedgerEntry = {
   id: string;
@@ -8,7 +7,7 @@ type LedgerEntry = {
   seller_name: string;
   type: string;
   amount: number;
-  balance_after: number;
+  balance_after: number | null;
   reference_type: string;
   reference_id: string;
   description: string;
@@ -18,15 +17,12 @@ type LedgerEntry = {
 const LEDGER_TYPES = ["all", "sale", "withdrawal", "withdrawal_paid", "withdrawal_reversal", "refund", "adjustment"];
 
 export function AdminLedgerPage() {
-  const { user } = useAuth();
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [typeFilter, setTypeFilter] = useState("all");
   const [sellerIdFilter, setSellerIdFilter] = useState("");
-
-  const headers = useCallback(() => getAuthHeaders(user), [user]);
 
   const load = useCallback((cursor?: string) => {
     if (!cursor) setLoading(true);
@@ -38,7 +34,7 @@ export function AdminLedgerPage() {
     if (typeFilter !== "all") params.set("type", typeFilter);
     if (sellerIdFilter.trim()) params.set("seller_id", sellerIdFilter.trim());
 
-    fetch(`${API}/admin/ledger?${params.toString()}`, { headers: headers() })
+    authFetch(`${API}/admin/ledger?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => {
         if (cursor) {
@@ -56,7 +52,7 @@ export function AdminLedgerPage() {
         setLoading(false);
         setLoadingMore(false);
       });
-  }, [headers, typeFilter, sellerIdFilter]);
+  }, [typeFilter, sellerIdFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -136,11 +132,11 @@ export function AdminLedgerPage() {
                   <td data-label="Type" style={{ fontSize: "0.85rem", textTransform: "capitalize" }}>
                     {e.type.replace(/_/g, " ")}
                   </td>
-                  <td data-label="Amount" style={{ fontWeight: 600, color: e.amount >= 0 ? "#16a34a" : "#ef4444" }}>
-                    R {e.amount.toFixed(2)}
+                  <td data-label="Amount" style={{ fontWeight: 600, color: (e.amount ?? 0) >= 0 ? "#16a34a" : "#ef4444" }}>
+                    R {(e.amount ?? 0).toFixed(2)}
                   </td>
                   <td data-label="Balance After" style={{ fontWeight: 600 }}>
-                    R {e.balance_after.toFixed(2)}
+                    {e.balance_after != null ? `R ${e.balance_after.toFixed(2)}` : "—"}
                   </td>
                   <td data-label="Description" style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
                     {e.description || "—"}

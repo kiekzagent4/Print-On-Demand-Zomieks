@@ -24,7 +24,7 @@ type Variables = {
 
 interface AiModel {
   id: string;
-  provider: "openai" | "anthropic";
+  provider: "openai" | "anthropic" | "gemini";
   model: string;
   label: string;
   credits: number;
@@ -44,9 +44,12 @@ interface AiConfig {
   enabled: boolean;
   openai_api_key: string;
   anthropic_api_key: string;
+  gemini_api_key: string;
   models: AiModel[];
   credit_packs: CreditPack[];
   free_monthly_credits_pro: number;
+  free_credits_free_tier: number;
+  free_tier_model_ids: string[];
   max_prompt_length: number;
   usd_to_zar_rate: number;
 }
@@ -55,11 +58,17 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   enabled: true,
   openai_api_key: "",
   anthropic_api_key: "",
+  gemini_api_key: "",
   models: [
+    // OpenAI models (PNG)
     { id: "gpt-image-mini", provider: "openai", model: "gpt-image-1-mini", label: "Quick (Fast & Cheap)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.015 },
     { id: "gpt-image-1", provider: "openai", model: "gpt-image-1", label: "Standard", credits: 3, quality: "medium", enabled: true, cost_usd: 0.07 },
     { id: "gpt-image-1-hd", provider: "openai", model: "gpt-image-1", label: "HD (Best Quality)", credits: 5, quality: "high", enabled: true, cost_usd: 0.167 },
     { id: "gpt-image-1.5", provider: "openai", model: "gpt-image-1.5", label: "Latest (GPT 1.5)", credits: 7, quality: "high", enabled: true, cost_usd: 0.20 },
+    // Gemini models (PNG)
+    { id: "gemini-flash-image", provider: "gemini", model: "gemini-2.5-flash-preview-image-generation", label: "Gemini Flash (Fast)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.039 },
+    { id: "gemini-pro-image", provider: "gemini", model: "gemini-2.5-pro-preview-image-generation", label: "Gemini Pro (Best)", credits: 4, quality: "high", enabled: true, cost_usd: 0.134 },
+    // Anthropic models (SVG)
     { id: "claude-haiku-svg", provider: "anthropic", model: "claude-haiku-4-5-20251001", label: "Claude Haiku (SVG Art)", credits: 1, quality: "svg", enabled: true, cost_usd: 0.01 },
     { id: "claude-sonnet-svg", provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet (SVG Art)", credits: 2, quality: "svg", enabled: true, cost_usd: 0.03 },
   ],
@@ -70,9 +79,91 @@ const DEFAULT_AI_CONFIG: AiConfig = {
     { id: "mega", name: "Mega Pack", credits: 1000, price_zar: 1199 },
   ],
   free_monthly_credits_pro: 200,
+  free_credits_free_tier: 10,
+  free_tier_model_ids: ["gpt-image-mini", "gemini-flash-image", "claude-haiku-svg"],
   max_prompt_length: 1000,
   usd_to_zar_rate: 16.30,
 };
+
+/* ------------------------------------------------------------------ */
+/*  Global API rate limiter with queue/retry                            */
+/*  Anthropic: 50 RPM, OpenAI: 500 RPM (generous)                     */
+/* ------------------------------------------------------------------ */
+const PROVIDER_LIMITS: Record<string, number> = {
+  anthropic: 50,
+  openai: 500,
+  gemini: 10,  // Free tier: 2 IPM, Tier 1: 10 IPM — adjustable via admin
+};
+
+// In-memory global counters (per worker instance — good enough for single-instance dev,
+// and KV-backed for production across multiple workers)
+const globalApiCounters = new Map<string, number>();
+
+async function acquireApiSlot(
+  provider: string,
+  kv?: KVNamespace,
+): Promise<{ allowed: boolean; retryAfterMs?: number; queuePosition?: number }> {
+  const maxRpm = PROVIDER_LIMITS[provider] || 100;
+  const bucket = Math.floor(Date.now() / 60000);
+  const key = `api_global:${provider}:${bucket}`;
+
+  if (kv) {
+    // KV-backed global rate limiting (works across workers)
+    const current = await kv.get(key).catch(() => null);
+    const count = current ? parseInt(current, 10) : 0;
+
+    if (count >= maxRpm) {
+      // Calculate time until next minute window
+      const nextBucketStart = (bucket + 1) * 60000;
+      const waitMs = nextBucketStart - Date.now();
+      return { allowed: false, retryAfterMs: waitMs, queuePosition: count - maxRpm + 1 };
+    }
+
+    // Increment (non-blocking)
+    kv.put(key, String(count + 1), { expirationTtl: 120 }).catch(() => {});
+    return { allowed: true };
+  }
+
+  // In-memory fallback
+  const count = globalApiCounters.get(key) || 0;
+  if (count >= maxRpm) {
+    const nextBucketStart = (bucket + 1) * 60000;
+    const waitMs = nextBucketStart - Date.now();
+    return { allowed: false, retryAfterMs: waitMs, queuePosition: count - maxRpm + 1 };
+  }
+  globalApiCounters.set(key, count + 1);
+  // Clean old buckets
+  for (const [k] of globalApiCounters) {
+    if (!k.endsWith(`:${bucket}`)) globalApiCounters.delete(k);
+  }
+  return { allowed: true };
+}
+
+/** Wait for an API slot, retrying up to maxWaitMs */
+async function waitForApiSlot(
+  provider: string,
+  maxWaitMs: number = 30000,
+  kv?: KVNamespace,
+): Promise<{ allowed: boolean; waitedMs: number; queuePosition?: number }> {
+  const start = Date.now();
+  let attempts = 0;
+
+  while (Date.now() - start < maxWaitMs) {
+    const slot = await acquireApiSlot(provider, kv);
+    if (slot.allowed) {
+      return { allowed: true, waitedMs: Date.now() - start };
+    }
+
+    attempts++;
+    // Wait with exponential backoff: 1s, 2s, 4s, 8s (capped)
+    const waitTime = Math.min(slot.retryAfterMs || 2000, 8000, maxWaitMs - (Date.now() - start));
+    if (waitTime <= 0) break;
+
+    await new Promise((resolve) => setTimeout(resolve, waitTime));
+  }
+
+  return { allowed: false, waitedMs: Date.now() - start };
+}
 
 async function loadAiConfig(db: D1Database): Promise<AiConfig> {
   const row = await db
@@ -82,7 +173,26 @@ async function loadAiConfig(db: D1Database): Promise<AiConfig> {
   if (!row || !row.value) return { ...DEFAULT_AI_CONFIG };
 
   try {
-    return JSON.parse(String(row.value)) as AiConfig;
+    const saved = JSON.parse(String(row.value)) as Partial<AiConfig>;
+    // Merge saved config with defaults — ensure ALL fields have valid values
+    const merged: AiConfig = {
+      ...DEFAULT_AI_CONFIG,
+      ...saved,
+    };
+    // Merge models: ensure all models have enabled defaulted to true, and add any new defaults
+    if (saved.models) {
+      merged.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
+      const ids = new Set(merged.models.map((m) => m.id));
+      const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
+      if (missing.length > 0) merged.models = [...merged.models, ...missing];
+    } else {
+      merged.models = [...DEFAULT_AI_CONFIG.models];
+    }
+    // Merge credit_packs: use saved if present, otherwise default
+    if (!saved.credit_packs || saved.credit_packs.length === 0) {
+      merged.credit_packs = [...DEFAULT_AI_CONFIG.credit_packs];
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_AI_CONFIG };
   }
@@ -90,83 +200,128 @@ async function loadAiConfig(db: D1Database): Promise<AiConfig> {
 
 export const aiGenerationRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+
+/**
+ * Resolve the effective seller_id for AI endpoints.
+ * When an admin user accesses seller AI endpoints, look up their corresponding
+ * seller account by email so credits/models work correctly.
+ */
+async function resolveSellerIdForAi(
+  user: { id: string; role: string; email?: string },
+  db: D1Database,
+): Promise<string> {
+  if (user.role !== "admin" || !user.email) return user.id;
+  // Admin user — look up their seller account by email
+  const seller = await db
+    .prepare("SELECT id FROM sellers WHERE email = ?1")
+    .bind(user.email)
+    .first<{ id: string }>();
+  return seller?.id || user.id;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Seller: get AI credit balance                                      */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/credits", async (c) => {
-  const user = getUserContext(c);
-  const roleErr = requireRole(c, ["seller", "admin"]);
-  if (roleErr) return roleErr;
-  const db = requireDatabase(c);
-  if (!db) return c.json({ error: "Database not configured" }, 503);
+  try {
+    const user = getUserContext(c);
+    const roleErr = requireRole(c, ["seller", "admin"]);
+    if (roleErr) return roleErr;
+    const db = requireDatabase(c);
+    if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await loadAiConfig(db);
+    const sellerId = await resolveSellerIdForAi(user, db);
+    const config = await loadAiConfig(db);
 
-  const credits = await db
-    .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(user.id)
-    .first<Record<string, unknown>>();
-
-  let balance = 0;
-  let freeMonthlyBalance = 0;
-  let totalUsed = 0;
-
-  if (credits) {
-    balance = Number(credits.balance || 0);
-    freeMonthlyBalance = Number(credits.free_monthly_balance || 0);
-    totalUsed = Number(credits.total_used || 0);
-
-    // Check if seller is pro subscriber
-    const sub = await db
-      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-      .bind(user.id)
+    const credits = await db
+      .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
+      .bind(sellerId)
       .first<Record<string, unknown>>();
 
-    if (sub) {
+    let balance = 0;
+    let freeMonthlyBalance = 0;
+    let totalUsed = 0;
+
+    if (credits) {
+      balance = Number(credits.balance || 0);
+      freeMonthlyBalance = Number(credits.free_monthly_balance || 0);
+      totalUsed = Number(credits.total_used || 0);
+
+      // Check if seller is pro subscriber
+      const sub = await db
+        .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
+
       const resetAt = credits.free_monthly_reset_at ? new Date(String(credits.free_monthly_reset_at)) : null;
       const now = new Date();
       const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
       if (!resetAt || (now.getTime() - resetAt.getTime()) > thirtyDaysMs) {
-        freeMonthlyBalance = config.free_monthly_credits_pro;
+        freeMonthlyBalance = sub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
         await db
           .prepare("UPDATE seller_ai_credits SET free_monthly_balance = ?1, free_monthly_reset_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
-          .bind(freeMonthlyBalance, user.id)
+          .bind(freeMonthlyBalance, sellerId)
           .run();
       }
-    }
-  } else {
-    // Check if seller is pro subscriber even when no credits row exists
-    const sub = await db
-      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-      .bind(user.id)
-      .first<Record<string, unknown>>();
+    } else {
+      // Check if seller is pro subscriber even when no credits row exists
+      const sub = await db
+        .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
 
-    if (sub) {
-      freeMonthlyBalance = config.free_monthly_credits_pro;
+      if (sub) {
+        freeMonthlyBalance = config.free_monthly_credits_pro;
+      } else {
+        // Free tier: give free_credits_free_tier credits
+        freeMonthlyBalance = config.free_credits_free_tier;
+      }
+
       await db
         .prepare(
-          `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
-           VALUES (?1, ?2, 0, ?3, 0, CURRENT_TIMESTAMP)`,
+          `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+           VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
         )
-        .bind(crypto.randomUUID(), user.id, freeMonthlyBalance)
+        .bind(sellerId, freeMonthlyBalance)
         .run();
     }
-  }
 
-  return c.json({ balance, freeMonthlyBalance, totalUsed });
+    // Determine seller tier
+    const proSub = await db
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+    const isPro = !!proSub;
+
+    return c.json({ balance, freeMonthlyBalance, totalUsed, isPro });
+  } catch (err) {
+    console.error("[credits] Error:", err instanceof Error ? err.message : err, err instanceof Error ? err.stack : "");
+    return c.json({ error: `Credits endpoint failed: ${err instanceof Error ? err.message : "unknown"}` }, 500);
+  }
 });
 
 /* ------------------------------------------------------------------ */
 /*  Seller: list available AI models                                   */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/models", async (c) => {
+  const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
   const config = await loadAiConfig(db);
+
+  // Determine if seller has pro plan
+  const proSub = await db
+    .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+    .bind(sellerId)
+    .first<Record<string, unknown>>();
+  const isPro = !!proSub;
+
+  const freeTierIds = config.free_tier_model_ids || ["gpt-image-mini", "claude-haiku-svg"];
 
   const models = config.models
     .filter((m) => m.enabled)
@@ -176,12 +331,15 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
       credits: m.credits,
       quality: m.quality,
       provider: m.provider,
+      requiresPro: !freeTierIds.includes(m.id),
     }));
 
   return c.json({
     models,
     creditPacks: config.credit_packs,
     maxPromptLength: config.max_prompt_length,
+    isPro,
+    freeTierModelIds: freeTierIds,
   });
 });
 
@@ -189,6 +347,7 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
 /*  Seller: generate AI image                                          */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.post("/seller/ai/generate", async (c) => {
+  try {
   const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
@@ -203,12 +362,41 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const body = await c.req.json() as { modelId?: string; prompt?: string };
-  const { modelId, prompt } = body;
+  const sellerId = await resolveSellerIdForAi(user, db);
+
+  const body = await c.req.json() as {
+    modelId?: string;
+    prompt?: string;
+    style?: string;
+    negativePrompt?: string;
+    transparentBg?: boolean;
+    variations?: number;
+    remixPrompt?: string;
+    typographyMode?: boolean;
+  };
+  const { modelId, style, negativePrompt, transparentBg, variations, remixPrompt, typographyMode } = body;
+  let prompt = body.prompt || "";
 
   if (!modelId || !prompt) {
     return c.json({ error: "modelId and prompt are required" }, 400);
   }
+
+  // Build enhanced prompt with style, negative prompt, etc.
+  if (typographyMode) {
+    prompt = `Create custom typography/lettering design: ${prompt}. Focus on beautiful letterforms, decorative text art, hand-lettered style. No images, only text-based artwork.`;
+  }
+  if (style) {
+    prompt = `${prompt}. Style: ${style}.`;
+  }
+  if (negativePrompt) {
+    prompt = `${prompt}. Do NOT include: ${negativePrompt}.`;
+  }
+  if (transparentBg) {
+    prompt = `${prompt}. The design must have a transparent/clean background suitable for t-shirt printing, no background elements.`;
+  }
+
+  // Always add t-shirt print dimension awareness
+  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The printable area is A4 portrait (taller than wide). ALL design elements must be centered and compact, leaving margins from the edges. Use bold, high-contrast elements that print clearly on fabric. The image MUST be portrait orientation (taller than wide). Do NOT place any elements near the edges.`;
 
   const config = await loadAiConfig(db);
 
@@ -224,6 +412,25 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     return c.json({ error: "This model is currently disabled" }, 400);
   }
 
+  // Enforce free-tier model restrictions
+  const freeTierIds = config.free_tier_model_ids || ["gpt-image-mini", "claude-haiku-svg"];
+  if (!freeTierIds.includes(model.id)) {
+    const proSub = await db
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+    if (!proSub) {
+      // Check if they have purchased credits (paid users can use any model)
+      const paidCredits = await db
+        .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
+      if (!paidCredits || Number(paidCredits.balance || 0) <= 0) {
+        return c.json({ error: "This model requires a Pro plan or purchased credits. Upgrade or buy credits to unlock all models.", code: "PRO_REQUIRED" }, 403);
+      }
+    }
+  }
+
   if (prompt.length > config.max_prompt_length) {
     return c.json({ error: `Prompt exceeds maximum length of ${config.max_prompt_length} characters` }, 400);
   }
@@ -231,31 +438,41 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   // Load or create seller credits
   let credits = await db
     .prepare("SELECT balance, free_monthly_balance, total_used FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
 
   if (!credits) {
+    // Give free-tier users their initial free credits
+    const config = await loadAiConfig(db);
+    const proSub = await db
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+    const freeBalance = proSub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
     await db
       .prepare(
-        `INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used)
-         VALUES (?1, ?2, 0, 0, 0)`,
+        `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+         VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
       )
-      .bind(crypto.randomUUID(), user.id)
+      .bind(sellerId, freeBalance)
       .run();
-    credits = { balance: 0, free_monthly_balance: 0, total_used: 0 };
+    credits = { balance: 0, free_monthly_balance: freeBalance, total_used: 0 };
   }
 
   const currentBalance = Number(credits.balance || 0);
   const currentFreeBalance = Number(credits.free_monthly_balance || 0);
   const totalAvailable = currentBalance + currentFreeBalance;
 
-  if (totalAvailable < model.credits) {
-    return c.json({ error: "Insufficient credits", required: model.credits, available: totalAvailable }, 402);
+  const variationCount = Math.min(Math.max(variations || 1, 1), 4);
+  const totalCreditsNeeded = model.credits * variationCount;
+
+  if (totalAvailable < totalCreditsNeeded) {
+    return c.json({ error: "Insufficient credits", required: totalCreditsNeeded, available: totalAvailable }, 402);
   }
 
   // Deduct credits: free first, then purchased
-  let freeDeduct = Math.min(currentFreeBalance, model.credits);
-  let paidDeduct = model.credits - freeDeduct;
+  let freeDeduct = Math.min(currentFreeBalance, totalCreditsNeeded);
+  let paidDeduct = totalCreditsNeeded - freeDeduct;
 
   const newFreeBalance = currentFreeBalance - freeDeduct;
   const newBalance = currentBalance - paidDeduct;
@@ -266,23 +483,26 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
        SET balance = ?1, free_monthly_balance = ?2, total_used = total_used + ?3
        WHERE seller_id = ?4`,
     )
-    .bind(newBalance, newFreeBalance, model.credits, user.id)
+    .bind(newBalance, newFreeBalance, model.credits, sellerId)
     .run();
 
   const logId = crypto.randomUUID();
 
-  // Call the AI API
-  try {
-    let imageData: string;
-    let format: "png" | "svg";
+  // Get KV binding if available (for global rate limiting across workers)
+  const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+
+  // Helper: generate a single image (with global rate limit queue)
+  const generateOne = async (genPrompt: string): Promise<{ imageData: string; format: "png" | "svg" } | { error: string }> => {
+    // Wait for global API rate limit slot (queue up to 30s)
+    const slot = await waitForApiSlot(model.provider, 30000, kv);
+    if (!slot.allowed) {
+      return { error: `API rate limit reached. All ${PROVIDER_LIMITS[model.provider] || 50} requests/minute are in use. Please try again in a few seconds.` };
+    }
 
     if (model.provider === "openai") {
-      if (!config.openai_api_key) {
-        // Refund credits
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        return c.json({ error: "OpenAI API key not configured" }, 503);
-      }
+      if (!config.openai_api_key) return { error: "OpenAI API key not configured" };
 
+      // Use 1024x1536 (portrait) to match A4 safe zone aspect ratio for t-shirt printing
       const response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
         headers: {
@@ -291,36 +511,62 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         },
         body: JSON.stringify({
           model: model.model,
-          prompt,
-          size: "1024x1024",
+          prompt: genPrompt,
+          size: "1024x1536",
           quality: model.quality,
           response_format: "b64_json",
+          background: transparentBg ? "transparent" : "auto",
         }),
       });
 
       if (!response.ok) {
         const errBody = await response.text();
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, errBody);
-        return c.json({ error: "AI generation failed", detail: "OpenAI API returned an error" }, 500);
+        await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
+        return { error: "OpenAI API returned an error" };
       }
 
       const result = (await response.json()) as { data?: Array<{ b64_json?: string }> };
-      imageData = result.data?.[0]?.b64_json || "";
-      format = "png";
+      const imgData = result.data?.[0]?.b64_json || "";
+      if (!imgData) return { error: "No image data in response" };
+      return { imageData: imgData, format: "png" };
 
-      if (!imageData) {
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, "No image data in response");
-        return c.json({ error: "AI generation returned no image data" }, 500);
+    } else if (model.provider === "gemini") {
+      if (!config.gemini_api_key) return { error: "Google Gemini API key not configured" };
+
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model.model}:generateContent?key=${config.gemini_api_key}`;
+
+      // Request portrait aspect ratio (3:4 closest to A4) for t-shirt printing safe zone
+      const response = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `${genPrompt} The image MUST be in portrait orientation (taller than wide), matching a 3:4 aspect ratio.` }] }],
+          generationConfig: {
+            responseModalities: ["TEXT", "IMAGE"],
+            aspectRatio: "3:4",
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text();
+        await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
+        return { error: "Gemini API returned an error" };
       }
+
+      type GeminiPart = { text?: string; inlineData?: { mimeType: string; data: string } };
+      type GeminiResponse = { candidates?: Array<{ content?: { parts?: GeminiPart[] } }> };
+      const result = (await response.json()) as GeminiResponse;
+      const parts = result.candidates?.[0]?.content?.parts || [];
+      const imagePart = parts.find((p) => p.inlineData?.data);
+      if (!imagePart?.inlineData?.data) return { error: "No image data in Gemini response" };
+
+      return { imageData: imagePart.inlineData.data, format: "png" };
+
     } else if (model.provider === "anthropic") {
-      if (!config.anthropic_api_key) {
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        return c.json({ error: "Anthropic API key not configured" }, 503);
-      }
+      if (!config.anthropic_api_key) return { error: "Anthropic API key not configured" };
 
-      const svgPrompt = `Generate SVG code for the following design request. Return ONLY the raw SVG code (starting with <svg and ending with </svg>), no explanation or markdown fences.\n\nDesign request: ${prompt}`;
+      const svgPrompt = `Generate SVG code for the following design request. The SVG MUST use viewBox="0 0 2480 3508" (A4 at 300 DPI, portrait orientation) and set width="2480" height="3508". All design elements must fit within this viewBox. Return ONLY the raw SVG code (starting with <svg and ending with </svg>), no explanation or markdown fences.\n\nDesign request: ${genPrompt}`;
 
       const response = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -338,49 +584,142 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       if (!response.ok) {
         const errBody = await response.text();
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, errBody);
-        return c.json({ error: "AI generation failed", detail: "Anthropic API returned an error" }, 500);
+        await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
+        return { error: "Anthropic API returned an error" };
       }
 
       const result = (await response.json()) as { content?: Array<{ type: string; text?: string }> };
       const textContent = result.content?.find((block) => block.type === "text");
       const rawText = textContent?.text || "";
-
-      // Extract SVG from response
       const svgMatch = rawText.match(/<svg[\s\S]*<\/svg>/i);
-      imageData = svgMatch ? svgMatch[0] : rawText;
-      format = "svg";
+      const imgData = svgMatch ? svgMatch[0] : rawText;
+      if (!imgData || !imgData.includes("<svg")) return { error: "No SVG data in response" };
+      return { imageData: imgData, format: "svg" };
 
-      if (!imageData || !imageData.includes("<svg")) {
-        await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-        await logGeneration(db, logId, user.id, model, prompt, "error", null, "No SVG data in response");
-        return c.json({ error: "AI generation returned no SVG data" }, 500);
-      }
     } else {
-      await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
-      return c.json({ error: "Unsupported provider" }, 400);
+      return { error: "Unsupported provider" };
+    }
+  };
+
+  // Call the AI API (supports multiple variations)
+  try {
+    const results: Array<{ image: string; format: "png" | "svg" }> = [];
+
+    for (let i = 0; i < variationCount; i++) {
+      // For variations, slightly modify the prompt to get diverse results
+      const varPrompt = variationCount > 1 && i > 0
+        ? `${prompt}. (Variation ${i + 1}: create a distinctly different interpretation)`
+        : prompt;
+      const res = await generateOne(varPrompt);
+
+      if ("error" in res) {
+        // If first generation fails, refund all and return error
+        if (i === 0) {
+          await refundCredits(db, sellerId, freeDeduct, paidDeduct, totalCreditsNeeded);
+          await logGeneration(db, logId, sellerId, model, prompt, "error", null, res.error);
+          return c.json({ error: "AI generation failed", detail: res.error }, 500);
+        }
+        // For subsequent variations, refund remaining credits and break
+        const remainingVariations = variationCount - i;
+        const refundAmount = model.credits * remainingVariations;
+        const refundFree = Math.min(freeDeduct, refundAmount);
+        const refundPaid = refundAmount - refundFree;
+        await refundCredits(db, sellerId, refundFree, refundPaid, refundAmount);
+        break;
+      }
+      results.push({ image: res.imageData, format: res.format });
+    }
+
+    // Save first image to R2 for gallery persistence
+    let imageUrl: string | null = null;
+    try {
+      const bucket = (c.env as Record<string, unknown>).ASSETS as R2Bucket | undefined;
+      if (bucket && results.length > 0) {
+        const firstResult = results[0];
+        const ext = firstResult.format === "svg" ? "svg" : "png";
+        const r2Key = `ai-generations/${sellerId}/${logId}.${ext}`;
+        const contentType = firstResult.format === "svg" ? "image/svg+xml" : "image/png";
+
+        let body: ArrayBuffer | Uint8Array;
+        if (firstResult.format === "svg") {
+          body = new TextEncoder().encode(firstResult.image);
+        } else {
+          // Base64 → binary
+          const raw = atob(firstResult.image);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          body = bytes;
+        }
+        await bucket.put(r2Key, body, { httpMetadata: { contentType } });
+        imageUrl = `/ai-images/${logId}`;
+      }
+    } catch (uploadErr) {
+      console.error("[ai-generation] R2 upload failed:", uploadErr);
     }
 
     // Log successful generation
-    await logGeneration(db, logId, user.id, model, prompt, "success", model.cost_usd, null);
+    await logGeneration(db, logId, sellerId, model, prompt, "success", model.cost_usd * results.length, null, imageUrl);
 
     const remainingBalance = newBalance + newFreeBalance;
 
+    // Return single image for single generation, array for variations
+    if (results.length === 1) {
+      return c.json({
+        image: results[0].image,
+        format: results[0].format,
+        creditsUsed: model.credits,
+        remainingBalance,
+        remainingFreeBalance: newFreeBalance,
+      });
+    }
+
     return c.json({
-      image: imageData,
-      format,
-      creditsUsed: model.credits,
+      images: results,
+      image: results[0].image,
+      format: results[0].format,
+      creditsUsed: model.credits * results.length,
       remainingBalance,
+      remainingFreeBalance: newFreeBalance,
+      variationCount: results.length,
     });
   } catch (err) {
-    // Refund on unexpected error
-    await refundCredits(db, user.id, freeDeduct, paidDeduct, model.credits);
+    await refundCredits(db, sellerId, freeDeduct, paidDeduct, totalCreditsNeeded);
     const errorMsg = err instanceof Error ? err.message : "Unknown error";
     console.error("[ai-generation] unexpected error:", errorMsg);
-    await logGeneration(db, logId, user.id, model, prompt, "error", null, errorMsg);
+    await logGeneration(db, logId, sellerId, model, prompt, "error", null, errorMsg);
     return c.json({ error: "AI generation failed. Please try again." }, 500);
   }
+  } catch (outerErr) {
+    console.error("[ai-generate] Outer error:", outerErr instanceof Error ? outerErr.message : outerErr, outerErr instanceof Error ? outerErr.stack : "");
+    return c.json({ error: `Generation failed: ${outerErr instanceof Error ? outerErr.message : "unknown"}` }, 500);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: check API queue status                                      */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/queue-status", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+
+  const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+  const bucket = Math.floor(Date.now() / 60000);
+  const providers = ["openai", "anthropic", "gemini"];
+  const status: Record<string, { used: number; limit: number; available: number }> = {};
+
+  for (const provider of providers) {
+    const limit = PROVIDER_LIMITS[provider] || 100;
+    let used = 0;
+    if (kv) {
+      const val = await kv.get(`api_global:${provider}:${bucket}`).catch(() => null);
+      used = val ? parseInt(val, 10) : 0;
+    } else {
+      used = globalApiCounters.get(`api_global:${provider}:${bucket}`) || 0;
+    }
+    status[provider] = { used, limit, available: Math.max(0, limit - used) };
+  }
+
+  return c.json({ status });
 });
 
 /* ------------------------------------------------------------------ */
@@ -392,6 +731,8 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   if (roleErr) return roleErr;
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
 
   const body = await c.req.json() as { packId?: string };
   const { packId } = body;
@@ -413,10 +754,10 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   // Create purchase record as pending
   await db
     .prepare(
-      `INSERT INTO ai_credit_purchases (id, seller_id, pack_id, credits, amount_zar, payment_ref, status, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', CURRENT_TIMESTAMP)`,
+      `INSERT INTO ai_credit_purchases (id, seller_id, pack_name, pack_id, credits, amount_zar, payment_ref, status, purchased_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', CURRENT_TIMESTAMP)`,
     )
-    .bind(purchaseId, user.id, pack.id, pack.credits, pack.price_zar, paymentRef)
+    .bind(purchaseId, sellerId, pack.name, pack.id, pack.credits, pack.price_zar, paymentRef)
     .run();
 
   const siteCode = c.env.OZOW_SITE_CODE;
@@ -435,12 +776,12 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
         Amount: pack.price_zar.toFixed(2),
         TransactionReference: paymentRef,
         BankReference: `Credits-${pack.name}`,
-        Optional1: user.id,
+        Optional1: sellerId,
         Optional2: purchaseId,
         Optional3: pack.id,
-        CancelUrl: `${siteBase}/dashboard/ai-credits?cancelled=1`,
-        ErrorUrl: `${siteBase}/dashboard/ai-credits?error=1`,
-        SuccessUrl: `${siteBase}/dashboard/ai-credits?success=1`,
+        CancelUrl: `${siteBase}/dashboard/credits?cancelled=1`,
+        ErrorUrl: `${siteBase}/dashboard/credits?error=1`,
+        SuccessUrl: `${siteBase}/dashboard/credits?success=1&purchaseId=${purchaseId}`,
         NotifyUrl: `${apiBase}/payments/ozow/credits-webhook`,
         IsTest: isTest,
       },
@@ -462,30 +803,31 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   }
 
   // DEV / no credentials: activate immediately
-  await db
-    .prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1")
-    .bind(purchaseId)
-    .run();
+  try {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+  } catch {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid' WHERE id = ?1").bind(purchaseId).run();
+  }
 
   const existing = await db
     .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(user.id)
+    .bind(sellerId)
     .first<Record<string, unknown>>();
 
   let newBalance: number;
   if (existing) {
     newBalance = Number(existing.balance || 0) + pack.credits;
-    await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, user.id).run();
+    await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, sellerId).run();
   } else {
     newBalance = pack.credits;
     await db
-      .prepare(`INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, ?3, 0, 0)`)
-      .bind(crypto.randomUUID(), user.id, newBalance)
+      .prepare(`INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)`)
+      .bind(sellerId, newBalance)
       .run();
   }
 
   await addLedgerEntry(db, {
-    sellerId: user.id,
+    sellerId,
     type: "credit_purchase",
     amount: -pack.price_zar,
     referenceType: "credit_purchase",
@@ -498,6 +840,113 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Seller: activate credit purchase after Ozow redirect               */
+/*  (Ozow sandbox/test mode doesn't always send webhooks, so the      */
+/*   frontend calls this after returning from a successful payment)    */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.post("/seller/ai/credits/activate", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
+  const body = await c.req.json() as { purchaseId?: string };
+  const { purchaseId } = body;
+
+  if (!purchaseId) return c.json({ error: "purchaseId is required" }, 400);
+
+  // Find the purchase — must belong to this seller and still be pending
+  const purchase = await db
+    .prepare("SELECT id, seller_id, pack_name, credits, amount_zar, status FROM ai_credit_purchases WHERE id = ?1 AND seller_id = ?2")
+    .bind(purchaseId, sellerId)
+    .first<Record<string, unknown>>();
+
+  if (!purchase) return c.json({ error: "Purchase not found" }, 404);
+
+  if (String(purchase.status) === "paid") {
+    // Already activated — just return current balance
+    const bal = await db.prepare("SELECT balance, free_monthly_balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+    return c.json({ ok: true, alreadyActivated: true, balance: Number(bal?.balance || 0) + Number(bal?.free_monthly_balance || 0) });
+  }
+
+  if (String(purchase.status) !== "pending") {
+    return c.json({ error: `Purchase status is '${purchase.status}', cannot activate` }, 400);
+  }
+
+  const credits = Number(purchase.credits);
+  const amountZar = Number(purchase.amount_zar);
+  const packName = String(purchase.pack_name || purchaseId);
+
+  // Mark as paid
+  try {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+  } catch {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid' WHERE id = ?1").bind(purchaseId).run();
+  }
+
+  // Credit the balance
+  const existing = await db.prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  let newBalance: number;
+  if (existing) {
+    newBalance = Number(existing.balance || 0) + credits;
+    await db.prepare("UPDATE seller_ai_credits SET balance = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2").bind(newBalance, sellerId).run();
+  } else {
+    newBalance = credits;
+    await db.prepare("INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)").bind(sellerId, newBalance).run();
+  }
+
+  await addLedgerEntry(db, {
+    sellerId,
+    type: "credit_purchase",
+    amount: -amountZar,
+    referenceType: "credit_purchase",
+    referenceId: purchaseId,
+    description: `AI credit pack: ${packName} (${credits} credits) — R${amountZar.toFixed(2)}`,
+  });
+
+  // Get total balance including free credits
+  const totalBal = await db.prepare("SELECT balance, free_monthly_balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  const totalBalance = Number(totalBal?.balance || 0) + Number(totalBal?.free_monthly_balance || 0);
+
+  console.log(`[AI Credits activate] Credited ${credits} to seller ${sellerId}, new balance ${newBalance}`);
+  return c.json({ ok: true, creditsAdded: credits, balance: totalBalance });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Serve AI-generated images from R2                                   */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/ai-images/:id", async (c) => {
+  const id = c.req.param("id");
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const row = await db
+    .prepare("SELECT seller_id, format FROM ai_generation_log WHERE id = ?1 AND status = 'success'")
+    .bind(id)
+    .first<{ seller_id: string; format: string }>();
+  if (!row) return c.json({ error: "Not found" }, 404);
+
+  const bucket = (c.env as Record<string, unknown>).ASSETS as R2Bucket | undefined;
+  if (!bucket) return c.json({ error: "Storage not configured" }, 503);
+
+  const ext = (row.format === "svg" || row.format === "image/svg+xml") ? "svg" : "png";
+  const r2Key = `ai-generations/${row.seller_id}/${id}.${ext}`;
+  const object = await bucket.get(r2Key);
+  if (!object?.body) return c.json({ error: "Image not found in storage" }, 404);
+
+  const contentType = ext === "svg" ? "image/svg+xml" : "image/png";
+  return new Response(object.body, {
+    headers: {
+      "content-type": contentType,
+      "cache-control": "public, max-age=31536000, immutable",
+      "access-control-allow-origin": "*",
+    },
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  Seller: generation history                                         */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/history", async (c) => {
@@ -507,17 +956,20 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  const sellerId = await resolveSellerIdForAi(user, db);
+
   const rows = await db
     .prepare(
-      `SELECT id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, created_at
+      `SELECT id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, image_url, created_at
        FROM ai_generation_log
        WHERE seller_id = ?1
        ORDER BY created_at DESC
        LIMIT 50`,
     )
-    .bind(user.id)
+    .bind(sellerId)
     .all();
 
+  const apiBaseUrl = (c.env as Record<string, unknown>).API_BASE_URL || "";
   return c.json({
     history: (rows.results || []).map((r: Record<string, unknown>) => ({
       id: r.id,
@@ -529,6 +981,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
       costUsd: Number(r.cost_usd || 0),
       format: r.format,
       errorMessage: r.error_message,
+      imageUrl: r.image_url ? `${apiBaseUrl}${r.image_url}` : null,
       createdAt: r.created_at,
     })),
   });
@@ -557,18 +1010,24 @@ aiGenerationRouter.put("/admin/ai/config", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await c.req.json() as AiConfig;
+  try {
+    const config = await c.req.json() as AiConfig;
 
-  await db
-    .prepare(
-      `INSERT INTO sys_settings (key, value, updated_at)
-       VALUES ('ai_config', ?1, CURRENT_TIMESTAMP)
-       ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = CURRENT_TIMESTAMP`,
-    )
-    .bind(JSON.stringify(config))
-    .run();
+    await db
+      .prepare(
+        `INSERT INTO sys_settings (key, value, updated_at)
+         VALUES ('ai_config', ?1, CURRENT_TIMESTAMP)
+         ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = CURRENT_TIMESTAMP`,
+      )
+      .bind(JSON.stringify(config))
+      .run();
 
-  return c.json({ ok: true });
+    return c.json({ ok: true });
+  } catch (err: unknown) {
+    console.error("Failed to save AI config:", err);
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return c.json({ error: `Failed to save AI config: ${message}` }, 500);
+  }
 });
 
 /* ------------------------------------------------------------------ */
@@ -722,23 +1181,29 @@ async function logGeneration(
   status: "success" | "error",
   costUsd: number | null,
   errorMessage: string | null,
+  imageUrl?: string | null,
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO ai_generation_log (id, seller_id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CURRENT_TIMESTAMP)`,
+      `INSERT INTO ai_generation_log (id, seller_id, model, provider, prompt, credits_used, cost_usd, cost_zar, quality, status, error_message, model_id, model_label, format, image_url, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, CURRENT_TIMESTAMP)`,
     )
     .bind(
       logId,
       sellerId,
-      model.id,
-      model.label,
+      model.model,         // model name (e.g. "gpt-image-1")
+      model.provider,      // provider (e.g. "openai")
       prompt,
-      status,
       model.credits,
-      costUsd,
-      model.provider === "anthropic" ? "svg" : "png",
+      costUsd || 0,
+      (costUsd || 0) * 16.30, // approximate ZAR
+      model.quality || "medium",
+      status,
       errorMessage,
+      model.id,            // model_id (e.g. "gpt-image-mini")
+      model.label,
+      model.provider === "anthropic" ? "svg" : "png",
+      imageUrl || null,
     )
     .run();
 }
@@ -786,7 +1251,7 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
   if (!purchaseId) return c.json({ error: "Missing purchaseId in Optional2" }, 400);
 
   const purchase = await db
-    .prepare("SELECT id, seller_id, credits, amount_zar, pack_id, status FROM ai_credit_purchases WHERE id = ?1")
+    .prepare("SELECT id, seller_id, pack_name, credits, amount_zar, pack_id, status FROM ai_credit_purchases WHERE id = ?1")
     .bind(purchaseId)
     .first<Record<string, unknown>>();
 
@@ -798,19 +1263,25 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
     const sellerId = String(purchase.seller_id);
     const credits = Number(purchase.credits);
     const amountZar = Number(purchase.amount_zar);
-    const config = await loadAiConfig(db);
-    const pack = config.credit_packs.find((p) => p.id === String(purchase.pack_id));
+    const packName = String(purchase.pack_name || purchase.pack_id || purchaseId);
 
-    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+    // Mark purchase as paid (use simple UPDATE without paid_at if column doesn't exist yet)
+    try {
+      await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+    } catch {
+      // Fallback if paid_at column doesn't exist yet (pre-migration)
+      await db.prepare("UPDATE ai_credit_purchases SET status = 'paid' WHERE id = ?1").bind(purchaseId).run();
+    }
 
+    // Credit the seller's balance
     const existing = await db.prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
     let newBalance: number;
     if (existing) {
       newBalance = Number(existing.balance || 0) + credits;
-      await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, sellerId).run();
+      await db.prepare("UPDATE seller_ai_credits SET balance = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2").bind(newBalance, sellerId).run();
     } else {
       newBalance = credits;
-      await db.prepare("INSERT INTO seller_ai_credits (id, seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, ?3, 0, 0)").bind(crypto.randomUUID(), sellerId, newBalance).run();
+      await db.prepare("INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)").bind(sellerId, newBalance).run();
     }
 
     await addLedgerEntry(db, {
@@ -819,7 +1290,7 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
       amount: -amountZar,
       referenceType: "credit_purchase",
       referenceId: purchaseId,
-      description: `AI credit pack: ${pack?.name ?? purchaseId} (${credits} credits) — R${amountZar.toFixed(2)}`,
+      description: `AI credit pack: ${packName} (${credits} credits) — R${amountZar.toFixed(2)}`,
     });
 
     console.log(`[AI Credits webhook] Credited ${credits} to seller ${sellerId}, new balance ${newBalance}`);
@@ -835,4 +1306,224 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
     .run();
 
   return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: AI favorites (save/list/delete)                            */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/favorites", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
+  const rows = await db
+    .prepare("SELECT id, prompt, model_id, image_url, created_at FROM ai_favorites WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 50")
+    .bind(sellerId)
+    .all();
+
+  return c.json({ favorites: rows.results || [] });
+});
+
+aiGenerationRouter.post("/seller/ai/favorites", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
+  const body = await c.req.json() as { prompt?: string; modelId?: string; imageUrl?: string };
+  if (!body.prompt || !body.imageUrl) return c.json({ error: "prompt and imageUrl required" }, 400);
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO ai_favorites (id, seller_id, prompt, model_id, image_url, created_at) VALUES (?1,?2,?3,?4,?5,CURRENT_TIMESTAMP)")
+    .bind(id, sellerId, body.prompt, body.modelId || "", body.imageUrl)
+    .run();
+
+  return c.json({ ok: true, id });
+});
+
+aiGenerationRouter.delete("/seller/ai/favorites/:id", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
+  await db.prepare("DELETE FROM ai_favorites WHERE id = ?1 AND seller_id = ?2").bind(c.req.param("id"), sellerId).run();
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: AI credit usage analytics                                  */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
+  const config = await loadAiConfig(db);
+
+  const today = await db
+    .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND date(created_at) = date('now') AND status = 'success'")
+    .bind(sellerId).first<Record<string, unknown>>();
+
+  const week = await db
+    .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND created_at > datetime('now', '-7 days') AND status = 'success'")
+    .bind(sellerId).first<Record<string, unknown>>();
+
+  const month = await db
+    .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND created_at > datetime('now', '-30 days') AND status = 'success'")
+    .bind(sellerId).first<Record<string, unknown>>();
+
+  const byModel = await db
+    .prepare("SELECT model_label, COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND status = 'success' GROUP BY model_label ORDER BY cnt DESC")
+    .bind(sellerId).all();
+
+  const totalSpent = await db
+    .prepare("SELECT SUM(amount_zar) as total FROM ai_credit_purchases WHERE seller_id = ?1 AND status = 'paid'")
+    .bind(sellerId).first<Record<string, unknown>>();
+
+  return c.json({
+    today: { generations: Number(today?.cnt || 0), credits: Number(today?.cr || 0) },
+    week: { generations: Number(week?.cnt || 0), credits: Number(week?.cr || 0) },
+    month: { generations: Number(month?.cnt || 0), credits: Number(month?.cr || 0) },
+    byModel: (byModel.results || []).map((r: Record<string, unknown>) => ({
+      model: r.model_label, count: Number(r.cnt), credits: Number(r.cr),
+    })),
+    totalSpentZar: Number(totalSpent?.total || 0),
+    avgCreditCostZar: config.credit_packs.length > 0
+      ? Math.round((config.credit_packs.reduce((s, p) => s + p.price_zar / p.credits, 0) / config.credit_packs.length) * 100) / 100
+      : 1.98,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: trending/popular prompts (anonymized, Feature #15)         */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/seller/ai/trending", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  // Get popular prompts from last 7 days (anonymized, no seller info)
+  const rows = await db
+    .prepare(
+      `SELECT prompt, model_label, COUNT(*) as use_count
+       FROM ai_generation_log
+       WHERE status = 'success' AND created_at > datetime('now', '-7 days')
+       GROUP BY prompt
+       HAVING use_count >= 2
+       ORDER BY use_count DESC
+       LIMIT 20`
+    )
+    .all();
+
+  // Also get recent successful unique prompts for inspiration
+  const recent = await db
+    .prepare(
+      `SELECT DISTINCT prompt, model_label
+       FROM ai_generation_log
+       WHERE status = 'success' AND created_at > datetime('now', '-24 hours')
+       ORDER BY created_at DESC
+       LIMIT 15`
+    )
+    .all();
+
+  return c.json({
+    trending: (rows.results || []).map((r: Record<string, unknown>) => ({
+      prompt: r.prompt,
+      model: r.model_label,
+      count: Number(r.use_count),
+    })),
+    recent: (recent.results || []).map((r: Record<string, unknown>) => ({
+      prompt: r.prompt,
+      model: r.model_label,
+    })),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Admin: list AI credit purchases                                    */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/admin/ai/credit-purchases", async (c) => {
+  const roleErr = requireRole(c, ["admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const cursor = c.req.query("cursor");
+  const status = c.req.query("status"); // paid, pending, failed
+  const limit = 50;
+
+  let query = `SELECT p.id, p.seller_id, p.pack_name, p.credits, p.amount_zar,
+    p.payment_ref, p.status, p.purchased_at, p.paid_at,
+    s.name AS seller_name, s.email AS seller_email
+    FROM ai_credit_purchases p
+    LEFT JOIN sellers s ON s.id = p.seller_id`;
+  const binds: unknown[] = [];
+  const conditions: string[] = [];
+
+  if (status && status !== "all") {
+    conditions.push(`p.status = ?${binds.length + 1}`);
+    binds.push(status);
+  }
+  if (cursor) {
+    conditions.push(`p.purchased_at < ?${binds.length + 1}`);
+    binds.push(cursor);
+  }
+
+  if (conditions.length) query += ` WHERE ${conditions.join(" AND ")}`;
+  query += ` ORDER BY p.purchased_at DESC LIMIT ${limit + 1}`;
+
+  const rows = await db.prepare(query).bind(...binds).all();
+  const results = rows.results || [];
+  const hasMore = results.length > limit;
+  const purchases = (hasMore ? results.slice(0, limit) : results) as Record<string, unknown>[];
+
+  // Summary stats
+  const stats = await db.prepare(
+    `SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS paid_count,
+      SUM(CASE WHEN status = 'paid' THEN amount_zar ELSE 0 END) AS total_revenue,
+      SUM(CASE WHEN status = 'paid' THEN credits ELSE 0 END) AS total_credits_sold,
+      SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+      SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count
+    FROM ai_credit_purchases`,
+  ).first<Record<string, unknown>>();
+
+  return c.json({
+    purchases: purchases.map((p) => ({
+      id: p.id,
+      sellerId: p.seller_id,
+      sellerName: p.seller_name || "Unknown",
+      sellerEmail: p.seller_email || "",
+      packName: p.pack_name,
+      credits: Number(p.credits),
+      amountZar: Number(p.amount_zar),
+      paymentRef: p.payment_ref,
+      status: p.status,
+      purchasedAt: p.purchased_at,
+      paidAt: p.paid_at,
+    })),
+    nextCursor: hasMore ? String(purchases[purchases.length - 1].purchased_at) : null,
+    stats: {
+      total: Number(stats?.total || 0),
+      paidCount: Number(stats?.paid_count || 0),
+      totalRevenue: Number(stats?.total_revenue || 0),
+      totalCreditsSold: Number(stats?.total_credits_sold || 0),
+      pendingCount: Number(stats?.pending_count || 0),
+      failedCount: Number(stats?.failed_count || 0),
+    },
+  });
 });

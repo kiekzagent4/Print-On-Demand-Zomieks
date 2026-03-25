@@ -29,6 +29,8 @@ type StoreProduct = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  colorMockups?: Record<string, { front: string | null; back: string | null }>;
+  safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
   availableSizes?: string[];
   createdAt?: string;
 };
@@ -109,12 +111,27 @@ function isLightHex(hex: string): boolean {
 
 function colorName(hex: string): string {
   const map: Record<string, string> = {
-    "#FFFFFF": "White", "#1A1A1A": "Black", "#1B2A4A": "Navy",
+    "#FFFFFF": "White", "#1A1A1A": "Black", "#000000": "Black", "#1B2A4A": "Navy",
     "#C0392B": "Red",   "#7F8C8D": "Grey",  "#2C3E50": "Charcoal",
     "#556B2F": "Olive",  "#6B1C23": "Maroon", "#2E5DB3": "Royal",
     "#D4C5A9": "Sand",  "#9CAF88": "Sage",   "#E8A0BF": "Pink",
   };
   return map[hex.toUpperCase()] ?? hex;
+}
+
+/** Parse hex to RGB for color distance comparison */
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [parseInt(h.substring(0, 2), 16), parseInt(h.substring(2, 4), 16), parseInt(h.substring(4, 6), 16)];
+}
+
+/** Check if two hex colors are visually similar (Euclidean distance < threshold) */
+function colorsMatch(a: string, b: string): boolean {
+  if (a.toUpperCase() === b.toUpperCase()) return true;
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const dist = Math.sqrt((r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2);
+  return dist < 50; // e.g. #1A1A1A and #000000 have distance ~45
 }
 
 const TRUST_BADGES = [
@@ -175,7 +192,21 @@ export function ProductDetailPage() {
         const found = data.products.find((p) => p.id === productId);
         if (found) {
           setProduct(found);
-          setSelectedColor(found.previewColor || found.tshirtColor || "#1A1A1A");
+          // Initialize to the sellable color that matches the tshirtColor (the color
+          // the HD mockup was rendered on), so the swatch highlights correctly
+          const heroHex = found.tshirtColor || found.previewColor || "#1A1A1A";
+          const sellable = found.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
+          const matchingSellable = sellable.find((c) => colorsMatch(c, heroHex));
+          setSelectedColor(matchingSellable || sellable[0] || heroHex);
+          // Eagerly preload primary mockup + design images so canvas paints faster
+          const preloadUrls = [found.mockupImageUrlFront, found.designImageUrl].filter(Boolean) as string[];
+          for (const url of preloadUrls) {
+            const link = document.createElement("link");
+            link.rel = "preload";
+            link.as = "image";
+            link.href = url;
+            document.head.appendChild(link);
+          }
         } else {
           setError("Product not found.");
         }
@@ -244,10 +275,16 @@ export function ProductDetailPage() {
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
-  // Determine if we show HD mockup or MockupPreview for current color
-  const isHeroColor = selectedColor === (product.previewColor || product.tshirtColor);
-  const currentMockupFront = isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null;
-  const currentMockupBack = isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null;
+  // Determine mockup to show: prefer per-color mockups from template, fall back to product-level HD mockup
+  const colorMockupEntry = product.colorMockups
+    ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
+    : null;
+  const heroColor = product.tshirtColor || product.previewColor || "#1A1A1A";
+  const isHeroColor = colorsMatch(selectedColor, heroColor);
+  const currentMockupFront = colorMockupEntry?.front
+    || (isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null);
+  const currentMockupBack = colorMockupEntry?.back
+    || (isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null);
 
   return (
     <StorefrontShell
@@ -268,7 +305,7 @@ export function ProductDetailPage() {
         storeName={store.storeName}
       />
 
-      <div onContextMenu={handleContextMenu} style={{ maxWidth: 1100, margin: "0 auto", padding: "2rem 1.5rem", fontFamily, background: "inherit", color: "inherit" }}>
+      <div onContextMenu={handleContextMenu} style={{ maxWidth: "100%", margin: 0, padding: "clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem)", fontFamily, background: "#edeff1", color: "inherit" }}>
         {/* Breadcrumb */}
         <motion.div
           initial={{ opacity: 0, x: -12 }}
@@ -289,8 +326,8 @@ export function ProductDetailPage() {
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
-              background: "linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)",
-              borderRadius: 24, padding: "2.5rem",
+              background: "#edeff1",
+              borderRadius: 24, padding: 0,
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
               cursor: isZoomed ? "zoom-out" : "zoom-in",
@@ -339,18 +376,27 @@ export function ProductDetailPage() {
                 }}
               >
                 {viewSide === "front" && currentMockupFront ? (
-                  <img src={currentMockupFront} alt={`${product.name} - Front`} loading="lazy" decoding="async"
-                    {...protectedImageProps}
-                    style={{ ...protectedImageProps.style, maxWidth: 480, width: "100%", height: "auto", objectFit: "contain" }} />
+                  <MockupPreview
+                    designImageUrl={product.designImageUrl}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupFront}
+                    safezone={product.safezones?.front ?? null}
+                    width={560}
+                  />
                 ) : viewSide === "back" && currentMockupBack ? (
-                  <img src={currentMockupBack} alt={`${product.name} - Back`} loading="lazy" decoding="async"
-                    {...protectedImageProps}
-                    style={{ ...protectedImageProps.style, maxWidth: 480, width: "100%", height: "auto", objectFit: "contain" }} />
+                  <MockupPreview
+                    designImageUrl={product.designImageUrlBack}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupBack}
+                    safezone={product.safezones?.back ?? null}
+                    width={560}
+                  />
                 ) : (
                   <MockupPreview
                     designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
                     tshirtColor={selectedColor}
-                    width={480}
+                    safezone={product.safezones?.[viewSide] ?? null}
+                    width={560}
                   />
                 )}
               </motion.div>
@@ -409,13 +455,13 @@ export function ProductDetailPage() {
           {/* RIGHT: Product info */}
           <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
             <motion.h1 custom={1} initial="hidden" animate="visible" variants={fadeUp}
-              style={{ fontSize: "2.2rem", fontWeight: 800, color: "#1a1a1a", margin: 0, lineHeight: 1.15, letterSpacing: "-0.02em" }}>
+              style={{ fontSize: "clamp(1.5rem, 4vw, 2.2rem)", fontWeight: 800, color: "#1a1a1a", margin: 0, lineHeight: 1.15, letterSpacing: "-0.02em" }}>
               {product.name}
             </motion.h1>
 
             <motion.div custom={2} initial="hidden" animate="visible" variants={fadeUp}
               style={{
-                fontSize: "2.2rem", fontWeight: 800,
+                fontSize: "clamp(1.5rem, 4vw, 2.2rem)", fontWeight: 800,
                 background: `linear-gradient(135deg, ${primary}, ${secondary})`,
                 WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text",
               }}>
@@ -640,15 +686,15 @@ export function ProductDetailPage() {
                     onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.transform = "translateY(-4px)"; (e.currentTarget as HTMLElement).style.boxShadow = "0 8px 24px rgba(0,0,0,0.1)"; }}
                     onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = ""; (e.currentTarget as HTMLElement).style.boxShadow = "0 2px 8px rgba(0,0,0,0.06)"; }}
                   >
-                    <div style={{ width: "100%", aspectRatio: "1", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                    <div style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
                       onContextMenu={(e) => e.preventDefault()}>
                       {/* Transparent overlay for protection */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 1 }} />
                       {rp.mockupImageUrlFront ? (
-                        <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy"
+                        <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy" decoding="async"
                           style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} />
                       ) : rp.designImageUrl ? (
-                        <MockupPreview designImageUrl={rp.designImageUrl} tshirtColor={rp.previewColor || rp.tshirtColor} width={200} />
+                        <MockupPreview designImageUrl={rp.designImageUrl} tshirtColor={rp.tshirtColor || "#FFFFFF"} width={200} />
                       ) : (
                         <span style={{ fontSize: "2.5rem" }}>👕</span>
                       )}
@@ -769,18 +815,31 @@ export function ProductDetailPage() {
               <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
 
               {viewSide === "front" && currentMockupFront ? (
-                <img src={currentMockupFront} alt={`${product.name} - HD`}
-                  style={{ maxWidth: "90vw", maxHeight: "90vh", objectFit: "contain", borderRadius: 12, pointerEvents: "none", userSelect: "none" }}
-                  onContextMenu={(e) => e.preventDefault()} draggable={false} />
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
+                  <MockupPreview
+                    designImageUrl={product.designImageUrl}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupFront}
+                    safezone={product.safezones?.front ?? null}
+                    width={600}
+                  />
+                </div>
               ) : viewSide === "back" && currentMockupBack ? (
-                <img src={currentMockupBack} alt={`${product.name} - HD Back`}
-                  style={{ maxWidth: "90vw", maxHeight: "90vh", objectFit: "contain", borderRadius: 12, pointerEvents: "none", userSelect: "none" }}
-                  onContextMenu={(e) => e.preventDefault()} draggable={false} />
+                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
+                  <MockupPreview
+                    designImageUrl={product.designImageUrlBack}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={currentMockupBack}
+                    safezone={product.safezones?.back ?? null}
+                    width={600}
+                  />
+                </div>
               ) : (
                 <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
                   <MockupPreview
                     designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
                     tshirtColor={selectedColor}
+                    safezone={product.safezones?.[viewSide] ?? null}
                     width={600}
                   />
                 </div>
@@ -873,6 +932,11 @@ export function ProductDetailPage() {
           .related-grid {
             grid-template-columns: repeat(2, 1fr) !important;
             gap: 0.75rem !important;
+          }
+        }
+        @media (max-width: 480px) {
+          .related-grid {
+            grid-template-columns: 1fr !important;
           }
         }
       `}</style>

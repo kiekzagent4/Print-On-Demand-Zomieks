@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { MockupPreview } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
@@ -23,6 +22,7 @@ export function ProductsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sourceFilter, setSourceFilter] = useState<"all" | "original" | "marketplace">("all");
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
   const [shippingFlat, setShippingFlat] = useState(100);
   const [vatRatePercent, setVatRatePercent] = useState(15);
@@ -130,6 +130,26 @@ export function ProductsPage() {
         </motion.div>
       )}
 
+      {/* Source filter tabs */}
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+        {([["all", "All"], ["original", "My Designs"], ["marketplace", "Purchased"]] as const).map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setSourceFilter(key)}
+            className={sourceFilter === key ? "btn btn-sm" : "btn-ghost btn-sm"}
+            style={{ fontSize: "0.82rem", fontWeight: sourceFilter === key ? 700 : 500 }}>
+            {label}
+            {key !== "all" && (() => {
+              const count = vm.products.filter((p: any) => key === "original" ? (p.source || "original") === "original" : (p.source === "marketplace")).length;
+              return count > 0 ? ` (${count})` : "";
+            })()}
+          </button>
+        ))}
+        <div style={{ flex: 1 }} />
+        <button type="button" className="btn-ghost btn-sm" style={{ fontSize: "0.82rem" }}
+          onClick={() => navigate("/dashboard/marketplace")}>
+          Browse Design Hub
+        </button>
+      </div>
+
       {/* Product List — Accordion */}
       {vm.loadingProducts ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -161,12 +181,17 @@ export function ProductsPage() {
         </motion.div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {vm.products.map((product) => {
+          {vm.products.filter((p: any) => {
+            if (sourceFilter === "all") return true;
+            if (sourceFilter === "original") return (p.source || "original") === "original";
+            return p.source === "marketplace";
+          }).map((product) => {
             const salePrice = product.basePrice + product.markup;
             const platformFee = product.markup * (platformFeePercent / 100);
             const sellerPayout = product.markup - platformFee;
-            const vatAmount = salePrice * (vatRatePercent / 100);
-            const customerPays = salePrice + vatAmount + shippingFlat;
+            // Prices are VAT-inclusive; extract included VAT (same formula as checkout API)
+            const customerPays = salePrice + shippingFlat;
+            const vatAmount = customerPays * (vatRatePercent / (100 + vatRatePercent));
             const markupBand = getMarkupBand(product.markup);
             const insight = vm.productInsights[product.id];
             const isSelected = selected.has(product.id);
@@ -209,9 +234,11 @@ export function ProductsPage() {
                   {/* Thumbnail */}
                   <div style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--color-surface-hover)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {product.mockupImageUrlFront ? (
-                      <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" />
+                      <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
+                    ) : product.designImageUrl ? (
+                      <img src={product.designImageUrl} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : (
-                      <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.tshirtColor || "#FFFFFF"} width={48} />
+                      <span style={{ fontSize: "1.5rem", color: "#cbd5e1" }}>👕</span>
                     )}
                   </div>
 
@@ -224,6 +251,9 @@ export function ProductsPage() {
                       <span className={`badge badge--${product.status || "draft"}`} style={{ fontSize: "0.68rem", padding: "1px 8px" }}>
                         {product.status || "draft"}
                       </span>
+                      {(product as any).source === "marketplace" && (
+                        <span style={{ fontSize: "0.62rem", padding: "1px 6px", borderRadius: 4, background: "rgba(124,58,237,0.08)", color: "#7c3aed", fontWeight: 600 }}>Purchased</span>
+                      )}
                       {product.sellableColors && product.sellableColors.length > 0 && (
                         <div style={{ display: "flex", gap: 2 }}>
                           {product.sellableColors.slice(0, 4).map((c, i) => (
@@ -269,9 +299,13 @@ export function ProductsPage() {
                         {/* Product image */}
                         <div style={{ width: "min(180px, 40%)", flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
                           {product.mockupImageUrlFront ? (
-                            <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" />
+                            <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
+                          ) : product.designImageUrl ? (
+                            <img src={product.designImageUrl} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
                           ) : (
-                            <MockupPreview designImageUrl={product.designImageUrl} tshirtColor={product.tshirtColor || "#FFFFFF"} width={180} />
+                            <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center", background: "#edeff1", borderRadius: "var(--radius-md)" }}>
+                              <span style={{ fontSize: "3rem", color: "#cbd5e1" }}>👕</span>
+                            </div>
                           )}
                         </div>
 

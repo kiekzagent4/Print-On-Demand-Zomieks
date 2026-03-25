@@ -21,6 +21,7 @@ SITE_BASE_URL = "https://www.zomieks.com"
 #   wrangler secret put OZOW_API_KEY          # Ozow API key (for refund bearer token)
 #   wrangler secret put OZOW_CALLBACK_SECRET  # Optional extra HMAC secret for webhooks
 #   wrangler secret put RESEND_API_KEY        # Email sending (Resend)
+#   wrangler secret put PEXELS_API_KEY        # Pexels stock photo API key
 #   wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile CAPTCHA
 #   wrangler secret put CF_API_TOKEN          # Cloudflare API token (for admin R2/KV ops)
 #   wrangler secret put CF_ACCOUNT_ID         # Cloudflare account ID (for admin API calls)

@@ -24,7 +24,7 @@ export function HeroPanel({
   handleBannerUpload,
 }: HeroPanelProps) {
   const bannerRef = useRef<HTMLInputElement>(null);
-  const heroType = sections.banner.heroType || "banner";
+  const heroType = sections.banner?.heroType || "banner";
   const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
   const themeIsPaid = activeTmpl ? !activeTmpl.isFree : false;
 
@@ -71,7 +71,7 @@ export function HeroPanel({
 
       <div className="wb-panel__group">
         <label>Heading</label>
-        <input type="text" value={sections.banner.heading} onChange={(e) => updateSection("banner", { heading: e.target.value })} placeholder="Welcome to our store!" />
+        <input type="text" value={sections.banner?.heading || ""} onChange={(e) => updateSection("banner", { heading: e.target.value })} placeholder="Welcome to our store!" />
       </div>
       <div className="wb-panel__group">
         <label>Subtitle</label>
@@ -96,7 +96,7 @@ export function HeroPanel({
       {heroType === "video" && (
         <div className="wb-panel__group">
           <label>Video URL</label>
-          <input type="text" value={sections.banner.videoUrl || ""} onChange={(e) => updateSection("banner", { videoUrl: e.target.value })} placeholder="https://youtube.com/watch?v=... or .mp4 URL" />
+          <input type="text" value={sections.banner?.videoUrl || ""} onChange={(e) => updateSection("banner", { videoUrl: e.target.value })} placeholder="https://youtube.com/watch?v=... or .mp4 URL" />
           <small style={{ color: "var(--color-text-muted)", fontSize: "0.7rem" }}>YouTube or direct video URL. Autoplay, muted, loop.</small>
         </div>
       )}
@@ -106,9 +106,9 @@ export function HeroPanel({
           <label>Banner Image</label>
           <input ref={bannerRef} type="file" accept="image/*" hidden onChange={handleBannerUpload} />
           <button type="button" className="btn-outline btn-sm" onClick={() => bannerRef.current?.click()} disabled={uploadingBanner}>
-            {uploadingBanner ? "Uploading\u2026" : sections.banner.imageUrl ? "Change Image" : "Upload Banner"}
+            {uploadingBanner ? "Uploading\u2026" : sections.banner?.imageUrl ? "Change Image" : "Upload Banner"}
           </button>
-          {sections.banner.imageUrl && (
+          {sections.banner?.imageUrl && (
             <>
               <img src={sections.banner.imageUrl} alt="Banner" style={{ width: "100%", borderRadius: 8, maxHeight: 120, objectFit: "cover", marginTop: "0.5rem" }} />
               <button type="button" className="btn-ghost btn-sm" style={{ marginTop: "0.25rem" }} onClick={() => updateSection("banner", { imageUrl: null })}>Remove Image</button>

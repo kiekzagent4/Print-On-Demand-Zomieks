@@ -68,9 +68,26 @@ assetsRouter.post("/seller/assets", async (context) => {
     return context.json({ error: "Only image uploads are supported." }, 400);
   }
 
-  // S15: Per-seller storage quota (50MB default) — admins are exempt
+  // Verify magic bytes match declared MIME type to prevent spoofed uploads
+  const headerBytes = new Uint8Array(await fileValue.slice(0, 12).arrayBuffer());
+  const isMagicValid =
+    // PNG: 89 50 4E 47
+    (contentType === "image/png" && headerBytes[0] === 0x89 && headerBytes[1] === 0x50 && headerBytes[2] === 0x4e && headerBytes[3] === 0x47) ||
+    // JPEG: FF D8 FF
+    (contentType === "image/jpeg" && headerBytes[0] === 0xff && headerBytes[1] === 0xd8 && headerBytes[2] === 0xff) ||
+    // GIF: 47 49 46 38
+    (contentType === "image/gif" && headerBytes[0] === 0x47 && headerBytes[1] === 0x49 && headerBytes[2] === 0x46 && headerBytes[3] === 0x38) ||
+    // WebP: RIFF....WEBP
+    (contentType === "image/webp" && headerBytes[0] === 0x52 && headerBytes[1] === 0x49 && headerBytes[2] === 0x46 && headerBytes[3] === 0x46 && headerBytes[8] === 0x57 && headerBytes[9] === 0x45 && headerBytes[10] === 0x42 && headerBytes[11] === 0x50) ||
+    // SVG: allow text-based (check for < in first bytes)
+    (contentType === "image/svg+xml" && (headerBytes[0] === 0x3c || headerBytes[0] === 0xef));
+  if (!isMagicValid) {
+    return context.json({ error: "File content does not match declared image type." }, 400);
+  }
+
+  // S15: Per-seller storage quota (500MB default) — admins are exempt
   if (user.role !== "admin") {
-    const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
+    const MAX_STORAGE_BYTES = 500 * 1024 * 1024;
     const storageUsed = await database
       .prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM seller_assets WHERE seller_id = ?1`)
       .bind(user.id)

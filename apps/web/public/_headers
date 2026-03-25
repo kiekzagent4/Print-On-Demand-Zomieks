@@ -11,11 +11,11 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-Robots-Tag: noai, noimageai
 
-# HTML pages — short cache with SWR, Early Hints for critical resources
+# HTML pages — no cache to ensure fresh deploys are picked up immediately
 /
-  Cache-Control: public, max-age=60, stale-while-revalidate=3600
+  Cache-Control: no-cache
 /index.html
-  Cache-Control: public, max-age=60, stale-while-revalidate=3600
+  Cache-Control: no-cache
 
 # Vite hashed static assets — immutable long-term cache
 /assets/*

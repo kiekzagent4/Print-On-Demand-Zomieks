@@ -1,16 +1,16 @@
 /* ------------------------------------------------------------------ *
- *  MockupPreview — read-only t-shirt + design thumbnail               *
+ *  MockupPreview — read-only mockup + design thumbnail                *
  *  Uses raw Canvas 2D (not Fabric) to stay lightweight in product     *
- *  listings while still producing realistic mockup quality.           *
+ *  listings. Renders admin-uploaded mockup images as background.      *
  * ------------------------------------------------------------------ */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CANVAS_W,
   CANVAS_H,
-  getSafezoneForSide,
   TSHIRT_PATH,
   COLLAR,
+  getSafezoneForSide,
   type TshirtSide,
   type Rect,
 } from "../templates/tshirt";
@@ -77,87 +77,14 @@ function loadImage(
   };
 }
 
-/** Draw a realistic t-shirt with fabric shading, shadow, and collar depth. */
-function drawRealisticTshirt(
-  ctx: CanvasRenderingContext2D,
-  color: string,
-  w: number,
-  h: number,
-  sideView: TshirtSide,
-): void {
-  const sx = w / CANVAS_W;
-  const sy = h / CANVAS_H;
-
-  // Scale all path coordinates
-  const scaledPath = TSHIRT_PATH.map(([px, py]): [number, number] => [px * sx, py * sy]);
-
-  // Drop shadow
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.10)";
-  ctx.shadowBlur = 14 * Math.min(sx, sy);
-  ctx.shadowOffsetY = 5 * sy;
-  ctx.beginPath();
-  const [first, ...rest] = scaledPath;
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.restore();
-
-  // Clean fill
-  ctx.beginPath();
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.08)";
-  ctx.lineWidth = 1.2 * Math.min(sx, sy);
-  ctx.stroke();
-
-  // Fabric shading gradient
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(first[0], first[1]);
-  for (const [px, py] of rest) ctx.lineTo(px, py);
-  ctx.closePath();
-  ctx.clip();
-  const fabricGrad = ctx.createRadialGradient(
-    w / 2, h * 0.38, 20 * Math.min(sx, sy),
-    w / 2, h * 0.38, w * 0.48,
-  );
-  fabricGrad.addColorStop(0, "rgba(255,255,255,0.06)");
-  fabricGrad.addColorStop(0.5, "rgba(0,0,0,0.0)");
-  fabricGrad.addColorStop(1, "rgba(0,0,0,0.04)");
-  ctx.fillStyle = fabricGrad;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
-
-  if (sideView === "front") {
-    const cx = COLLAR.cx * sx;
-    const cy = COLLAR.cy * sy;
-    const rx = COLLAR.rx * sx;
-    const ry = COLLAR.ry * sy;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.closePath();
-    const collarGrad = ctx.createRadialGradient(cx, cy - 2 * sy, 3 * Math.min(sx, sy), cx, cy, rx);
-    collarGrad.addColorStop(0, "#f0f4ff");
-    collarGrad.addColorStop(1, "#e0e6f0");
-    ctx.fillStyle = collarGrad;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.12)";
-    ctx.lineWidth = 1 * Math.min(sx, sy);
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.moveTo((COLLAR.cx - COLLAR.rx) * sx, COLLAR.cy * sy);
-    ctx.quadraticCurveTo(COLLAR.cx * sx, (COLLAR.cy - 10) * sy, (COLLAR.cx + COLLAR.rx) * sx, COLLAR.cy * sy);
-    ctx.strokeStyle = "rgba(0,0,0,0.15)";
-    ctx.lineWidth = 1 * Math.min(sx, sy);
-    ctx.stroke();
-  }
+// Inject shimmer keyframe once
+let _shimmerInjected = false;
+function ensureShimmerAnimation() {
+  if (_shimmerInjected || typeof document === "undefined") return;
+  _shimmerInjected = true;
+  const style = document.createElement("style");
+  style.textContent = `@keyframes shimmer{0%{background-position:200% 0}to{background-position:-200% 0}}`;
+  document.head.appendChild(style);
 }
 
 export function MockupPreview({
@@ -168,40 +95,61 @@ export function MockupPreview({
   safezone: customSafezone,
   mockupImageUrl,
 }: MockupPreviewProps) {
+  ensureShimmerAnimation();
   const canvasRef = useRef<HTMLCanvasElement>(null!);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [mockupImg, setMockupImg] = useState<HTMLImageElement | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // Load the design image when URL changes
+  // Load both images in parallel when URLs change
   useEffect(() => {
-    if (!designImageUrl) {
+    let cancelled = false;
+    const cleanups: Array<() => void> = [];
+
+    const designReady = !designImageUrl;
+    const mockupReady = !mockupImageUrl;
+
+    // If both are already null, we're "loaded" immediately
+    if (designReady && mockupReady) {
       setImg(null);
-      return;
-    }
-    const cleanup = loadImage(
-      designImageUrl,
-      (image) => setImg(image),
-      () => setImg(null),
-    );
-    return cleanup;
-  }, [designImageUrl]);
-
-  // Load the mockup background image when URL changes
-  useEffect(() => {
-    if (!mockupImageUrl) {
       setMockupImg(null);
+      setLoading(false);
       return;
     }
-    const cleanup = loadImage(
-      mockupImageUrl,
-      (image) => setMockupImg(image),
-      () => setMockupImg(null),
-    );
-    return cleanup;
-  }, [mockupImageUrl]);
 
-  // Paint
-  useEffect(() => {
+    setLoading(true);
+    let doneCount = 0;
+    const totalExpected = (designImageUrl ? 1 : 0) + (mockupImageUrl ? 1 : 0);
+    const checkDone = () => { if (++doneCount >= totalExpected && !cancelled) setLoading(false); };
+
+    if (designImageUrl) {
+      cleanups.push(loadImage(
+        designImageUrl,
+        (image) => { if (!cancelled) { setImg(image); checkDone(); } },
+        () => { if (!cancelled) { setImg(null); checkDone(); } },
+      ));
+    } else {
+      setImg(null);
+    }
+
+    if (mockupImageUrl) {
+      cleanups.push(loadImage(
+        mockupImageUrl,
+        (image) => { if (!cancelled) { setMockupImg(image); checkDone(); } },
+        () => { if (!cancelled) { setMockupImg(null); checkDone(); } },
+      ));
+    } else {
+      setMockupImg(null);
+    }
+
+    return () => {
+      cancelled = true;
+      cleanups.forEach((c) => c());
+    };
+  }, [designImageUrl, mockupImageUrl]);
+
+  // Shared paint function — used by both useEffect and immediate paint
+  const paint = useCallback((designImg: HTMLImageElement | null, bgImg: HTMLImageElement | null) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -212,38 +160,48 @@ export function MockupPreview({
     const sx = w / CANVAS_W;
     const sy = h / CANVAS_H;
 
-    // Studio background
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#f8faff");
-    grad.addColorStop(0.5, "#f1f5ff");
-    grad.addColorStop(1, "#e8eeff");
-    ctx.fillStyle = grad;
+    ctx.fillStyle = "#edeff1";
     ctx.fillRect(0, 0, w, h);
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
 
-    // Draw mockup: prefer uploaded photo, fall back to programmatic t-shirt
-    if (mockupImg) {
-      const mw = mockupImg.naturalWidth;
-      const mh = mockupImg.naturalHeight;
-      const scale = Math.min(w / mw, h / mh);
+    if (bgImg) {
+      const mw = bgImg.naturalWidth;
+      const mh = bgImg.naturalHeight;
+      const scale = Math.max(w / mw, h / mh);
       const dw = mw * scale;
       const dh = mh * scale;
       const dx = (w - dw) / 2;
       const dy = (h - dh) / 2;
-      ctx.drawImage(mockupImg, dx, dy, dw, dh);
+      ctx.drawImage(bgImg, dx, dy, dw, dh);
     } else {
-      drawRealisticTshirt(ctx, tshirtColor, w, h, sideView);
+      const [first, ...rest] = TSHIRT_PATH;
+      ctx.beginPath();
+      ctx.moveTo(first[0] * sx, first[1] * sy);
+      for (const [px, py] of rest) ctx.lineTo(px * sx, py * sy);
+      ctx.closePath();
+      ctx.fillStyle = tshirtColor;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.10)";
+      ctx.lineWidth = 1.5 * Math.min(sx, sy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(COLLAR.cx * sx, COLLAR.cy * sy, COLLAR.rx * sx, COLLAR.ry * sy, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = "#f5f8ff";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 1.2 * Math.min(sx, sy);
+      ctx.stroke();
     }
 
-    if (img) {
+    if (designImg) {
       const dx = safezone.x * sx;
       const dy = safezone.y * sy;
       const dw = safezone.width * sx;
       const dh = safezone.height * sy;
 
-      // Fit image within safezone preserving aspect ratio
-      const imgRatio = img.naturalWidth / img.naturalHeight;
+      const imgRatio = designImg.naturalWidth / designImg.naturalHeight;
       const zoneRatio = dw / dh;
       let drawW = dw;
       let drawH = dh;
@@ -257,23 +215,45 @@ export function MockupPreview({
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      ctx.drawImage(designImg, offsetX, offsetY, drawW, drawH);
     }
-  }, [img, mockupImg, sideView, tshirtColor, customSafezone]);
+  }, [sideView, tshirtColor, customSafezone]);
+
+  // Paint t-shirt silhouette immediately on mount (visible placeholder while images load)
+  useEffect(() => {
+    paint(null, null);
+  }, [paint]);
+
+  // Repaint whenever images change
+  useEffect(() => {
+    paint(img, mockupImg);
+  }, [img, mockupImg, paint]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={CANVAS_W}
-      height={CANVAS_H}
-      style={{
-        width,
-        height,
-        borderRadius: 10,
-        boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
-      }}
-    />
+    <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden" }}>
+      <canvas
+        ref={canvasRef}
+        width={CANVAS_W}
+        height={CANVAS_H}
+        style={{
+          width,
+          height,
+          borderRadius: 10,
+          boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
+        }}
+      />
+      {loading && (
+        <div style={{
+          position: "absolute", inset: 0, zIndex: 1,
+          background: "linear-gradient(110deg, rgba(237,239,241,0.5) 30%, rgba(245,246,248,0.5) 50%, rgba(237,239,241,0.5) 70%)",
+          backgroundSize: "200% 100%",
+          animation: "shimmer 1.4s ease-in-out infinite",
+          borderRadius: 10,
+          pointerEvents: "none",
+        }} />
+      )}
+    </div>
   );
 }

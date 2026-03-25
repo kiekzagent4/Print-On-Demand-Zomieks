@@ -52,7 +52,7 @@ export function CartDrawer() {
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 400, damping: 35 }}
             style={{
-              position: "fixed", top: 0, right: 0, bottom: 0, width: 400, maxWidth: window.innerWidth <= 480 ? "100vw" : "92vw",
+              position: "fixed", top: 0, right: 0, bottom: 0, width: "min(400px, 100vw)",
               background: "var(--color-surface, white)", zIndex: 9999,
               display: "flex", flexDirection: "column",
               boxShadow: "-8px 0 32px rgba(0,0,0,0.12)",
@@ -148,7 +148,7 @@ export function CartDrawer() {
                       }}>
                         {item.imageUrl ? (
                           <img src={item.imageUrl} alt={item.productName}
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            style={{ width: "100%", height: "100%", objectFit: "cover" }} decoding="async" />
                         ) : (
                           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ opacity: 0.3 }}>
                             <path d="M20.38 3.46 16 2 12 3.46 8 2 3.62 3.46A2 2 0 0 0 2 5.4V21l4-2 4 2 4-2 4 2 2-1V5.4a2 2 0 0 0-1.62-1.94Z"/>

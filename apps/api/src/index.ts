@@ -23,6 +23,8 @@ import { partnerAuthRouter } from "./partner-auth";
 import { partnerAdminRouter } from "./partner-admin";
 import { partnerApiRouter } from "./partner-api";
 import { competitionsRouter } from "./competitions";
+import { stockPhotosRouter } from "./stock-photos";
+import { designMarketplaceRouter } from "./design-marketplace";
 import {
   securityHeaders,
   checkRateLimit,
@@ -54,6 +56,7 @@ type Env = {
   JWT_SECRET?: string;
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
+  PEXELS_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   CF_API_TOKEN?: string;
   CF_ACCOUNT_ID?: string;
@@ -107,13 +110,28 @@ app.use("*", cors({
     return "";
   },
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowHeaders: ["Content-Type", "Authorization"],
+  allowHeaders: ["Content-Type", "Authorization", "Cache-Control"],
   credentials: true,
   maxAge: 86400,
 }));
 
 // Security headers on all responses
 app.use("*", securityHeaders());
+
+// Content-Type validation: reject POST/PUT/PATCH without proper Content-Type
+// (skip multipart form-data for file uploads and webhook endpoints)
+app.use("*", async (context, next) => {
+  const method = context.req.method;
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
+    const ct = context.req.header("content-type") || "";
+    const path = context.req.path;
+    // Allow multipart (file uploads), form-urlencoded (webhooks), and CSP reports
+    if (!ct.includes("application/json") && !ct.includes("multipart/form-data") && !ct.includes("application/x-www-form-urlencoded") && !ct.includes("application/csp-report") && path !== "/csp-report") {
+      return context.json({ error: "Content-Type must be application/json." }, 415);
+    }
+  }
+  return next();
+});
 
 // Edge cache for public GET routes (Cloudflare Workers Cache API)
 app.use("*", edgeCacheMiddleware());
@@ -128,7 +146,13 @@ app.use("*", async (context, next) => {
   const path = context.req.path;
 
   // Always allow the health endpoint so uptime monitors are not affected
+  // Skip bot protection for auth endpoints — protected by Turnstile.
+  // Skip for authenticated dashboard routes (/seller/*, /admin/*) — these
+  // require a valid JWT and have their own rate limiter. Running KV-based
+  // velocity checks on every dashboard API call adds 100-400ms latency.
   if (path === "/health" || path === "/csp-report") return next();
+  if (path.startsWith("/admin/auth/") || path.startsWith("/auth/")) return next();
+  if (path.startsWith("/seller/") || path.startsWith("/admin/")) return next();
 
   // 1. Check persistent KV IP blocklist (survives across worker instances)
   if (context.env.CONFIG_CACHE) {
@@ -136,7 +160,7 @@ app.use("*", async (context, next) => {
     if (blocked) {
       logSecurityEvent("ip_blocked", ip, ua, path);
       await tarpit(1_500); // slow down repeat offenders
-      return context.text("Forbidden", 403);
+      return context.json({ error: "Forbidden" }, 403);
     }
   }
 
@@ -148,7 +172,7 @@ app.use("*", async (context, next) => {
       await blockIp(ip, context.env.CONFIG_CACHE, "bot_ua", 3_600);
     }
     await tarpit(2_000); // waste the crawler's connection slot
-    return context.text("Forbidden", 403);
+    return context.json({ error: "Forbidden" }, 403);
   }
 
   // 3. Bot fingerprint check on data-bearing routes
@@ -211,25 +235,25 @@ app.get("/api/v1/internal/data-export", async (context) => {
 app.use("*", attachUserContext);
 
 // Tiered rate limiting middleware
+// Authenticated users use fast in-memory rate limiting (no KV latency).
+// Only unauthenticated public routes use KV for cross-instance consistency.
 app.use("*", async (context, next) => {
   const tier = getRateLimitTier(context.req.path, context.req.method);
   if (tier) {
-    // Use IP for unauthenticated, user ID for authenticated
     const user = getUserContext(context);
     const identifier = user?.id || context.req.header("cf-connecting-ip") || "unknown";
-    if (!(await checkRateLimit(`${tier.key}:${identifier}`, tier.max, 60_000, context.env.CONFIG_CACHE))) {
-      const retryAfter = 60; // seconds
+    // Authenticated users: in-memory only (no KV). Unauthenticated: KV-backed.
+    const kvStore = user?.id ? undefined : context.env.CONFIG_CACHE;
+    if (!(await checkRateLimit(`${tier.key}:${identifier}`, tier.max, 60_000, kvStore))) {
       return context.json(
         { error: "Too many requests. Please try again later." },
         429,
-        { "Retry-After": String(retryAfter) },
+        { "Retry-After": "60" },
       );
     }
   }
 
-  // Feature 6: Tighter rate limit for unauthenticated public GET requests (30/min).
-  // Authenticated users keep the existing 200/min limit via their user-ID bucket.
-  // This significantly raises the cost for unauthenticated scrapers.
+  // Tighter rate limit for unauthenticated public GET requests (30/min).
   const isAuthenticated = !!getUserContext(context)?.id;
   if (!isAuthenticated && context.req.method === "GET") {
     const ip = context.req.header("cf-connecting-ip") || "unknown";
@@ -291,7 +315,7 @@ app.use("*", async (context, next) => {
       if (!database) { autoMigrationDone = true; return; }
       try {
         console.log("[auto-migrate] Running idempotent migrations...");
-        await runAutoMigrations(database, context.env as unknown as Record<string, string>);
+        await runAutoMigrations(database, context.env as unknown as Record<string, string>, context.env.CONFIG_CACHE);
         console.log("[auto-migrate] Done.");
         autoMigrationDone = true;
       } catch (e) {
@@ -302,6 +326,48 @@ app.use("*", async (context, next) => {
   }
   await autoMigrationPromise;
   return next();
+});
+
+// ── Load Ozow config from D1 if Worker secrets are not set ────────────────
+// This allows the admin settings page to be the single source of truth for
+// Ozow credentials, without requiring `wrangler secret put`.
+import { isOzowConfigLoaded, markOzowConfigLoaded } from "./ozow-config-cache";
+app.use("*", async (context, next) => {
+  if (isOzowConfigLoaded()) return next();
+  const env = context.env as Record<string, unknown>;
+  const database = context.env.DB as D1Database | undefined;
+  if (!database) {
+    markOzowConfigLoaded();
+    return next();
+  }
+  try {
+    const row = await database
+      .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
+      .first<{ value: string }>();
+    if (row?.value) {
+      const cfg = JSON.parse(row.value) as Record<string, unknown>;
+      // Strict check: only false means live mode (handles string "false" from legacy data too)
+      const isTest = cfg.ozow_is_test !== false && cfg.ozow_is_test !== "false";
+
+      // Select test or live keys based on the admin toggle
+      const siteCode = (isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code) as string | undefined;
+      const privateKey = (isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key) as string | undefined;
+      const apiKey = (isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key) as string | undefined;
+
+      // DB config ALWAYS overrides Worker secrets so the admin panel is the single source of truth.
+      // We set env vars unconditionally (even to empty string) to prevent stale wrangler secrets
+      // from the wrong mode leaking through.
+      env.OZOW_SITE_CODE = siteCode || "";
+      env.OZOW_PRIVATE_KEY = privateKey || "";
+      env.OZOW_API_KEY = apiKey || "";
+      env.OZOW_IS_TEST = isTest ? "true" : "false";
+      console.log(`[ozow-config] Loaded Ozow credentials from D1 (mode: ${isTest ? "test" : "live"}, siteCode: ${(siteCode || "").substring(0, 4)}...)`);
+    }
+  } catch (e) {
+    console.warn("[ozow-config] Failed to load from D1:", (e as Error)?.message || e);
+  }
+  markOzowConfigLoaded();
+  await next();
 });
 
 // ── Mount extracted route modules ──────────────────────────────────────────
@@ -329,6 +395,8 @@ app.route("/", partnerAuthRouter);
 app.route("/", partnerAdminRouter);
 app.route("/", partnerApiRouter);
 app.route("/", competitionsRouter);
+app.route("/", stockPhotosRouter);
+app.route("/", designMarketplaceRouter);
 
 export default {
   fetch: app.fetch,

@@ -1,0 +1,142 @@
+import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { API_BASE } from "../../lib/api";
+import { usePartnerAuth } from "../../context/PartnerAuthContext";
+
+interface PartnerProfile {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  companyName: string | null;
+  bankName: string | null;
+  accountNumberMasked: string | null;
+  contractSignedAt: string | null;
+  createdAt: string;
+}
+
+export function PartnerSettingsPage() {
+  const navigate = useNavigate();
+  const { partnerToken, getHeaders, logout } = usePartnerAuth();
+  const [profile, setProfile] = useState<PartnerProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState(false);
+  const [error, setError] = useState("");
+
+  // Form state
+  const [phone, setPhone] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+
+  const fetchProfile = useCallback(async () => {
+    if (!partnerToken) return;
+    try {
+      const res = await fetch(`${API_BASE}/partner/profile`, { headers: getHeaders() });
+      if (res.status === 401) { logout(); navigate("/partner/login"); return; }
+      const data = await res.json();
+      const p = data.partner;
+      setProfile(p);
+      setPhone(p.phone || "");
+      setCompanyName(p.companyName || "");
+      setBankName(p.bankName || "");
+    } catch { /* silent */ }
+    finally { setLoading(false); }
+  }, [partnerToken, getHeaders, logout, navigate]);
+
+  useEffect(() => { fetchProfile(); }, [fetchProfile]);
+
+  const saveProfile = async () => {
+    setSaving(true); setError(""); setSuccess(false);
+    try {
+      const res = await fetch(`${API_BASE}/partner/profile`, {
+        method: "PUT", headers: getHeaders(),
+        body: JSON.stringify({
+          phone: phone || undefined,
+          companyName: companyName || undefined,
+          bankName: bankName || undefined,
+          accountNumber: accountNumber || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || "Failed to save."); return; }
+      setSuccess(true);
+      setAccountNumber(""); // Clear sensitive field
+      fetchProfile(); // Refresh
+      setTimeout(() => setSuccess(false), 3000);
+    } catch { setError("Network error."); }
+    finally { setSaving(false); }
+  };
+
+  if (loading) return <div style={{ padding: "3rem", textAlign: "center", color: "#9ca3af" }}>Loading...</div>;
+
+  return (
+    <div>
+      <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1f2937", marginBottom: "1.5rem" }}>Settings</h1>
+
+      <div style={{ maxWidth: 560 }}>
+        {/* Account info (read-only) */}
+        <div style={{ background: "white", borderRadius: 12, padding: "1.5rem", border: "1px solid #e5e7eb", marginBottom: "1.5rem" }}>
+          <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "#1f2937", marginBottom: "1rem" }}>Account Info</h3>
+          <div style={{ fontSize: "0.88rem", color: "#3b434c", lineHeight: 2 }}>
+            <div><span style={{ color: "#9ca3af", fontWeight: 600, display: "inline-block", width: 120 }}>Name:</span> {profile?.name}</div>
+            <div><span style={{ color: "#9ca3af", fontWeight: 600, display: "inline-block", width: 120 }}>Email:</span> {profile?.email}</div>
+            <div><span style={{ color: "#9ca3af", fontWeight: 600, display: "inline-block", width: 120 }}>Member since:</span> {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString("en-ZA") : "-"}</div>
+            <div><span style={{ color: "#9ca3af", fontWeight: 600, display: "inline-block", width: 120 }}>Contract:</span> {profile?.contractSignedAt ? "Signed" : "Not signed"}</div>
+          </div>
+        </div>
+
+        {/* Editable profile */}
+        <div style={{ background: "white", borderRadius: 12, padding: "1.5rem", border: "1px solid #e5e7eb", marginBottom: "1.5rem" }}>
+          <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "#1f2937", marginBottom: "1rem" }}>Profile Details</h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div>
+              <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>Phone Number</label>
+              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 082 123 4567"
+                style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #e5e7eb", fontSize: "0.88rem" }} />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>Company Name</label>
+              <input type="text" value={companyName} onChange={(e) => setCompanyName(e.target.value)} placeholder="Your company name"
+                style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #e5e7eb", fontSize: "0.88rem" }} />
+            </div>
+          </div>
+        </div>
+
+        {/* Banking details */}
+        <div style={{ background: "white", borderRadius: 12, padding: "1.5rem", border: "1px solid #e5e7eb", marginBottom: "1.5rem" }}>
+          <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "#1f2937", marginBottom: "0.5rem" }}>Banking Details</h3>
+          <p style={{ fontSize: "0.82rem", color: "#9ca3af", marginBottom: "1rem" }}>Used for withdrawals. Account number is stored securely.</p>
+          {profile?.accountNumberMasked && (
+            <div style={{ fontSize: "0.85rem", color: "#6b7280", marginBottom: "1rem", background: "#f9fafb", padding: "8px 12px", borderRadius: 6 }}>
+              Current: {profile.bankName || "Unknown bank"} — {profile.accountNumberMasked}
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div>
+              <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>Bank Name</label>
+              <input type="text" value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="e.g. FNB, Standard Bank, Capitec"
+                style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #e5e7eb", fontSize: "0.88rem" }} />
+            </div>
+            <div>
+              <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>Account Number (to update)</label>
+              <input type="text" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="Leave blank to keep current"
+                style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #e5e7eb", fontSize: "0.88rem" }} />
+            </div>
+          </div>
+        </div>
+
+        {/* Save */}
+        {error && <div style={{ fontSize: "0.85rem", color: "#ef4444", fontWeight: 600, marginBottom: "1rem" }}>{error}</div>}
+        {success && <div style={{ fontSize: "0.85rem", color: "#10b981", fontWeight: 600, marginBottom: "1rem" }}>Profile updated successfully!</div>}
+        <button type="button" onClick={saveProfile} disabled={saving} style={{
+          padding: "12px 28px", borderRadius: 10, background: "#4338ca", color: "white", border: "none",
+          fontWeight: 700, fontSize: "0.9rem", cursor: "pointer", opacity: saving ? 0.6 : 1,
+        }}>
+          {saving ? "Saving..." : "Save Changes"}
+        </button>
+      </div>
+    </div>
+  );
+}

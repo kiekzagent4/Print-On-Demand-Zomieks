@@ -2,8 +2,8 @@ import { useCallback, useState, useMemo, useEffect, lazy, Suspense, useRef } fro
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
-import { useAuth } from "../../context/AuthContext";
-import { API_BASE as API } from "../../lib/api";
+import { useAuth, refreshAccessToken } from "../../context/AuthContext";
+import { API_BASE as API, authFetch } from "../../lib/api";
 
 const LazyDesignTool = lazy(() =>
   import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
@@ -33,43 +33,80 @@ export function DesignPage() {
   const [templates, setTemplates] = useState<ProductTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<ProductTemplate | null>(null);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
 
   useEffect(() => {
-    fetch(`${API}/pricing-settings`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data) setPricingSettings(data); })
-      .catch(() => {});
-
-    fetch(`${API}/available-colors`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data?.colors) setAvailableColors(data.colors); })
-      .catch(() => {});
-
-    fetch(`${API}/seller/templates`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
-        if (data?.templates) {
-          setTemplates(data.templates);
-          // Auto-show picker if templates exist and not editing
-          if (data.templates.length > 0 && !searchParams.get("edit")) {
-            setShowTemplatePicker(true);
-          }
+    const editParam = searchParams.get("edit");
+    Promise.all([
+      fetch(`${API}/pricing-settings`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/available-colors`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/seller/templates`).then((r) => r.ok ? r.json() : null).catch(() => null),
+    ]).then(([pricingData, colorsData, templatesData]) => {
+      if (pricingData) setPricingSettings(pricingData);
+      if (colorsData?.colors) setAvailableColors(colorsData.colors);
+      if (templatesData?.templates) {
+        setTemplates(templatesData.templates);
+        if (templatesData.templates.length === 1 && !editParam) {
+          setSelectedTemplate(templatesData.templates[0]);
+        } else if (templatesData.templates.length > 1 && !editParam) {
+          setShowTemplatePicker(true);
         }
-      })
-      .catch(() => {});
+      }
+      setTemplatesLoaded(true);
+    });
   }, []);
 
   const editProductId = searchParams.get("edit");
+  const [duplicatedId, setDuplicatedId] = useState<string | null>(null);
+  const hasDuplicated = useRef(false);
+
+  const resolvedEditId = duplicatedId || editProductId;
   const editProduct = useMemo(
-    () => (editProductId ? vm.products.find((p) => p.id === editProductId) : null),
-    [editProductId, vm.products],
+    () => (resolvedEditId ? vm.products.find((p) => p.id === resolvedEditId) : null),
+    [resolvedEditId, vm.products],
   );
+
+  // Auto-duplicate marketplace-purchased designs so the original stays intact
+  useEffect(() => {
+    if (!editProductId || hasDuplicated.current || duplicatedId) return;
+    const product = vm.products.find((p) => p.id === editProductId);
+    if (!product || product.source !== "marketplace") return;
+
+    hasDuplicated.current = true;
+    (async () => {
+      const newId = await vm.addProduct();
+      if (!newId) return;
+      // Copy the original product's data into the new draft
+      await vm.saveProduct({
+        id: newId,
+        name: `${product.name} (edited)`,
+        description: product.description,
+        basePrice: product.basePrice,
+        markup: product.markup,
+        designText: product.designText,
+        designImageUrl: product.designImageUrl,
+        designImageUrlBack: product.designImageUrlBack,
+        designJson: product.designJson,
+        designJsonBack: product.designJsonBack,
+        mockupImageUrlFront: product.mockupImageUrlFront,
+        mockupImageUrlBack: product.mockupImageUrlBack,
+        tshirtColor: product.tshirtColor,
+        sellableColors: product.sellableColors,
+        previewColor: product.previewColor,
+        availableSizes: product.availableSizes,
+        templateId: product.templateId,
+        status: "draft",
+      });
+      setDuplicatedId(newId);
+    })();
+  }, [editProductId, vm, duplicatedId]);
 
   // Use template base price if available, otherwise global
   const activeBasePrice = selectedTemplate?.basePriceZar ?? pricingSettings.basePrice;
 
   const [designMarkup, setDesignMarkup] = useState(editProduct?.markup ?? 60);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   /* ---- Product name/description (declared before auto-save useEffect) ---- */
   const [productName, setProductName] = useState(editProduct?.name ?? "");
@@ -141,6 +178,14 @@ export function DesignPage() {
   const [showListingDialog, setShowListingDialog] = useState(false);
   const [listingStatus, setListingStatus] = useState<"draft" | "published">(editProduct?.status ?? "draft");
 
+  // Design Hub state
+  const [showDesignHubDialog, setShowDesignHubDialog] = useState(false);
+  const [hubName, setHubName] = useState("");
+  const [hubDescription, setHubDescription] = useState("");
+  const [hubPrice, setHubPrice] = useState("");
+  const [hubCategory, setHubCategory] = useState("general");
+  const [hubSubmitting, setHubSubmitting] = useState(false);
+
   // Colors from selected template override global colors
   const templateColors = useMemo(() => {
     if (selectedTemplate && selectedTemplate.colors.length > 0) {
@@ -166,16 +211,53 @@ export function DesignPage() {
   }, [selectedTemplate]);
 
   // Build mockup image map: "front|#ffffff" → full URL
+  // Eagerly preload images via <link rel="preload"> so they're cached before the canvas engine mounts
   const templateMockupImages = useMemo(() => {
-    if (!selectedTemplate?.mockups?.length || !selectedTemplate.colors.length) return null;
+    if (!selectedTemplate || !selectedTemplate.colors.length) return null;
+
+    const resolveUrl = (raw: string) => {
+      const isAbsolute = raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:");
+      return isAbsolute ? raw : `${API}${raw}`;
+    };
+
     const colorIdToHex: Record<string, string> = {};
     for (const c of selectedTemplate.colors) colorIdToHex[c.id] = c.hexCode.toLowerCase();
+    const allHexes = selectedTemplate.colors.map((c) => c.hexCode.toLowerCase());
+
     const map: Record<string, string> = {};
-    for (const m of selectedTemplate.mockups) {
-      const hex = colorIdToHex[m.colorId];
-      if (hex && m.mockupUrl) {
-        const url = m.mockupUrl.startsWith("data:") ? m.mockupUrl : `${API}${m.mockupUrl}`;
-        map[`${m.viewName}|${hex}`] = url;
+
+    if (selectedTemplate.mockups?.length) {
+      // Use per-color mockups from template_mockups table
+      for (const m of selectedTemplate.mockups) {
+        const hex = colorIdToHex[m.colorId];
+        if (hex && m.mockupUrl) {
+          map[`${m.viewName}|${hex}`] = resolveUrl(m.mockupUrl);
+        }
+      }
+    }
+
+    // Fall back to view-level mockups for any view+color combos not yet in the map
+    for (const v of selectedTemplate.views) {
+      if (!v.mockupUrl) continue;
+      const url = resolveUrl(v.mockupUrl);
+      for (const hex of allHexes) {
+        const key = `${v.viewName}|${hex}`;
+        if (!map[key]) {
+          map[key] = url;
+        }
+      }
+    }
+
+    // Preload all mockup images immediately so they're in the browser cache
+    for (const url of Object.values(map)) {
+      if (url.startsWith("data:")) continue;
+      if (!document.querySelector(`link[rel="preload"][href="${CSS.escape(url)}"]`)) {
+        const link = document.createElement("link");
+        link.rel = "preload";
+        link.as = "image";
+        link.href = url;
+        link.crossOrigin = "anonymous";
+        document.head.appendChild(link);
       }
     }
     return Object.keys(map).length > 0 ? map : null;
@@ -235,10 +317,14 @@ export function DesignPage() {
       if (!payload) return;
       setShowListingDialog(false);
       setSaving(true);
+      setSaveError("");
       try {
         const { state } = payload;
         const tshirtColor = state.tshirtColor;
-        const sellableColors = state.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
+        const fallbackSellable = templateColors.length > 0
+          ? templateColors.map((c) => c.hex)
+          : ["#FFFFFF", "#1A1A1A"];
+        const sellableColors = state.sellableColors ?? fallbackSellable;
         const previewColor = state.previewColor ?? tshirtColor;
         const designJson = JSON.stringify({ objects: state.objects ?? [] });
         const designJsonBack = (state.objects_back && state.objects_back.length > 0)
@@ -262,7 +348,7 @@ export function DesignPage() {
           ? selectedTemplate.sizes.map((s) => s.sizeCode)
           : ["S", "M", "L", "XL", "2XL", "3XL"];
 
-        let productId = editProductId;
+        let productId = resolvedEditId;
         if (!productId) {
           productId = await vm.addProduct();
           if (!productId) return;
@@ -305,18 +391,21 @@ export function DesignPage() {
         // Clear auto-save on successful save
         try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
         navigate("/dashboard/products");
+      } catch (err) {
+        console.error("confirmListing failed:", err);
+        setSaveError(err instanceof Error ? err.message : "Failed to save your design. Please try again.");
       } finally {
         setSaving(false);
         pendingPayload.current = null;
       }
     },
-    [vm, designMarkup, navigate, editProductId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate],
+    [vm, designMarkup, navigate, resolvedEditId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate],
   );
 
   // Profit calculations for listing dialog
   const salePrice = activeBasePrice + designMarkup;
-  const platformFee = salePrice * (pricingSettings.platformFeePercent / 100);
-  const profit = salePrice - platformFee - activeBasePrice + activeBasePrice * (pricingSettings.platformFeePercent / 100);
+  // Platform fee is on markup only (matches checkout API logic)
+  const platformFee = designMarkup * (pricingSettings.platformFeePercent / 100);
   const profitPerSale = designMarkup * (1 - pricingSettings.platformFeePercent / 100);
   const profitMargin = salePrice > 0 ? ((profitPerSale / salePrice) * 100).toFixed(1) : "0.0";
 
@@ -327,12 +416,8 @@ export function DesignPage() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2rem" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800, color: "#1e293b" }}>Choose a Product Type</h1>
-            <p style={{ margin: "0.5rem 0 0", color: "#64748b", fontSize: "0.9rem" }}>Select a template to start designing, or skip to use the default t-shirt.</p>
+            <p style={{ margin: "0.5rem 0 0", color: "#64748b", fontSize: "0.9rem" }}>Select a product template to start designing.</p>
           </div>
-          <button type="button" onClick={handleSkipTemplate}
-            style={{ padding: "8px 20px", borderRadius: 10, border: "2px solid #e2e8f0", background: "#fff", color: "#64748b", fontWeight: 600, cursor: "pointer" }}>
-            Skip — Use Default
-          </button>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "1.25rem" }}>
@@ -396,11 +481,12 @@ export function DesignPage() {
     <div style={{
       position: "relative",
       width: "100%",
-      margin: "-var(--space-4, 16px) -var(--space-4, 16px) 0",
+      margin: 0,
       padding: 0,
-      height: "calc(100vh - 64px)",
-      maxHeight: "calc(100vh - 64px)",
+      height: "100%",
+      maxHeight: "100%",
       overflow: "hidden",
+      background: "#edeff1",
     }}>
       {/* Auto-save restore prompt */}
       {showRestorePrompt && (
@@ -459,7 +545,7 @@ export function DesignPage() {
         </div>
       )}
 
-      {vm.errorMessage && (
+      {(vm.errorMessage || saveError) && (
         <div style={{
           position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
           background: "rgba(239,68,68,0.95)", color: "#fff",
@@ -467,10 +553,15 @@ export function DesignPage() {
           fontWeight: 600, zIndex: 100, backdropFilter: "blur(8px)",
           boxShadow: "0 4px 16px rgba(239,68,68,0.3)",
         }}>
-          {vm.errorMessage}
+          {vm.errorMessage || saveError}
         </div>
       )}
 
+      {!templatesLoaded ? (
+        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "calc(100vh - 64px)" }}>
+          <div className="spinner" />
+        </div>
+      ) : (
       <Suspense
         fallback={
           <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: "calc(100vh - 64px)" }}>
@@ -492,8 +583,11 @@ export function DesignPage() {
           mockupImages={templateMockupImages}
           aiApiBase={API}
           aiAuthToken={localStorage.getItem("zomieks_token") || ""}
+          aiTokenRefresh={refreshAccessToken}
+          storeUrl={storeSlug ? `${window.location.origin}/store/${storeSlug}` : null}
         />
       </Suspense>
+      )}
 
       {/* ---- Enhanced Listing dialog --------------------------------- */}
       {showListingDialog && (
@@ -639,6 +733,137 @@ export function DesignPage() {
                   transition: "all 0.2s",
                 }}>
                 {editProduct ? "Update Product" : listingStatus === "published" ? "Publish Product" : "Save Product"}
+              </button>
+            </div>
+
+            {/* Sell on Design Hub */}
+            {!editProduct && (
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "0.75rem 0" }}>
+                  <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+                  <span style={{ fontSize: "0.72rem", color: "#94a3b8", fontWeight: 600 }}>OR</span>
+                  <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+                </div>
+                <button type="button" onClick={() => { setShowListingDialog(false); setHubName(productName); setHubDescription(productDescription); setShowDesignHubDialog(true); }}
+                  style={{
+                    width: "100%", padding: "12px 0", borderRadius: 12,
+                    border: "2px solid #f59e0b", background: "rgba(245,158,11,0.06)",
+                    color: "#b45309", fontWeight: 700, fontSize: "0.9rem",
+                    cursor: "pointer", transition: "all 0.2s",
+                  }}>
+                  Sell on Design Hub
+                </button>
+                <p style={{ fontSize: "0.72rem", color: "#94a3b8", margin: "6px 0 0", textAlign: "center" }}>
+                  List this design for other sellers to purchase. You earn 85% of each sale.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---- Design Hub listing dialog -------------------------------- */}
+      {showDesignHubDialog && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300, backdropFilter: "blur(4px)" }}
+          onClick={() => setShowDesignHubDialog(false)}>
+          <div onClick={(e) => e.stopPropagation()}
+            style={{ background: "#fff", borderRadius: 20, padding: "2rem 2.25rem", width: "100%", maxWidth: 440, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.18)" }}>
+            <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.3rem", fontWeight: 800, color: "#1e293b" }}>Sell on Design Hub</h2>
+            <p style={{ fontSize: "0.82rem", color: "#64748b", margin: "0 0 1.25rem" }}>Other sellers can purchase and use this design. You earn 85% of each sale.</p>
+
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Design Name</span>
+              <input type="text" value={hubName} onChange={(e) => setHubName(e.target.value)} placeholder="e.g. Bold Vintage Badge" maxLength={120}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "1rem", outline: "none" }} />
+            </label>
+
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Description</span>
+              <textarea value={hubDescription} onChange={(e) => setHubDescription(e.target.value)} placeholder="Describe your design..." maxLength={500} rows={3}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "0.9rem", outline: "none", resize: "vertical", fontFamily: "inherit" }} />
+            </label>
+
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Category</span>
+              <select value={hubCategory} onChange={(e) => setHubCategory(e.target.value)}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "0.9rem", background: "#fff" }}>
+                {["general", "vintage", "minimalist", "typography", "graphic", "retro", "sports", "streetwear", "nature", "motivational"].map((c) => (
+                  <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: "block", marginBottom: "1.25rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>Price (ZAR)</span>
+              <input type="number" value={hubPrice} onChange={(e) => setHubPrice(e.target.value)} placeholder="e.g. 50" min={0} max={10000} step={1}
+                style={{ display: "block", width: "100%", marginTop: 6, padding: "10px 14px", border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "1rem", outline: "none" }} />
+              <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>
+                {Number(hubPrice) > 0 ? `You earn R${(Number(hubPrice) * 0.85).toFixed(2)} per sale (85%)` : "Set to 0 for a free design"}
+              </span>
+            </label>
+
+            <div style={{ display: "flex", gap: 10 }}>
+              <button type="button" onClick={() => setShowDesignHubDialog(false)}
+                style={{ flex: 1, padding: "12px 0", borderRadius: 12, border: "2px solid #e2e8f0", background: "#fff", color: "#64748b", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+                Cancel
+              </button>
+              <button type="button" disabled={!hubName.trim() || hubSubmitting}
+                onClick={async () => {
+                  const payload = pendingPayload.current;
+                  if (!payload) {
+                    alert("Design export data is missing. Please close this dialog, click 'Finish Design' again, then try listing.");
+                    return;
+                  }
+                  setHubSubmitting(true);
+                  try {
+                    const { state } = payload;
+                    const mockupBlob = payload.frontMockup;
+                    if (!mockupBlob) throw new Error("Front mockup image is missing. Please re-export your design.");
+                    const mockupUrl = await vm.uploadDesignAsset(mockupBlob);
+                    if (!mockupUrl) throw new Error("Failed to upload design preview image. Please check your connection and try again.");
+                    let mockupUrlBack: string | null = null;
+                    if (payload.backMockup) mockupUrlBack = await vm.uploadDesignAsset(payload.backMockup);
+
+                    const designData = JSON.stringify({
+                      objects: state.objects ?? [],
+                      objects_back: state.objects_back ?? [],
+                      tshirtColor: state.tshirtColor,
+                      sellableColors: state.sellableColors,
+                      previewColor: state.previewColor,
+                    });
+
+                    const res = await authFetch(`${API}/seller/marketplace/list`, {
+                      method: "POST",
+                      body: JSON.stringify({
+                        name: hubName.trim(),
+                        description: hubDescription.trim(),
+                        category: hubCategory,
+                        designData,
+                        previewImageUrl: mockupUrl,
+                        previewImageUrlBack: mockupUrlBack,
+                        price: Math.round(Number(hubPrice || 0) * 100),
+                      }),
+                    });
+                    const data = (await res.json()) as { id?: string; error?: string };
+                    if (!res.ok) throw new Error(data.error || "Failed to list");
+
+                    try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
+                    setShowDesignHubDialog(false);
+                    navigate("/dashboard/products");
+                  } catch (err) {
+                    alert(err instanceof Error ? err.message : "Failed to list on Design Hub");
+                  } finally {
+                    setHubSubmitting(false);
+                  }
+                }}
+                style={{
+                  flex: 2, padding: "12px 0", borderRadius: 12, border: "none",
+                  background: !hubName.trim() || hubSubmitting ? "#cbd5e1" : "linear-gradient(135deg, #f59e0b, #d97706)",
+                  color: "#fff", fontWeight: 700, fontSize: "0.95rem",
+                  cursor: !hubName.trim() || hubSubmitting ? "not-allowed" : "pointer",
+                  boxShadow: hubName.trim() && !hubSubmitting ? "0 4px 16px rgba(245,158,11,0.3)" : "none",
+                }}>
+                {hubSubmitting ? "Listing..." : "List on Design Hub"}
               </button>
             </div>
           </div>

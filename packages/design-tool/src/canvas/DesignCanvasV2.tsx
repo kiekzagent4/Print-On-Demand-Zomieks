@@ -198,14 +198,24 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
 
       eng.onModified = () => onModified?.();
 
-      // A3: Preload fonts before first meaningful render
+      // A3: Preload priority fonts before first render (don't wait for all 43)
       if (typeof document !== "undefined" && document.fonts) {
-        const loads = DESIGN_FONT_OPTIONS.map((font) =>
+        const priorityFonts = DESIGN_FONT_OPTIONS.slice(0, 8);
+        const loads = priorityFonts.map((font) =>
           document.fonts.load(`16px ${font.cssValue}`).catch(() => {}),
         );
         Promise.all(loads).then(() => {
+          eng.remeasureAllText();
           eng.markAllDirty();
         });
+        // Load remaining fonts in background, remeasure when ready
+        const rest = DESIGN_FONT_OPTIONS.slice(8);
+        if (rest.length > 0) {
+          Promise.all(rest.map((f) => document.fonts.load(`16px ${f.cssValue}`).catch(() => {}))).then(() => {
+            eng.remeasureAllText();
+            eng.markAllDirty();
+          });
+        }
       }
 
       return () => {

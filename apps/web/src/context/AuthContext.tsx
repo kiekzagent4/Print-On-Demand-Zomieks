@@ -33,6 +33,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const STORAGE_KEY = "zomieks_auth";
 const TOKEN_KEY = "zomieks_token";
 const REFRESH_TOKEN_KEY = "zomieks_refresh_token";
+const ADMIN_TOKEN_KEY = "zomieks_admin_token";
+const ADMIN_STORAGE_KEY = "zomieks_admin_auth";
 
 function loadStoredUser(): AuthUser | null {
   try {
@@ -76,38 +78,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Hydrate from localStorage on mount, then validate session against server
+  // Hydrate from localStorage on mount, validate session, and auto-refresh JWT
   useEffect(() => {
     const stored = loadStoredUser();
     if (stored) {
       setUser(stored);
-      // Validate the stored session is still valid (seller might have been deleted by DB reset)
       const token = getToken();
       if (token) {
-        fetch(`${API_BASE}/auth/session`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then((res) => {
-            if (!res.ok) {
-              // Session is invalid — clear everything
-              console.warn("Session invalid (account may have been deleted). Logging out.");
-              setUser(null);
-              storeUser(null);
-              storeToken(null);
-              storeRefreshToken(null);
-              return;
+        // Try to refresh the token immediately on mount (handles expired tokens)
+        refreshAccessToken()
+          .then((newToken) => {
+            if (!newToken) {
+              // Refresh failed — validate session to check if we should log out
+              return fetch(`${API_BASE}/auth/session`, {
+                headers: { Authorization: `Bearer ${token}` },
+              }).then((res) => {
+                if (!res.ok) {
+                  console.warn("Session invalid. Logging out.");
+                  setUser(null);
+                  storeUser(null);
+                  storeToken(null);
+                  storeRefreshToken(null);
+                }
+              });
             }
-            return res.json().then((data: { user?: { role?: string } }) => {
-              // If the server says we're a guest/buyer but we think we're admin/seller,
-              // the JWT has expired — clear the stale session
-              if (stored.role && data.user?.role !== stored.role) {
-                console.warn("Token expired (role mismatch). Logging out.");
-                setUser(null);
-                storeUser(null);
-                storeToken(null);
-                storeRefreshToken(null);
-              }
-            });
+            // Token refreshed successfully
           })
           .catch(() => {
             // Network error — keep the stored session for now
@@ -118,6 +113,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setLoading(false);
   }, []);
+
+  // Auto-refresh JWT every 45 minutes (JWT expires after 1 hour)
+  useEffect(() => {
+    if (!user) return;
+    const interval = setInterval(async () => {
+      const newToken = await refreshAccessToken();
+      if (!newToken) {
+        console.warn("Auto-refresh failed. Session may have expired.");
+      }
+    }, 45 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [user]);
 
   const login = useCallback(async (email: string, password: string, turnstileToken?: string) => {
     let res: Response;
@@ -134,6 +141,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       data = await res.json();
     } catch {
+      const status = res.status;
+      if (status === 403) throw new Error("Request blocked. Please refresh the page and try again.");
+      if (status >= 500) throw new Error("Server error. Please try again later.");
       throw new Error("An unexpected error occurred. Please try again later.");
     }
     if (!res.ok || !data.user) {
@@ -184,11 +194,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       data = await res.json();
     } catch {
+      // Response was not JSON (e.g. bot-protection plain text or Cloudflare error page)
+      const status = res.status;
+      if (status === 403) throw new Error("Request blocked. Please refresh the page and try again.");
+      if (status >= 500) throw new Error("Server error. Please try again later.");
       throw new Error("An unexpected error occurred. Please try again later.");
     }
     if (!res.ok || !data.user) {
       throw new Error(data.error || "Admin login failed");
     }
+    // Store admin token separately so seller pages can still access the seller token.
+    if (data.token) localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+    if (data.user) localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(data.user));
+    // Also set the main token so admin pages work (they use getToken())
     setUser(data.user);
     storeUser(data.user);
     storeToken(data.token || null);

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
+import JSZip from "jszip";
+
+type PrintWarning = {
+  type: "low_resolution" | "outside_safezone" | "low_contrast" | "small_text";
+  message: string;
+  severity: "warning" | "error";
+};
 
 type AdminOrder = {
   id: string;
@@ -20,11 +26,18 @@ type AdminOrder = {
   status: string;
   fulfillment_status: string;
   tshirt_color: string;
+  tshirt_size: string;
   tracking_number: string | null;
   courier: string | null;
+  shipping_address: string | null;
   created_at: string;
   seller_name: string;
   store_slug: string;
+  print_downloaded_at: string | null;
+  print_downloaded_by: string | null;
+  design_json: string | null;
+  design_json_back: string | null;
+  warnings?: PrintWarning[];
 };
 
 type OrderNote = {
@@ -47,11 +60,10 @@ const STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shi
 const FULFILLMENT_STATUSES = ["awaiting_payment", "processing", "submitted", "printing", "shipped", "delivered", "cancelled"];
 
 export function AdminOrdersPage() {
-  const { user } = useAuth();
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
-  const [activeTab, setActiveTab] = useState<"orders" | "print-queue">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "print-queue" | "ai-purchases">("orders");
 
   // Batch selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -78,26 +90,113 @@ export function AdminOrdersPage() {
   const [refundOrderId, setRefundOrderId] = useState<string | null>(null);
   const [refundReason, setRefundReason] = useState("");
 
-  const headers = useCallback(() => getAuthHeaders(user), [user]);
-  const jsonHeaders = useCallback(() => ({ ...getAuthHeaders(user), "Content-Type": "application/json" }), [user]);
+  // Print improvements state
+  const [previewOrder, setPreviewOrder] = useState<AdminOrder | null>(null); // #5: Print preview modal
+  const [exportDpi, setExportDpi] = useState(300); // #6: Custom DPI selector
+  const [downloadFilter, setDownloadFilter] = useState<"all" | "downloaded" | "not-downloaded">("all"); // #8: Download filter
+  const [showBatchConfirm, setShowBatchConfirm] = useState(false); // #9: Bulk status after download
+  const [downloadingZip, setDownloadingZip] = useState(false); // #1: ZIP bundle progress
+
+  // Partner assignment
+  const [partners, setPartners] = useState<{id: string; name: string; company_name: string | null}[]>([]);
+  const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
+  const [assignedPartners, setAssignedPartners] = useState<Record<string, string>>({});
+
+  // AI credit purchases
+  type AiPurchase = {
+    id: string; sellerId: string; sellerName: string; sellerEmail: string;
+    packName: string; credits: number; amountZar: number;
+    paymentRef: string; status: string; purchasedAt: string; paidAt: string | null;
+  };
+  type AiPurchaseStats = {
+    total: number; paidCount: number; totalRevenue: number;
+    totalCreditsSold: number; pendingCount: number; failedCount: number;
+  };
+  const [aiPurchases, setAiPurchases] = useState<AiPurchase[]>([]);
+  const [aiPurchaseStats, setAiPurchaseStats] = useState<AiPurchaseStats | null>(null);
+  const [aiPurchasesLoading, setAiPurchasesLoading] = useState(false);
+  const [aiPurchaseFilter, setAiPurchaseFilter] = useState("all");
+  const [aiNextCursor, setAiNextCursor] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
-    fetch(`${API}/admin/orders`, { headers: headers() })
+    authFetch(`${API}/admin/orders`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => setOrders(data.orders || []))
       .catch(() => setOrders([]))
       .finally(() => setLoading(false));
-  }, [headers]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadPartners = useCallback(() => {
+    authFetch(`${API}/admin/partners`)
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((data) => {
+        setPartners((data.partners || []).filter((p: {isActive: boolean}) => p.isActive).map((p: {id: string; name: string; companyName: string | null}) => ({ id: p.id, name: p.name, company_name: p.companyName })));
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadAssignments = useCallback(() => {
+    authFetch(`${API}/admin/partner-orders`)
+      .then((r) => r.ok ? r.json() : Promise.reject())
+      .then((data) => {
+        const map: Record<string, string> = {};
+        for (const po of (data.orders || [])) {
+          map[po.order_id || po.orderId] = po.partner_name || po.partnerName || "Assigned";
+        }
+        setAssignedPartners(map);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => { loadPartners(); loadAssignments(); }, [loadPartners, loadAssignments]);
+
+  const loadAiPurchases = useCallback(async (statusFilter?: string, cursor?: string) => {
+    setAiPurchasesLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
+      if (cursor) params.set("cursor", cursor);
+      const res = await authFetch(`${API}/admin/ai/credit-purchases?${params}`);
+      if (res.ok) {
+        const data = await res.json();
+        setAiPurchases(cursor ? (prev) => [...prev, ...data.purchases] : data.purchases);
+        setAiPurchaseStats(data.stats);
+        setAiNextCursor(data.nextCursor);
+      }
+    } catch { /* silent */ }
+    setAiPurchasesLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "ai-purchases") loadAiPurchases(aiPurchaseFilter);
+  }, [activeTab, aiPurchaseFilter, loadAiPurchases]);
+
+  const assignToPartner = async (orderId: string, partnerId: string) => {
+    try {
+      const res = await authFetch(`${API}/admin/orders/${orderId}/assign-partner`, {
+        method: "POST",
+        body: JSON.stringify({ partner_id: partnerId }),
+      });
+      if (res.ok) {
+        setAssigningOrderId(null);
+        loadAssignments();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert((data as {error?: string}).error || "Failed to assign partner");
+      }
+    } catch {
+      alert("Failed to assign partner");
+    }
+  };
 
   // ---- Actions ----
 
   const updateStatus = async (orderId: string, status: string, fulfillmentStatus?: string, tracking?: { trackingNumber?: string; courier?: string }) => {
-    await fetch(`${API}/admin/orders/${orderId}/status`, {
+    await authFetch(`${API}/admin/orders/${orderId}/status`, {
       method: "PUT",
-      headers: jsonHeaders(),
       body: JSON.stringify({ status, fulfillmentStatus, ...tracking }),
     });
     load();
@@ -105,9 +204,8 @@ export function AdminOrdersPage() {
 
   const batchUpdate = async () => {
     if (selectedIds.size === 0) return;
-    await fetch(`${API}/admin/orders/batch-status`, {
+    await authFetch(`${API}/admin/orders/batch-status`, {
       method: "PUT",
-      headers: jsonHeaders(),
       body: JSON.stringify({
         orderIds: [...selectedIds],
         status: batchStatus || undefined,
@@ -124,7 +222,7 @@ export function AdminOrdersPage() {
     setNotesOrderId(orderId);
     setNotesLoading(true);
     try {
-      const res = await fetch(`${API}/admin/orders/${orderId}/notes`, { headers: headers() });
+      const res = await authFetch(`${API}/admin/orders/${orderId}/notes`);
       const data = await res.json();
       setNotes(data.notes || []);
     } catch { setNotes([]); }
@@ -133,9 +231,8 @@ export function AdminOrdersPage() {
 
   const addNote = async () => {
     if (!notesOrderId || !newNote.trim()) return;
-    await fetch(`${API}/admin/orders/${notesOrderId}/notes`, {
+    await authFetch(`${API}/admin/orders/${notesOrderId}/notes`, {
       method: "POST",
-      headers: jsonHeaders(),
       body: JSON.stringify({ note: newNote.trim() }),
     });
     setNewNote("");
@@ -146,7 +243,7 @@ export function AdminOrdersPage() {
     setTimelineOrderId(orderId);
     setTimelineLoading(true);
     try {
-      const res = await fetch(`${API}/admin/orders/${orderId}/timeline`, { headers: headers() });
+      const res = await authFetch(`${API}/admin/orders/${orderId}/timeline`);
       const data = await res.json();
       setTimeline(data.events || []);
     } catch { setTimeline([]); }
@@ -155,9 +252,8 @@ export function AdminOrdersPage() {
 
   const refundOrder = async () => {
     if (!refundOrderId || !refundReason.trim()) return;
-    await fetch(`${API}/admin/orders/${refundOrderId}/refund`, {
+    await authFetch(`${API}/admin/orders/${refundOrderId}/refund`, {
       method: "POST",
-      headers: jsonHeaders(),
       body: JSON.stringify({ reason: refundReason.trim() }),
     });
     setRefundOrderId(null);
@@ -168,10 +264,7 @@ export function AdminOrdersPage() {
   /** Download a file via the authenticated admin download endpoint */
   const downloadFileAuth = async (orderId: string, type: string, _fallbackFilename: string) => {
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API}/admin/orders/${orderId}/download/${type}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API}/admin/orders/${orderId}/download/${type}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         alert((data as { error?: string }).error || "Download failed.");
@@ -195,39 +288,260 @@ export function AdminOrdersPage() {
     }
   };
 
-  /** Batch download all print files for selected orders */
-  const downloadBatchPrintFiles = async () => {
-    if (selectedIds.size === 0) return;
+  /** #10: Validate design JSON and return warnings */
+  const validateDesign = (designJson: string | null): PrintWarning[] => {
+    if (!designJson) return [];
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API}/admin/orders/download-batch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ orderIds: [...selectedIds] }),
-      });
-      if (!res.ok) { alert("Batch download failed."); return; }
-      const data = await res.json() as { orders: Array<{ files: Record<string, { url: string; filename: string } | null> }> };
-      // Download each file sequentially
-      for (const order of data.orders) {
-        for (const [, file] of Object.entries(order.files)) {
-          if (!file) continue;
-          try {
-            const fileRes = await fetch(file.url);
-            if (!fileRes.ok) continue;
-            const blob = await fileRes.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = blobUrl;
-            a.download = file.filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(blobUrl);
-            await new Promise(r => setTimeout(r, 300)); // Small delay between downloads
-          } catch { /* skip failed file */ }
+      const data = JSON.parse(designJson);
+      const objects = Array.isArray(data) ? data : data.objects || [];
+      const warnings: PrintWarning[] = [];
+      const safezone = { x: 170, y: 110, w: 160, h: 226 };
+      for (const obj of objects) {
+        if (!obj) continue;
+        const hw = ((obj.width || 100) * (obj.scaleX || 1)) / 2;
+        const hh = ((obj.height || 100) * (obj.scaleY || 1)) / 2;
+        if (obj.x - hw < safezone.x || obj.x + hw > safezone.x + safezone.w ||
+            obj.y - hh < safezone.y || obj.y + hh > safezone.y + safezone.h) {
+          warnings.push({ type: "outside_safezone", message: `"${obj.name || obj.type || "Object"}" extends outside the safe print zone`, severity: "warning" });
+        }
+        if (obj.type === "image" && obj.width && obj.scaleX) {
+          const printPx = obj.width * obj.scaleX * 3; // rough 300dpi estimate
+          if (printPx < 600) {
+            warnings.push({ type: "low_resolution", message: `"${obj.name || "Image"}" may print at low resolution`, severity: "error" });
+          }
+        }
+        if (obj.type === "text" && obj.fontSize && obj.fontSize * (obj.scaleY || 1) < 8) {
+          warnings.push({ type: "small_text", message: `"${obj.name || "Text"}" is very small and may not print clearly`, severity: "warning" });
         }
       }
-    } catch { alert("Batch download failed."); }
+      return warnings;
+    } catch { return []; }
+  };
+
+  /** #2: Generate print instruction sheet as text content */
+  const generateInstructionSheet = (order: AdminOrder): string => {
+    const warnings = validateDesign(order.design_json);
+    const warningsBack = validateDesign(order.design_json_back);
+    const allWarnings = [...warnings, ...warningsBack];
+    return [
+      `======================================`,
+      `  PRINT INSTRUCTION SHEET`,
+      `  Zomieks POD — ${new Date().toLocaleDateString("en-ZA")}`,
+      `======================================`,
+      ``,
+      `ORDER: ${order.order_ref}`,
+      `DATE: ${new Date(order.created_at).toLocaleString("en-ZA")}`,
+      ``,
+      `--- PRODUCT ---`,
+      `Name: ${order.product_name || "N/A"}`,
+      `Color: ${order.tshirt_color || "N/A"}`,
+      `Size: ${order.tshirt_size || "N/A"}`,
+      `Quantity: ${order.quantity}`,
+      ``,
+      `--- PRINT FILES ---`,
+      `Front: ${order.design_image_url ? "YES" : "NO"}`,
+      `Back: ${order.design_image_url_back ? "YES" : "NO"}`,
+      `Export DPI: ${exportDpi}`,
+      ``,
+      `--- CUSTOMER ---`,
+      `Name: ${order.buyer_name || "N/A"}`,
+      `Email: ${order.buyer_email}`,
+      `Shipping: ${order.shipping_address || "N/A"}`,
+      ``,
+      `--- SELLER ---`,
+      `Seller: ${order.seller_name || order.store_slug || "N/A"}`,
+      ``,
+      allWarnings.length > 0 ? `--- WARNINGS ---` : `--- NO WARNINGS ---`,
+      ...allWarnings.map(w => `[${w.severity.toUpperCase()}] ${w.message}`),
+      ``,
+      `======================================`,
+      `  END OF INSTRUCTION SHEET`,
+      `======================================`,
+    ].join("\n");
+  };
+
+  /** #4: Download all files for a single order */
+  const downloadAllForOrder = async (order: AdminOrder) => {
+    const zip = new JSZip();
+    const slug = (order.product_name || "design").replace(/\s+/g, "-");
+
+    const fetchFile = async (url: string): Promise<Blob | null> => {
+      try {
+        const res = await fetch(url);
+        return res.ok ? await res.blob() : null;
+      } catch { return null; }
+    };
+
+    // Fetch all available files
+    const types = ["print-front", "print-back", "mockup-front", "mockup-back"];
+    for (const type of types) {
+      try {
+        const res = await authFetch(`${API}/admin/orders/${order.id}/download/${type}`);
+        if (!res.ok) continue;
+        const data = await res.json() as { url: string; filename: string };
+        const blob = await fetchFile(data.url);
+        if (blob) zip.file(data.filename, blob);
+      } catch { /* skip */ }
+    }
+
+    // Add instruction sheet
+    zip.file(`instruction-${order.order_ref}.txt`, generateInstructionSheet(order));
+
+    const content = await zip.generateAsync({ type: "blob" });
+    const blobUrl = URL.createObjectURL(content);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = `${order.order_ref}_${slug}_x${order.quantity}_all.zip`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(blobUrl);
+  };
+
+  /** #1: ZIP bundle download — batch download all selected orders as a single ZIP */
+  const downloadBatchPrintFiles = async () => {
+    if (selectedIds.size === 0) return;
+    setDownloadingZip(true);
+    try {
+      const zip = new JSZip();
+      const selectedOrders = orders.filter(o => selectedIds.has(o.id));
+
+      for (const order of selectedOrders) {
+        const folderName = `${order.order_ref}_${(order.product_name || "design").replace(/\s+/g, "-")}_x${order.quantity}`;
+        const folder = zip.folder(folderName)!;
+
+        const types = ["print-front", "print-back", "mockup-front", "mockup-back"];
+        for (const type of types) {
+          try {
+            const res = await authFetch(`${API}/admin/orders/${order.id}/download/${type}`);
+            if (!res.ok) continue;
+            const data = await res.json() as { url: string; filename: string };
+            const fileRes = await fetch(data.url);
+            if (!fileRes.ok) continue;
+            const blob = await fileRes.blob();
+            folder.file(data.filename, blob);
+          } catch { /* skip */ }
+        }
+
+        // Add instruction sheet per order
+        folder.file(`instruction-${order.order_ref}.txt`, generateInstructionSheet(order));
+      }
+
+      const content = await zip.generateAsync({ type: "blob" });
+      const blobUrl = URL.createObjectURL(content);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = `print-bundle-${new Date().toISOString().slice(0, 10)}-${selectedOrders.length}orders.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+
+      // #9: Prompt to update status after download
+      setShowBatchConfirm(true);
+    } catch {
+      alert("ZIP download failed. Please try again.");
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
+
+  /** #3: PDF-like print-ready export with crop marks and bleed (300 DPI PNG) */
+  const downloadPrintReady = async (order: AdminOrder, side: "front" | "back") => {
+    const url = side === "front" ? order.design_image_url : order.design_image_url_back;
+    if (!url) { alert(`No ${side} design available.`); return; }
+    try {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to load image"));
+        img.src = url;
+      });
+
+      // A4 at selected DPI: 210mm x 297mm
+      const dpiScale = exportDpi / 72;
+      const a4W = Math.round(210 * (exportDpi / 25.4));
+      const a4H = Math.round(297 * (exportDpi / 25.4));
+      const bleed = Math.round(3 * (exportDpi / 25.4)); // 3mm bleed
+      const cropLen = Math.round(10 * (exportDpi / 25.4)); // 10mm crop mark length
+      const totalW = a4W + bleed * 2;
+      const totalH = a4H + bleed * 2;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = totalW;
+      canvas.height = totalH;
+      const ctx = canvas.getContext("2d")!;
+
+      // White background
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, totalW, totalH);
+
+      // Draw design centered on the A4 area (within bleed)
+      const designArea = { x: bleed, y: bleed, w: a4W, h: a4H };
+      const scale = Math.min(designArea.w / img.width, designArea.h / img.height) * 0.85;
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      const dx = designArea.x + (designArea.w - dw) / 2;
+      const dy = designArea.y + (designArea.h - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+
+      // Draw crop marks (thin black lines at corners of the A4 area)
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = Math.max(1, Math.round(0.25 * dpiScale)); // 0.25pt line
+      const corners = [
+        [bleed, bleed], // top-left
+        [bleed + a4W, bleed], // top-right
+        [bleed, bleed + a4H], // bottom-left
+        [bleed + a4W, bleed + a4H], // bottom-right
+      ];
+      for (const [cx, cy] of corners) {
+        // Horizontal marks
+        ctx.beginPath();
+        ctx.moveTo(cx === bleed ? 0 : cx, cy);
+        ctx.lineTo(cx === bleed ? bleed - cropLen * 0.3 : cx + cropLen * 0.3, cy);
+        ctx.stroke();
+        // Vertical marks
+        ctx.beginPath();
+        ctx.moveTo(cx, cy === bleed ? 0 : cy);
+        ctx.lineTo(cx, cy === bleed ? bleed - cropLen * 0.3 : cy + cropLen * 0.3);
+        ctx.stroke();
+      }
+
+      // Add metadata text
+      ctx.fillStyle = "#999999";
+      ctx.font = `${Math.round(8 * dpiScale)}px sans-serif`;
+      ctx.fillText(`${order.order_ref} | ${side} | ${exportDpi} DPI | 3mm bleed`, bleed, totalH - bleed / 3);
+
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = `printready-${order.order_ref}-${side}-${exportDpi}dpi.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(blobUrl);
+      }, "image/png");
+    } catch {
+      alert("Failed to generate print-ready file.");
+    }
+  };
+
+  /** #9: Bulk status update after download — set selected orders to "submitted" */
+  const batchMarkSubmitted = async () => {
+    if (selectedIds.size === 0) return;
+    await authFetch(`${API}/admin/orders/batch-status`, {
+      method: "PUT",
+      body: JSON.stringify({
+        orderIds: [...selectedIds],
+        fulfillmentStatus: "submitted",
+      }),
+    });
+    setShowBatchConfirm(false);
+    setSelectedIds(new Set());
+    load();
   };
 
   const downloadMockup = (order: AdminOrder, side: "front" | "back") => {
@@ -246,12 +560,19 @@ export function AdminOrdersPage() {
 
   // ---- Derived data ----
   const filtered = filter === "all" ? orders : orders.filter((o) => o.status === filter);
-  const totalRevenue = orders.reduce((s, o) => s + (o.subtotal || 0), 0);
-  const totalFees = orders.reduce((s, o) => s + (o.platform_fee || 0), 0);
+  const confirmedOrders = orders.filter((o) => o.status !== "pending_payment" && o.status !== "payment_failed");
+  const totalRevenue = confirmedOrders.reduce((s, o) => s + (o.subtotal || 0), 0);
+  const totalFees = confirmedOrders.reduce((s, o) => s + (o.platform_fee || 0), 0);
 
   // Print queue: orders in processing/submitted/printing
   const printQueue = orders
     .filter((o) => ["processing", "submitted", "printing"].includes(o.fulfillment_status))
+    .filter((o) => {
+      // #8: Download status filter
+      if (downloadFilter === "downloaded") return !!o.print_downloaded_at;
+      if (downloadFilter === "not-downloaded") return !o.print_downloaded_at;
+      return true;
+    })
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   const processingCount = printQueue.filter((o) => o.fulfillment_status === "processing").length;
   const printingCount = printQueue.filter((o) => o.fulfillment_status === "printing").length;
@@ -342,7 +663,7 @@ export function AdminOrdersPage() {
       <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
           <div className="stat-card__label">Total Orders</div>
-          <div className="stat-card__value">{orders.length}</div>
+          <div className="stat-card__value">{confirmedOrders.length}</div>
         </div>
         <div className="stat-card" style={{ position: "relative", overflow: "hidden" }}>
           <div className="stat-card__label">Revenue</div>
@@ -390,7 +711,33 @@ export function AdminOrdersPage() {
         >
           Print Queue ({printQueue.length})
         </button>
+        <button
+          type="button"
+          onClick={() => { setActiveTab("ai-purchases"); setSelectedIds(new Set()); }}
+          style={{
+            padding: "8px 16px", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600,
+            background: "none", color: activeTab === "ai-purchases" ? "var(--color-primary)" : "var(--color-text-muted)",
+            borderBottom: activeTab === "ai-purchases" ? "2px solid var(--color-primary)" : "2px solid transparent",
+            marginBottom: -2,
+          }}
+        >
+          AI Purchases
+        </button>
       </div>
+
+      {/* #8: Download status filter (Print Queue tab) */}
+      {activeTab === "print-queue" && (
+        <div style={{ display: "flex", gap: "var(--space-2)", marginBottom: "var(--space-3)" }}>
+          {(["all", "not-downloaded", "downloaded"] as const).map(f => (
+            <button key={f} type="button"
+              className={downloadFilter === f ? "btn btn-sm" : "btn-outline btn-sm"}
+              onClick={() => setDownloadFilter(f)}
+              style={{ textTransform: "capitalize", borderRadius: "var(--radius-md)", fontSize: "0.8rem" }}>
+              {f === "all" ? "All" : f === "downloaded" ? "Downloaded" : "Not Downloaded"}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Print Queue Progress Bar */}
       {activeTab === "print-queue" && printQueue.length > 0 && (
@@ -460,9 +807,17 @@ export function AdminOrdersPage() {
             style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid white", background: "white", color: "var(--color-primary)", fontWeight: 600, cursor: "pointer", fontSize: "0.8rem" }}>
             Apply
           </button>
-          <button type="button" onClick={downloadBatchPrintFiles}
-            style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.15)", color: "white", fontWeight: 600, cursor: "pointer", fontSize: "0.8rem" }}>
-            Download All Print Files
+          {/* #6: DPI selector */}
+          <select value={exportDpi} onChange={(e) => setExportDpi(Number(e.target.value))}
+            style={{ padding: "4px 8px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.3)", background: "rgba(255,255,255,0.15)", color: "white", fontSize: "0.8rem" }}>
+            <option value={150}>150 DPI</option>
+            <option value={300}>300 DPI</option>
+            <option value={600}>600 DPI</option>
+          </select>
+          {/* #1: ZIP bundle download */}
+          <button type="button" onClick={downloadBatchPrintFiles} disabled={downloadingZip}
+            style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.15)", color: "white", fontWeight: 600, cursor: "pointer", fontSize: "0.8rem", opacity: downloadingZip ? 0.6 : 1 }}>
+            {downloadingZip ? "Bundling ZIP..." : `Download ZIP (${selectedIds.size})`}
           </button>
           <button type="button" onClick={() => setSelectedIds(new Set())}
             style={{ marginLeft: "auto", background: "none", border: "none", color: "rgba(255,255,255,0.8)", cursor: "pointer", fontSize: "0.8rem" }}>
@@ -471,8 +826,8 @@ export function AdminOrdersPage() {
         </div>
       )}
 
-      {/* Table */}
-      {loading ? (
+      {/* Table (Orders / Print Queue) */}
+      {activeTab !== "ai-purchases" && (loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-12)" }}>
           <div className="spinner" />
         </div>
@@ -527,6 +882,26 @@ export function AdminOrdersPage() {
                   <td data-label="Fulfillment"><span className={fulfillmentClass(o.fulfillment_status)}>{o.fulfillment_status.replace(/_/g, " ")}</span></td>
                   <td data-label="Date" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
                     {new Date(o.created_at).toLocaleDateString("en-ZA")}
+                    {/* #8: Downloaded badge */}
+                    {o.print_downloaded_at && (
+                      <div style={{ fontSize: "0.68rem", color: "#10b981", fontWeight: 600, marginTop: 2 }}>
+                        Downloaded
+                      </div>
+                    )}
+                    {/* #10: Validation warnings indicator */}
+                    {(() => {
+                      const w = validateDesign(o.design_json);
+                      const wb = validateDesign(o.design_json_back);
+                      const all = [...w, ...wb];
+                      if (all.length === 0) return null;
+                      const hasError = all.some(x => x.severity === "error");
+                      return (
+                        <div style={{ fontSize: "0.68rem", color: hasError ? "#ef4444" : "#f59e0b", fontWeight: 600, marginTop: 2, cursor: "pointer" }}
+                          title={all.map(x => x.message).join("\n")}>
+                          {hasError ? "!" : "!"} {all.length} warning{all.length > 1 ? "s" : ""}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: "var(--space-1)", flexWrap: "wrap", alignItems: "center" }}>
@@ -549,6 +924,17 @@ export function AdminOrdersPage() {
                           Print B
                         </button>
                       )}
+
+                      {/* #5: Print preview button */}
+                      <button type="button" className="btn-sm btn-outline" onClick={() => setPreviewOrder(o)}
+                        title="Print preview" style={{ fontSize: "0.75rem" }}>
+                        Preview
+                      </button>
+                      {/* #4: One-click Download All */}
+                      <button type="button" className="btn-sm btn-outline" onClick={() => downloadAllForOrder(o)}
+                        title="Download all files as ZIP" style={{ fontSize: "0.75rem", background: "#10b981", color: "#fff", border: "none" }}>
+                        All
+                      </button>
 
                       {/* Print queue quick actions */}
                       {activeTab === "print-queue" && o.fulfillment_status === "processing" && (
@@ -597,6 +983,32 @@ export function AdminOrdersPage() {
                         </span>
                       )}
 
+                      {/* Partner assignment */}
+                      {assignedPartners[o.id] ? (
+                        <span style={{ fontSize: "0.7rem", color: "#8b5cf6", background: "rgba(139,92,246,0.1)", padding: "2px 6px", borderRadius: 4, fontWeight: 600 }}>
+                          {assignedPartners[o.id]}
+                        </span>
+                      ) : (
+                        assigningOrderId === o.id ? (
+                          <select
+                            autoFocus
+                            onChange={(e) => { if (e.target.value) assignToPartner(o.id, e.target.value); }}
+                            onBlur={() => setAssigningOrderId(null)}
+                            style={{ padding: "4px 8px", fontSize: "0.75rem", borderRadius: "var(--radius-sm)", border: "1px solid var(--glass-border)", cursor: "pointer" }}
+                          >
+                            <option value="">Select partner...</option>
+                            {partners.map((p) => (
+                              <option key={p.id} value={p.id}>{p.name}{p.company_name ? ` (${p.company_name})` : ""}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <button type="button" className="btn-sm" onClick={() => setAssigningOrderId(o.id)}
+                            style={{ background: "#8b5cf6", color: "white", border: "none", fontSize: "0.75rem" }}>
+                            Assign
+                          </button>
+                        )
+                      )}
+
                       {/* Notes button */}
                       <button type="button" className="btn-sm btn-outline" onClick={() => loadNotes(o.id)} title="Notes"
                         style={{ fontSize: "0.75rem" }}>
@@ -622,6 +1034,100 @@ export function AdminOrdersPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      ))}
+
+      {/* AI Purchases Tab */}
+      {activeTab === "ai-purchases" && (
+        <div>
+          {/* Stats cards */}
+          {aiPurchaseStats && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
+              {[
+                { label: "Total Revenue", value: `R${aiPurchaseStats.totalRevenue.toFixed(2)}`, color: "#10b981" },
+                { label: "Credits Sold", value: String(aiPurchaseStats.totalCreditsSold), color: "#8b5cf6" },
+                { label: "Paid", value: String(aiPurchaseStats.paidCount), color: "#10b981" },
+                { label: "Pending", value: String(aiPurchaseStats.pendingCount), color: "#f59e0b" },
+                { label: "Failed", value: String(aiPurchaseStats.failedCount), color: "#ef4444" },
+              ].map((s) => (
+                <div key={s.label} className="card" style={{ padding: 16, textAlign: "center" }}>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: s.color }}>{s.value}</div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: 4 }}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Status filter */}
+          <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+            {["all", "paid", "pending", "failed"].map((f) => (
+              <button key={f} type="button"
+                onClick={() => { setAiPurchaseFilter(f); setAiNextCursor(null); }}
+                style={{
+                  padding: "6px 14px", borderRadius: 20, border: "1px solid var(--color-border)",
+                  background: aiPurchaseFilter === f ? "var(--color-primary)" : "transparent",
+                  color: aiPurchaseFilter === f ? "#fff" : "var(--color-text-muted)",
+                  cursor: "pointer", fontSize: "0.82rem", fontWeight: 500,
+                }}>
+                {f.charAt(0).toUpperCase() + f.slice(1)}
+              </button>
+            ))}
+          </div>
+
+          {/* Table */}
+          <div className="card" style={{ overflow: "auto" }}>
+            <table className="responsive-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid var(--color-border)" }}>
+                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Seller</th>
+                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Pack</th>
+                  <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Credits</th>
+                  <th style={{ textAlign: "right", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Amount</th>
+                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Reference</th>
+                  <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Status</th>
+                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {aiPurchases.map((p) => (
+                  <tr key={p.id} style={{ borderBottom: "1px solid var(--color-border)" }}>
+                    <td style={{ padding: "0.75rem 0.5rem" }}>
+                      <div style={{ fontWeight: 600 }}>{p.sellerName}</div>
+                      <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>{p.sellerEmail}</div>
+                    </td>
+                    <td style={{ padding: "0.75rem 0.5rem" }}>{p.packName}</td>
+                    <td style={{ padding: "0.75rem 0.5rem", textAlign: "center", fontWeight: 600 }}>{p.credits}</td>
+                    <td style={{ padding: "0.75rem 0.5rem", textAlign: "right", fontWeight: 600 }}>R{p.amountZar.toFixed(2)}</td>
+                    <td style={{ padding: "0.75rem 0.5rem", fontSize: "0.78rem", fontFamily: "monospace" }}>{p.paymentRef}</td>
+                    <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
+                      <span className={`badge badge--${p.status === "paid" ? "published" : p.status === "pending" ? "pending" : "draft"}`}>
+                        {p.status}
+                      </span>
+                    </td>
+                    <td style={{ padding: "0.75rem 0.5rem", fontSize: "0.78rem" }}>
+                      {new Date(p.purchasedAt).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {aiPurchasesLoading && <div style={{ padding: "2rem", textAlign: "center" }}><div className="spinner" /></div>}
+
+            {!aiPurchasesLoading && aiPurchases.length === 0 && (
+              <div style={{ padding: "3rem", textAlign: "center", color: "var(--color-text-muted)" }}>
+                No AI credit purchases found.
+              </div>
+            )}
+
+            {aiNextCursor && !aiPurchasesLoading && (
+              <div style={{ padding: "1rem", textAlign: "center" }}>
+                <button type="button" className="btn-ghost" onClick={() => loadAiPurchases(aiPurchaseFilter, aiNextCursor)}>
+                  Load More
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -713,6 +1219,140 @@ export function AdminOrdersPage() {
               ))}
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* #5: Print Preview Modal */}
+      {previewOrder && (
+        <Modal title={`Print Preview — ${previewOrder.order_ref}`} onClose={() => setPreviewOrder(null)}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* Order details summary */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: "0.85rem" }}>
+              <div><strong>Product:</strong> {previewOrder.product_name}</div>
+              <div><strong>Qty:</strong> {previewOrder.quantity}</div>
+              <div><strong>Size:</strong> {previewOrder.tshirt_size || "N/A"}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <strong>Color:</strong>
+                <span style={{ display: "inline-block", width: 16, height: 16, borderRadius: 3, background: previewOrder.tshirt_color || "#fff", border: "1px solid #ccc" }} />
+                {previewOrder.tshirt_color}
+              </div>
+              <div><strong>Customer:</strong> {previewOrder.buyer_name || previewOrder.buyer_email}</div>
+              <div><strong>Shipping:</strong> {previewOrder.shipping_address || "N/A"}</div>
+            </div>
+
+            {/* Image previews */}
+            <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+              {previewOrder.design_image_url && (
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Front Print</div>
+                  <img src={previewOrder.design_image_url} alt="Front" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
+                </div>
+              )}
+              {previewOrder.design_image_url_back && (
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Back Print</div>
+                  <img src={previewOrder.design_image_url_back} alt="Back" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
+                </div>
+              )}
+              {previewOrder.mockup_image_url_front && (
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Front Mockup</div>
+                  <img src={previewOrder.mockup_image_url_front} alt="Front Mockup" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
+                </div>
+              )}
+              {previewOrder.mockup_image_url_back && (
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Back Mockup</div>
+                  <img src={previewOrder.mockup_image_url_back} alt="Back Mockup" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
+                </div>
+              )}
+            </div>
+
+            {/* #10: Validation warnings */}
+            {(() => {
+              const w = [...validateDesign(previewOrder.design_json), ...validateDesign(previewOrder.design_json_back)];
+              if (w.length === 0) return (
+                <div style={{ padding: "8px 12px", background: "rgba(16,185,129,0.1)", borderRadius: 6, fontSize: "0.82rem", color: "#10b981", fontWeight: 600 }}>
+                  No print warnings — design looks good
+                </div>
+              );
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#f59e0b" }}>Print Warnings:</div>
+                  {w.map((warning, i) => (
+                    <div key={i} style={{
+                      padding: "6px 10px", borderRadius: 4, fontSize: "0.8rem",
+                      background: warning.severity === "error" ? "rgba(239,68,68,0.1)" : "rgba(245,158,11,0.1)",
+                      color: warning.severity === "error" ? "#ef4444" : "#f59e0b",
+                      border: `1px solid ${warning.severity === "error" ? "rgba(239,68,68,0.2)" : "rgba(245,158,11,0.2)"}`,
+                    }}>
+                      [{warning.severity.toUpperCase()}] {warning.message}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {/* #6: DPI selector + download buttons */}
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <select value={exportDpi} onChange={(e) => setExportDpi(Number(e.target.value))}
+                style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--glass-border, #d1d5db)", fontSize: "0.82rem" }}>
+                <option value={150}>150 DPI (draft)</option>
+                <option value={300}>300 DPI (standard)</option>
+                <option value={600}>600 DPI (high quality)</option>
+              </select>
+              <button type="button" className="btn btn-sm" onClick={() => { downloadAllForOrder(previewOrder); setPreviewOrder(null); }}
+                style={{ background: "#10b981", color: "white" }}>
+                Download All (ZIP)
+              </button>
+              <button type="button" className="btn-outline btn-sm" onClick={() => { downloadPrintFile(previewOrder, "front"); }}>
+                Print Front
+              </button>
+              {previewOrder.design_image_url_back && (
+                <button type="button" className="btn-outline btn-sm" onClick={() => { downloadPrintFile(previewOrder, "back"); }}>
+                  Print Back
+                </button>
+              )}
+              {/* #3: Print-ready with crop marks */}
+              <button type="button" className="btn-outline btn-sm" onClick={() => downloadPrintReady(previewOrder, "front")}
+                style={{ borderColor: "#8b5cf6", color: "#8b5cf6" }}>
+                Print-Ready Front
+              </button>
+              {previewOrder.design_image_url_back && (
+                <button type="button" className="btn-outline btn-sm" onClick={() => downloadPrintReady(previewOrder, "back")}
+                  style={{ borderColor: "#8b5cf6", color: "#8b5cf6" }}>
+                  Print-Ready Back
+                </button>
+              )}
+            </div>
+
+            {/* Instruction sheet preview */}
+            <details style={{ fontSize: "0.8rem" }}>
+              <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--color-text-muted)" }}>View Instruction Sheet</summary>
+              <pre style={{ marginTop: 8, padding: 12, background: "rgba(0,0,0,0.03)", borderRadius: 6, fontSize: "0.72rem", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
+                {generateInstructionSheet(previewOrder)}
+              </pre>
+            </details>
+          </div>
+        </Modal>
+      )}
+
+      {/* #9: Batch confirm modal — prompt to mark as submitted after download */}
+      {showBatchConfirm && (
+        <Modal title="Update Order Status?" onClose={() => setShowBatchConfirm(false)}>
+          <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: 16 }}>
+            You just downloaded print files for <strong>{selectedIds.size}</strong> order{selectedIds.size > 1 ? "s" : ""}.
+            Would you like to mark them as <strong>"submitted"</strong> for printing?
+          </p>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="btn-outline btn-sm" onClick={() => setShowBatchConfirm(false)}>
+              No, keep current status
+            </button>
+            <button type="button" className="btn btn-sm" onClick={batchMarkSubmitted}
+              style={{ background: "#8b5cf6", color: "white" }}>
+              Yes, mark as submitted
+            </button>
+          </div>
         </Modal>
       )}
 

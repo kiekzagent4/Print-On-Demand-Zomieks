@@ -9,51 +9,85 @@ import { ToastProvider } from "./components/Toast";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
 import { PartnerAuthProvider } from "./context/PartnerAuthContext";
+import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
+/* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyRetry(factory: () => Promise<{ default: React.ComponentType<any> }>) {
+  return React.lazy(() =>
+    factory().catch(() => {
+      // Chunk load failed — likely stale cache after redeployment.
+      // Hard-reload once to pick up the new asset manifest.
+      const key = "zomieks_chunk_retry";
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        window.location.reload();
+      } else {
+        sessionStorage.removeItem(key);
+      }
+      return { default: (() => null) as React.FC };
+    })
+  );
+}
+
 /* ---- P1: Lazy-load all page components for route-based code splitting ---- */
-const LandingPage = React.lazy(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
-const LoginPage = React.lazy(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
-const RegisterPage = React.lazy(() => import("./pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
-const ForgotPasswordPage = React.lazy(() => import("./pages/ForgotPasswordPage").then(m => ({ default: m.ForgotPasswordPage })));
-const ResetPasswordPage = React.lazy(() => import("./pages/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
-const AdminLoginPage = React.lazy(() => import("./pages/AdminLoginPage").then(m => ({ default: m.AdminLoginPage })));
-const OverviewPage = React.lazy(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
-const ProductsPage = React.lazy(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
-const DesignPage = React.lazy(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
-const FinancesPage = React.lazy(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
-const AnalyticsPage = React.lazy(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
-const WebsiteBuilderPage = React.lazy(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
-const AdminDashboardPage = React.lazy(() => import("./pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
-const AdminKycPage = React.lazy(() => import("./pages/admin/AdminKycPage").then(m => ({ default: m.AdminKycPage })));
-const AdminOrdersPage = React.lazy(() => import("./pages/admin/AdminOrdersPage").then(m => ({ default: m.AdminOrdersPage })));
-const AdminSettingsPage = React.lazy(() => import("./pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
-const AdminEmailSettingsPage = React.lazy(() => import("./pages/admin/AdminEmailSettingsPage").then(m => ({ default: m.AdminEmailSettingsPage })));
-const AdminOzowSettingsPage = React.lazy(() => import("./pages/admin/AdminOzowSettingsPage").then(m => ({ default: m.AdminOzowSettingsPage })));
-const AdminPoliciesPage = React.lazy(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
-const AdminProductTemplatesPage = React.lazy(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
-const AdminThemesPage = React.lazy(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
-const AdminUsersPage = React.lazy(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
-const PublicStorefrontPage = React.lazy(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
-const TrackOrderPage = React.lazy(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
-const CheckoutPage = React.lazy(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
-const PolicyPage = React.lazy(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
-const ProductDetailPage = React.lazy(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
-const SettingsPage = React.lazy(() => import("./pages/dashboard/SettingsPage").then(m => ({ default: m.SettingsPage })));
-const KycPage = React.lazy(() => import("./pages/dashboard/KycPage").then(m => ({ default: m.KycPage })));
-const PartnerLoginPage = React.lazy(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
-const PartnerContractPage = React.lazy(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
-const PartnerDashboardPage = React.lazy(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
-const AdminPartnersPage = React.lazy(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
-const AdminPartnerAnalyticsPage = React.lazy(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
-const AdminAiSettingsPage = React.lazy(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
-const CompetitionsPage = React.lazy(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
-const AdminCompetitionsPage = React.lazy(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
-const AdminLedgerPage = React.lazy(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
-const AdminWithdrawalsPage = React.lazy(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
-const CheckoutReturnPage = React.lazy(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
-const VerifyEmailPage = React.lazy(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
-const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
+const LandingPage = lazyRetry(() => import("./pages/LandingPage").then(m => ({ default: m.LandingPage })));
+const LoginPage = lazyRetry(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
+const RegisterPage = lazyRetry(() => import("./pages/RegisterPage").then(m => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazyRetry(() => import("./pages/ForgotPasswordPage").then(m => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazyRetry(() => import("./pages/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
+const AdminLoginPage = lazyRetry(() => import("./pages/AdminLoginPage").then(m => ({ default: m.AdminLoginPage })));
+const OverviewPage = lazyRetry(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
+const ProductsPage = lazyRetry(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
+const DesignPage = lazyRetry(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
+const DesignHubPage = lazyRetry(() => import("./pages/dashboard/DesignHubPage").then(m => ({ default: m.DesignHubPage })));
+const DesignHubDetailPage = lazyRetry(() => import("./pages/dashboard/DesignHubDetailPage").then(m => ({ default: m.DesignHubDetailPage })));
+const FinancesPage = lazyRetry(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
+const AnalyticsPage = lazyRetry(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
+const WebsiteBuilderPage = lazyRetry(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
+const AdminDashboardPage = lazyRetry(() => import("./pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
+const AdminKycPage = lazyRetry(() => import("./pages/admin/AdminKycPage").then(m => ({ default: m.AdminKycPage })));
+const AdminOrdersPage = lazyRetry(() => import("./pages/admin/AdminOrdersPage").then(m => ({ default: m.AdminOrdersPage })));
+const AdminSettingsPage = lazyRetry(() => import("./pages/admin/AdminSettingsPage").then(m => ({ default: m.AdminSettingsPage })));
+const AdminEmailSettingsPage = lazyRetry(() => import("./pages/admin/AdminEmailSettingsPage").then(m => ({ default: m.AdminEmailSettingsPage })));
+const AdminOzowSettingsPage = lazyRetry(() => import("./pages/admin/AdminOzowSettingsPage").then(m => ({ default: m.AdminOzowSettingsPage })));
+const AdminPoliciesPage = lazyRetry(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
+const AdminProductTemplatesPage = lazyRetry(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
+const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
+const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
+const AdminAdminUsersPage = lazyRetry(() => import("./pages/admin/AdminAdminUsersPage").then(m => ({ default: m.AdminAdminUsersPage })));
+const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
+const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
+const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
+const PolicyPage = lazyRetry(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
+const ProductDetailPage = lazyRetry(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
+const SettingsPage = lazyRetry(() => import("./pages/dashboard/SettingsPage").then(m => ({ default: m.SettingsPage })));
+const KycPage = lazyRetry(() => import("./pages/dashboard/KycPage").then(m => ({ default: m.KycPage })));
+const PartnerLoginPage = lazyRetry(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
+const PartnerContractPage = lazyRetry(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
+const PartnerDashboardPage = lazyRetry(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
+const PartnerOrdersPage = lazyRetry(() => import("./pages/partner/PartnerOrdersPage").then(m => ({ default: m.PartnerOrdersPage })));
+const PartnerOrderDetailPage = lazyRetry(() => import("./pages/partner/PartnerOrderDetailPage").then(m => ({ default: m.PartnerOrderDetailPage })));
+const PartnerShippingPage = lazyRetry(() => import("./pages/partner/PartnerShippingPage").then(m => ({ default: m.PartnerShippingPage })));
+const PartnerFinancesPage = lazyRetry(() => import("./pages/partner/PartnerFinancesPage").then(m => ({ default: m.PartnerFinancesPage })));
+const PartnerAnalyticsPage = lazyRetry(() => import("./pages/partner/PartnerAnalyticsPage").then(m => ({ default: m.PartnerAnalyticsPage })));
+const PartnerSettingsPage = lazyRetry(() => import("./pages/partner/PartnerSettingsPage").then(m => ({ default: m.PartnerSettingsPage })));
+const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
+const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
+const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
+const CreditsPage = lazyRetry(() => import("./pages/dashboard/CreditsPage").then(m => ({ default: m.CreditsPage })));
+const CompetitionsPage = lazyRetry(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
+const MarketplacePage = lazyRetry(() => import("./pages/dashboard/MarketplacePage").then(m => ({ default: m.MarketplacePage })));
+const AdminDesignHubPage = lazyRetry(() => import("./pages/admin/AdminDesignHubPage").then(m => ({ default: m.AdminDesignHubPage })));
+const AdminCompetitionsPage = lazyRetry(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
+const AdminLedgerPage = lazyRetry(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
+const AdminWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
+const AdminPartnerWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminPartnerWithdrawalsPage").then(m => ({ default: m.AdminPartnerWithdrawalsPage })));
+const CheckoutReturnPage = lazyRetry(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
+const RefundRequestPage = lazyRetry(() => import("./pages/public/RefundRequestPage").then(m => ({ default: m.RefundRequestPage })));
+const VerifyEmailPage = lazyRetry(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
+const NotFoundPage = lazyRetry(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
 function PageFallback() {
@@ -93,6 +127,7 @@ export function App() {
             <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
             <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
+            <Route path="/refund" element={<RefundRequestPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>
 
@@ -105,7 +140,15 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
           <Route path="/partner/contract" element={<PartnerAuthProvider><PartnerContractPage /></PartnerAuthProvider>} />
-          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardPage /></PartnerAuthProvider>} />
+          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardLayout /></PartnerAuthProvider>}>
+            <Route index element={<PartnerDashboardPage />} />
+            <Route path="orders" element={<PartnerOrdersPage />} />
+            <Route path="orders/:orderId" element={<PartnerOrderDetailPage />} />
+            <Route path="shipping" element={<PartnerShippingPage />} />
+            <Route path="finances" element={<PartnerFinancesPage />} />
+            <Route path="analytics" element={<PartnerAnalyticsPage />} />
+            <Route path="settings" element={<PartnerSettingsPage />} />
+          </Route>
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
@@ -118,6 +161,10 @@ export function App() {
               <Route path="/dashboard/finances" element={<FinancesPage />} />
               <Route path="/dashboard/settings" element={<SettingsPage />} />
               <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
+              <Route path="/dashboard/marketplace" element={<MarketplacePage />} />
+              <Route path="/dashboard/credits" element={<CreditsPage />} />
+              <Route path="/dashboard/design-hub" element={<DesignHubPage />} />
+              <Route path="/dashboard/design-hub/:designId" element={<DesignHubDetailPage />} />
               <Route path="/dashboard/kyc" element={<KycPage />} />
             </Route>
           </Route>
@@ -142,6 +189,9 @@ export function App() {
               <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
               <Route path="/admin/ledger" element={<AdminLedgerPage />} />
               <Route path="/admin/withdrawals" element={<AdminWithdrawalsPage />} />
+              <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} />
+              <Route path="/admin/design-hub" element={<AdminDesignHubPage />} />
+              <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
             </Route>
           </Route>
 

@@ -128,6 +128,66 @@ export const PRICING = [
   },
 ];
 
+export const FAQ_ITEMS = [
+  {
+    q: "Is Zomieks really free to use?",
+    a: "Yes! Our Free plan costs R0/month with no hidden fees. You can design products, build your store, and start selling immediately. We only earn when you earn — a 15% platform fee on your markup, not your base price.",
+  },
+  {
+    q: "How do I get paid?",
+    a: "You earn 85% of the markup you set on each product. Withdraw your profits anytime once your balance reaches R100 — straight to your South African bank account via EFT.",
+  },
+  {
+    q: "What's the print quality like?",
+    a: "We use premium DTF (Direct-to-Film) printing — vibrant, wash-resistant, and soft to the touch. Your designs are printed at 300 DPI on high-quality cotton t-shirts.",
+  },
+  {
+    q: "How long does shipping take?",
+    a: "Orders are printed and shipped within 2-3 business days. Delivery takes 5-7 business days within South Africa. Every order includes tracking so your customers can follow their package.",
+  },
+  {
+    q: "Can I use my own domain?",
+    a: "Pro subscribers can connect a custom domain (like mystore.com) to their Zomieks storefront. Free SSL certificate included. On the Free plan, your store lives at zomieks.com/store/yourname.",
+  },
+  {
+    q: "What payment methods can buyers use?",
+    a: "Buyers pay via Ozow — South Africa's leading instant EFT payment gateway. It supports all major SA banks with instant confirmation. No credit card needed.",
+  },
+];
+
+export const FEATURED_CREATORS = [
+  {
+    name: "Thabo Designs",
+    tagline: "Bold streetwear for the culture",
+    avatar: "TD",
+    color: "#7c3aed",
+    earnings: "R12,400+",
+    productCount: 18,
+    slug: "thabo-designs",
+    products: ["Street Vibes Tee", "Ubuntu Spirit", "Jozi Nights"],
+  },
+  {
+    name: "Naledi Creations",
+    tagline: "Art meets fashion, one tee at a time",
+    avatar: "NC",
+    color: "#2563eb",
+    earnings: "R8,200+",
+    productCount: 12,
+    slug: "naledi-creations",
+    products: ["Sunset Dreams", "Abstract Flow", "Cape Colors"],
+  },
+  {
+    name: "Sipho Studio",
+    tagline: "Minimalist designs, maximum impact",
+    avatar: "SS",
+    color: "#059669",
+    earnings: "R15,800+",
+    productCount: 24,
+    slug: "sipho-studio",
+    products: ["Clean Lines", "Type Only", "Geo Pattern"],
+  },
+];
+
 /* ------------------------------------------------------------------ */
 /*  Hooks                                                              */
 /* ------------------------------------------------------------------ */

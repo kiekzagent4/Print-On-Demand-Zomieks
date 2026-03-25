@@ -22,8 +22,9 @@ import { useAutoSave, clearAutoSave } from "./hooks/useAutoSave";
 import { DesignSidebar, type SidebarTab } from "./components/DesignSidebar";
 import { DesignToolbar } from "./components/DesignToolbar";
 import { RadialMenu, type RadialMenuItem } from "./components/RadialMenu";
+import { DesignToolErrorBoundary } from "./components/ErrorBoundary";
 
-const BRAND_COLOR = "#7b2cbf";
+import { BRAND_COLOR } from "./tokens";
 
 /* ------------------------------------------------------------------ *
  *  Public API                                                         *
@@ -53,10 +54,14 @@ export type DesignToolProps = {
   aiApiBase?: string;
   /** AI generation: auth token for API calls */
   aiAuthToken?: string;
+  /** AI generation: callback to refresh expired auth token */
+  aiTokenRefresh?: () => Promise<string | null>;
   /** Custom safezones per view (e.g. { front: { x, y, width, height }, back: { ... } }). Overrides defaults when provided. */
   safezones?: Record<string, Rect> | null;
   /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
   mockupImages?: Record<string, string> | null;
+  /** Seller's store URL to display at the top of the editor. */
+  storeUrl?: string | null;
 };
 
 /* ------------------------------------------------------------------ *
@@ -76,8 +81,10 @@ export function DesignTool({
   availableColors,
   aiApiBase,
   aiAuthToken,
+  aiTokenRefresh,
   safezones,
   mockupImages,
+  storeUrl,
 }: DesignToolProps) {
   /* ---- Refs ------------------------------------------------------- */
 
@@ -95,10 +102,11 @@ export function DesignTool({
   /* ---- Core state ------------------------------------------------- */
 
   const [tshirtColor, setTshirtColor] = useState(
-    initialState?.tshirtColor ?? TSHIRT_COLORS[0].hex,
+    initialState?.tshirtColor ?? (availableColors?.length ? availableColors[0].hex : TSHIRT_COLORS[0].hex),
   );
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
   const [zoom, setZoomState] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
@@ -121,6 +129,29 @@ export function DesignTool({
     handler(mql); // sync on mount
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);
+  }, []);
+
+  /* ---- Mobile properties panel collapse state ----------------------- */
+  const [propsCollapsed, setPropsCollapsed] = useState(false);
+  const propsTouchStartY = useRef<number | null>(null);
+
+  /* ---- Mobile FAB (floating action button) state ------------------- */
+  const [fabOpen, setFabOpen] = useState(false);
+
+  /* ---- Mobile swipe-to-switch-view state -------------------------- */
+  const canvasSwipeStartX = useRef<number | null>(null);
+  const canvasSwipeStartY = useRef<number | null>(null);
+
+  /* ---- Mobile two-finger undo/redo gesture state ------------------ */
+  const twoFingerSwipeStartX = useRef<number | null>(null);
+
+  /* ---- Mobile toast state ----------------------------------------- */
+  const [mobileToast, setMobileToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setMobileToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setMobileToast(null), 1500);
   }, []);
 
   /* ---- Radial context menu for long-press (mobile) ------------------- */
@@ -256,8 +287,13 @@ export function DesignTool({
     (_has: boolean, obj: DesignObject | null) => {
       setHasSelection(_has);
       setSelectedObject(obj);
+      // UX: On mobile, close sidebar panel when an object is selected to avoid overlap
+      if (_has && obj && isMobile) {
+        setActiveTab(null);
+        try { navigator.vibrate?.(10); } catch {}
+      }
     },
-    [],
+    [isMobile],
   );
 
   const handleCanvasModified = useCallback(() => {
@@ -498,6 +534,48 @@ export function DesignTool({
 
   const handleExport = useCallback(async () => {
     if (!canvasHandle.current) return;
+
+    // Print validation warnings
+    const engineForValidation = canvasHandle.current?.getEngine();
+    if (engineForValidation) {
+      const objs = engineForValidation.getObjects();
+      const warnings: string[] = [];
+      const sz = engineForValidation.getSafezone();
+
+      if (objs.length === 0) {
+        warnings.push("Design is empty — add some content first.");
+      }
+
+      // Check for objects partially outside safezone
+      for (const obj of objs) {
+        if (!obj.visible) continue;
+        const hw = (obj.width * Math.abs(obj.scaleX)) / 2;
+        const hh = (obj.height * Math.abs(obj.scaleY)) / 2;
+        if (obj.x - hw < sz.x || obj.x + hw > sz.x + sz.width ||
+            obj.y - hh < sz.y || obj.y + hh > sz.y + sz.height) {
+          warnings.push(`"${obj.type}" object extends outside the print area and may be clipped.`);
+          break; // Only warn once
+        }
+      }
+
+      // Check for small text
+      for (const obj of objs) {
+        if (obj.type === "text" && (obj as any).fontSize < 10) {
+          warnings.push("Some text is very small (< 10px) and may not print clearly.");
+          break;
+        }
+      }
+
+      if (warnings.length > 0) {
+        const proceed = window.confirm(
+          "Print Validation Warnings:\n\n" +
+          warnings.map((w, i) => `${i + 1}. ${w}`).join("\n") +
+          "\n\nContinue with export?"
+        );
+        if (!proceed) return;
+      }
+    }
+
     setExporting(true);
     try {
       // Save current view state
@@ -520,6 +598,7 @@ export function DesignTool({
       // If enhanced export callback is provided, generate full payload
       if (onFullExport) {
         // Switch to front view to export front assets
+        setExportProgress("Rendering front...");
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
@@ -535,6 +614,7 @@ export function DesignTool({
 
         if (hasBackDesign) {
           // Switch to back view
+          setExportProgress("Rendering back...");
           const engine = canvasHandle.current.getEngine();
           if (engine) engine.setSideView("back");
           await canvasHandle.current.loadFromJSON(backJson);
@@ -549,6 +629,7 @@ export function DesignTool({
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
 
+        setExportProgress("Finalizing...");
         onFullExport({
           frontPrintArea,
           backPrintArea,
@@ -558,6 +639,7 @@ export function DesignTool({
         });
       } else if (onDesignExport) {
         // Legacy path: export front print area only
+        setExportProgress("Rendering front...");
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
@@ -565,6 +647,7 @@ export function DesignTool({
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
+        setExportProgress("Finalizing...");
         onDesignExport(blob, state);
       }
 
@@ -573,6 +656,7 @@ export function DesignTool({
     } catch (err) {
       console.error("Design export failed:", err);
     } finally {
+      setExportProgress("");
       setExporting(false);
     }
   }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport]);
@@ -693,6 +777,26 @@ export function DesignTool({
           handleCanvasModified();
         }
       }
+      // Group: Ctrl+G
+      if ((e.ctrlKey || e.metaKey) && e.key === "g" && !e.shiftKey) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine && engine.isMultiSelected()) {
+          engine.groupSelected();
+          handleCanvasModified();
+          if (isMobile) showToast("Grouped");
+        }
+      }
+      // Ungroup: Ctrl+Shift+G
+      if ((e.ctrlKey || e.metaKey) && e.key === "g" && e.shiftKey) {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.ungroupSelected();
+          handleCanvasModified();
+          if (isMobile) showToast("Ungrouped");
+        }
+      }
       // E1: Arrow key nudging — 1px default, 10px with Shift
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) && hasSelection && selectedObject) {
         e.preventDefault();
@@ -758,10 +862,12 @@ export function DesignTool({
     <div className="dt-root" style={{
       position: "relative",
       width: "100%",
-      height: "calc(100vh - 64px)",
+      height: "100%",
       display: "flex",
       overflow: "hidden",
-      background: "linear-gradient(165deg, #f1f0fb 0%, #e8eaf6 30%, #f0f4f8 70%, #e3e8f0 100%)",
+      touchAction: isMobile ? "none" : undefined,
+      overscrollBehavior: "none",
+      background: "#edeff1",
     }}>
       {/* Auto-save restore banner */}
       {autoSave.showRestore && (
@@ -782,6 +888,31 @@ export function DesignTool({
             Dismiss
           </button>
         </div>
+      )}
+
+      {/* Store URL link — top-left floating badge */}
+      {storeUrl && (
+        <a
+          href={storeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            position: "absolute", top: 10, left: 56, zIndex: 50,
+            display: "inline-flex", alignItems: "center", gap: 6,
+            padding: "5px 14px", borderRadius: 20,
+            background: "rgba(255,255,255,0.85)", backdropFilter: "blur(12px)",
+            border: "1px solid rgba(124,58,237,0.15)",
+            color: "#7c3aed", fontSize: "0.72rem", fontWeight: 600,
+            textDecoration: "none", whiteSpace: "nowrap",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
+            transition: "background 0.15s, box-shadow 0.15s",
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.08)"; e.currentTarget.style.boxShadow = "0 4px 16px rgba(124,58,237,0.15)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.85)"; e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.06)"; }}
+        >
+          <span style={{ fontSize: "0.8rem" }}>&#128279;</span>
+          {storeUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+        </a>
       )}
 
       {/* ========== LEFT SIDEBAR (icon strip + panel) ========== */}
@@ -830,6 +961,7 @@ export function DesignTool({
         onBack={onBack}
         aiApiBase={aiApiBase}
         aiAuthToken={aiAuthToken}
+        aiTokenRefresh={aiTokenRefresh}
         isMobile={isMobile}
       />
 
@@ -856,6 +988,7 @@ export function DesignTool({
           onToggleGrid={onToggleGrid}
           zoom={zoom}
           onResetZoom={onResetZoom}
+          designObjects={layerObjects}
           panelBg={panelBg}
           panelBlur={panelBlur}
           panelRadius={panelRadius}
@@ -875,14 +1008,58 @@ export function DesignTool({
         />
 
         {/* CANVAS — fills available space */}
-        <div className="dt-canvas-area" style={{
-          flex: 1, display: "flex", alignItems: "flex-start", justifyContent: "center",
-          padding: "48px 4px 0",
+        <div className="dt-canvas-area" role="application" aria-label="Design canvas" style={{
+          flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+          padding: isMobile ? "0" : "8px 4px 0",
           overflow: "hidden",
+          touchAction: isMobile ? "none" : undefined,
         }}
           onClick={(e) => {
-            // Click on canvas background → close sidebar panel
-            if (e.target === e.currentTarget) setActiveTab(null);
+            // Click on canvas background → close sidebar panel + close FAB
+            if (e.target === e.currentTarget) { setActiveTab(null); setFabOpen(false); }
+          }}
+          onTouchStart={(e) => {
+            if (!isMobile) return;
+            // UX #5: Swipe between front/back views (single finger on canvas background)
+            if (e.touches.length === 1 && e.target === e.currentTarget) {
+              canvasSwipeStartX.current = e.touches[0].clientX;
+              canvasSwipeStartY.current = e.touches[0].clientY;
+            }
+            // UX #11: Two-finger swipe for undo/redo
+            if (e.touches.length === 2) {
+              twoFingerSwipeStartX.current = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (!isMobile) return;
+            // UX #5: Swipe left/right to switch views
+            if (canvasSwipeStartX.current !== null && canvasSwipeStartY.current !== null && e.changedTouches.length === 1) {
+              const dx = e.changedTouches[0].clientX - canvasSwipeStartX.current;
+              const dy = e.changedTouches[0].clientY - canvasSwipeStartY.current;
+              if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) {
+                if (dx < 0 && currentView === "front") {
+                  switchView("back");
+                  showToast("Back view");
+                  try { navigator.vibrate?.(15); } catch {}
+                } else if (dx > 0 && currentView === "back") {
+                  switchView("front");
+                  showToast("Front view");
+                  try { navigator.vibrate?.(15); } catch {}
+                }
+              }
+            }
+            canvasSwipeStartX.current = null;
+            canvasSwipeStartY.current = null;
+            // UX #11: Two-finger swipe undo/redo
+            if (twoFingerSwipeStartX.current !== null && e.changedTouches.length >= 1) {
+              const endX = e.changedTouches[0].clientX;
+              const dx = endX - twoFingerSwipeStartX.current;
+              if (Math.abs(dx) > 50) {
+                if (dx < 0) { onUndo(); showToast("Undo"); }
+                else { onRedo(); showToast("Redo"); }
+              }
+              twoFingerSwipeStartX.current = null;
+            }
           }}
         >
           <DesignCanvas
@@ -893,19 +1070,21 @@ export function DesignTool({
             safezones={safezones}
             mockupImages={mockupImages}
             maxDisplayWidth={(() => {
-              // B3: Dynamic scaling — fill available height, accounting for toolbar + bottom bar
+              // Dynamic scaling — fill available space, making canvas as large as possible
               const vh = window.innerHeight - 64; // subtract header
-              const toolbarHeight = 40; // top floating toolbar (position:absolute, but visually overlaps)
-              const bottomBarHeight = isMobile ? 64 : 36; // mobile bar is 64px, desktop pricing bar is 36px
-              const canvasPadding = isMobile ? 44 : 56; // matches CSS @media override (44px on mobile)
+              const toolbarHeight = 36;
+              const bottomBarHeight = isMobile ? 64 : 36;
+              const canvasPadding = isMobile ? 0 : 16;
               const available = vh - toolbarHeight - bottomBarHeight - canvasPadding;
-              const targetHeight = available * 0.93;
+              const targetHeight = isMobile ? available * 0.98 : available * 0.98;
               // Canvas aspect ratio is 5:6, so width = height * 5/6
               const widthFromHeight = targetHeight * (5 / 6);
               // On mobile, sidebars are overlays, so full width is available
-              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0) + (hasSelection ? 260 : 0));
-              const availableWidth = window.innerWidth - sidebarWidth - 16;
-              return Math.min(widthFromHeight, availableWidth, 2000);
+              // Note: properties panel (260px) overlaps the canvas — don't include in sidebarWidth
+              // to prevent canvas resizing/jumping when an element is selected
+              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0));
+              const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 8);
+              return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2400);
             })()}
             onSelectionChange={handleSelectionChange}
             onModified={handleCanvasModified}
@@ -938,7 +1117,7 @@ export function DesignTool({
               fontWeight: 700, fontSize: "0.78rem",
               boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
             }}>
-            {exporting ? "Exporting..." : editMode ? "Save Design" : "Finish Design"}
+            {exporting ? (exportProgress || "Exporting...") : editMode ? "Save Design" : "Finish Design"}
           </button>
         </div>
         )}
@@ -946,33 +1125,69 @@ export function DesignTool({
 
       {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
       {hasSelection && selectedObject && (
-        <div className="dt-right-panel" style={{
-          width: isMobile ? "100%" : 260, flexShrink: 0,
+        <div className="dt-right-panel" role="region" aria-label="Object properties" style={{
+          width: isMobile ? "100%" : 260,
+          // On desktop, overlay the canvas instead of pushing it — prevents canvas resize/jumping
+          position: isMobile ? undefined : "absolute",
+          right: isMobile ? undefined : 0,
+          top: isMobile ? undefined : 36,
+          bottom: isMobile ? undefined : 36,
+          zIndex: isMobile ? undefined : 20,
           background: panelBg, backdropFilter: panelBlur,
           borderLeft: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
-          overflowY: "auto", padding: "16px 14px",
-          display: "flex", flexDirection: "column", gap: 12,
+          overflowY: isMobile && propsCollapsed ? "hidden" : "auto",
+          padding: isMobile && propsCollapsed ? "0 14px" : isMobile ? "8px 14px" : "16px 14px",
+          display: "flex", flexDirection: "column", gap: propsCollapsed ? 0 : isMobile ? 8 : 12,
           ...(isMobile ? {
-            position: "fixed" as const, left: 0, right: 0, bottom: 60, top: "auto",
-            maxHeight: "50vh", borderTop: "1px solid rgba(0,0,0,0.08)",
+            position: "fixed" as const, left: 0, right: 0, bottom: 64, top: "auto",
+            maxHeight: propsCollapsed ? "44px" : "28vh", borderTop: "1px solid rgba(0,0,0,0.08)",
             borderRadius: "16px 16px 0 0", zIndex: 45,
+            transition: "max-height 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+            fontSize: "0.85em",
           } : {}),
-        }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        }}
+          onTouchStart={(e) => { if (isMobile) propsTouchStartY.current = e.touches[0].clientY; }}
+          onTouchEnd={(e) => {
+            if (!isMobile || propsTouchStartY.current === null) return;
+            const dy = e.changedTouches[0].clientY - propsTouchStartY.current;
+            propsTouchStartY.current = null;
+            if (dy > 60) {
+              // Swipe down — dismiss properties panel
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+            } else if (dy < -40 && propsCollapsed) {
+              setPropsCollapsed(false);
+            } else if (dy > 30 && !propsCollapsed) {
+              setPropsCollapsed(true);
+            }
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: isMobile ? 40 : "auto" }}>
             <span style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1e293b" }}>
               {selectedObject.type === "text" ? "Text Properties" : selectedObject.type === "shape" ? "Shape Properties" : "Image Properties"}
             </span>
-            <button type="button" onClick={() => {
-              const engine = canvasHandle.current?.getEngine();
-              if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
-            }}
-              style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem" }}>
-              ×
-            </button>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              {isMobile && (
+                <button type="button" onClick={() => setPropsCollapsed((c) => !c)}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem", padding: "4px 6px" }}>
+                  {propsCollapsed ? "▲" : "▼"}
+                </button>
+              )}
+              <button type="button" onClick={() => {
+                const engine = canvasHandle.current?.getEngine();
+                if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+              }}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: "1rem", padding: "4px 6px" }}>
+                ×
+              </button>
+            </div>
           </div>
 
+          {/* Collapsible content on mobile */}
+          <div style={{ display: isMobile && propsCollapsed ? "none" : "flex", flexDirection: "column", gap: isMobile ? 6 : 12 }}>
+
           {/* E1: Precision numeric inputs for position/size */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr 1fr 1fr" : "1fr 1fr", gap: isMobile ? 4 : 6 }}>
             {[
               { label: "X", value: Math.round(selectedObject.x), onChange: (v: number) => {
                 const engine = canvasHandle.current?.getEngine();
@@ -1014,9 +1229,11 @@ export function DesignTool({
             ))}
           </div>
 
+          {/* Rotation + Opacity — 2-col on mobile to save space */}
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr", gap: isMobile ? 4 : 8 }}>
           <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Rotation</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <input type="number" value={Math.round((selectedObject.rotation * 180) / Math.PI)}
                 onChange={(e) => {
                   const deg = Number(e.target.value);
@@ -1041,7 +1258,7 @@ export function DesignTool({
           {/* E3: Opacity slider */}
           <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Opacity — {Math.round((selectedObject.opacity ?? 1) * 100)}%
+              Opacity {Math.round((selectedObject.opacity ?? 1) * 100)}%
             </label>
             <input type="range" min={0} max={100} step={1}
               value={Math.round((selectedObject.opacity ?? 1) * 100)}
@@ -1052,9 +1269,10 @@ export function DesignTool({
               style={{ width: "100%", accentColor: BRAND_COLOR }}
             />
           </div>
+          </div>
 
-          {/* Blend mode (all object types) */}
-          <div>
+          {/* Blend mode (all object types) — hidden on mobile to save space */}
+          {!isMobile && <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
               Blend Mode
             </label>
@@ -1075,7 +1293,7 @@ export function DesignTool({
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
@@ -1096,6 +1314,47 @@ export function DesignTool({
                   }}
                 />
                 <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+
+                {/* Quick crop */}
+                <div style={{ display: "grid", gap: 4 }}>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Quick Crop</label>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {[
+                      { label: "Square", ratio: 1 },
+                      { label: "4:3", ratio: 4/3 },
+                      { label: "16:9", ratio: 16/9 },
+                      { label: "3:4", ratio: 3/4 },
+                    ].map((crop) => (
+                      <button key={crop.label} type="button"
+                        onClick={() => {
+                          const engine = canvasHandle.current?.getEngine();
+                          if (!engine) return;
+                          const img = selectedObject as ImageObject;
+                          const currentW = img.width * img.scaleX;
+                          const currentH = img.height * img.scaleY;
+                          const currentRatio = currentW / currentH;
+                          let newW = currentW, newH = currentH;
+                          if (crop.ratio > currentRatio) {
+                            newH = currentW / crop.ratio;
+                          } else {
+                            newW = currentH * crop.ratio;
+                          }
+                          engine.updateObject(img.id, {
+                            width: newW / img.scaleX,
+                            height: newH / img.scaleY,
+                          } as Partial<ImageObject>);
+                          handleCanvasModified();
+                        }}
+                        style={{
+                          padding: "5px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)",
+                          background: "#fff", cursor: "pointer", fontSize: "0.72rem", fontWeight: 600, color: "#475569",
+                        }}
+                      >
+                        {crop.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             );
           })()}
@@ -1160,6 +1419,15 @@ export function DesignTool({
                         Clear
                       </button>
                     )}
+                    {shape.stroke && (
+                      <select value={shape.strokeDash ?? "solid"}
+                        onChange={(e) => updateShape({ strokeDash: e.target.value as ShapeObject["strokeDash"] })}
+                        style={{ padding: "5px 8px", fontSize: "0.72rem", border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, background: "#fff", color: "#1e293b" }}>
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                      </select>
+                    )}
                   </div>
                 </div>
                 {shape.shapeType === "rectangle" && (
@@ -1197,14 +1465,47 @@ export function DesignTool({
                     </select>
                   </div>
                 )}
+                {/* Shape shadow */}
+                <details style={{ fontSize: "0.78rem" }}>
+                  <summary style={{ cursor: "pointer", color: "#475569", fontWeight: 600, userSelect: "none", padding: "4px 0", listStyleType: "none", display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: "0.85rem" }}>💫</span> Shadow
+                  </summary>
+                  <div style={{ display: "grid", gap: 6, marginTop: 6, padding: 10, background: "rgba(255,255,255,0.5)", borderRadius: 12, border: "1px solid rgba(255,255,255,0.4)" }}>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer" }}>
+                      <input type="checkbox" checked={!!shape.shadow}
+                        onChange={(e) => updateShape({ shadow: e.target.checked ? { offsetX: 3, offsetY: 3, blur: 6, color: "rgba(0,0,0,0.3)" } : null } as any)}
+                        style={{ accentColor: "#7b2cbf" }}
+                      />
+                      Enable Shadow
+                    </label>
+                    {shape.shadow && (
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: "0.72rem" }}>
+                        <div>
+                          <label style={{ color: "#94a3b8", fontWeight: 500 }}>Blur — {shape.shadow.blur}</label>
+                          <input type="range" min={0} max={30} value={shape.shadow.blur}
+                            onChange={(e) => updateShape({ shadow: { ...shape.shadow!, blur: Number(e.target.value) } } as any)}
+                            style={{ width: "100%", accentColor: "#7b2cbf" }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ color: "#94a3b8", fontWeight: 500 }}>Colour</label>
+                          <input type="color" value={shape.shadow.color.startsWith("rgba") ? "#000000" : shape.shadow.color}
+                            onChange={(e) => updateShape({ shadow: { ...shape.shadow!, color: e.target.value } } as any)}
+                            style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer" }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </details>
               </div>
             );
           })()}
 
-          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+          {!isMobile && <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />}
 
-          {/* E1: Alignment buttons */}
-          <div>
+          {/* E1: Alignment buttons — hidden on mobile (available via long-press radial menu) */}
+          {!isMobile && <div>
             <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4, display: "block" }}>Align</label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 3 }}>
               {([
@@ -1229,7 +1530,7 @@ export function DesignTool({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* F4: Distribute buttons (visible when 3+ objects selected) */}
           {(() => {
@@ -1262,31 +1563,75 @@ export function DesignTool({
 
           <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
-          {/* Quick actions */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {/* Quick actions — single row on mobile */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: isMobile ? 4 : 6 }}>
             <button type="button" onClick={onDuplicate} title="Duplicate"
-              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600, color: "#475569" }}>
-              Duplicate
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "7px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.75rem", fontWeight: 600, color: "#475569" }}>
+              {isMobile ? "Copy" : "Duplicate"}
             </button>
-            <button type="button" onClick={onDelete} title="Delete"
-              style={{ flex: 1, padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.15)", background: "rgba(239,68,68,0.04)", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600, color: "#ef4444" }}>
-              Delete
-            </button>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             <button type="button" onClick={onBringForward} title="Bring Forward"
-              style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
-              ↑ Forward
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.7rem", color: "#64748b" }}>
+              ↑ Fwd
             </button>
             <button type="button" onClick={onSendBackward} title="Send Backward"
-              style={{ flex: 1, padding: "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: "0.7rem", color: "#64748b" }}>
-              ↓ Backward
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "6px 8px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.7rem", color: "#64748b" }}>
+              ↓ Bwd
             </button>
+            <button type="button" onClick={onDelete} title="Delete"
+              style={{ flex: 1, padding: isMobile ? "5px 6px" : "7px 10px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.15)", background: "rgba(239,68,68,0.04)", cursor: "pointer", fontSize: isMobile ? "0.65rem" : "0.75rem", fontWeight: 600, color: "#ef4444" }}>
+              {isMobile ? "Del" : "Delete"}
+            </button>
+          </div>
+          {/* Close collapsible content wrapper */}
           </div>
         </div>
       )}
 
       {/* ========== MOBILE BOTTOM ACTION BAR — contextual + native-feel ========== */}
+      {/* ========== MOBILE FAB — quick add text/image/shape ========== */}
+      {isMobile && !hasSelection && !activeTab && (
+        <div style={{ position: "fixed", bottom: 80, right: 16, zIndex: 90, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+          {fabOpen && (
+            <>
+              <button type="button" onClick={() => { onAddText(); setFabOpen(false); }}
+                style={{
+                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
+                  background: "linear-gradient(135deg, #4f46e5, #6366f1)", color: "#fff",
+                  fontSize: "1.1rem", fontWeight: 800, boxShadow: "0 4px 16px rgba(79,70,229,0.35)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
+                }}>T</button>
+              <button type="button" onClick={() => { setActiveTab("images"); setFabOpen(false); }}
+                style={{
+                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
+                  background: "linear-gradient(135deg, #0891b2, #06b6d4)", color: "#fff",
+                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(8,145,178,0.35)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both",
+                }}>🖼</button>
+              <button type="button" onClick={() => { canvasHandle.current?.addShape("rectangle"); pushHistory(); setFabOpen(false); }}
+                style={{
+                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
+                  background: "linear-gradient(135deg, #d946ef, #a855f7)", color: "#fff",
+                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(168,85,247,0.35)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both",
+                }}>◇</button>
+            </>
+          )}
+          <button type="button" onClick={() => setFabOpen((o) => !o)}
+            style={{
+              width: 56, height: 56, borderRadius: "50%", border: "none", cursor: "pointer",
+              background: fabOpen ? "linear-gradient(135deg, #ef4444, #f87171)" : "linear-gradient(135deg, #7c3aed, #a855f7)",
+              color: "#fff", fontSize: "1.5rem", fontWeight: 300,
+              boxShadow: "0 6px 24px rgba(124,58,237,0.4)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              transform: fabOpen ? "rotate(45deg)" : "none",
+              transition: "transform 0.2s, background 0.2s",
+            }}>+</button>
+        </div>
+      )}
+
       {isMobile && (
       <div className="dt-mobile-bar" style={{
         display: "flex",
@@ -1340,24 +1685,37 @@ export function DesignTool({
             <button
               key={item.label + item.tab}
               type="button"
-              onClick={() => setActiveTab(activeTab === item.tab ? null : item.tab)}
+              onClick={() => {
+                // UX: "Text" button adds text directly when nothing is selected (no panel needed)
+                if (item.tab === "text" && !hasSelection && activeTab !== "text") {
+                  onAddText();
+                  return;
+                }
+                const newTab = activeTab === item.tab ? null : item.tab;
+                setActiveTab(newTab);
+                // Dismiss properties panel when opening a sidebar to prevent overlap
+                if (newTab && hasSelection) {
+                  const eng = canvasHandle.current?.getEngine();
+                  if (eng) { eng.clearSelection(); setSelectedObject(null); setHasSelection(false); }
+                }
+              }}
               style={{
                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
                 background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
                 color: activeTab === item.tab ? "#fff" : "#64748b",
                 border: "none", cursor: "pointer", borderRadius: 12,
-                padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-                minWidth: 48, transition: "all 0.15s",
+                padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
+                minWidth: 56, transition: "all 0.15s",
                 WebkitTapHighlightColor: "transparent",
               }}
             >
               <span style={{
-                fontSize: item.tab === "text" ? "1rem" : "0.9rem",
+                fontSize: item.tab === "text" ? "1.1rem" : "1.05rem",
                 fontWeight: item.tab === "text" ? 800 : 400,
               }}>
                 {item.icon}
               </span>
-              <span style={{ fontSize: "0.6rem" }}>{item.label}</span>
+              <span style={{ fontSize: "0.62rem" }}>{item.label}</span>
             </button>
           ));
         })()}
@@ -1366,7 +1724,6 @@ export function DesignTool({
         <button
           type="button"
           onClick={() => {
-            // Cycle through extra tabs
             const extraTabs: SidebarTab[] = ["templates", "clipart", "history", "pricing", "settings", "preview"];
             const currentIdx = extraTabs.indexOf(activeTab as SidebarTab);
             if (currentIdx >= 0) {
@@ -1382,28 +1739,78 @@ export function DesignTool({
             color: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
               ? "#fff" : "#64748b",
             border: "none", cursor: "pointer", borderRadius: 12,
-            padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-            minWidth: 48, WebkitTapHighlightColor: "transparent",
+            padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
+            minWidth: 56, WebkitTapHighlightColor: "transparent",
           }}
         >
-          <span style={{ fontSize: "0.9rem" }}>⋯</span>
-          <span style={{ fontSize: "0.6rem" }}>More</span>
+          <span style={{ fontSize: "1.05rem" }}>⋯</span>
+          <span style={{ fontSize: "0.62rem" }}>More</span>
         </button>
 
-        {/* Finish button */}
+        {/* Finish button — larger touch target */}
         <button type="button" onClick={handleExport} disabled={exporting}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
             background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff", border: "none", cursor: exporting ? "wait" : "pointer",
-            borderRadius: 12, padding: "6px 12px", fontSize: "0.7rem", fontWeight: 700,
-            minWidth: 48, WebkitTapHighlightColor: "transparent",
+            borderRadius: 12, padding: "8px 14px", fontSize: "0.7rem", fontWeight: 700,
+            minWidth: 56, WebkitTapHighlightColor: "transparent",
           }}
         >
-          <span style={{ fontSize: "0.9rem" }}>✓</span>
-          <span style={{ fontSize: "0.6rem" }}>{exporting ? "..." : "Done"}</span>
+          <span style={{ fontSize: "1.05rem" }}>✓</span>
+          <span style={{ fontSize: "0.62rem" }}>{exporting ? (exportProgress || "...") : "Done"}</span>
         </button>
       </div>
+      )}
+
+      {/* UX #10: Mobile color quick-picker bar — shows above mobile bar when Color tab is active */}
+      {isMobile && activeTab === "colors" && hasSelection && selectedObject && (
+        <div style={{
+          position: "fixed", bottom: 68, left: 0, right: 0, zIndex: 95,
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+          padding: "8px 16px",
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
+          borderTop: "1px solid rgba(0,0,0,0.06)",
+        }}>
+          {["#000000", "#FFFFFF", "#EF4444", "#3B82F6", "#22C55E", "#EAB308", "#A855F7", "#F97316"].map((color) => (
+            <button key={color} type="button"
+              onClick={() => {
+                const engine = canvasHandle.current?.getEngine();
+                if (!engine) return;
+                if (selectedObject.type === "text") {
+                  engine.updateTextProps(selectedObject.id, { fill: color });
+                } else if (selectedObject.type === "shape") {
+                  engine.updateObject(selectedObject.id, { fill: color });
+                }
+                handleCanvasModified();
+                const updated = engine.getObject(selectedObject.id);
+                if (updated) setSelectedObject({ ...updated });
+                try { navigator.vibrate?.(5); } catch {}
+              }}
+              style={{
+                width: 32, height: 32, borderRadius: "50%", border: color === "#FFFFFF" ? "2px solid #e2e8f0" : "2px solid transparent",
+                background: color, cursor: "pointer",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                transition: "transform 0.15s",
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Mobile toast notification */}
+      {isMobile && mobileToast && (
+        <div style={{
+          position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
+          zIndex: 200, padding: "10px 24px", borderRadius: 12,
+          background: "rgba(0,0,0,0.75)", color: "#fff",
+          fontSize: "0.85rem", fontWeight: 600,
+          backdropFilter: "blur(8px)",
+          pointerEvents: "none",
+          animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
+        }}>
+          {mobileToast}
+        </div>
       )}
 
       {/* F11: Shortcuts overlay */}
@@ -1465,7 +1872,7 @@ export function DesignTool({
             z-index: 50 !important;
             animation: dtSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) !important;
           }
-          /* Right properties panel: bottom sheet with drag handle */
+          /* Right properties panel: bottom sheet with drag handle — shorter on mobile */
           .dt-right-panel {
             position: fixed !important;
             left: 0 !important;
@@ -1473,7 +1880,7 @@ export function DesignTool({
             bottom: var(--dt-mobile-bar-h) !important;
             top: auto !important;
             width: 100% !important;
-            max-height: 60vh !important;
+            max-height: 28vh !important;
             border-left: none !important;
             border-top: 1px solid rgba(0,0,0,0.08) !important;
             border-radius: 16px 16px 0 0 !important;
@@ -1489,22 +1896,36 @@ export function DesignTool({
             background: rgba(0,0,0,0.15);
             margin: 8px auto 4px;
           }
-          /* Top floating toolbar: scrollable with gradient indicators */
+          /* Top floating toolbar: scrollable, semi-transparent overlay */
           .dt-top-toolbar {
             left: 8px !important;
             right: 8px !important;
+            top: 4px !important;
             transform: none !important;
             max-width: 100% !important;
             overflow-x: auto !important;
             -webkit-overflow-scrolling: touch !important;
             scrollbar-width: none !important;
             -ms-overflow-style: none !important;
+            background: rgba(255,255,255,0.82) !important;
+            backdrop-filter: blur(12px) saturate(1.4) !important;
+            -webkit-backdrop-filter: blur(12px) saturate(1.4) !important;
           }
           .dt-top-toolbar::-webkit-scrollbar { display: none !important; }
-          /* Canvas container */
+          /* Canvas container — lock centered, minimize top gap for full-screen feel */
           .dt-canvas-area {
-            padding-top: 44px !important;
-            padding-bottom: 0 !important;
+            padding: 0 !important;
+            align-items: flex-start !important;
+            justify-content: center !important;
+            overflow: hidden !important;
+            touch-action: none !important;
+          }
+          /* Prevent horizontal scroll and pull-to-refresh on the design tool root */
+          .dt-root {
+            overflow: hidden !important;
+            touch-action: none !important;
+            overscroll-behavior: none !important;
+            -webkit-overflow-scrolling: auto !important;
           }
           /* Bottom pricing bar: hide on mobile (replaced by mobile bar) */
           .dt-bottom-bar { display: none !important; }
@@ -1519,7 +1940,20 @@ export function DesignTool({
           from { transform: translateY(100%); opacity: 0.8; }
           to { transform: translateY(0); opacity: 1; }
         }
+        @keyframes dtFabPop {
+          from { transform: scale(0) translateY(20px); opacity: 0; }
+          to { transform: scale(1) translateY(0); opacity: 1; }
+        }
       `}</style>
     </div>
+  );
+}
+
+/** DesignTool wrapped with error boundary for crash recovery. */
+export function DesignToolSafe(props: DesignToolProps) {
+  return (
+    <DesignToolErrorBoundary>
+      <DesignTool {...props} />
+    </DesignToolErrorBoundary>
   );
 }

@@ -2,7 +2,7 @@
  *  DesignSidebar — Left icon strip + floating sidebar panel            *
  * ------------------------------------------------------------------ */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type {
   DesignObject,
   TextObject,
@@ -23,6 +23,7 @@ import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
 import { AiGeneratePanel } from "../controls/AiGeneratePanel";
+// StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
 import { StorefrontPreview } from "../preview/StorefrontPreview";
@@ -113,6 +114,7 @@ export type DesignSidebarProps = {
   /* AI */
   aiApiBase?: string;
   aiAuthToken?: string;
+  aiTokenRefresh?: () => Promise<string | null>;
 
   /* Mobile */
   isMobile?: boolean;
@@ -164,11 +166,14 @@ export function DesignSidebar({
   onBack,
   aiApiBase,
   aiAuthToken,
+  aiTokenRefresh,
   isMobile = false,
 }: DesignSidebarProps) {
   /* ---- Local state -------------------------------------------------- */
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
   const [storefrontViewMode, setStorefrontViewMode] = useState<"card" | "pdp">("card");
+  const [showAiGallery, setShowAiGallery] = useState(false);
+  const [aiGalleryImages, setAiGalleryImages] = useState<Array<{ dataUrl: string; prompt: string }>>([]);
 
   const toggleTab = useCallback((tab: SidebarTab) => {
     onTabChange(activeTab === tab ? null : tab);
@@ -184,6 +189,7 @@ export function DesignSidebar({
 
   /* ---- Sidebar tab definitions -------------------------------------- */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
+    { id: "ai", icon: "\u{1F9E0}", label: "AI Design" },
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
@@ -237,29 +243,63 @@ export function DesignSidebar({
         )}
 
         {/* Tool tabs */}
-        {SIDEBAR_TABS.map((tab) => (
+        {SIDEBAR_TABS.map((tab) => {
+          const isAi = tab.id === "ai";
+          const isActive = activeTab === tab.id;
+          return (
           <button
             key={tab.id}
             type="button"
             onClick={() => toggleTab(tab.id)}
             title={tab.label}
             style={{
-              width: 36, height: 36, borderRadius: 10, border: "none",
-              background: activeTab === tab.id ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-              color: activeTab === tab.id ? "#fff" : "#64748b",
+              width: isAi ? 40 : 36, height: isAi ? 40 : 36, borderRadius: 10,
+              border: isAi && !isActive ? "1.5px solid rgba(124,58,237,0.3)" : "none",
+              background: isActive
+                ? "linear-gradient(135deg, #7c3aed, #a855f7)"
+                : isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent",
+              color: isActive ? "#fff" : isAi ? "#7c3aed" : "#64748b",
               cursor: "pointer",
-              fontSize: tab.id === "text" ? "1rem" : "0.9rem",
-              fontWeight: tab.id === "text" ? 800 : 400,
+              fontSize: isAi ? "1.1rem" : tab.id === "text" ? "1rem" : "0.9rem",
+              fontWeight: tab.id === "text" ? 800 : isAi ? 600 : 400,
               display: "flex", alignItems: "center", justifyContent: "center",
               transition: "all 0.15s ease",
-              boxShadow: activeTab === tab.id ? "0 2px 8px rgba(124,58,237,0.25)" : "none",
+              boxShadow: isActive ? "0 2px 8px rgba(124,58,237,0.25)" : isAi ? "0 1px 4px rgba(124,58,237,0.12)" : "none",
+              marginBottom: isAi ? 4 : 0,
             }}
-            onMouseEnter={(e) => { if (activeTab !== tab.id) { e.currentTarget.style.background = "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
-            onMouseLeave={(e) => { if (activeTab !== tab.id) e.currentTarget.style.background = "transparent"; }}
+            onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.15), rgba(168,85,247,0.2))" : "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
+            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent"; }}
           >
             {tab.icon}
           </button>
-        ))}
+          );
+        })}
+
+        {/* AI Gallery mini-button — shows count of generated images */}
+        {aiGalleryImages.length > 0 && (
+          <button type="button" onClick={() => setShowAiGallery(!showAiGallery)}
+            title={`AI Gallery (${aiGalleryImages.length} designs)`}
+            style={{
+              width: 36, height: 36, borderRadius: 10, border: showAiGallery ? "2px solid #7c3aed" : "1px solid #e5e7eb",
+              background: showAiGallery ? "#f5f3ff" : "#fff",
+              color: "#7c3aed", cursor: "pointer",
+              fontSize: "0.65rem", fontWeight: 700,
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+              position: "relative",
+            }}
+          >
+            {"\u{1F5BC}"}
+            <span style={{
+              position: "absolute", top: -4, right: -4,
+              width: 16, height: 16, borderRadius: "50%",
+              background: "#7c3aed", color: "#fff",
+              fontSize: "0.5rem", fontWeight: 800,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              {aiGalleryImages.length}
+            </span>
+          </button>
+        )}
 
         {/* Spacer */}
         <div style={{ flex: 1 }} />
@@ -280,15 +320,61 @@ export function DesignSidebar({
       </div>
       )}
 
+      {/* ========== AI GALLERY POPUP (collapsible) ========== */}
+      {showAiGallery && aiGalleryImages.length > 0 && (
+        <div style={{
+          position: "absolute", left: isMobile ? 0 : 48, top: isMobile ? "auto" : "50%",
+          transform: isMobile ? "none" : "translateY(-50%)",
+          bottom: isMobile ? 64 : "auto",
+          width: isMobile ? "100%" : 200, maxHeight: 320, overflowY: "auto",
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
+          borderRadius: 12, border: "1px solid rgba(0,0,0,0.08)",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.12)", zIndex: 200,
+          padding: 8,
+        }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569" }}>AI Designs ({aiGalleryImages.length})</span>
+            <button type="button" onClick={() => setShowAiGallery(false)}
+              style={{ border: "none", background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#94a3b8" }}>
+              {"\u00D7"}
+            </button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
+            {aiGalleryImages.map((img, idx) => (
+              <div key={idx} style={{ borderRadius: 6, overflow: "hidden", border: "1px solid #e5e7eb", cursor: "pointer" }}
+                onClick={() => {
+                  const engine = canvasHandle.current;
+                  if (engine) {
+                    engine.addImage(img.dataUrl, "ai-design.png").then(() => {
+                      handleCanvasModified();
+                    }).catch(() => {});
+                  }
+                }}
+                title="Click to place on canvas"
+              >
+                <img src={img.dataUrl} alt={img.prompt} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
       {activeTab && (
         <div className="dt-left-panel" style={{
-            position: "absolute", left: isMobile ? 0 : 48, top: 0, bottom: isMobile ? 60 : 0, width: isMobile ? "100%" : 280,
+            position: isMobile ? "fixed" : "absolute",
+          left: isMobile ? 0 : 48,
+          right: isMobile ? 0 : "auto",
+          top: isMobile ? "auto" : 0,
+          bottom: isMobile ? 64 : 0,
+          width: isMobile ? "auto" : 280,
+          maxHeight: isMobile ? "50vh" : "none",
           background: panelBg, backdropFilter: panelBlur,
           borderRight: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
-          zIndex: isMobile ? 50 : 25, overflowY: "auto", padding: "16px 14px",
-          display: "flex", flexDirection: "column", gap: 12,
-          borderRadius: isMobile ? "0" : undefined,
+          zIndex: isMobile ? 50 : 25, overflowY: "auto", padding: isMobile ? "12px 14px" : "16px 14px",
+          display: "flex", flexDirection: "column", gap: isMobile ? 8 : 12,
+          borderRadius: isMobile ? "16px 16px 0 0" : undefined,
+          borderTop: isMobile ? "1px solid rgba(0,0,0,0.08)" : undefined,
         }}>
           {/* Panel header */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
@@ -447,9 +533,28 @@ export function DesignSidebar({
                         if (!engine) return;
                         const objs = template.objects;
                         if (objs.length === 0) return;
+
+                        // Step 0: Ensure template fonts are loaded before measuring
+                        const fontFamilies = new Set<string>();
+                        for (const o of objs) {
+                          if (o.type === "text" && "fontFamily" in o) {
+                            fontFamilies.add((o as any).fontFamily);
+                          }
+                        }
+                        if (typeof document !== "undefined" && document.fonts && fontFamilies.size > 0) {
+                          const fontLoads = [...fontFamilies].map((f) =>
+                            document.fonts.load(`16px ${f}`).catch(() => {}),
+                          );
+                          await Promise.all(fontLoads);
+                        }
+
                         // Step 1: Load raw template objects (text gets correctly measured by engine)
                         const rawObjs = objs.map((o) => ({ ...o, id: o.id + "-" + Date.now() }));
                         await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: rawObjs }));
+
+                        // Step 1b: Re-measure text now that fonts are loaded
+                        engine.remeasureAllText();
+
                         // Step 2: Compute bounding box from *measured* objects (actual text widths)
                         const loaded = engine.getObjects();
                         if (loaded.length === 0) return;
@@ -631,17 +736,219 @@ export function DesignSidebar({
             <AiGeneratePanel
               apiBase={aiApiBase}
               authToken={aiAuthToken || ""}
-              onImageGenerated={(dataUrl: string) => {
+              onTokenRefresh={aiTokenRefresh}
+              onImageGenerated={(dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
                 const engine = canvasHandle.current;
                 if (engine) {
-                  engine.addImage(dataUrl, "ai-generated.png");
-                  handleCanvasModified();
+                  engine.addImage(dataUrl, "ai-generated.png").then(() => {
+                    handleCanvasModified();
+                  }).catch(() => { /* ignore load errors */ });
                 }
+                // Track in AI gallery for quick re-access
+                setAiGalleryImages((prev) => {
+                  if (prev.some((p) => p.dataUrl === dataUrl)) return prev;
+                  return [{ dataUrl, prompt: "AI Generated" }, ...prev].slice(0, 20);
+                });
               }}
             />
           )}
+
+
+
+
         </div>
       )}
     </>
   );
 }
+
+/* ------------------------------------------------------------------ *
+ *  Design Hub — Marketplace panel (inline)                            *
+ * ------------------------------------------------------------------ */
+
+type MarketplaceItem = {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  previewImageUrl: string | null;
+  price: number;
+  salesCount: number;
+  sellerName: string;
+  createdAt: string;
+};
+
+function DesignHubPanel({ apiBase, authToken }: { apiBase: string; authToken: string }) {
+  const [items, setItems] = useState<MarketplaceItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [sort, setSort] = useState("popular");
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const [purchasing, setPurchasing] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [loaded, setLoaded] = useState(false);
+
+  const fetchDesigns = useCallback(async (cursor: string | null, append: boolean) => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ sort, limit: "20" });
+      if (category) params.set("category", category);
+      if (search.trim()) params.set("q", search.trim());
+      if (cursor) params.set("cursor", cursor);
+
+      const res = await fetch(`${apiBase}/marketplace/designs?${params}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { items: MarketplaceItem[]; nextCursor: string | null; hasMore: boolean };
+      setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+      setNextCursor(data.nextCursor);
+      setHasMore(data.hasMore);
+      setLoaded(true);
+    } catch { /* ignore */ } finally {
+      setLoading(false);
+    }
+  }, [apiBase, authToken, sort, category, search]);
+
+  // Load on mount and when filters change
+  const prevFilters = useRef("");
+  const filterKey = `${sort}:${category}:${search}`;
+  if (filterKey !== prevFilters.current) {
+    prevFilters.current = filterKey;
+    // Reset and fetch
+    if (loaded || !prevFilters.current) {
+      // Schedule fetch after render
+      setTimeout(() => fetchDesigns(null, false), 0);
+    }
+  }
+  if (!loaded && prevFilters.current === filterKey) {
+    // Initial load
+    setTimeout(() => fetchDesigns(null, false), 0);
+  }
+
+  const handlePurchase = useCallback(async (item: MarketplaceItem) => {
+    setPurchasing(item.id);
+    setMessage("");
+    try {
+      const res = await fetch(`${apiBase}/marketplace/designs/${item.id}/purchase`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const data = (await res.json()) as { product?: { id: string; name: string }; error?: string };
+      if (!res.ok) {
+        setMessage(data.error || "Purchase failed.");
+      } else {
+        setMessage(`"${item.name}" added to your Products!`);
+        // Remove from list
+        setItems((prev) => prev.filter((i) => i.id !== item.id));
+      }
+    } catch {
+      setMessage("Network error. Please try again.");
+    } finally {
+      setPurchasing(null);
+    }
+  }, [apiBase, authToken]);
+
+  const CATEGORIES = ["", "general", "vintage", "minimalist", "typography", "graphic", "retro", "sports", "streetwear", "nature", "motivational"];
+  const BRAND = "#7b2cbf";
+
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      {/* Search */}
+      <input
+        type="text" value={search} onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search designs..."
+        style={{ width: "100%", padding: "8px 12px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.08)", fontSize: "0.82rem", background: "#fff", boxSizing: "border-box" }}
+      />
+
+      {/* Sort */}
+      <div style={{ display: "flex", gap: 4 }}>
+        {(["popular", "newest", "price_asc", "price_desc"] as const).map((s) => (
+          <button key={s} type="button" onClick={() => setSort(s)}
+            style={{ flex: 1, padding: "4px 6px", borderRadius: 6, border: "none", background: sort === s ? BRAND : "rgba(0,0,0,0.04)", color: sort === s ? "#fff" : "#64748b", fontSize: "0.62rem", fontWeight: 600, cursor: "pointer" }}>
+            {s === "popular" ? "Hot" : s === "newest" ? "New" : s === "price_asc" ? "R\u2191" : "R\u2193"}
+          </button>
+        ))}
+      </div>
+
+      {/* Categories */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+        {CATEGORIES.map((c) => (
+          <button key={c || "all"} type="button" onClick={() => setCategory(c)}
+            style={{ padding: "3px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)", background: category === c ? BRAND : "#fff", color: category === c ? "#fff" : "#64748b", fontSize: "0.62rem", fontWeight: 600, cursor: "pointer" }}>
+            {c || "All"}
+          </button>
+        ))}
+      </div>
+
+      {/* Message */}
+      {message && (
+        <div style={{ fontSize: "0.75rem", padding: "6px 10px", borderRadius: 8, background: message.includes("added") ? "rgba(22,163,74,0.08)" : "rgba(220,38,38,0.06)", color: message.includes("added") ? "#16a34a" : "#dc2626" }}>
+          {message}
+        </div>
+      )}
+
+      {/* Grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
+        {items.map((item) => (
+          <div key={item.id} style={{
+            borderRadius: 10, border: "1px solid rgba(0,0,0,0.06)", background: "#fff", overflow: "hidden",
+          }}>
+            {/* Preview image */}
+            {item.previewImageUrl && (
+              <div style={{ width: "100%", aspectRatio: "1", background: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                <img src={item.previewImageUrl.startsWith("http") ? item.previewImageUrl : `${apiBase}${item.previewImageUrl}`}
+                  alt={item.name} loading="lazy"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              </div>
+            )}
+            {/* Info */}
+            <div style={{ padding: "8px 10px" }}>
+              <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#1e293b", marginBottom: 2 }}>{item.name}</div>
+              <div style={{ fontSize: "0.65rem", color: "#94a3b8", marginBottom: 4 }}>by {item.sellerName} · {item.salesCount} sold</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontWeight: 700, color: BRAND, fontSize: "0.85rem" }}>
+                  {item.price > 0 ? `R${(item.price / 100).toFixed(2)}` : "Free"}
+                </span>
+                <button type="button" onClick={() => handlePurchase(item)} disabled={purchasing === item.id}
+                  style={{
+                    padding: "5px 12px", borderRadius: 8, border: "none",
+                    background: purchasing === item.id ? "#94a3b8" : "linear-gradient(135deg, #7c3aed, #a855f7)",
+                    color: "#fff", fontWeight: 600, fontSize: "0.7rem", cursor: purchasing === item.id ? "wait" : "pointer",
+                  }}>
+                  {purchasing === item.id ? "..." : item.price > 0 ? "Buy" : "Get"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Loading */}
+      {loading && (
+        <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
+          <div style={{ width: 22, height: 22, border: "2px solid #e5e7eb", borderTopColor: BRAND, borderRadius: "50%", animation: "spin 0.6s linear infinite" }} />
+        </div>
+      )}
+
+      {/* Load more */}
+      {hasMore && !loading && items.length > 0 && (
+        <button type="button" onClick={() => fetchDesigns(nextCursor, true)}
+          style={{ padding: "8px 14px", borderRadius: 8, border: "none", background: "rgba(0,0,0,0.04)", color: "#475569", fontWeight: 600, fontSize: "0.78rem", cursor: "pointer" }}>
+          Load More
+        </button>
+      )}
+
+      {/* Empty */}
+      {!loading && loaded && items.length === 0 && (
+        <div style={{ textAlign: "center", padding: 20, color: "#94a3b8", fontSize: "0.78rem" }}>
+          No designs available yet. Be the first to sell on Design Hub!
+        </div>
+      )}
+    </div>
+  );
+}
+

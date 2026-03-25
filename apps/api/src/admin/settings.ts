@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
-import { checkRateLimit } from "../security";
+import { checkRateLimit, hashPassword } from "../security";
 import { kvCacheInvalidate } from "../kv-cache";
+import { resetOzowConfigCache } from "../ozow-config-cache";
 
 type Variables = {
   user: {
@@ -35,7 +36,7 @@ settingsRouter.get("/admin/settings", async (context) => {
     .all();
 
   const defaults: Record<string, number> = {
-    hold_period_days: 7,
+    hold_period_days: 14,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
     shipping_flat_zar: 100,
@@ -332,10 +333,24 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
     .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
     .first();
 
-  let settings = { ozow_site_code: "", ozow_private_key: "", ozow_api_key: "", ozow_is_test: true };
+  const defaults = {
+    ozow_is_test: true,
+    ozow_test_site_code: "",
+    ozow_test_private_key: "",
+    ozow_test_api_key: "",
+    ozow_live_site_code: "",
+    ozow_live_private_key: "",
+    ozow_live_api_key: "",
+    // Legacy single-key fields (for migration)
+    ozow_site_code: "",
+    ozow_private_key: "",
+    ozow_api_key: "",
+  };
+
+  let settings = { ...defaults };
   if (row && row.value) {
     try {
-      settings = JSON.parse(row.value as string);
+      settings = { ...defaults, ...JSON.parse(row.value as string) };
     } catch (e) {
       console.error("[admin:ozow-settings] JSON parse failed:", (e as Error)?.message || e);
     }
@@ -343,9 +358,13 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
 
   // Mask secrets — never return plaintext keys in API responses
   return context.json({
-    ...settings,
-    ozow_private_key: settings.ozow_private_key ? "••••••••" : "",
-    ozow_api_key: settings.ozow_api_key ? "••••••••" : "",
+    ozow_is_test: settings.ozow_is_test,
+    ozow_test_site_code: settings.ozow_test_site_code,
+    ozow_test_private_key: settings.ozow_test_private_key ? "••••••••" : "",
+    ozow_test_api_key: settings.ozow_test_api_key ? "••••••••" : "",
+    ozow_live_site_code: settings.ozow_live_site_code,
+    ozow_live_private_key: settings.ozow_live_private_key ? "••••••••" : "",
+    ozow_live_api_key: settings.ozow_live_api_key ? "••••••••" : "",
   });
 });
 
@@ -363,32 +382,43 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const body = await context.req.json<{
-    ozow_site_code?: string;
-    ozow_private_key?: string;
-    ozow_api_key?: string;
     ozow_is_test?: boolean;
+    ozow_test_site_code?: string;
+    ozow_test_private_key?: string;
+    ozow_test_api_key?: string;
+    ozow_live_site_code?: string;
+    ozow_live_private_key?: string;
+    ozow_live_api_key?: string;
   }>();
 
   // If keys are the mask placeholder, preserve existing values from DB
   const isMasked = (v?: string) => v === "••••••••";
-  let existingPrivateKey = "";
-  let existingApiKey = "";
-  if (isMasked(body.ozow_private_key) || isMasked(body.ozow_api_key)) {
-    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`).first();
-    if (existing?.value) {
+  const maskedFields = [
+    body.ozow_test_private_key, body.ozow_test_api_key,
+    body.ozow_live_private_key, body.ozow_live_api_key,
+  ];
+
+  let existing: Record<string, string> = {};
+  if (maskedFields.some(isMasked)) {
+    const row = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`).first();
+    if (row?.value) {
       try {
-        const parsed = JSON.parse(existing.value as string);
-        existingPrivateKey = parsed.ozow_private_key || "";
-        existingApiKey = parsed.ozow_api_key || "";
+        existing = JSON.parse(row.value as string);
       } catch { /* ignore */ }
     }
   }
 
+  const resolve = (newVal: string | undefined, existingKey: string) =>
+    isMasked(newVal) ? (existing[existingKey] || "") : (newVal || "");
+
   const value = JSON.stringify({
-    ozow_site_code: body.ozow_site_code || "",
-    ozow_private_key: isMasked(body.ozow_private_key) ? existingPrivateKey : (body.ozow_private_key || ""),
-    ozow_api_key: isMasked(body.ozow_api_key) ? existingApiKey : (body.ozow_api_key || ""),
     ozow_is_test: body.ozow_is_test ?? true,
+    ozow_test_site_code: body.ozow_test_site_code || "",
+    ozow_test_private_key: resolve(body.ozow_test_private_key, "ozow_test_private_key"),
+    ozow_test_api_key: resolve(body.ozow_test_api_key, "ozow_test_api_key"),
+    ozow_live_site_code: body.ozow_live_site_code || "",
+    ozow_live_private_key: resolve(body.ozow_live_private_key, "ozow_live_private_key"),
+    ozow_live_api_key: resolve(body.ozow_live_api_key, "ozow_live_api_key"),
   });
 
   await database
@@ -399,19 +429,221 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
     .bind(value)
     .run();
 
-  // Auto-push secrets to Cloudflare ENV if CF credentials are configured
-  const env = context.env as Record<string, unknown>;
-  if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID) {
-    const realSiteCode = isMasked(body.ozow_site_code) ? "" : (body.ozow_site_code || "");
-    const realPrivateKey = isMasked(body.ozow_private_key) ? "" : (body.ozow_private_key || "");
-    const realApiKey = isMasked(body.ozow_api_key) ? "" : (body.ozow_api_key || "");
-    const pushes: Promise<{ ok: boolean }>[] = [];
-    if (realSiteCode) pushes.push(pushCloudflareSecret(env, "OZOW_SITE_CODE", realSiteCode));
-    if (realPrivateKey) pushes.push(pushCloudflareSecret(env, "OZOW_PRIVATE_KEY", realPrivateKey));
-    if (realApiKey) pushes.push(pushCloudflareSecret(env, "OZOW_API_KEY", realApiKey));
-    if (body.ozow_is_test !== undefined) pushes.push(pushCloudflareSecret(env, "OZOW_IS_TEST", body.ozow_is_test ? "true" : "false"));
-    await Promise.all(pushes);
+  // Force the Ozow config middleware to reload credentials on the next request
+  resetOzowConfigCache();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Ozow credential verification (reloads from D1 and echoes mode)     */
+/* ------------------------------------------------------------------ */
+settingsRouter.get("/admin/settings/ozow/verify", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  // Force a fresh reload from D1
+  resetOzowConfigCache();
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const row = await database
+    .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
+    .first<{ value: string }>();
+
+  if (!row?.value) {
+    return context.json({ ok: false, error: "No Ozow config found in database. Save settings first." });
   }
+
+  try {
+    const cfg = JSON.parse(row.value) as Record<string, unknown>;
+    const isTest = cfg.ozow_is_test !== false && cfg.ozow_is_test !== "false";
+    const siteCode = (isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code) as string || "";
+    const hasPrivateKey = !!(isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key);
+    const hasApiKey = !!(isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key);
+
+    if (!siteCode || !hasPrivateKey) {
+      return context.json({
+        ok: false,
+        mode: isTest ? "test" : "live",
+        siteCode,
+        error: `Missing ${isTest ? "test" : "live"} credentials. Please enter Site Code, Private Key, and API Key.`,
+      });
+    }
+
+    return context.json({
+      ok: true,
+      mode: isTest ? "test" : "live",
+      siteCode,
+      hasPrivateKey,
+      hasApiKey,
+    });
+  } catch {
+    return context.json({ ok: false, error: "Failed to parse Ozow config." });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Admin User Management                                              */
+/* ------------------------------------------------------------------ */
+
+/** List all admin users (passwords are never returned) */
+settingsRouter.get("/admin/admin-users", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const result = await database
+    .prepare("SELECT id, email, name, created_at FROM admin_users ORDER BY created_at ASC")
+    .all();
+
+  return context.json({ users: result.results || [] });
+});
+
+/** Create a new admin user */
+settingsRouter.post("/admin/admin-users", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const usr = getUserContext(context);
+  if (!(await checkRateLimit(`admin-user-mgmt:${usr.id}`, 10))) {
+    return context.json({ error: "Too many requests." }, 429);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{
+    email?: string;
+    passphrase?: string;
+    name?: string;
+  }>();
+
+  const email = body.email?.trim().toLowerCase();
+  const passphrase = body.passphrase?.trim();
+  const name = body.name?.trim() || "Admin";
+
+  if (!email || !passphrase) {
+    return context.json({ error: "Email and passphrase are required." }, 400);
+  }
+  if (passphrase.length < 8) {
+    return context.json({ error: "Passphrase must be at least 8 characters." }, 400);
+  }
+
+  // Check for duplicate email
+  const existing = await database
+    .prepare("SELECT id FROM admin_users WHERE email = ?1")
+    .bind(email)
+    .first();
+  if (existing) {
+    return context.json({ error: "An admin with this email already exists." }, 409);
+  }
+
+  const id = crypto.randomUUID();
+  const hashedPass = await hashPassword(passphrase);
+
+  await database
+    .prepare("INSERT INTO admin_users (id, email, passphrase, passphrase_hash, name) VALUES (?1, ?2, '', ?3, ?4)")
+    .bind(id, email, hashedPass, name)
+    .run();
+
+  return context.json({ ok: true, user: { id, email, name } }, 201);
+});
+
+/** Update an admin user (email, name, or passphrase) */
+settingsRouter.put("/admin/admin-users/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const adminId = context.req.param("id");
+  const body = await context.req.json<{
+    email?: string;
+    passphrase?: string;
+    name?: string;
+  }>();
+
+  const existing = await database
+    .prepare("SELECT id, email FROM admin_users WHERE id = ?1")
+    .bind(adminId)
+    .first<Record<string, unknown>>();
+  if (!existing) {
+    return context.json({ error: "Admin user not found." }, 404);
+  }
+
+  const updates: string[] = [];
+  const binds: unknown[] = [];
+  let bindIdx = 1;
+
+  if (body.email?.trim()) {
+    const newEmail = body.email.trim().toLowerCase();
+    const dup = await database
+      .prepare("SELECT id FROM admin_users WHERE email = ?1 AND id != ?2")
+      .bind(newEmail, adminId)
+      .first();
+    if (dup) return context.json({ error: "Email already in use by another admin." }, 409);
+    updates.push(`email = ?${bindIdx++}`);
+    binds.push(newEmail);
+  }
+
+  if (body.name?.trim()) {
+    updates.push(`name = ?${bindIdx++}`);
+    binds.push(body.name.trim());
+  }
+
+  if (body.passphrase?.trim()) {
+    if (body.passphrase.trim().length < 8) {
+      return context.json({ error: "Passphrase must be at least 8 characters." }, 400);
+    }
+    const hashed = await hashPassword(body.passphrase.trim());
+    updates.push(`passphrase_hash = ?${bindIdx++}`);
+    binds.push(hashed);
+    updates.push(`passphrase = ''`);
+  }
+
+  if (updates.length === 0) {
+    return context.json({ error: "No fields to update." }, 400);
+  }
+
+  binds.push(adminId);
+  await database
+    .prepare(`UPDATE admin_users SET ${updates.join(", ")} WHERE id = ?${bindIdx}`)
+    .bind(...binds)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+/** Delete an admin user (cannot delete yourself or the last admin) */
+settingsRouter.delete("/admin/admin-users/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const adminId = context.req.param("id");
+  const currentUser = getUserContext(context);
+
+  if (currentUser.id === adminId) {
+    return context.json({ error: "You cannot delete your own admin account." }, 400);
+  }
+
+  const count = await database
+    .prepare("SELECT COUNT(*) as cnt FROM admin_users")
+    .first<{ cnt: number }>();
+  if ((count?.cnt || 0) <= 1) {
+    return context.json({ error: "Cannot delete the last admin user." }, 400);
+  }
+
+  await database
+    .prepare("DELETE FROM admin_users WHERE id = ?1")
+    .bind(adminId)
+    .run();
 
   return context.json({ ok: true });
 });

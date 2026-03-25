@@ -31,7 +31,7 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     db.prepare(
       `SELECT
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)) AS totalRevenue,
-         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)) AS totalOrders,
+         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?2)) AS totalOrders,
          (SELECT COUNT(*) FROM products WHERE seller_id = ?1) AS totalProducts,
          (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)) AS totalViews
       `
@@ -108,7 +108,7 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
               SUM(subtotal) AS revenue,
               SUM(seller_amount) AS earnings
        FROM orders
-       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
+       WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?2)
        GROUP BY day ORDER BY day`
     ).bind(user.id, timeMod).all(),
     db.prepare(
@@ -142,10 +142,10 @@ analyticsRouter.get("/seller/analytics/summary", async (c) => {
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', '-30 days')) AS views_30d,
-         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', '-30 days')) AS orders_30d,
+         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-30 days')) AS orders_30d,
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS revenue_30d,
          (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS earnings_30d,
-         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1) AS total_orders,
+         (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed')) AS total_orders,
          (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed')) AS total_earnings,
          (SELECT COUNT(*) FROM products WHERE seller_id = ?1) AS product_count`
     )
@@ -228,13 +228,18 @@ analyticsRouter.get("/admin/analytics/summary", async (c) => {
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM sellers) AS total_sellers,
-         (SELECT COUNT(*) FROM orders) AS total_orders,
+         (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed')) AS total_orders,
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE status IN ('paid','completed')) AS total_revenue,
          (SELECT COALESCE(SUM(platform_fee), 0) FROM orders WHERE status IN ('paid','completed')) AS total_platform_fees,
-         (SELECT COUNT(*) FROM orders WHERE created_at >= DATE('now', '-30 days')) AS orders_30d,
+         (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-30 days')) AS orders_30d,
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE status IN ('paid','completed') AND created_at >= DATE('now', '-30 days')) AS revenue_30d,
          (SELECT COUNT(*) FROM page_views WHERE viewed_at >= DATE('now', '-30 days')) AS views_30d,
-         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-30 days')) AS new_sellers_30d`
+         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-30 days')) AS new_sellers_30d,
+         (SELECT COALESCE(SUM(shipping_amount), 0) FROM orders WHERE status IN ('paid','completed')) AS total_shipping_revenue,
+         (SELECT COALESCE(SUM(actual_shipping_cost), 0) FROM orders WHERE status IN ('paid','completed')) AS total_actual_shipping,
+         (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed')) AS total_shipping_profit,
+         (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_costs,
+         (SELECT COALESCE(SUM(shipping_amount), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_shipping`
     )
     .all();
 
@@ -268,7 +273,7 @@ analyticsRouter.get("/admin/analytics/daily", async (c) => {
               SUM(subtotal) AS revenue,
               SUM(platform_fee) AS platform_fees
        FROM orders
-       WHERE created_at >= DATE('now', ?1)
+       WHERE status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?1)
        GROUP BY day ORDER BY day`
     ).bind(timeMod).all(),
     db.prepare(
@@ -308,7 +313,7 @@ analyticsRouter.get("/seller/analytics/advanced", async (c) => {
     db.prepare(
       `SELECT CAST(strftime('%H', created_at) AS INTEGER) AS hour, COUNT(*) AS orders, COALESCE(SUM(subtotal), 0) AS revenue
        FROM orders
-       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
+       WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?2)
        GROUP BY hour ORDER BY hour`
     ).bind(user.id, timeMod).all(),
     // 2. Top pages by views
@@ -331,11 +336,11 @@ analyticsRouter.get("/seller/analytics/advanced", async (c) => {
          COUNT(DISTINCT buyer_email) AS unique_customers,
          COUNT(*) AS total_orders,
          (SELECT COUNT(*) FROM (
-           SELECT buyer_email FROM orders WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)
+           SELECT buyer_email FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?2)
            GROUP BY buyer_email HAVING COUNT(*) > 1
          )) AS repeat_customers
        FROM orders
-       WHERE seller_id = ?1 AND created_at >= DATE('now', ?2)`
+       WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?2)`
     ).bind(user.id, timeMod).first<Record<string, number>>(),
     // 5. Previous period KPIs (for comparison)
     db.prepare(

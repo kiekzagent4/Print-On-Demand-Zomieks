@@ -14,6 +14,7 @@ import { useEffect, useRef, useCallback } from "react";
 import type { CanvasEngine } from "./CanvasEngine";
 import type { HandleType, DesignObject } from "./types";
 import { hitTest } from "./hitTest";
+import { CANVAS_W, CANVAS_H } from "../templates/tshirt";
 
 interface PointerInteractionOptions {
   engine: CanvasEngine | null;
@@ -67,19 +68,22 @@ export function usePointerInteraction(
       }
       // Non-text object: double-tap zoom to element
       if (obj) {
-        const objCx = obj.x + (obj.width * obj.scaleX) / 2;
-        const objCy = obj.y + (obj.height * obj.scaleY) / 2;
+        const objCx = obj.x;
+        const objCy = obj.y;
         const targetZoom = engine.getZoom() < 1.8 ? 2.5 : 1;
         engine.setZoom(targetZoom);
-        engine.setPan(objCx, objCy);
+        // Center the viewport on the object
+        engine.setPan(
+          CANVAS_W / 2 - objCx * targetZoom,
+          CANVAS_H / 2 - objCy * targetZoom,
+        );
         lastClickTime.current = 0;
         return;
       }
     }
-    // Double-tap empty space → toggle zoom
+    // Double-tap empty space → reset view (instead of zoom, which caused accidental panning)
     if (!result.objectId && lastClickId.current === null && now - lastClickTime.current < 350) {
-      const targetZoom = engine.getZoom() > 1.2 ? 1 : 2;
-      engine.setZoom(targetZoom);
+      engine.resetView();
       lastClickTime.current = 0;
       return;
     }
@@ -344,11 +348,16 @@ export function usePointerInteraction(
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx);
 
-        // Pinch-to-zoom
+        // Pinch-to-zoom with smoothing (lerp toward target for fluid feel)
         if (lastTouchDist > 0) {
-          const scale = dist / lastTouchDist;
+          const rawScale = dist / lastTouchDist;
+          // Apply easing: dampen extreme jumps for smoother pinch
+          const smoothedScale = 1 + (rawScale - 1) * 0.7;
           const currentZoom = engine.getZoom();
-          engine.setZoom(Math.max(0.2, Math.min(5, currentZoom * scale)));
+          const targetZoom = Math.max(0.5, Math.min(3, currentZoom * smoothedScale));
+          // Lerp for extra smoothness
+          const newZoom = currentZoom + (targetZoom - currentZoom) * 0.8;
+          engine.setZoom(Math.max(0.5, Math.min(3, newZoom)));
         }
         lastTouchDist = dist;
 

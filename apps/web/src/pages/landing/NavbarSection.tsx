@@ -21,7 +21,7 @@ export function NavbarSection() {
             <div style={{ width: 32, height: 32, borderRadius: 8, background: "linear-gradient(135deg,#7c3aed,#c084fc)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 16 }}>Z</div>
             <span style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0f172a", letterSpacing: "-0.02em" }}>Zomieks</span>
           </Link>
-          <div className="landing-nav-links" style={{ display: "flex", gap: "1.75rem" }}>
+          <div className="landing-nav-links" style={{ gap: "1.75rem" }}>
             {[
               { label: "Features", href: "#features" },
               { label: "How It Works", href: "#how-it-works" },
@@ -34,7 +34,7 @@ export function NavbarSection() {
             ))}
           </div>
         </div>
-        <div className="landing-nav-actions" style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+        <div className="landing-nav-actions" style={{ gap: "0.75rem", alignItems: "center" }}>
           {user ? (
             <Link to="/dashboard" style={{
               padding: "0.6rem 1.5rem", background: "linear-gradient(135deg,#7c3aed,#a855f7)", color: "#fff",

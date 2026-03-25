@@ -325,9 +325,18 @@
   }
 }
 
+/* Overview charts grid: desktop layout */
+.overview-charts-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.overview-charts-grid--sidebar {
+  grid-template-columns: 1fr 2fr;
+}
+
 /* Overview charts grid: 1-column on mobile */
 @media (max-width: 768px) {
-  .overview-charts-grid {
+  .overview-charts-grid,
+  .overview-charts-grid--sidebar {
     grid-template-columns: 1fr !important;
   }
 }
@@ -766,6 +775,36 @@
     padding: 0.5rem 0.4rem;
     font-size: 0.78rem;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Global mobile content fixes                                        */
+/* ------------------------------------------------------------------ */
+@media (max-width: 768px) {
+  /* Prevent cards from overflowing */
+  .card {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Ensure all inline tables scroll horizontally */
+  table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+
+  /* Reduce heading sizes on mobile */
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.25rem; }
+  h3 { font-size: 1rem; }
+}
+
+@media (max-width: 480px) {
+  h1 { font-size: 1.3rem; }
+  h2 { font-size: 1.1rem; }
+  h3 { font-size: 0.95rem; }
 }
 
 

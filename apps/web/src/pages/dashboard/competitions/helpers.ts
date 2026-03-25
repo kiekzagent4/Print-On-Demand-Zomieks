@@ -1,4 +1,5 @@
-import { type AuthUser, getAuthHeaders } from "../../../context/AuthContext";
+import type { AuthUser } from "../../../context/AuthContext";
+import { authFetch } from "../../../lib/api";
 
 /* ------------------------------------------------------------------ */
 /*  Shared keyframe styles (injected once)                             */
@@ -85,10 +86,11 @@ export function formatDate(dateStr: string): string {
 
 /** Build auth + JSON headers, reactive to current token */
 export function buildHeaders(user: AuthUser | null): Record<string, string> {
-  return {
-    ...getAuthHeaders(user),
-    "Content-Type": "application/json",
-  };
+  const token = localStorage.getItem("zomieks_token");
+  const h: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) h["Authorization"] = `Bearer ${token}`;
+  if (user) { /* keep reactivity to user changes */ }
+  return h;
 }
 
 /* ------------------------------------------------------------------ */

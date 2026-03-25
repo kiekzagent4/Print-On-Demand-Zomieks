@@ -33,7 +33,7 @@ function getMarkupBand(markup: number) {
 export function AdminSettingsPage() {
   const { user } = useAuth();
   const [settings, setSettings] = useState<PlatformSettings>({
-    hold_period_days: 7,
+    hold_period_days: 14,
     platform_fee_percent: 15,
     withdrawal_min_zar: 100,
     shipping_flat_zar: 100,

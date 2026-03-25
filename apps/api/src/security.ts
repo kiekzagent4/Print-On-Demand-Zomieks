@@ -407,11 +407,11 @@ export async function verifyTurnstile(
   }
   if (!token) return false;
 
-  // If the frontend couldn't load the Turnstile widget, allow through
-  // with a warning (better UX than blocking the user entirely)
+  // If the frontend couldn't load the Turnstile widget, fail closed —
+  // attackers can forge this token to bypass CAPTCHA entirely
   if (token === "turnstile-timeout") {
-    console.warn("[security] Turnstile widget timed out on client — allowing through");
-    return true;
+    console.warn("[security] Turnstile widget timed out on client — rejecting (fail closed)");
+    return false;
   }
 
   try {
@@ -434,9 +434,9 @@ export async function verifyTurnstile(
     const result = (await response.json()) as { success: boolean };
     return result.success === true;
   } catch (err) {
-    // On timeout or network error, allow through to avoid blocking users
-    console.error("[Turnstile] Verification failed (allowing through):", err);
-    return true;
+    // On timeout or network error, fail closed to prevent bypass
+    console.error("[Turnstile] Verification failed (rejecting — fail closed):", err);
+    return false;
   }
 }
 

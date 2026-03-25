@@ -30,7 +30,7 @@ payoutsRouter.get("/kyc/status", async (context) => {
   const profile = await database
     .prepare(
       `
-      SELECT seller_id, status, provider_reference, reviewed_at
+      SELECT seller_id, status, provider_reference, reviewed_at, rejection_reason
       FROM kyc_profiles
       WHERE seller_id = ?1
       `
@@ -46,7 +46,8 @@ payoutsRouter.get("/kyc/status", async (context) => {
     sellerId: String(profile.seller_id),
     status: String(profile.status),
     providerReference: profile.provider_reference ? String(profile.provider_reference) : null,
-    reviewedAt: profile.reviewed_at ? String(profile.reviewed_at) : null
+    reviewedAt: profile.reviewed_at ? String(profile.reviewed_at) : null,
+    rejectionReason: profile.rejection_reason ? String(profile.rejection_reason) : null
   });
 });
 

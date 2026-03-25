@@ -17,6 +17,8 @@ export type Product = {
   availableSizes: string[];
   templateId: string | null;
   status: "draft" | "published";
+  source?: "original" | "marketplace";
+  sourceTemplateId?: string | null;
 };
 
 export type ProductInsight = {

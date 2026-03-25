@@ -4,6 +4,7 @@ import { checkRateLimit, isValidEmail } from "./security";
 import { sendEmail, orderConfirmationEmail } from "./email";
 import {
   buildOzowPaymentForm,
+  postPaymentRequest,
 } from "./ozow";
 
 type Env = {
@@ -17,6 +18,7 @@ type Env = {
   API_BASE_URL?: string;
   SITE_BASE_URL?: string;
   RESEND_API_KEY?: string;
+  CONFIG_CACHE?: KVNamespace;
 };
 
 type Variables = {
@@ -50,6 +52,10 @@ ordersRouter.post("/checkout", async (context) => {
     referralCode?: string;
     tshirtColor?: string;
     tshirtSize?: string;
+    /** Optional bank for direct bank payment (e.g. "capitec", "absa") */
+    bank?: string;
+    /** Store slug for return redirects */
+    storeSlug?: string;
   };
 
   // Validate buyer email
@@ -77,15 +83,30 @@ ordersRouter.post("/checkout", async (context) => {
     return context.json({ error: "Product not found." }, 404);
   }
 
-  // Fetch platform settings for shipping, VAT
-  const settingsRows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'vat_rate_percent', 'platform_fee_percent')`)
-    .all();
-  const settings: Record<string, string> = {};
-  for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
-    settings[r.key] = r.value;
+  // Fetch platform settings for shipping, VAT — with KV edge cache
+  const kvCache = context.env.CONFIG_CACHE as KVNamespace | undefined;
+  const cacheKey = "platform-settings:checkout";
+  let settings: Record<string, string> = {};
+  if (kvCache) {
+    const cached = await kvCache.get(cacheKey, "json") as Record<string, string> | null;
+    if (cached) {
+      settings = cached;
+    }
   }
-  const shippingAmount = Number(settings.shipping_flat_zar || "100");
+  if (!settings.shipping_flat_zar) {
+    const settingsRows = await database
+      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'actual_shipping_cost_zar', 'shipping_markup_zar', 'vat_rate_percent', 'platform_fee_percent')`)
+      .all();
+    for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
+      settings[r.key] = r.value;
+    }
+    if (kvCache) {
+      await kvCache.put(cacheKey, JSON.stringify(settings), { expirationTtl: 3600 });
+    }
+  }
+  const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
+  const shippingMarkup = Number(settings.shipping_markup_zar || "35");
+  const shippingAmount = actualShippingCost + shippingMarkup;
   const vatRatePercent = Number(settings.vat_rate_percent || "15");
 
   const productName = String(productResult.name);
@@ -124,8 +145,8 @@ ordersRouter.post("/checkout", async (context) => {
       .prepare(
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
-          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'pending_payment', 'awaiting_payment')`
+          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, actual_shipping_cost, shipping_markup, status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
@@ -134,7 +155,7 @@ ordersRouter.post("/checkout", async (context) => {
         payload.shippingAddress?.trim() || null,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
         context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF", tshirtSize,
-        shippingAmount, vatAmount
+        shippingAmount, vatAmount, actualShippingCost, shippingMarkup
       ),
     database
       .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)
@@ -146,7 +167,9 @@ ordersRouter.post("/checkout", async (context) => {
   // Send order confirmation email (fire and forget)
   const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "");
   confirmEmail.to = payload.buyerEmail.trim();
-  sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:checkout] email failed:", err?.message || err));
+  context.executionCtx.waitUntil(
+    sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:checkout] email failed:", err?.message || err))
+  );
 
   // Build real Ozow payment form if credentials are configured
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
@@ -154,6 +177,8 @@ ordersRouter.post("/checkout", async (context) => {
   const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
+  // Build return URL with store context so cancelled/errored payments go back to the store
+  const storeParam = payload.storeSlug ? `&store=${encodeURIComponent(payload.storeSlug)}` : "";
 
   if (ozowSiteCode && ozowPrivateKey) {
     const amountStr = checkoutTotal.toFixed(2);
@@ -170,12 +195,42 @@ ordersRouter.post("/checkout", async (context) => {
       Optional4: "",
       Optional5: "",
       Customer: payload.buyerEmail.trim(),
-      CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(orderRef)}`,
-      ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(orderRef)}`,
+      CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(orderRef)}${storeParam}`,
+      ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(orderRef)}${storeParam}`,
       SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(orderRef)}`,
       NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
       IsTest: isTest,
     };
+
+    // Bank pullout: use REST API (PostPaymentRequest) for direct bank flow
+    const ozowApiKey = context.env.OZOW_API_KEY;
+    if (payload.bank && ozowApiKey) {
+      const bankId = payload.bank.toLowerCase();
+      const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
+      if ("url" in result) {
+        return context.json({
+          orderId,
+          orderRef,
+          providerReference,
+          checkout: {
+            provider: "ozow",
+            method: "redirect",
+            redirectUrl: result.url,
+            subtotal,
+            shippingAmount,
+            vatAmount,
+            amount: checkoutTotal,
+            discountAmount: 0,
+            currency: "ZAR",
+            productName,
+            tshirtSize,
+          },
+        });
+      }
+      // REST API failed — fall back to form POST
+      console.warn("[orders:checkout] PostPaymentRequest failed, falling back to form POST:", result.error);
+    }
+
     const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
 
     return context.json({
@@ -249,6 +304,10 @@ ordersRouter.post("/cart/checkout", async (context) => {
     buyerName?: string;
     buyerPhone?: string;
     shippingAddress?: string;
+    /** Optional bank for direct bank payment (e.g. "capitec", "absa") */
+    bank?: string;
+    /** Store slug for return redirects */
+    storeSlug?: string;
   };
 
   if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
@@ -360,6 +419,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
   const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
+  const cartStoreParam = payload.storeSlug ? `&store=${encodeURIComponent(payload.storeSlug)}` : "";
 
   if (ozowSiteCode && ozowPrivateKey) {
     const ozowFields = {
@@ -375,12 +435,38 @@ ordersRouter.post("/cart/checkout", async (context) => {
       Optional4: "",
       Optional5: "",
       Customer: payload.buyerEmail.trim(),
-      CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(cartPaymentRef)}`,
-      ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(cartPaymentRef)}`,
+      CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(cartPaymentRef)}${cartStoreParam}`,
+      ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(cartPaymentRef)}${cartStoreParam}`,
       SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(cartPaymentRef)}`,
       NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
       IsTest: isTest,
     };
+
+    // Bank pullout: use REST API for direct bank flow
+    const ozowApiKey = context.env.OZOW_API_KEY;
+    if (payload.bank && ozowApiKey) {
+      const bankId = payload.bank.toLowerCase();
+      const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
+      if ("url" in result) {
+        return context.json({
+          cartPaymentRef,
+          orderRefs: createdOrders.map((o) => o.orderRef),
+          checkout: {
+            provider: "ozow",
+            method: "redirect",
+            redirectUrl: result.url,
+            subtotal: cartSubtotal,
+            shippingAmount,
+            vatAmount,
+            amount: cartTotal,
+            currency: "ZAR",
+            itemCount: payload.items.length,
+          },
+        });
+      }
+      console.warn("[orders:cart-checkout] PostPaymentRequest failed, falling back to form POST:", result.error);
+    }
+
     const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
     return context.json({
       cartPaymentRef,
@@ -477,4 +563,161 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
     timeline: timeline.results || [],
     note: "Customer details are hidden from sellers by platform policy."
   });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Refund Requests (public, buyer-initiated)                          */
+/* ------------------------------------------------------------------ */
+
+/** Submit a refund request — no auth required (buyers aren't logged in) */
+ordersRouter.post("/refund-requests", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!(await checkRateLimit(`refund-req:${ip}`, 5))) {
+    return context.json({ error: "Too many requests. Please try again later." }, 429);
+  }
+
+  const body = await context.req.json<{
+    orderRef?: string;
+    buyerEmail?: string;
+    buyerName?: string;
+    reason?: string;
+    bankName?: string;
+    accountHolder?: string;
+    accountNumber?: string;
+    branchCode?: string;
+    imageUrls?: string[];
+  }>();
+
+  const orderRef = body.orderRef?.trim();
+  const buyerEmail = body.buyerEmail?.trim().toLowerCase();
+
+  if (!orderRef || !buyerEmail) {
+    return context.json({ error: "Order reference and email are required." }, 400);
+  }
+  if (!isValidEmail(buyerEmail)) {
+    return context.json({ error: "A valid email address is required." }, 400);
+  }
+  if (!body.reason?.trim()) {
+    return context.json({ error: "Please provide a reason for your refund request." }, 400);
+  }
+
+  // Verify order exists and email matches
+  const order = await database
+    .prepare("SELECT id, order_ref, buyer_email, status, created_at, product_id FROM orders WHERE order_ref = ?1")
+    .bind(orderRef)
+    .first<Record<string, unknown>>();
+
+  if (!order) {
+    return context.json({ error: "Order not found. Please check your order reference." }, 404);
+  }
+  if (String(order.buyer_email).toLowerCase() !== buyerEmail) {
+    return context.json({ error: "Email does not match the order." }, 400);
+  }
+
+  // Block refunds for Design Hub purchases — digital goods are non-refundable
+  if (String(order.order_ref).startsWith("ZDH-")) {
+    return context.json({ error: "Design Hub purchases are digital goods and are not eligible for refunds." }, 400);
+  }
+  const isDesignHubOrder = await database
+    .prepare("SELECT id FROM design_marketplace WHERE id = ?1")
+    .bind(String(order.product_id))
+    .first();
+  if (isDesignHubOrder) {
+    return context.json({ error: "Design Hub purchases are digital goods and are not eligible for refunds." }, 400);
+  }
+
+  // Check 14-day window
+  const orderDate = new Date(String(order.created_at));
+  const daysSinceOrder = (Date.now() - orderDate.getTime()) / (1000 * 60 * 60 * 24);
+  if (daysSinceOrder > 14) {
+    return context.json({ error: "Refund requests must be submitted within 14 days of purchase." }, 400);
+  }
+
+  // Check for duplicate pending request
+  const existing = await database
+    .prepare("SELECT id FROM refund_requests WHERE order_ref = ?1 AND status = 'pending'")
+    .bind(orderRef)
+    .first();
+  if (existing) {
+    return context.json({ error: "A refund request for this order is already being reviewed." }, 409);
+  }
+
+  const id = crypto.randomUUID();
+  const imageUrls = JSON.stringify(Array.isArray(body.imageUrls) ? body.imageUrls.slice(0, 5) : []);
+
+  await database
+    .prepare(
+      `INSERT INTO refund_requests (id, order_ref, buyer_email, buyer_name, reason, bank_name, account_holder, account_number, branch_code, image_urls)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
+    )
+    .bind(
+      id,
+      orderRef,
+      buyerEmail,
+      body.buyerName?.trim() || "",
+      body.reason.trim(),
+      body.bankName?.trim() || "",
+      body.accountHolder?.trim() || "",
+      body.accountNumber?.trim() || "",
+      body.branchCode?.trim() || "",
+      imageUrls,
+    )
+    .run();
+
+  return context.json({ ok: true, id, message: "Your refund request has been submitted. We'll review it within 3 business days." }, 201);
+});
+
+/** Admin: List all refund requests */
+ordersRouter.get("/admin/refund-requests", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const status = context.req.query("status") || "";
+  let sql = "SELECT * FROM refund_requests";
+  const binds: string[] = [];
+  if (status) {
+    sql += " WHERE status = ?1";
+    binds.push(status);
+  }
+  sql += " ORDER BY created_at DESC LIMIT 100";
+
+  const result = binds.length
+    ? await database.prepare(sql).bind(...binds).all()
+    : await database.prepare(sql).all();
+
+  return context.json({ requests: result.results || [] });
+});
+
+/** Admin: Update refund request status */
+ordersRouter.put("/admin/refund-requests/:id", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const reqId = context.req.param("id");
+  const body = await context.req.json<{ status?: string; admin_notes?: string }>();
+
+  const validStatuses = ["pending", "approved", "rejected", "refunded"];
+  if (body.status && !validStatuses.includes(body.status)) {
+    return context.json({ error: "Invalid status." }, 400);
+  }
+
+  const updates: string[] = [];
+  const binds: unknown[] = [];
+  let idx = 1;
+  if (body.status) { updates.push(`status = ?${idx++}`); binds.push(body.status); }
+  if (body.admin_notes !== undefined) { updates.push(`admin_notes = ?${idx++}`); binds.push(body.admin_notes); }
+  updates.push(`updated_at = CURRENT_TIMESTAMP`);
+
+  if (updates.length <= 1) return context.json({ error: "No fields to update." }, 400);
+
+  binds.push(reqId);
+  await database
+    .prepare(`UPDATE refund_requests SET ${updates.join(", ")} WHERE id = ?${idx}`)
+    .bind(...binds)
+    .run();
+
+  return context.json({ ok: true });
 });

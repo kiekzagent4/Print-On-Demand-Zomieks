@@ -54,7 +54,7 @@ export function SeoPanel({
           <div className="wb-panel__group">
             <label>Meta Description</label>
             <textarea value={theme.seoDescription} onChange={(e) => updateTheme("seoDescription", e.target.value)} placeholder="A short description of your store for search engines\u2026" rows={3} style={{ resize: "vertical" }} />
-            <small style={{ color: "var(--color-text-muted)" }}>{theme.seoDescription.length}/160 characters</small>
+            <small style={{ color: "var(--color-text-muted)" }}>{(theme.seoDescription || "").length}/160 characters</small>
           </div>
           <div className="wb-panel__group">
             <label>OG Image (social sharing)</label>

@@ -1,8 +1,8 @@
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 import { Sidebar } from "./website-builder/Sidebar";
 import { PreviewFrame } from "./website-builder/PreviewFrame";
@@ -23,7 +23,6 @@ export function WebsiteBuilderPage() {
   const { user } = useAuth();
   const { planCode: rawPlanCode, subscriptionStatus } = useDashboard();
   const planCode = rawPlanCode === "pro" && subscriptionStatus === "expired" ? "free" : rawPlanCode;
-  const headers = getAuthHeaders(user);
 
   /* ---- Core state ---- */
   const [theme, setTheme] = useState<ThemeData>({
@@ -82,16 +81,25 @@ export function WebsiteBuilderPage() {
   const { loading } = useLoadWebsiteData(setTheme, setSections, setPurchasedThemes, setPaidThemeConfig);
 
   /* ---- Save + auto-save ---- */
-  const marketplace = useThemeMarketplace(
-    theme, sections, setTheme, setSections,
-    purchasedThemes, setPurchasedThemes,
-    planCode, (msg: string) => { setSaveMessageDirect(msg); },
-  );
+  /* ---- Marketplace needs a stable setSaveMessage ref to avoid infinite re-render loop ---- */
+  const [previewingPaidThemeForSave, setPreviewingPaidThemeForSave] = useState<string | null>(null);
 
   const { saving, saveMessage, setSaveMessage: setSaveMessageDirect, autoSaveStatus, save } = useSave(
     theme, sections, paidThemeConfig,
-    marketplace.previewingPaidTheme, loading,
+    previewingPaidThemeForSave, loading,
   );
+
+  const marketplace = useThemeMarketplace(
+    theme, sections, setTheme, setSections,
+    purchasedThemes, setPurchasedThemes,
+    planCode, setSaveMessageDirect,
+  );
+
+  // Keep previewingPaidTheme in sync for useSave (avoids circular dependency)
+  const currentPreviewingTheme = marketplace.previewingPaidTheme;
+  useEffect(() => {
+    setPreviewingPaidThemeForSave(currentPreviewingTheme);
+  }, [currentPreviewingTheme]);
 
   /* ---- Undo / Redo ---- */
   const { historyIndex, historyLength, undo, redo } = useUndoRedo(theme, sections, setTheme, setSections, loading);
@@ -155,22 +163,12 @@ export function WebsiteBuilderPage() {
   const savePaidThemeConfig = useCallback(async (config: PaidThemeConfig) => {
     setPaidThemeConfig(config);
     try {
-      await fetch(`${API_BASE}/seller/theme-config`, {
+      await authFetch(`${API_BASE}/seller/theme-config`, {
         method: "PUT",
-        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(config),
       });
     } catch { /* silent */ }
-  }, [headers]);
-
-  /* ---- Loading state ---- */
-  if (loading) {
-    return (
-      <div style={{ display: "flex", justifyContent: "center", padding: "4rem" }}>
-        <div className="spinner" />
-      </div>
-    );
-  }
+  }, []);
 
   /* ---- Mobile panel opener for website builder ---- */
   const handleMobileTab = useCallback((panel: ActivePanel) => {
@@ -186,14 +184,14 @@ export function WebsiteBuilderPage() {
   /* ---- Mobile swipe between settings tabs ---- */
   const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
   const hasPaidEffects = activeTmpl != null && !activeTmpl.isFree;
-  const mobileTabs: Array<{ id: ActivePanel; icon: string; label: string }> = [
+  const mobileTabs = useMemo<Array<{ id: ActivePanel; icon: string; label: string }>>(() => [
     { id: "template", icon: "🎨", label: "Theme" },
     { id: "colors", icon: "🎯", label: "Colors" },
     { id: "hero", icon: "🖼️", label: "Hero" },
     { id: "products", icon: "👕", label: "Products" },
     { id: "footer", icon: "📋", label: "Footer" },
     ...(hasPaidEffects ? [{ id: "effects" as ActivePanel, icon: "✨", label: "Effects" }] : []),
-  ];
+  ], [hasPaidEffects]);
   const mobileSwipeRef = useRef({ x: 0, y: 0 });
 
   const handleMobileSwipeStart = useCallback((e: React.TouchEvent) => {
@@ -209,6 +207,15 @@ export function WebsiteBuilderPage() {
     if (dx > 0 && idx > 0) setActivePanel(mobileTabs[idx - 1].id);
     else if (dx < 0 && idx < mobileTabs.length - 1) setActivePanel(mobileTabs[idx + 1].id);
   }, [activePanel, mobileTabs]);
+
+  /* ---- Loading state ---- */
+  if (loading) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: "4rem" }}>
+        <div className="spinner" />
+      </div>
+    );
+  }
 
   return (
     <div className="website-builder">

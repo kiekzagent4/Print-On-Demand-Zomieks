@@ -62,15 +62,15 @@ export function ColorsPanel({
       <div className="wb-panel__group">
         <label>Header & Footer Background</label>
         <div className="wb-color-row">
-          <input type="color" value={sections.footer.layoutBgColor?.startsWith('#') ? sections.footer.layoutBgColor : '#111827'} onChange={(e) => debouncedUpdateSection("footer", { layoutBgColor: e.target.value })} className="wb-color-input" />
-          <input type="text" value={sections.footer.layoutBgColor || '#111827'} onChange={(e) => updateSection("footer", { layoutBgColor: e.target.value })} style={{ flex: 1 }} />
+          <input type="color" value={sections.footer?.layoutBgColor && sections.footer.layoutBgColor.startsWith('#') ? sections.footer.layoutBgColor : '#111827'} onChange={(e) => debouncedUpdateSection("footer", { layoutBgColor: e.target.value })} className="wb-color-input" />
+          <input type="text" value={sections.footer?.layoutBgColor || '#111827'} onChange={(e) => updateSection("footer", { layoutBgColor: e.target.value })} style={{ flex: 1 }} />
         </div>
       </div>
       <div className="wb-panel__group">
         <label>Header & Footer Text Color</label>
         <div className="wb-color-row">
-          <input type="color" value={sections.footer.layoutTextColor?.startsWith('#') ? sections.footer.layoutTextColor : '#ffffff'} onChange={(e) => debouncedUpdateSection("footer", { layoutTextColor: e.target.value })} className="wb-color-input" />
-          <input type="text" value={sections.footer.layoutTextColor || '#ffffff'} onChange={(e) => updateSection("footer", { layoutTextColor: e.target.value })} style={{ flex: 1 }} />
+          <input type="color" value={sections.footer?.layoutTextColor && sections.footer.layoutTextColor.startsWith('#') ? sections.footer.layoutTextColor : '#ffffff'} onChange={(e) => debouncedUpdateSection("footer", { layoutTextColor: e.target.value })} className="wb-color-input" />
+          <input type="text" value={sections.footer?.layoutTextColor || '#ffffff'} onChange={(e) => updateSection("footer", { layoutTextColor: e.target.value })} style={{ flex: 1 }} />
         </div>
       </div>
     </div>

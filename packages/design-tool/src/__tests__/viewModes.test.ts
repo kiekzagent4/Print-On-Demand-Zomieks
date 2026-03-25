@@ -13,22 +13,29 @@ describe("viewModes", () => {
 
   it("returns a safe-zone transform that centers and enlarges the editable area", () => {
     const focus = getViewportTransform("focus");
-    const safezoneCenterX = CHEST_SAFEZONE.x + CHEST_SAFEZONE.width / 2;
-    const safezoneCenterY = CHEST_SAFEZONE.y + CHEST_SAFEZONE.height / 2;
 
-    expect(focus.zoom).toBeGreaterThan(2);
+    expect(focus.zoom).toBeGreaterThan(1.5);
     expect(focus.zoom).toBeLessThanOrEqual(3);
+    // The entire safezone (including label above) should fit within the canvas
+    const sz = CHEST_SAFEZONE;
+    const topInCanvas = (sz.y - 28) * focus.zoom + focus.panY;
+    const bottomInCanvas = (sz.y + sz.height) * focus.zoom + focus.panY;
+    expect(topInCanvas).toBeGreaterThanOrEqual(0);
+    expect(bottomInCanvas).toBeLessThanOrEqual(CANVAS_H);
+    // X should be centered
+    const safezoneCenterX = sz.x + sz.width / 2;
     expect(focus.panX).toBeCloseTo(CANVAS_W / 2 - safezoneCenterX * focus.zoom, 4);
-    expect(focus.panY).toBeCloseTo(CANVAS_H / 2 - safezoneCenterY * focus.zoom, 4);
   });
 
   it("uses the back safezone when focusing the back view", () => {
-    const backSafezone = getSafezoneForSide("back");
     const focus = getViewportTransform("focus", "back");
-    const safezoneCenterY = backSafezone.y + backSafezone.height / 2;
+    const backSafezone = getSafezoneForSide("back");
 
-    expect(focus.panY).toBeCloseTo(CANVAS_H / 2 - safezoneCenterY * focus.zoom, 4);
-    expect(focus.panY).toBeLessThan(getViewportTransform("focus", "front").panY);
+    // Back safezone bottom should also be fully visible
+    const bottomInCanvas = (backSafezone.y + backSafezone.height) * focus.zoom + focus.panY;
+    expect(bottomInCanvas).toBeLessThanOrEqual(CANVAS_H);
+    // Back has a lower y position, so panY should differ from front
+    expect(focus.panY).not.toEqual(getViewportTransform("focus", "front").panY);
   });
 
   it("describes the safe-zone view as the larger detailed editing mode", () => {

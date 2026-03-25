@@ -222,6 +222,7 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
   { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
+  { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub" },
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
@@ -244,8 +245,11 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
   { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
+  { to: "/admin/design-hub", icon: TagIcon, label: "Design Hub" },
   { to: "/admin/ledger", icon: WalletIcon, label: "Ledger" },
   { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
+  { to: "/admin/partner-withdrawals", icon: CardIcon, label: "Partner Withdrawals" },
+  { to: "/admin/admin-users", icon: UsersIcon, label: "Admin Users" },
 ];
 
 /* ---- Mobile: 4 primary tabs + "More" -------------------------------- */
@@ -290,6 +294,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
   "/dashboard/kyc": { title: "Verification", breadcrumb: ["Dashboard", "Verification"] },
+  "/dashboard/design-hub": { title: "Design Hub", breadcrumb: ["Dashboard", "Design Hub"] },
   "/admin": { title: "Admin Dashboard" },
   "/admin/products": { title: "POD Products", breadcrumb: ["Admin", "POD Products"] },
   "/admin/kyc": { title: "KYC Review", breadcrumb: ["Admin", "KYC Review"] },
@@ -307,6 +312,9 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
   "/admin/ledger": { title: "Platform Ledger", breadcrumb: ["Admin", "Ledger"] },
   "/admin/withdrawals": { title: "Withdrawals", breadcrumb: ["Admin", "Withdrawals"] },
+  "/admin/design-hub": { title: "Design Hub", breadcrumb: ["Admin", "Design Hub"] },
+  "/admin/partner-withdrawals": { title: "Partner Withdrawals", breadcrumb: ["Admin", "Partner Withdrawals"] },
+  "/admin/admin-users": { title: "Admin Users", breadcrumb: ["Admin", "Admin Users"] },
 };
 
 function getGreeting(name: string): string {
@@ -808,6 +816,7 @@ export function DashboardLayout() {
         id="main-content"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
+        style={isDesignToolPage ? { background: "#edeff1" } : undefined}
       >
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -923,7 +932,7 @@ export function DashboardLayout() {
               </div>
             )}
             <NotificationBell />
-            <span style={{
+            <span className="dashboard-topbar__email" style={{
               fontSize: "0.82rem",
               color: "var(--color-text-muted)",
               padding: "4px 10px",
@@ -932,7 +941,7 @@ export function DashboardLayout() {
             }}>
               {user.email}
             </span>
-            <button type="button" className="btn-ghost btn-sm" onClick={logout}>
+            <button type="button" className="btn-ghost btn-sm dashboard-topbar__signout" onClick={logout}>
               Sign Out
             </button>
           </div>

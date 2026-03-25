@@ -76,6 +76,34 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
     ctx.fillStyle = obj.fill;
     ctx.fillText(line, alignX, startY);
 
+    // Text decoration (underline / strikethrough)
+    if (obj.textDecoration && obj.textDecoration !== "none") {
+      const m = ctx.measureText(line);
+      const lineW = m.width;
+      let decoX = alignX;
+      if (obj.textAlign === "left") decoX = alignX;
+      else if (obj.textAlign === "right") decoX = alignX - lineW;
+      else decoX = alignX - lineW / 2;
+
+      ctx.save();
+      ctx.strokeStyle = obj.fill;
+      ctx.lineWidth = Math.max(1, obj.fontSize / 16);
+      if (obj.textDecoration === "underline" || obj.textDecoration === "underline-strikethrough") {
+        const underY = startY + obj.fontSize * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(decoX, underY);
+        ctx.lineTo(decoX + lineW, underY);
+        ctx.stroke();
+      }
+      if (obj.textDecoration === "strikethrough" || obj.textDecoration === "underline-strikethrough") {
+        ctx.beginPath();
+        ctx.moveTo(decoX, startY);
+        ctx.lineTo(decoX + lineW, startY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     startY += lineHeight;
   }
 
