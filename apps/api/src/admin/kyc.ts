@@ -25,7 +25,9 @@ kycRouter.get("/admin/kyc", async (context) => {
     .prepare(
       `SELECT s.id AS seller_id, s.name, s.email, s.store_slug, s.kyc_status, s.created_at,
               k.full_name, k.id_number, k.id_document_key, k.selfie_key, k.rejection_reason,
-              k.status AS kyc_profile_status, k.reviewed_at
+              k.status AS kyc_profile_status, k.reviewed_at,
+              (SELECT COUNT(*) FROM kyc_status_history h WHERE h.seller_id = s.id) as review_count,
+              (SELECT COUNT(*) FROM kyc_status_history h WHERE h.seller_id = s.id AND h.new_status = 'rejected') as rejection_count
        FROM sellers s
        LEFT JOIN kyc_profiles k ON k.seller_id = s.id
        ORDER BY s.created_at DESC`
@@ -80,5 +82,16 @@ kycRouter.put("/admin/kyc/:sellerId", async (context) => {
     .bind(body.status, sellerId, body.status === "rejected" ? (body.rejectionReason || null) : null)
     .run();
 
-  return context.json({ ok: true });
+  // Log KYC history for audit trail
+  try {
+    await database
+      .prepare(
+        `INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type, rejection_reason)
+         VALUES (?1, NULL, ?2, ?3, 'admin_review', ?4)`
+      )
+      .bind(sellerId, body.status, usr.id, body.status === "rejected" ? (body.rejectionReason || null) : null)
+      .run();
+  } catch { /* history table may not exist yet */ }
+
+  return context.json({ ok: true, status: body.status });
 });

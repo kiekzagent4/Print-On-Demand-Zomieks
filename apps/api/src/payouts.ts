@@ -84,6 +84,20 @@ payoutsRouter.post("/kyc/submit", async (context) => {
     .bind(user.id, payload.providerReference || null)
     .run();
 
+  // Sync sellers table
+  await database
+    .prepare("UPDATE sellers SET kyc_status = 'pending' WHERE id = ?1")
+    .bind(user.id)
+    .run();
+
+  // Log history
+  try {
+    await database
+      .prepare("INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type) VALUES (?1, NULL, 'pending', 'seller', 'submission')")
+      .bind(user.id)
+      .run();
+  } catch { /* history table may not exist yet */ }
+
   return context.json({ ok: true, status: "pending" });
 });
 
@@ -169,6 +183,20 @@ payoutsRouter.post("/kyc/upload", async (context) => {
     .bind(user.id, idDocKey, selfieKey, fullName.toString().trim(), idNumber.toString().trim())
     .run();
 
+  // Sync sellers.kyc_status to 'pending'
+  await database
+    .prepare("UPDATE sellers SET kyc_status = 'pending' WHERE id = ?1")
+    .bind(user.id)
+    .run();
+
+  // Log KYC history
+  try {
+    await database
+      .prepare("INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type) VALUES (?1, NULL, 'pending', 'seller', 'submission')")
+      .bind(user.id)
+      .run();
+  } catch { /* history table may not exist yet */ }
+
   return context.json({ ok: true, status: "pending" });
 });
 
@@ -249,6 +277,21 @@ payoutsRouter.post("/kyc/review", async (context) => {
     )
     .bind(payload.status, payload.sellerId, payload.status === "rejected" ? (payload.rejectionReason || null) : null)
     .run();
+
+  // Sync sellers.kyc_status
+  await database
+    .prepare("UPDATE sellers SET kyc_status = ?1 WHERE id = ?2")
+    .bind(payload.status, payload.sellerId)
+    .run();
+
+  // Log KYC history
+  try {
+    const usr = getUserContext(context);
+    await database
+      .prepare("INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type, rejection_reason) VALUES (?1, NULL, ?2, ?3, 'admin_review', ?4)")
+      .bind(payload.sellerId, payload.status, usr.id, payload.status === "rejected" ? (payload.rejectionReason || null) : null)
+      .run();
+  } catch { /* history table may not exist yet */ }
 
   return context.json({ ok: true });
 });

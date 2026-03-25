@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import React, { useState, useEffect, useCallback } from "react";
+import { useAuth, getAuthHeaders, type AuthUser } from "../../context/AuthContext";
 import { API_BASE as API } from "../../lib/api";
 
 type KycSubmission = {
@@ -16,7 +16,57 @@ type KycSubmission = {
   rejection_reason: string | null;
   kyc_profile_status: string | null;
   reviewed_at: string | null;
+  review_count?: number;
+  rejection_count?: number;
 };
+
+/** Fetches an auth-protected image and returns a blob URL */
+function AuthImage({ src, alt, style, user }: { src: string; alt: string; style?: React.CSSProperties; user: AuthUser | null }) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(src, { headers: getAuthHeaders(user) })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to fetch");
+        return r.blob();
+      })
+      .then((blob) => {
+        if (!cancelled) setBlobUrl(URL.createObjectURL(blob));
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
+    return () => {
+      cancelled = true;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+
+  if (error) return <span style={{ fontSize: "0.82rem", color: "var(--color-text-muted)" }}>Failed to load</span>;
+  if (!blobUrl) return <div style={{ ...style, background: "var(--color-bg-secondary)", display: "flex", alignItems: "center", justifyContent: "center" }}><div className="spinner" /></div>;
+  return <img src={blobUrl} alt={alt} style={style} />;
+}
+
+function getStatusBadge(s: KycSubmission) {
+  if (s.kyc_status === "verified") return { className: "badge badge--published", label: "Verified" };
+  if (s.kyc_status === "rejected") {
+    // Check if seller resubmitted after rejection
+    if (s.kyc_profile_status === "pending") return { className: "badge badge--pending", label: "Resubmitted" };
+    return { className: "badge badge--draft", label: "Rejected" };
+  }
+  if (s.kyc_status === "pending" || s.kyc_profile_status === "pending") {
+    const isResubmission = (s.rejection_count ?? 0) > 0;
+    return { className: "badge badge--pending", label: isResubmission ? "Resubmitted" : "Pending" };
+  }
+  return { className: "badge badge--draft", label: "Not Started" };
+}
+
+function needsReview(s: KycSubmission): boolean {
+  return (s.kyc_status === "pending" || s.kyc_profile_status === "pending") && s.kyc_status !== "verified";
+}
 
 export function AdminKycPage() {
   const { user } = useAuth();
@@ -33,20 +83,24 @@ export function AdminKycPage() {
       .finally(() => setLoading(false));
   }, [user]);
 
-  const updateStatus = async (sellerId: string, status: string, reason?: string) => {
+  const updateStatus = useCallback(async (sellerId: string, status: string, reason?: string) => {
     await fetch(`${API}/admin/kyc/${sellerId}`, {
       method: "PUT",
       headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
       body: JSON.stringify({ status, rejectionReason: reason })
     });
     setSubmissions((prev) =>
-      prev.map((s) => (s.seller_id === sellerId ? { ...s, kyc_status: status, rejection_reason: reason || null } : s))
+      prev.map((s) =>
+        s.seller_id === sellerId
+          ? { ...s, kyc_status: status, kyc_profile_status: status, rejection_reason: reason || null, reviewed_at: new Date().toISOString() }
+          : s
+      )
     );
     setExpandedSeller(null);
     setRejectionReason("");
-  };
+  }, [user]);
 
-  const pendingCount = submissions.filter((s) => s.kyc_status === "pending" || s.kyc_profile_status === "pending").length;
+  const pendingCount = submissions.filter((s) => needsReview(s)).length;
   const verifiedCount = submissions.filter((s) => s.kyc_status === "verified").length;
   const withDocsCount = submissions.filter((s) => s.id_document_key).length;
 
@@ -111,9 +165,11 @@ export function AdminKycPage() {
                 {submissions.map((s) => {
                   const hasDocs = !!s.id_document_key;
                   const isExpanded = expandedSeller === s.seller_id;
+                  const badge = getStatusBadge(s);
+                  const showActions = needsReview(s) && hasDocs;
                   return (
-                    <>
-                      <tr key={s.seller_id}>
+                    <React.Fragment key={s.seller_id}>
+                      <tr>
                         <td style={{ fontWeight: 600 }}>
                           {s.full_name || s.name}
                           {s.id_number && (
@@ -147,27 +203,32 @@ export function AdminKycPage() {
                           )}
                         </td>
                         <td>
-                          <span className={`badge badge--${s.kyc_status === "verified" ? "published" : s.kyc_status === "pending" ? "pending" : "draft"}`}>
-                            {s.kyc_status === "verified" ? "✓ Verified" : s.kyc_status === "pending" ? "⏳ Pending" : "✗ Rejected"}
+                          <span className={badge.className}>
+                            {badge.label}
                           </span>
+                          {(s.rejection_count ?? 0) > 0 && s.kyc_status !== "rejected" && (
+                            <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: 2 }}>
+                              Previously rejected {s.rejection_count}x
+                            </div>
+                          )}
                         </td>
                         <td>
-                          {(s.kyc_status === "pending" || s.kyc_profile_status === "pending") && hasDocs && (
+                          {showActions && (
                             <div style={{ display: "flex", gap: "var(--space-2)" }}>
                               <button type="button" className="btn-success" style={{ fontSize: "0.78rem", padding: "5px 14px", borderRadius: "var(--radius-md)" }} onClick={() => updateStatus(s.seller_id, "verified")}>
-                                ✓ Approve
+                                Approve
                               </button>
                               <button type="button" className="btn-outline" style={{ fontSize: "0.78rem", padding: "5px 14px", borderRadius: "var(--radius-md)" }} onClick={() => setExpandedSeller(s.seller_id)}>
-                                ✗ Reject
+                                Reject
                               </button>
                             </div>
                           )}
                           {s.kyc_status === "verified" && (
-                            <span style={{ color: "var(--color-success)", fontSize: "0.82rem", fontWeight: 600 }}>✓ Verified</span>
+                            <span style={{ color: "var(--color-success)", fontSize: "0.82rem", fontWeight: 600 }}>Verified</span>
                           )}
-                          {s.kyc_status === "rejected" && (
+                          {s.kyc_status === "rejected" && s.kyc_profile_status !== "pending" && (
                             <div>
-                              <span style={{ color: "var(--color-danger)", fontSize: "0.82rem", fontWeight: 600 }}>✗ Rejected</span>
+                              <span style={{ color: "var(--color-danger)", fontSize: "0.82rem", fontWeight: 600 }}>Rejected</span>
                               {s.rejection_reason && (
                                 <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: 2 }}>
                                   {s.rejection_reason}
@@ -178,25 +239,25 @@ export function AdminKycPage() {
                         </td>
                       </tr>
                       {isExpanded && hasDocs && (
-                        <tr key={`${s.seller_id}-docs`}>
+                        <tr>
                           <td colSpan={6} style={{ background: "var(--color-bg-secondary)", padding: "var(--space-4)" }}>
                             <div style={{ display: "flex", gap: "var(--space-6)", flexWrap: "wrap", alignItems: "flex-start" }}>
                               <div>
                                 <div style={{ fontWeight: 600, fontSize: "0.82rem", marginBottom: "var(--space-2)" }}>ID Document</div>
-                                <img
+                                <AuthImage
                                   src={`${API}/admin/kyc/${s.seller_id}/document/id_document`}
                                   alt="ID Document"
                                   style={{ maxWidth: 300, maxHeight: 200, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}
-                                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                                  user={user}
                                 />
                               </div>
                               <div>
                                 <div style={{ fontWeight: 600, fontSize: "0.82rem", marginBottom: "var(--space-2)" }}>Selfie</div>
-                                <img
+                                <AuthImage
                                   src={`${API}/admin/kyc/${s.seller_id}/document/selfie`}
                                   alt="Selfie"
                                   style={{ maxWidth: 300, maxHeight: 200, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}
-                                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                                  user={user}
                                 />
                               </div>
                               <div style={{ flex: 1, minWidth: 200 }}>
@@ -205,6 +266,7 @@ export function AdminKycPage() {
                                   <div><strong>Name:</strong> {s.full_name}</div>
                                   <div><strong>ID:</strong> {s.id_number}</div>
                                   {s.reviewed_at && <div><strong>Last reviewed:</strong> {new Date(s.reviewed_at).toLocaleString("en-ZA")}</div>}
+                                  {(s.review_count ?? 0) > 0 && <div><strong>Review history:</strong> {s.review_count} action(s), {s.rejection_count ?? 0} rejection(s)</div>}
                                 </div>
 
                                 {s.kyc_status !== "verified" && (
@@ -220,10 +282,10 @@ export function AdminKycPage() {
                                     />
                                     <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-3)" }}>
                                       <button type="button" className="btn-success" style={{ fontSize: "0.78rem", padding: "5px 14px" }} onClick={() => updateStatus(s.seller_id, "verified")}>
-                                        ✓ Approve
+                                        Approve
                                       </button>
                                       <button type="button" className="btn" style={{ fontSize: "0.78rem", padding: "5px 14px", background: "var(--color-danger)" }} onClick={() => updateStatus(s.seller_id, "rejected", rejectionReason)}>
-                                        ✗ Reject
+                                        Reject
                                       </button>
                                     </div>
                                   </div>
@@ -233,7 +295,7 @@ export function AdminKycPage() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </React.Fragment>
                   );
                 })}
               </tbody>

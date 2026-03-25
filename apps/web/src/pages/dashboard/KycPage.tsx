@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from "react";
 import { API_BASE, authFetch } from "../../lib/api";
+import { useDashboard } from "../../context/DashboardContext";
 
 type KycStatus = "not_started" | "pending" | "verified" | "rejected";
 
 export function KycPage() {
+  const { refreshKycStatus } = useDashboard();
   const [status, setStatus] = useState<KycStatus>("not_started");
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,6 +66,8 @@ export function KycPage() {
 
       setStatus("pending");
       setMessage("Documents submitted successfully! We'll review them shortly.");
+      // Refresh dashboard VM so Finances page shows updated status
+      refreshKycStatus().catch(() => { /* silent */ });
     } catch (err: unknown) {
       setMessage(err instanceof Error ? err.message : "Failed to submit documents.");
     } finally {
