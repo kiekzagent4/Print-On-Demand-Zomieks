@@ -305,7 +305,8 @@ export function DesignTool({
     previewTickRef.current++;
     if (splitViewVisible || activeTab === "preview") {
       try {
-        canvasHandle.current?.exportRealisticMockup?.()
+        // Use low-DPI print area export (fast) instead of realistic mockup (slow)
+        canvasHandle.current?.exportPrintArea?.(72)
           .then((blob: Blob) => {
             const url = URL.createObjectURL(blob);
             setPreviewDesignUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
@@ -314,6 +315,18 @@ export function DesignTool({
       } catch {/* ignore */}
     }
   }, [pushHistory, splitViewVisible, activeTab]);
+
+  // Generate preview when preview tab opens (not just on modifications)
+  useEffect(() => {
+    if (activeTab === "preview" && !previewDesignUrl && canvasHandle.current) {
+      canvasHandle.current.exportPrintArea?.(72)
+        .then((blob: Blob) => {
+          const url = URL.createObjectURL(blob);
+          setPreviewDesignUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
+        })
+        .catch(() => {/* ignore */});
+    }
+  }, [activeTab, previewDesignUrl]);
 
   /* ---- Element actions -------------------------------------------- */
 
@@ -959,6 +972,7 @@ export function DesignTool({
         onExport={handleExport}
         editMode={editMode}
         onBack={onBack}
+        mockupImages={mockupImages}
         aiApiBase={aiApiBase}
         aiAuthToken={aiAuthToken}
         aiTokenRefresh={aiTokenRefresh}

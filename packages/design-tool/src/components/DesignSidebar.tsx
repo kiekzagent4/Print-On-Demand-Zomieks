@@ -26,7 +26,7 @@ import { AiGeneratePanel } from "../controls/AiGeneratePanel";
 // StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
-import { StorefrontPreview } from "../preview/StorefrontPreview";
+import { MockupPreview } from "../preview/MockupPreview";
 import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES } from "../templates/designTemplates";
 // printValidation available via export but not used in sidebar UI
 import { getViewportCopy, type EditorViewportMode } from "../viewModes";
@@ -102,6 +102,7 @@ export type DesignSidebarProps = {
   previewDesignUrl: string | null;
   splitViewVisible: boolean;
   onSplitViewToggle: () => void;
+  mockupImages?: Record<string, string> | null;
 
   /* Export */
   exporting: boolean;
@@ -161,6 +162,7 @@ export function DesignSidebar({
   previewDesignUrl,
   splitViewVisible,
   onSplitViewToggle,
+  mockupImages,
   exporting,
   onExport,
   onBack,
@@ -171,7 +173,6 @@ export function DesignSidebar({
 }: DesignSidebarProps) {
   /* ---- Local state -------------------------------------------------- */
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
-  const [storefrontViewMode, setStorefrontViewMode] = useState<"card" | "pdp">("card");
   const [showAiGallery, setShowAiGallery] = useState(false);
   const [aiGalleryImages, setAiGalleryImages] = useState<Array<{ dataUrl: string; prompt: string }>>([]);
 
@@ -675,35 +676,38 @@ export function DesignSidebar({
           {/* PREVIEW PANEL (F27/F29) */}
           {activeTab === "preview" && (
             <div style={{ display: "grid", gap: 12 }}>
-              {/* Storefront preview */}
+              {/* Storefront preview — live mockup */}
               <div>
                 <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
                   Storefront Preview
                 </label>
-                <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
-                  {(["card", "pdp"] as const).map((mode) => (
-                    <button key={mode} type="button" onClick={() => setStorefrontViewMode(mode)}
-                      style={{
-                        flex: 1, padding: "6px 10px", borderRadius: 8, border: "none",
-                        background: storefrontViewMode === mode ? BRAND_COLOR : "rgba(0,0,0,0.04)",
-                        color: storefrontViewMode === mode ? "#fff" : "#64748b",
-                        fontSize: "0.72rem", fontWeight: 600, cursor: "pointer",
-                        textTransform: "uppercase",
-                      }}>
-                      {mode === "card" ? "Card" : "Full Page"}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: "flex", justifyContent: "center" }}>
-                  <StorefrontPreview
-                    mockupUrl={previewDesignUrl}
-                    title="My Product"
-                    price={pricing.salePrice}
-                    colorName={TSHIRT_COLORS.find((c) => c.hex === tshirtColor)?.name ?? "Custom"}
-                    storeName="My Store"
-                    themeColor={BRAND_COLOR}
-                    viewMode={storefrontViewMode}
-                  />
+                <div style={{
+                  width: 220, margin: "0 auto", borderRadius: 14, overflow: "hidden",
+                  border: "1px solid rgba(0,0,0,0.08)", background: "#fff",
+                  boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
+                }}>
+                  {/* Live mockup preview */}
+                  <div style={{ display: "flex", justifyContent: "center", padding: 8, background: "#f8fafc" }}>
+                    <MockupPreview
+                      designImageUrl={previewDesignUrl}
+                      tshirtColor={tshirtColor}
+                      width={204}
+                      sideView={currentView}
+                      mockupImageUrl={mockupImages?.[`${currentView}|${tshirtColor.toLowerCase()}`] ?? null}
+                    />
+                  </div>
+                  {/* Product info */}
+                  <div style={{ padding: "10px 12px" }}>
+                    <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#1e293b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      My Product
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                      <span style={{ fontSize: "0.85rem", fontWeight: 700, color: BRAND_COLOR }}>
+                        R{pricing.salePrice.toFixed(2)}
+                      </span>
+                      <span style={{ fontSize: "0.6rem", color: "#94a3b8" }}>{TSHIRT_COLORS.find((c) => c.hex === tshirtColor)?.name ?? "Custom"}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
