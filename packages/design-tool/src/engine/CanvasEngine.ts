@@ -275,20 +275,20 @@ export class CanvasEngine {
     const currentKey = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
     const currentUrl = images[currentKey];
     if (currentUrl) this.loadMockupImage(currentUrl);
-    // Then preload the rest in the background
-    for (const url of Object.values(images)) {
-      this.loadMockupImage(url);
+    // Lazy-load the rest — only adjacent colors/views, not everything at once
+    const otherUrls = new Set<string>();
+    for (const [key, url] of Object.entries(images)) {
+      if (key === currentKey) continue;
+      otherUrls.add(url);
     }
-    // Also inject <link rel="preload"> hints into <head> for browser-level prioritisation
-    for (const url of Object.values(images)) {
-      if (url.startsWith("data:")) continue;
-      if (document.querySelector(`link[rel="preload"][href="${url}"]`)) continue;
-      const link = document.createElement("link");
-      link.rel = "preload";
-      link.as = "image";
-      link.href = url;
-      link.crossOrigin = "anonymous";
-      document.head.appendChild(link);
+    // Load others after a short delay to prioritise the current mockup
+    if (otherUrls.size > 0) {
+      const loadRest = () => { for (const url of otherUrls) this.loadMockupImage(url); };
+      if ("requestIdleCallback" in window) {
+        (window as Window).requestIdleCallback(loadRest, { timeout: 3000 });
+      } else {
+        setTimeout(loadRest, 500);
+      }
     }
   }
 

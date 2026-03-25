@@ -198,6 +198,15 @@ export function ProductDetailPage() {
           const sellable = found.sellableColors ?? ["#FFFFFF", "#1A1A1A"];
           const matchingSellable = sellable.find((c) => colorsMatch(c, heroHex));
           setSelectedColor(matchingSellable || sellable[0] || heroHex);
+          // Eagerly preload primary mockup + design images so canvas paints faster
+          const preloadUrls = [found.mockupImageUrlFront, found.designImageUrl].filter(Boolean) as string[];
+          for (const url of preloadUrls) {
+            const link = document.createElement("link");
+            link.rel = "preload";
+            link.as = "image";
+            link.href = url;
+            document.head.appendChild(link);
+          }
         } else {
           setError("Product not found.");
         }

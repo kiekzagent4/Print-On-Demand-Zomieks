@@ -36,30 +36,24 @@ export function DesignPage() {
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
 
   useEffect(() => {
-    fetch(`${API}/pricing-settings`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data) setPricingSettings(data); })
-      .catch(() => {});
-
-    fetch(`${API}/available-colors`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data?.colors) setAvailableColors(data.colors); })
-      .catch(() => {});
-
-    fetch(`${API}/seller/templates`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
-        if (data?.templates) {
-          setTemplates(data.templates);
-          if (data.templates.length === 1 && !searchParams.get("edit")) {
-            setSelectedTemplate(data.templates[0]);
-          } else if (data.templates.length > 1 && !searchParams.get("edit")) {
-            setShowTemplatePicker(true);
-          }
+    const editParam = searchParams.get("edit");
+    Promise.all([
+      fetch(`${API}/pricing-settings`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/available-colors`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/seller/templates`).then((r) => r.ok ? r.json() : null).catch(() => null),
+    ]).then(([pricingData, colorsData, templatesData]) => {
+      if (pricingData) setPricingSettings(pricingData);
+      if (colorsData?.colors) setAvailableColors(colorsData.colors);
+      if (templatesData?.templates) {
+        setTemplates(templatesData.templates);
+        if (templatesData.templates.length === 1 && !editParam) {
+          setSelectedTemplate(templatesData.templates[0]);
+        } else if (templatesData.templates.length > 1 && !editParam) {
+          setShowTemplatePicker(true);
         }
-      })
-      .catch(() => {})
-      .finally(() => setTemplatesLoaded(true));
+      }
+      setTemplatesLoaded(true);
+    });
   }, []);
 
   const editProductId = searchParams.get("edit");

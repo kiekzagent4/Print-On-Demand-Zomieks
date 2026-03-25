@@ -52,40 +52,63 @@ export const DESIGN_FONT_OPTIONS: DesignFontOption[] = [
   { label: "Source Code Pro", family: "Source Code Pro", cssValue: '"Source Code Pro", monospace', category: "mono" },
 ];
 
-// Build the Google Fonts URL dynamically from the font list
-function buildGoogleFontsUrl(): string {
-  const families = DESIGN_FONT_OPTIONS.map((f) => {
+/** Priority fonts loaded eagerly (covers most user designs). */
+const PRIORITY_FONTS = DESIGN_FONT_OPTIONS.slice(0, 8); // Inter, Poppins, Montserrat, Space Grotesk, DM Sans, Oswald, Raleway, Open Sans
+
+function buildFontsUrl(fonts: DesignFontOption[]): string {
+  const families = fonts.map((f) => {
     const name = f.family.replace(/ /g, "+");
-    // Most fonts need weights; display/handwriting fonts usually only have one weight
-    if (f.category === "display" || f.category === "handwriting") {
-      return `family=${name}`;
-    }
+    if (f.category === "display" || f.category === "handwriting") return `family=${name}`;
     return `family=${name}:wght@400;600;700;800`;
   });
   return `https://fonts.googleapis.com/css2?${families.join("&")}&display=swap`;
 }
 
-const GOOGLE_FONT_HREF = buildGoogleFontsUrl();
+let _deferredLoaded = false;
 
+function injectStylesheet(href: string, marker: string): void {
+  if (document.querySelector(`link[data-zomieks-fonts="${marker}"]`)) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  link.setAttribute("data-zomieks-fonts", marker);
+  document.head.appendChild(link);
+}
+
+/** Load priority fonts immediately, defer the rest until idle / user interaction. */
 export function ensureGoogleFontsLoaded() {
   if (typeof document === "undefined") return;
 
-  const existing = document.querySelector('link[data-zomieks-design-fonts="true"]');
-  if (existing) return;
+  // Preconnect (only once)
+  if (!document.querySelector('link[data-zomieks-design-fonts="true"]')) {
+    const preconnectApi = document.createElement("link");
+    preconnectApi.rel = "preconnect";
+    preconnectApi.href = "https://fonts.googleapis.com";
+    const preconnectStatic = document.createElement("link");
+    preconnectStatic.rel = "preconnect";
+    preconnectStatic.href = "https://fonts.gstatic.com";
+    preconnectStatic.crossOrigin = "";
+    document.head.append(preconnectApi, preconnectStatic);
+    // Mark as done
+    const marker = document.createElement("meta");
+    marker.setAttribute("data-zomieks-design-fonts", "true");
+    document.head.appendChild(marker);
+  }
 
-  const preconnectApi = document.createElement("link");
-  preconnectApi.rel = "preconnect";
-  preconnectApi.href = "https://fonts.googleapis.com";
+  // Load priority fonts eagerly
+  injectStylesheet(buildFontsUrl(PRIORITY_FONTS), "priority");
 
-  const preconnectStatic = document.createElement("link");
-  preconnectStatic.rel = "preconnect";
-  preconnectStatic.href = "https://fonts.gstatic.com";
-  preconnectStatic.crossOrigin = "";
-
-  const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet";
-  stylesheet.href = GOOGLE_FONT_HREF;
-  stylesheet.setAttribute("data-zomieks-design-fonts", "true");
-
-  document.head.append(preconnectApi, preconnectStatic, stylesheet);
+  // Load remaining fonts on idle (or after 2s fallback)
+  if (!_deferredLoaded) {
+    _deferredLoaded = true;
+    const remaining = DESIGN_FONT_OPTIONS.slice(PRIORITY_FONTS.length);
+    if (remaining.length > 0) {
+      const load = () => injectStylesheet(buildFontsUrl(remaining), "deferred");
+      if ("requestIdleCallback" in window) {
+        (window as Window).requestIdleCallback(load, { timeout: 2000 });
+      } else {
+        setTimeout(load, 1500);
+      }
+    }
+  }
 }

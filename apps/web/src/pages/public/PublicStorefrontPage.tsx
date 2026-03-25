@@ -677,17 +677,15 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}
+                      style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
-                        if (bestMockup) {
-                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" decoding="async" draggable={false} />;
-                        }
-                        if (p.designImageUrl) {
-                          return <img src={p.designImageUrl} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }} loading="lazy" decoding="async" draggable={false} />;
+                        const imgSrc = bestMockup || p.designImageUrl;
+                        if (imgSrc) {
+                          return <img src={imgSrc} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
                         }
                         return <span style={{ fontSize: "4rem" }}>👕</span>;
                       })()}

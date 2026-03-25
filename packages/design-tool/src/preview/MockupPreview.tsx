@@ -77,6 +77,16 @@ function loadImage(
   };
 }
 
+// Inject shimmer keyframe once
+let _shimmerInjected = false;
+function ensureShimmerAnimation() {
+  if (_shimmerInjected || typeof document === "undefined") return;
+  _shimmerInjected = true;
+  const style = document.createElement("style");
+  style.textContent = `@keyframes shimmer{0%{background-position:200% 0}to{background-position:-200% 0}}`;
+  document.head.appendChild(style);
+}
+
 export function MockupPreview({
   designImageUrl,
   tshirtColor = "#FFFFFF",
@@ -85,37 +95,58 @@ export function MockupPreview({
   safezone: customSafezone,
   mockupImageUrl,
 }: MockupPreviewProps) {
+  ensureShimmerAnimation();
   const canvasRef = useRef<HTMLCanvasElement>(null!);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [mockupImg, setMockupImg] = useState<HTMLImageElement | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // Load the design image when URL changes
+  // Load both images in parallel when URLs change
   useEffect(() => {
-    if (!designImageUrl) {
+    let cancelled = false;
+    const cleanups: Array<() => void> = [];
+
+    const designReady = !designImageUrl;
+    const mockupReady = !mockupImageUrl;
+
+    // If both are already null, we're "loaded" immediately
+    if (designReady && mockupReady) {
       setImg(null);
-      return;
-    }
-    const cleanup = loadImage(
-      designImageUrl,
-      (image) => setImg(image),
-      () => setImg(null),
-    );
-    return cleanup;
-  }, [designImageUrl]);
-
-  // Load the mockup background image when URL changes
-  useEffect(() => {
-    if (!mockupImageUrl) {
       setMockupImg(null);
+      setLoading(false);
       return;
     }
-    const cleanup = loadImage(
-      mockupImageUrl,
-      (image) => setMockupImg(image),
-      () => setMockupImg(null),
-    );
-    return cleanup;
-  }, [mockupImageUrl]);
+
+    setLoading(true);
+    let doneCount = 0;
+    const totalExpected = (designImageUrl ? 1 : 0) + (mockupImageUrl ? 1 : 0);
+    const checkDone = () => { if (++doneCount >= totalExpected && !cancelled) setLoading(false); };
+
+    if (designImageUrl) {
+      cleanups.push(loadImage(
+        designImageUrl,
+        (image) => { if (!cancelled) { setImg(image); checkDone(); } },
+        () => { if (!cancelled) { setImg(null); checkDone(); } },
+      ));
+    } else {
+      setImg(null);
+    }
+
+    if (mockupImageUrl) {
+      cleanups.push(loadImage(
+        mockupImageUrl,
+        (image) => { if (!cancelled) { setMockupImg(image); checkDone(); } },
+        () => { if (!cancelled) { setMockupImg(null); checkDone(); } },
+      ));
+    } else {
+      setMockupImg(null);
+    }
+
+    return () => {
+      cancelled = true;
+      cleanups.forEach((c) => c());
+    };
+  }, [designImageUrl, mockupImageUrl]);
 
   // Paint
   useEffect(() => {
@@ -196,16 +227,29 @@ export function MockupPreview({
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={CANVAS_W}
-      height={CANVAS_H}
-      style={{
-        width,
-        height,
-        borderRadius: 10,
-        boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
-      }}
-    />
+    <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden" }}>
+      {loading && (
+        <div style={{
+          position: "absolute", inset: 0, zIndex: 1,
+          background: "linear-gradient(110deg, #edeff1 30%, #f5f6f8 50%, #edeff1 70%)",
+          backgroundSize: "200% 100%",
+          animation: "shimmer 1.4s ease-in-out infinite",
+          borderRadius: 10,
+        }} />
+      )}
+      <canvas
+        ref={canvasRef}
+        width={CANVAS_W}
+        height={CANVAS_H}
+        style={{
+          width,
+          height,
+          borderRadius: 10,
+          boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
+          opacity: loading ? 0 : 1,
+          transition: "opacity 0.25s ease-in",
+        }}
+      />
+    </div>
   );
 }
