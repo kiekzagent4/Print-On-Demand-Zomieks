@@ -60,7 +60,11 @@ export function getUserContext(context: Context): UserContext {
 export function requireRole(context: Context, allowedRoles: UserRole[]) {
   const user = getUserContext(context);
   if (!allowedRoles.includes(user.role)) {
-    return context.json({ error: "Forbidden for current role." }, 403);
+    return context.json({
+      error: "Forbidden for current role.",
+      currentRole: user.role,
+      requiredRoles: allowedRoles,
+    }, 403);
   }
   return null;
 }
