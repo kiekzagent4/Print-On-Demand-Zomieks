@@ -396,7 +396,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   }
 
   // Always add t-shirt print dimension awareness
-  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt within a strict safe zone. The printable area is A4 portrait (210×297mm / 2480×3508px at 300 DPI, aspect ratio 1:1.414). ALL design elements MUST stay inside this rectangular safe zone — nothing should extend beyond its edges. The design should be centered within the safe zone, leaving a small margin from the edges. Keep the design compact and well-composed. Avoid tiny details that won't print clearly on fabric. Use bold, high-contrast elements. The output image must be in portrait orientation matching the 1:1.414 aspect ratio.`;
+  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The printable area is A4 portrait (taller than wide). ALL design elements must be centered and compact, leaving margins from the edges. Use bold, high-contrast elements that print clearly on fabric. The image MUST be portrait orientation (taller than wide). Do NOT place any elements near the edges.`;
 
   const config = await loadAiConfig(db);
 
@@ -502,6 +502,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     if (model.provider === "openai") {
       if (!config.openai_api_key) return { error: "OpenAI API key not configured" };
 
+      // Use 1024x1536 (portrait) to match A4 safe zone aspect ratio for t-shirt printing
       const response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
         headers: {
@@ -511,9 +512,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         body: JSON.stringify({
           model: model.model,
           prompt: genPrompt,
-          size: "1024x1024",
+          size: "1024x1536",
           quality: model.quality,
           response_format: "b64_json",
+          background: "transparent",
         }),
       });
 
@@ -533,13 +535,15 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model.model}:generateContent?key=${config.gemini_api_key}`;
 
+      // Request portrait aspect ratio (3:4 closest to A4) for t-shirt printing safe zone
       const response = await fetch(geminiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: genPrompt }] }],
+          contents: [{ parts: [{ text: `${genPrompt} The image MUST be in portrait orientation (taller than wide), matching a 3:4 aspect ratio.` }] }],
           generationConfig: {
             responseModalities: ["TEXT", "IMAGE"],
+            aspectRatio: "3:4",
           },
         }),
       });
@@ -562,7 +566,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     } else if (model.provider === "anthropic") {
       if (!config.anthropic_api_key) return { error: "Anthropic API key not configured" };
 
-      const svgPrompt = `Generate SVG code for the following design request. Return ONLY the raw SVG code (starting with <svg and ending with </svg>), no explanation or markdown fences.\n\nDesign request: ${genPrompt}`;
+      const svgPrompt = `Generate SVG code for the following design request. The SVG MUST use viewBox="0 0 2480 3508" (A4 at 300 DPI, portrait orientation) and set width="2480" height="3508". All design elements must fit within this viewBox. Return ONLY the raw SVG code (starting with <svg and ending with </svg>), no explanation or markdown fences.\n\nDesign request: ${genPrompt}`;
 
       const response = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
