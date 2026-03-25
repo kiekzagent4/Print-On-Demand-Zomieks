@@ -347,6 +347,7 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
 /*  Seller: generate AI image                                          */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.post("/seller/ai/generate", async (c) => {
+  try {
   const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
@@ -683,6 +684,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     console.error("[ai-generation] unexpected error:", errorMsg);
     await logGeneration(db, logId, sellerId, model, prompt, "error", null, errorMsg);
     return c.json({ error: "AI generation failed. Please try again." }, 500);
+  }
+  } catch (outerErr) {
+    console.error("[ai-generate] Outer error:", outerErr instanceof Error ? outerErr.message : outerErr, outerErr instanceof Error ? outerErr.stack : "");
+    return c.json({ error: `Generation failed: ${outerErr instanceof Error ? outerErr.message : "unknown"}` }, 500);
   }
 });
 
@@ -1176,20 +1181,24 @@ async function logGeneration(
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO ai_generation_log (id, seller_id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, image_url, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, CURRENT_TIMESTAMP)`,
+      `INSERT INTO ai_generation_log (id, seller_id, model, provider, prompt, credits_used, cost_usd, cost_zar, quality, status, error_message, model_id, model_label, format, image_url, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, CURRENT_TIMESTAMP)`,
     )
     .bind(
       logId,
       sellerId,
-      model.id,
-      model.label,
+      model.model,         // model name (e.g. "gpt-image-1")
+      model.provider,      // provider (e.g. "openai")
       prompt,
-      status,
       model.credits,
-      costUsd,
-      model.provider === "anthropic" ? "svg" : "png",
+      costUsd || 0,
+      (costUsd || 0) * 16.30, // approximate ZAR
+      model.quality || "medium",
+      status,
       errorMessage,
+      model.id,            // model_id (e.g. "gpt-image-mini")
+      model.label,
+      model.provider === "anthropic" ? "svg" : "png",
       imageUrl || null,
     )
     .run();
