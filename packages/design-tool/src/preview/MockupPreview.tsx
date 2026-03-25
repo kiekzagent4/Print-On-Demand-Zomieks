@@ -219,12 +219,10 @@ export function MockupPreview({
     }
   }, [sideView, tshirtColor, customSafezone]);
 
-  // Paint immediately when no mockup image (show t-shirt silhouette right away)
+  // Paint t-shirt silhouette immediately on mount (visible placeholder while images load)
   useEffect(() => {
-    if (!mockupImageUrl) {
-      paint(null, null);
-    }
-  }, [mockupImageUrl, paint]);
+    paint(null, null);
+  }, [paint]);
 
   // Repaint whenever images change
   useEffect(() => {
@@ -235,15 +233,6 @@ export function MockupPreview({
 
   return (
     <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden" }}>
-      {loading && (
-        <div style={{
-          position: "absolute", inset: 0, zIndex: 1,
-          background: "linear-gradient(110deg, #edeff1 30%, #f5f6f8 50%, #edeff1 70%)",
-          backgroundSize: "200% 100%",
-          animation: "shimmer 1.4s ease-in-out infinite",
-          borderRadius: 10,
-        }} />
-      )}
       <canvas
         ref={canvasRef}
         width={CANVAS_W}
@@ -253,10 +242,18 @@ export function MockupPreview({
           height,
           borderRadius: 10,
           boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
-          opacity: loading ? 0 : 1,
-          transition: "opacity 0.25s ease-in",
         }}
       />
+      {loading && (
+        <div style={{
+          position: "absolute", inset: 0, zIndex: 1,
+          background: "linear-gradient(110deg, rgba(237,239,241,0.5) 30%, rgba(245,246,248,0.5) 50%, rgba(237,239,241,0.5) 70%)",
+          backgroundSize: "200% 100%",
+          animation: "shimmer 1.4s ease-in-out infinite",
+          borderRadius: 10,
+          pointerEvents: "none",
+        }} />
+      )}
     </div>
   );
 }
