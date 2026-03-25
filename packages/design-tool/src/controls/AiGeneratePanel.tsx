@@ -81,7 +81,6 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const [generating, setGenerating] = useState(false);
   const [credits, setCredits] = useState({ balance: 0, freeMonthlyBalance: 0 });
   const [error, setError] = useState("");
-  const [showModelPicker, setShowModelPicker] = useState(false);
   const [showBuyCredits, setShowBuyCredits] = useState(false);
   const [creditPacks, setCreditPacks] = useState<CreditPack[]>([]);
   const [purchasing, setPurchasing] = useState(false);
@@ -347,13 +346,34 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
 
   const modelInfo = selectedModel ? (MODEL_INFO[selectedModel.id] || { desc: selectedModel.label, badge: selectedModel.quality, color: "#6b7280", icon: "\uD83E\uDD16" }) : null;
 
+  // Combine session items + history into one gallery list
+  const allImages = [
+    ...generatedItems.map((item) => ({
+      key: `session-${item.id}`,
+      dataUrl: item.dataUrl,
+      prompt: item.prompt,
+      label: item.model,
+      isSession: true,
+    })),
+    ...historyItems.map((item) => ({
+      key: `history-${item.id}`,
+      dataUrl: item.imageUrl || "",
+      prompt: item.prompt,
+      label: item.modelLabel,
+      isSession: false,
+    })),
+  ].filter((img) => img.dataUrl);
+
   return (
     <div style={{
       display: "flex", flexDirection: "column", height: "100%",
-      gap: 0, overflow: "hidden",
+      overflow: "hidden",
     }}>
-      {/* ============ HEADER: Credits + Model ============ */}
-      <div style={{ flexShrink: 0, padding: "0 0 8px" }}>
+      {/* ============ SCROLLABLE CONTENT ============ */}
+      <div style={{
+        flex: 1, overflowY: "auto", minHeight: 0,
+        paddingBottom: 40,
+      }}>
 
         {/* Credit bar */}
         <div style={{
@@ -391,7 +411,6 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           <button
             type="button"
             onClick={() => {
-              // Navigate to the credits page
               try { window.location.href = "/dashboard/credits"; } catch { /* ignore */ }
             }}
             style={{
@@ -410,7 +429,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           </button>
         </div>
 
-        {/* Buy credits panel — pricing packages */}
+        {/* Buy credits panel */}
         {showBuyCredits && (
           <div style={{
             background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb",
@@ -419,27 +438,18 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
               <span style={{ fontSize: "1rem" }}>💎</span>
-              <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#111827" }}>
-                Credit Packages
-              </div>
+              <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#111827" }}>Credit Packages</div>
             </div>
             <div style={{ fontSize: "0.68rem", color: "#6b7280", marginBottom: 10, lineHeight: 1.4 }}>
               Pay via Ozow (instant EFT). Credits added immediately.
             </div>
             <div style={{ display: "grid", gap: 6 }}>
-              {creditPacks.length === 0 && (
-                <div style={{ padding: "12px 0", textAlign: "center", color: "#9ca3af", fontSize: "0.75rem" }}>
-                  Loading credit packs...
-                </div>
-              )}
               {creditPacks.map((pack, i) => {
                 const isPopular = i === 1;
                 const perCredit = pack.priceZar > 0 ? (pack.priceZar / pack.credits).toFixed(2) : "0";
                 return (
                   <button
-                    key={pack.id}
-                    type="button"
-                    disabled={purchasing}
+                    key={pack.id} type="button" disabled={purchasing}
                     onClick={() => handlePurchasePack(pack.id)}
                     style={{
                       position: "relative",
@@ -449,160 +459,100 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                       background: isPopular ? "#faf5ff" : "#fff",
                       cursor: purchasing ? "wait" : "pointer", transition: "all 0.15s",
                     }}
-                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.background = "#f5f3ff"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = isPopular ? "#7c3aed" : "#e5e7eb"; e.currentTarget.style.background = isPopular ? "#faf5ff" : "#fff"; }}
+                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = isPopular ? "#7c3aed" : "#e5e7eb"; }}
                   >
                     {isPopular && (
                       <span style={{
                         position: "absolute", top: -8, right: 10,
                         background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff",
                         fontSize: "0.55rem", fontWeight: 800, padding: "2px 8px", borderRadius: 10,
-                        textTransform: "uppercase", letterSpacing: "0.05em",
+                        textTransform: "uppercase",
                       }}>Most Popular</span>
                     )}
                     <div>
                       <div style={{ fontWeight: 700, fontSize: "0.82rem", color: "#111827" }}>{pack.name}</div>
-                      <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>
-                        {pack.credits} credits · R{perCredit}/credit
-                      </div>
+                      <div style={{ fontSize: "0.62rem", color: "#6b7280" }}>{pack.credits} credits · R{perCredit}/credit</div>
                     </div>
                     <div style={{
                       fontWeight: 800, color: "#fff", fontSize: "0.82rem",
                       background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
                       padding: "5px 12px", borderRadius: 8,
-                    }}>
-                      R{pack.priceZar}
-                    </div>
+                    }}>R{pack.priceZar}</div>
                   </button>
                 );
               })}
             </div>
-            <div style={{ fontSize: "0.6rem", color: "#94a3b8", textAlign: "center", marginTop: 8, lineHeight: 1.4 }}>
-              Secure payment via Ozow · Credits never expire
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowBuyCredits(false)}
+            <button type="button" onClick={() => setShowBuyCredits(false)}
               style={{
-                width: "100%", marginTop: 6, padding: "6px", borderRadius: 8,
+                width: "100%", marginTop: 8, padding: "6px", borderRadius: 8,
                 border: "1px solid #e5e7eb", background: "#fff",
                 fontSize: "0.72rem", color: "#6b7280", cursor: "pointer",
               }}
-            >
-              Close
-            </button>
+            >Close</button>
           </div>
         )}
 
-        {/* Model selector button */}
-        <button
-          type="button"
-          onClick={() => { setShowModelPicker(!showModelPicker); setShowBuyCredits(false); }}
-          style={{
-            width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-            padding: "8px 12px", borderRadius: 10,
-            border: showModelPicker ? "2px solid #7c3aed" : "1px solid #e2e8f0",
-            background: "#fff", cursor: "pointer", transition: "all 0.15s",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {modelInfo && (
-              <>
-                <span style={{ fontSize: "0.9rem" }}>{modelInfo.icon}</span>
-                <span style={{
-                  padding: "2px 8px", borderRadius: 6, fontSize: "0.62rem", fontWeight: 700,
-                  background: modelInfo.color + "18", color: modelInfo.color,
-                }}>
-                  {modelInfo.badge}
-                </span>
-              </>
-            )}
-            <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#111827" }}>
-              {selectedModel?.label || "Select Model"}
-            </span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{
-              padding: "2px 8px", borderRadius: 10, fontSize: "0.68rem", fontWeight: 700,
-              background: "#f5f3ff", color: "#7c3aed",
-            }}>
-              {selectedModel?.credits ?? 0} cr
-            </span>
-            <span style={{ fontSize: "0.7rem", color: "#94a3b8", transform: showModelPicker ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}>
-              ▼
-            </span>
-          </div>
-        </button>
-
-        {/* Model picker dropdown — compact, scrollable */}
-        {showModelPicker && (
-          <div style={{
-            marginTop: 4, borderRadius: 10, border: "1px solid #e5e7eb",
-            background: "#fff", overflowY: "auto", maxHeight: 260,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
-          }}>
-            {models.map((model) => {
-              const info = MODEL_INFO[model.id] || { desc: model.label, badge: model.quality, color: "#6b7280", icon: "\uD83E\uDD16" };
-              const locked = model.requiresPro && !isPro && credits.balance <= 0;
-              const isSelected = selectedModelId === model.id;
-              return (
-                <button
-                  key={model.id}
-                  type="button"
-                  onClick={() => {
-                    if (!locked) {
-                      setSelectedModelId(model.id);
-                      setShowModelPicker(false);
-                    }
-                  }}
-                  style={{
-                    width: "100%", padding: "5px 10px",
-                    border: "none", borderBottom: "1px solid #f3f4f6",
-                    background: isSelected ? "#f5f3ff" : locked ? "#fafafa" : "#fff",
-                    cursor: locked ? "not-allowed" : "pointer",
-                    opacity: locked ? 0.5 : 1,
-                    textAlign: "left", transition: "background 0.1s",
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    gap: 4,
-                  }}
-                  onMouseEnter={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = "#fafafe"; }}
-                  onMouseLeave={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = "#fff"; }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-                    <span style={{ fontSize: "0.75rem", flexShrink: 0 }}>{info.icon}</span>
-                    {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.55rem", flexShrink: 0 }}>{"\u25CF"}</span>}
-                    {locked && <span style={{ fontSize: "0.6rem", flexShrink: 0 }}>{"\uD83D\uDD12"}</span>}
-                    <span style={{ fontWeight: 600, fontSize: "0.68rem", color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {model.label}
-                    </span>
-                    <span style={{
-                      padding: "0 4px", borderRadius: 3, fontSize: "0.5rem", fontWeight: 700,
-                      background: info.color + "18", color: info.color, whiteSpace: "nowrap", flexShrink: 0,
-                    }}>
-                      {info.badge}
-                    </span>
-                  </div>
-                  <span style={{
-                    padding: "1px 6px", borderRadius: 8, fontSize: "0.6rem", fontWeight: 700,
-                    background: isSelected ? "#7c3aed" : "#f3f4f6",
-                    color: isSelected ? "#fff" : "#374151",
-                    whiteSpace: "nowrap", flexShrink: 0,
-                  }}>
-                    {model.credits} cr
+        {/* ============ MODELS — Always expanded ============ */}
+        <div style={{
+          fontSize: "0.66rem", fontWeight: 700, color: "#64748b",
+          textTransform: "uppercase", letterSpacing: "0.05em",
+          marginBottom: 6, padding: "0 2px",
+        }}>
+          Choose Model
+        </div>
+        <div style={{
+          borderRadius: 10, border: "1px solid #e5e7eb",
+          background: "#fff", overflow: "hidden", marginBottom: 10,
+        }}>
+          {models.map((model) => {
+            const info = MODEL_INFO[model.id] || { desc: model.label, badge: model.quality, color: "#6b7280", icon: "\uD83E\uDD16" };
+            const locked = model.requiresPro && !isPro && credits.balance <= 0;
+            const isSelected = selectedModelId === model.id;
+            return (
+              <button
+                key={model.id} type="button"
+                onClick={() => { if (!locked) setSelectedModelId(model.id); }}
+                style={{
+                  width: "100%", padding: "6px 10px",
+                  border: "none", borderBottom: "1px solid #f3f4f6",
+                  background: isSelected ? "#f5f3ff" : locked ? "#fafafa" : "#fff",
+                  cursor: locked ? "not-allowed" : "pointer",
+                  opacity: locked ? 0.5 : 1,
+                  textAlign: "left", transition: "background 0.1s",
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  gap: 4,
+                }}
+                onMouseEnter={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = "#fafafe"; }}
+                onMouseLeave={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = isSelected ? "#f5f3ff" : "#fff"; }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                  <span style={{ fontSize: "0.75rem", flexShrink: 0 }}>{info.icon}</span>
+                  {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.55rem", flexShrink: 0 }}>{"\u25CF"}</span>}
+                  {locked && <span style={{ fontSize: "0.6rem", flexShrink: 0 }}>{"\uD83D\uDD12"}</span>}
+                  <span style={{ fontWeight: 600, fontSize: "0.68rem", color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {model.label}
                   </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                  <span style={{
+                    padding: "0 4px", borderRadius: 3, fontSize: "0.5rem", fontWeight: 700,
+                    background: info.color + "18", color: info.color, whiteSpace: "nowrap", flexShrink: 0,
+                  }}>
+                    {info.badge}
+                  </span>
+                </div>
+                <span style={{
+                  padding: "1px 6px", borderRadius: 8, fontSize: "0.6rem", fontWeight: 700,
+                  background: isSelected ? "#7c3aed" : "#f3f4f6",
+                  color: isSelected ? "#fff" : "#374151",
+                  whiteSpace: "nowrap", flexShrink: 0,
+                }}>
+                  {model.credits} cr
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-      {/* ============ CHAT INPUT ============ */}
-      <div style={{
-        flexShrink: 0, padding: "8px 0",
-        borderTop: "1px solid #f1f5f9",
-        borderBottom: "1px solid #f1f5f9",
-      }}>
         {/* Quick style chips */}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
           {[
@@ -616,8 +566,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             { value: "Neon glow, dark bg", label: "Neon" },
           ].map((s) => (
             <button
-              key={s.value}
-              type="button"
+              key={s.value} type="button"
               onClick={() => setSelectedStyle(s.value)}
               style={{
                 padding: "3px 8px", borderRadius: 12,
@@ -639,8 +588,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           color: "#475569", cursor: "pointer", marginBottom: 8,
         }}>
           <input
-            type="checkbox"
-            checked={transparentBg}
+            type="checkbox" checked={transparentBg}
             onChange={(e) => setTransparentBg(e.target.checked)}
             style={{ accentColor: "#7c3aed", width: 14, height: 14 }}
           />
@@ -648,30 +596,27 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           <span style={{ color: "#94a3b8", fontSize: "0.6rem" }}>(recommended for t-shirts)</span>
         </label>
 
-        {/* Prompt textarea + send button */}
-        <div style={{
-          display: "flex", gap: 6, alignItems: "flex-end",
-        }}>
+        {/* ============ PROMPT INPUT ============ */}
+        <div style={{ display: "flex", gap: 6, alignItems: "flex-end", marginBottom: 4 }}>
           <textarea
             ref={promptRef}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value.slice(0, 1000))}
             onKeyDown={handleKeyDown}
             placeholder="Describe your t-shirt design..."
-            rows={2}
+            rows={4}
             style={{
               flex: 1, padding: "10px 12px",
               borderRadius: 12, border: "1px solid #d1d5db",
               fontSize: "0.8rem", fontFamily: "inherit", resize: "none",
               outline: "none", transition: "border-color 0.2s",
-              lineHeight: 1.4,
+              lineHeight: 1.4, minHeight: 80,
             }}
             onFocus={(e) => { e.target.style.borderColor = "#7c3aed"; }}
             onBlur={(e) => { e.target.style.borderColor = "#d1d5db"; }}
           />
           <button
-            type="button"
-            onClick={handleGenerate}
+            type="button" onClick={handleGenerate}
             disabled={generating || !prompt.trim() || !selectedModel}
             style={{
               width: 44, height: 44, borderRadius: 12, border: "none",
@@ -691,7 +636,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             ) : "→"}
           </button>
         </div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
           <span style={{ fontSize: "0.6rem", color: "#94a3b8" }}>
             {prompt.length}/1000 · Shift+Enter for new line
           </span>
@@ -701,227 +646,109 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             </span>
           )}
         </div>
-      </div>
 
-      {/* Error */}
-      {error && (
-        <div style={{
-          padding: "8px 12px", borderRadius: 8, flexShrink: 0,
-          background: "#fef2f2", border: "1px solid #fecaca",
-          color: "#dc2626", fontSize: "0.72rem", marginTop: 6,
-        }}>
-          {error}
-          <button
-            type="button"
-            onClick={() => setError("")}
-            style={{
-              float: "right", border: "none", background: "none",
-              color: "#dc2626", cursor: "pointer", fontWeight: 700, fontSize: "0.8rem",
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Generating indicator */}
-      {generating && (
-        <div style={{
-          padding: "14px", borderRadius: 12, flexShrink: 0,
-          background: "linear-gradient(135deg, #f5f3ff, #ede9fe)",
-          border: "1px solid #e9e5ff", marginTop: 6,
-          textAlign: "center",
-        }}>
-          <div style={{ fontSize: "1.5rem", marginBottom: 4 }}>
-            <span style={{ display: "inline-block", animation: "spin 2s linear infinite" }}>✨</span>
-          </div>
-          <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4f46e5" }}>Creating your design...</div>
-          <div style={{ fontSize: "0.65rem", color: "#7c3aed", marginTop: 2 }}>
-            Using {selectedModel?.label} · This may take 10-30 seconds
-          </div>
-        </div>
-      )}
-
-      {/* ============ GALLERY: Session designs + persistent history ============ */}
-      <div
-        ref={galleryRef}
-        style={{
-          flex: 1, overflowY: "auto", marginTop: 8,
-          paddingBottom: 20,
-          minHeight: 0,
-        }}
-      >
-        {/* Session-generated items (current session, full quality) */}
-        {generatedItems.length > 0 && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{
-              fontSize: "0.68rem", fontWeight: 700, color: "#64748b",
-              textTransform: "uppercase", letterSpacing: "0.05em",
-              marginBottom: 8, padding: "0 2px",
-            }}>
-              Just created
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {generatedItems.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    borderRadius: 10, overflow: "hidden",
-                    border: "1px solid #e5e7eb", background: "#fff",
-                    cursor: "pointer", transition: "all 0.2s",
-                    boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
-                  }}
-                  onClick={() => handlePlaceOnCanvas(item.dataUrl)}
-                  onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(124,58,237,0.15)"; e.currentTarget.style.borderColor = "#c4b5fd"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.04)"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
-                >
-                  <div style={{
-                    aspectRatio: "1", overflow: "hidden",
-                    background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 12px 12px",
-                  }}>
-                    <img
-                      src={item.dataUrl}
-                      alt={item.prompt}
-                      style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
-                    />
-                  </div>
-                  <div style={{ padding: "6px 8px" }}>
-                    <div style={{
-                      fontSize: "0.62rem", color: "#374151", lineHeight: 1.3,
-                      display: "-webkit-box", WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical" as const, overflow: "hidden",
-                    }}>
-                      {item.prompt}
-                    </div>
-                    <div style={{
-                      fontSize: "0.55rem", color: "#94a3b8", marginTop: 2,
-                      display: "flex", justifyContent: "space-between", alignItems: "center",
-                    }}>
-                      <span>{item.model}</span>
-                      <span style={{
-                        color: "#10b981", fontWeight: 600, fontSize: "0.55rem",
-                      }}>+ Use</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Persistent history from server (past sessions) */}
-        {historyLoaded && historyItems.length > 0 && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{
-              fontSize: "0.68rem", fontWeight: 700, color: "#64748b",
-              textTransform: "uppercase", letterSpacing: "0.05em",
-              marginBottom: 8, padding: "0 2px",
-            }}>
-              My designs
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {historyItems.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    borderRadius: 10, overflow: "hidden",
-                    border: "1px solid #e5e7eb", background: "#fff",
-                    cursor: "pointer", transition: "all 0.2s",
-                    boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
-                  }}
-                  onClick={() => item.imageUrl && handlePlaceOnCanvas(item.imageUrl)}
-                  onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(124,58,237,0.15)"; e.currentTarget.style.borderColor = "#c4b5fd"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.04)"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
-                >
-                  <div style={{
-                    aspectRatio: "1", overflow: "hidden",
-                    background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 12px 12px",
-                  }}>
-                    {item.imageUrl ? (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.prompt}
-                        loading="lazy"
-                        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
-                      />
-                    ) : (
-                      <div style={{
-                        width: "100%", height: "100%", display: "flex",
-                        alignItems: "center", justifyContent: "center",
-                        color: "#d1d5db", fontSize: "1.5rem",
-                      }}>
-                        🎨
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ padding: "6px 8px" }}>
-                    <div style={{
-                      fontSize: "0.62rem", color: "#374151", lineHeight: 1.3,
-                      display: "-webkit-box", WebkitLineClamp: 2,
-                      WebkitBoxOrient: "vertical" as const, overflow: "hidden",
-                    }}>
-                      {item.prompt}
-                    </div>
-                    <div style={{
-                      fontSize: "0.55rem", color: "#94a3b8", marginTop: 2,
-                      display: "flex", justifyContent: "space-between", alignItems: "center",
-                    }}>
-                      <span>{item.modelLabel}</span>
-                      <span style={{
-                        color: "#10b981", fontWeight: 600, fontSize: "0.55rem",
-                      }}>+ Use</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Empty state — shown only when no session items AND no history */}
-        {generatedItems.length === 0 && historyItems.length === 0 && !generating && (
+        {/* Error */}
+        {error && (
           <div style={{
-            textAlign: "center", padding: "30px 16px", color: "#94a3b8",
+            padding: "8px 12px", borderRadius: 8,
+            background: "#fef2f2", border: "1px solid #fecaca",
+            color: "#dc2626", fontSize: "0.72rem", marginBottom: 8,
           }}>
-            <div style={{ fontSize: "2.5rem", marginBottom: 8, opacity: 0.5 }}>🎨</div>
-            <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#64748b", marginBottom: 4 }}>
-              No designs yet
-            </div>
-            <div style={{ fontSize: "0.7rem", lineHeight: 1.5, maxWidth: 220, margin: "0 auto" }}>
-              Describe your t-shirt design above and hit send. AI will create print-ready artwork optimized for A4 print area.
-            </div>
+            {error}
+            <button type="button" onClick={() => setError("")}
+              style={{ float: "right", border: "none", background: "none", color: "#dc2626", cursor: "pointer", fontWeight: 700, fontSize: "0.8rem" }}>
+              ×
+            </button>
+          </div>
+        )}
 
-            {/* Quick start prompts */}
-            <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 6, textAlign: "left" }}>
-              <div style={{ fontSize: "0.66rem", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                Try these
-              </div>
-              {[
-                "Vintage surf logo with palm trees and sunset colors",
-                "Abstract geometric pattern with vibrant gradients",
-                "Elegant African-inspired pattern with bold shapes",
-                "Minimalist mountain landscape with clean lines",
-                "Street style graffiti art with bold typography",
-              ].map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => { setPrompt(p); promptRef.current?.focus(); }}
-                  style={{
-                    padding: "8px 12px", borderRadius: 10,
-                    border: "1px solid #e5e7eb", background: "#fff",
-                    fontSize: "0.72rem", color: "#374151", textAlign: "left",
-                    cursor: "pointer", transition: "all 0.15s", lineHeight: 1.3,
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; e.currentTarget.style.background = "#faf5ff"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#e5e7eb"; e.currentTarget.style.background = "#fff"; }}
-                >
-                  "{p}"
-                </button>
-              ))}
+        {/* Generating indicator */}
+        {generating && (
+          <div style={{
+            padding: "14px", borderRadius: 12,
+            background: "linear-gradient(135deg, #f5f3ff, #ede9fe)",
+            border: "1px solid #e9e5ff", marginBottom: 8,
+            textAlign: "center",
+          }}>
+            <div style={{ fontSize: "1.5rem", marginBottom: 4 }}>
+              <span style={{ display: "inline-block", animation: "spin 2s linear infinite" }}>✨</span>
+            </div>
+            <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#4f46e5" }}>Creating your design...</div>
+            <div style={{ fontSize: "0.65rem", color: "#7c3aed", marginTop: 2 }}>
+              Using {selectedModel?.label} · This may take 10-30 seconds
             </div>
           </div>
         )}
+
+        {/* ============ YOUR GENERATED IMAGES ============ */}
+        <div style={{
+          borderTop: "1px solid #f1f5f9", paddingTop: 10,
+        }}>
+          <div style={{
+            fontSize: "0.7rem", fontWeight: 700, color: "#374151",
+            marginBottom: 8, padding: "0 2px",
+          }}>
+            Your Generated Images
+          </div>
+
+          {allImages.length === 0 && !generating && (
+            <div style={{
+              textAlign: "center", padding: "20px 12px", color: "#94a3b8",
+              border: "1px dashed #e5e7eb", borderRadius: 10,
+            }}>
+              <div style={{ fontSize: "1.5rem", marginBottom: 6, opacity: 0.4 }}>🎨</div>
+              <div style={{ fontSize: "0.72rem", color: "#9ca3af", lineHeight: 1.4 }}>
+                Your AI-generated designs will appear here
+              </div>
+            </div>
+          )}
+
+          <div ref={galleryRef} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {allImages.map((item) => (
+              <div
+                key={item.key}
+                style={{
+                  borderRadius: 10, overflow: "hidden",
+                  border: "1px solid #e5e7eb", background: "#fff",
+                  cursor: "pointer", transition: "all 0.2s",
+                  boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+                }}
+                onClick={() => handlePlaceOnCanvas(item.dataUrl)}
+                onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(124,58,237,0.15)"; e.currentTarget.style.borderColor = "#c4b5fd"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.04)"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
+              >
+                <div style={{
+                  aspectRatio: "3/4", overflow: "hidden",
+                  background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 12px 12px",
+                }}>
+                  <img
+                    src={item.dataUrl}
+                    alt={item.prompt}
+                    loading="lazy"
+                    style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+                  />
+                </div>
+                <div style={{ padding: "6px 8px" }}>
+                  <div style={{
+                    fontSize: "0.62rem", color: "#374151", lineHeight: 1.3,
+                    display: "-webkit-box", WebkitLineClamp: 2,
+                    WebkitBoxOrient: "vertical" as const, overflow: "hidden",
+                  }}>
+                    {item.prompt}
+                  </div>
+                  <div style={{
+                    fontSize: "0.55rem", color: "#94a3b8", marginTop: 2,
+                    display: "flex", justifyContent: "space-between", alignItems: "center",
+                  }}>
+                    <span>{item.label}</span>
+                    <span style={{ color: "#10b981", fontWeight: 600, fontSize: "0.55rem" }}>+ Use</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
       </div>
 
       {/* Spin animation keyframes */}
@@ -931,17 +758,6 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           to { transform: rotate(360deg); }
         }
       `}</style>
-
-      {/* No models warning — should never show now with fallbacks */}
-      {models.length === 0 && (
-        <div style={{
-          padding: "16px 14px", borderRadius: 10,
-          background: "#fef3c7", border: "1px solid #fde68a",
-          color: "#92400e", fontSize: "0.78rem", textAlign: "center",
-        }}>
-          AI generation is loading... If this persists, try refreshing.
-        </div>
-      )}
     </div>
   );
 }

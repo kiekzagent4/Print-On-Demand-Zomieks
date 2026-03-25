@@ -515,7 +515,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
           size: "1024x1536",
           quality: model.quality,
           response_format: "b64_json",
-          background: "transparent",
+          background: transparentBg ? "transparent" : "auto",
         }),
       });
 

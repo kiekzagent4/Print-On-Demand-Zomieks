@@ -85,9 +85,9 @@ assetsRouter.post("/seller/assets", async (context) => {
     return context.json({ error: "File content does not match declared image type." }, 400);
   }
 
-  // S15: Per-seller storage quota (50MB default) — admins are exempt
+  // S15: Per-seller storage quota (500MB default) — admins are exempt
   if (user.role !== "admin") {
-    const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
+    const MAX_STORAGE_BYTES = 500 * 1024 * 1024;
     const storageUsed = await database
       .prepare(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM seller_assets WHERE seller_id = ?1`)
       .bind(user.id)
