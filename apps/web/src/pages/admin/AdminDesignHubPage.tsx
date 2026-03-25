@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 
 type Design = {
   id: string;
@@ -20,7 +19,6 @@ type Design = {
 };
 
 export function AdminDesignHubPage() {
-  const { user } = useAuth();
   const [designs, setDesigns] = useState<Design[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -30,12 +28,6 @@ export function AdminDesignHubPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
-  const headers = useCallback(() => getAuthHeaders(user), [user]);
-  const jsonHeaders = useCallback(
-    () => ({ ...getAuthHeaders(user), "Content-Type": "application/json" }),
-    [user],
-  );
-
   const fetchDesigns = useCallback(
     async (cursor?: string | null) => {
       const params = new URLSearchParams();
@@ -44,13 +36,11 @@ export function AdminDesignHubPage() {
       if (cursor) params.set("cursor", cursor);
       params.set("limit", "50");
 
-      const res = await fetch(`${API}/admin/design-marketplace?${params.toString()}`, {
-        headers: headers(),
-      });
+      const res = await authFetch(`${API}/admin/design-marketplace?${params.toString()}`);
       if (!res.ok) return { designs: [], nextCursor: null };
       return res.json() as Promise<{ designs: Design[]; nextCursor: string | null }>;
     },
-    [statusFilter, search, headers],
+    [statusFilter, search],
   );
 
   const load = useCallback(async () => {
@@ -89,18 +79,16 @@ export function AdminDesignHubPage() {
 
   const toggleStatus = async (id: string, currentStatus: string) => {
     const newStatus = currentStatus === "active" ? "paused" : "active";
-    await fetch(`${API}/admin/design-marketplace/${id}`, {
+    await authFetch(`${API}/admin/design-marketplace/${id}`, {
       method: "PUT",
-      headers: jsonHeaders(),
       body: JSON.stringify({ status: newStatus }),
     });
     load();
   };
 
   const deleteDesign = async (id: string) => {
-    await fetch(`${API}/admin/design-marketplace/${id}`, {
+    await authFetch(`${API}/admin/design-marketplace/${id}`, {
       method: "DELETE",
-      headers: headers(),
     });
     setDeleteConfirm(null);
     load();
