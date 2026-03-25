@@ -132,13 +132,18 @@ export function CreditsPage() {
   const [loaded, setLoaded] = useState(false);
   const [hoveredPack, setHoveredPack] = useState<string | null>(null);
   const [expandedModel, setExpandedModel] = useState<string | null>(null);
+  const [debugInfo, setDebugInfo] = useState<string>("");
 
   const totalCredits = credits.balance + credits.free;
 
   /* ---------- Load data ---------- */
   const loadData = useCallback(async (tok?: string) => {
     const t = tok || getToken();
-    if (!t) return;
+    if (!t) {
+      setError("Not logged in. Please sign in to view your credits.");
+      setLoaded(true);
+      return;
+    }
     const hdrs = { Authorization: `Bearer ${t}`, "Content-Type": "application/json" };
     try {
       const [modRes, crRes] = await Promise.all([
@@ -150,6 +155,10 @@ export function CreditsPage() {
       if ((modRes.status === 403 || crRes.status === 403) && !tok) {
         const newT = await refreshAccessToken();
         if (newT) return loadData(newT);
+        // Refresh failed — session expired
+        setError("Session expired. Please log out and log back in.");
+        setLoaded(true);
+        return;
       }
 
       if (modRes.ok) {
@@ -166,7 +175,14 @@ export function CreditsPage() {
       }
       if (crRes.ok) {
         const d = await crRes.json();
+        setDebugInfo(`API returned: balance=${d.balance}, free=${d.freeMonthlyBalance}, debug=${JSON.stringify(d._debug || {})}`);
         setCredits({ balance: Number(d.balance) || 0, free: Number(d.freeMonthlyBalance) || 0 });
+      } else {
+        const errBody = await crRes.text().catch(() => "");
+        setDebugInfo(`Credits API status=${crRes.status}, body=${errBody.slice(0, 200)}`);
+        if (!error) {
+          setError(`Failed to load credits (status ${crRes.status}). Please refresh the page.`);
+        }
       }
     } catch { /* network error — use defaults */ }
     setLoaded(true);
@@ -342,6 +358,17 @@ export function CreditsPage() {
           )}
         </div>
       </div>
+
+      {/* DEBUG — remove after fixing credits issue */}
+      {debugInfo && (
+        <div style={{
+          padding: "8px 12px", borderRadius: 8, background: "#fef3c7",
+          border: "1px solid #fcd34d", color: "#92400e", fontSize: "0.72rem",
+          marginBottom: 16, fontFamily: "monospace", wordBreak: "break-all",
+        }}>
+          DEBUG: {debugInfo}
+        </div>
+      )}
 
       {/* Credit Packages Section */}
       <div style={{ marginBottom: 48, animation: "fadeUp 0.6s ease-out" }}>
