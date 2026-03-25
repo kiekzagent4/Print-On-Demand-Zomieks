@@ -219,19 +219,41 @@ export function DesignPage() {
   // Build mockup image map: "front|#ffffff" → full URL
   // Eagerly preload images via <link rel="preload"> so they're cached before the canvas engine mounts
   const templateMockupImages = useMemo(() => {
-    if (!selectedTemplate?.mockups?.length || !selectedTemplate.colors.length) return null;
+    if (!selectedTemplate || !selectedTemplate.colors.length) return null;
+
+    const resolveUrl = (raw: string) => {
+      const isAbsolute = raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:");
+      return isAbsolute ? raw : `${API}${raw}`;
+    };
+
     const colorIdToHex: Record<string, string> = {};
     for (const c of selectedTemplate.colors) colorIdToHex[c.id] = c.hexCode.toLowerCase();
+    const allHexes = selectedTemplate.colors.map((c) => c.hexCode.toLowerCase());
+
     const map: Record<string, string> = {};
-    for (const m of selectedTemplate.mockups) {
-      const hex = colorIdToHex[m.colorId];
-      if (hex && m.mockupUrl) {
-        // mockupUrl may already be absolute (admin stores full URL) or relative (/assets/...)
-        const isAbsolute = m.mockupUrl.startsWith("http://") || m.mockupUrl.startsWith("https://") || m.mockupUrl.startsWith("data:");
-        const url = isAbsolute ? m.mockupUrl : `${API}${m.mockupUrl}`;
-        map[`${m.viewName}|${hex}`] = url;
+
+    if (selectedTemplate.mockups?.length) {
+      // Use per-color mockups from template_mockups table
+      for (const m of selectedTemplate.mockups) {
+        const hex = colorIdToHex[m.colorId];
+        if (hex && m.mockupUrl) {
+          map[`${m.viewName}|${hex}`] = resolveUrl(m.mockupUrl);
+        }
       }
     }
+
+    // Fall back to view-level mockups for any view+color combos not yet in the map
+    for (const v of selectedTemplate.views) {
+      if (!v.mockupUrl) continue;
+      const url = resolveUrl(v.mockupUrl);
+      for (const hex of allHexes) {
+        const key = `${v.viewName}|${hex}`;
+        if (!map[key]) {
+          map[key] = url;
+        }
+      }
+    }
+
     // Preload all mockup images immediately so they're in the browser cache
     for (const url of Object.values(map)) {
       if (url.startsWith("data:")) continue;

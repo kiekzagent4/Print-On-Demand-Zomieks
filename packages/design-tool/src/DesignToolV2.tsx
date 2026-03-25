@@ -102,7 +102,7 @@ export function DesignTool({
   /* ---- Core state ------------------------------------------------- */
 
   const [tshirtColor, setTshirtColor] = useState(
-    initialState?.tshirtColor ?? TSHIRT_COLORS[0].hex,
+    initialState?.tshirtColor ?? (availableColors?.length ? availableColors[0].hex : TSHIRT_COLORS[0].hex),
   );
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
