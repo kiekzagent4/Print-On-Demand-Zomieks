@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 type MarketplaceDesign = {
   id: string;
@@ -30,7 +30,6 @@ const CATEGORIES = [
 ];
 
 export function DesignHubPage() {
-  const token = localStorage.getItem("zomieks_token");
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [designs, setDesigns] = useState<MarketplaceDesign[]>([]);
@@ -63,9 +62,7 @@ export function DesignHubPage() {
       if (search.trim()) params.set("q", search.trim());
       if (cursor) params.set("cursor", cursor);
 
-      const res = await fetch(`${API_BASE}/marketplace/designs?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API_BASE}/marketplace/designs?${params}`);
       if (!res.ok) return;
       const data = (await res.json()) as { items: MarketplaceDesign[]; nextCursor: string | null; hasMore: boolean };
       setDesigns((prev) => (append ? [...prev, ...data.items] : data.items));
@@ -74,7 +71,7 @@ export function DesignHubPage() {
     } catch { /* ignore */ } finally {
       setLoading(false);
     }
-  }, [sort, category, search, token]);
+  }, [sort, category, search]);
 
   useEffect(() => {
     fetchDesigns(null, false);

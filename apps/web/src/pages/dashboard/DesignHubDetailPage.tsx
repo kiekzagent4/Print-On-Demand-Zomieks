@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 type DesignDetail = {
   id: string;
@@ -21,7 +21,6 @@ type DesignDetail = {
 export function DesignHubDetailPage() {
   const { designId } = useParams<{ designId: string }>();
   const navigate = useNavigate();
-  const token = localStorage.getItem("zomieks_token");
   const [design, setDesign] = useState<DesignDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [purchasing, setPurchasing] = useState(false);
@@ -31,9 +30,7 @@ export function DesignHubDetailPage() {
   useEffect(() => {
     if (!designId) return;
     setLoading(true);
-    fetch(`${API_BASE}/marketplace/designs/${designId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    authFetch(`${API_BASE}/marketplace/designs/${designId}`)
       .then(async (res) => {
         if (!res.ok) throw new Error("Design not found");
         const data = (await res.json()) as { design: DesignDetail };
@@ -41,16 +38,15 @@ export function DesignHubDetailPage() {
       })
       .catch(() => setError("Design not found or no longer available."))
       .finally(() => setLoading(false));
-  }, [designId, token]);
+  }, [designId]);
 
   const handlePurchase = async () => {
     if (!design) return;
     setPurchasing(true);
     setError("");
     try {
-      const res = await fetch(`${API_BASE}/marketplace/designs/${design.id}/purchase`, {
+      const res = await authFetch(`${API_BASE}/marketplace/designs/${design.id}/purchase`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
       const data = (await res.json()) as {

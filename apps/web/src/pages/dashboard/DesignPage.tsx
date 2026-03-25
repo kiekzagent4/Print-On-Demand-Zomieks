@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, refreshAccessToken } from "../../context/AuthContext";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 
 const LazyDesignTool = lazy(() =>
   import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
@@ -832,9 +832,8 @@ export function DesignPage() {
                       previewColor: state.previewColor,
                     });
 
-                    const res = await fetch(`${API}/seller/marketplace/list`, {
+                    const res = await authFetch(`${API}/seller/marketplace/list`, {
                       method: "POST",
-                      headers: { Authorization: `Bearer ${localStorage.getItem("zomieks_token")}`, "Content-Type": "application/json" },
                       body: JSON.stringify({
                         name: hubName.trim(),
                         description: hubDescription.trim(),

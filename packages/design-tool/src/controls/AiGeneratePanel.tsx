@@ -99,13 +99,23 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const selectedModel = models.find((m) => m.id === selectedModelId);
   const [refreshingCredits, setRefreshingCredits] = useState(false);
 
-  // Refresh only credits (lightweight)
+  // Refresh only credits (lightweight, with 403 retry)
   const refreshCredits = useCallback(async () => {
     setRefreshingCredits(true);
     try {
-      const res = await fetch(`${apiBase}/seller/ai/credits`, {
-        headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
+      let token = authToken;
+      let res = await fetch(`${apiBase}/seller/ai/credits`, {
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       });
+      if (res.status === 403 && onTokenRefresh) {
+        const newToken = await onTokenRefresh();
+        if (newToken) {
+          token = newToken;
+          res = await fetch(`${apiBase}/seller/ai/credits`, {
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          });
+        }
+      }
       if (res.ok) {
         const cData = await res.json();
         setCredits({ balance: Number(cData.balance) || 0, freeMonthlyBalance: Number(cData.freeMonthlyBalance) || 0 });
@@ -114,7 +124,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     } catch { /* ignore */ } finally {
       setRefreshingCredits(false);
     }
-  }, [apiBase, authToken]);
+  }, [apiBase, authToken, onTokenRefresh]);
 
   // Load data — fetches models & credits, retries with refreshed token on 403
   const loadData = useCallback(async (token?: string) => {

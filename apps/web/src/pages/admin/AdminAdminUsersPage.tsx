@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 type AdminUser = {
   id: string;
@@ -19,13 +19,10 @@ export function AdminAdminUsersPage() {
   const [formPassphrase, setFormPassphrase] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const token = localStorage.getItem("zomieks_token");
-  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-
   const fetchUsers = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE}/admin/admin-users`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await authFetch(`${API_BASE}/admin/admin-users`);
       const data = await res.json();
       setUsers(data.users || []);
     } catch {
@@ -33,7 +30,7 @@ export function AdminAdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, []);
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
@@ -53,9 +50,8 @@ export function AdminAdminUsersPage() {
     setSaving(true);
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/admin/admin-users`, {
+      const res = await authFetch(`${API_BASE}/admin/admin-users`, {
         method: "POST",
-        headers,
         body: JSON.stringify({ email: formEmail, passphrase: formPassphrase, name: formName }),
       });
       const data = await res.json();
@@ -80,9 +76,8 @@ export function AdminAdminUsersPage() {
       if (formName.trim()) body.name = formName;
       if (formPassphrase.trim()) body.passphrase = formPassphrase;
 
-      const res = await fetch(`${API_BASE}/admin/admin-users/${editingId}`, {
+      const res = await authFetch(`${API_BASE}/admin/admin-users/${editingId}`, {
         method: "PUT",
-        headers,
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -101,9 +96,8 @@ export function AdminAdminUsersPage() {
     if (!confirm(`Delete admin user ${email}? This cannot be undone.`)) return;
     setMessage("");
     try {
-      const res = await fetch(`${API_BASE}/admin/admin-users/${id}`, {
+      const res = await authFetch(`${API_BASE}/admin/admin-users/${id}`, {
         method: "DELETE",
-        headers,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to delete admin");

@@ -220,20 +220,6 @@ async function resolveSellerIdForAi(
 }
 
 /* ------------------------------------------------------------------ */
-/*  DEBUG: public credits check (TEMPORARY — remove after debugging)    */
-/* ------------------------------------------------------------------ */
-aiGenerationRouter.get("/debug/credits/:sellerId", async (c) => {
-  const db = requireDatabase(c);
-  if (!db) return c.json({ error: "Database not configured" }, 503);
-  const sellerId = c.req.param("sellerId");
-  const row = await db
-    .prepare("SELECT seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(sellerId)
-    .first<Record<string, unknown>>();
-  return c.json({ sellerId, row: row || null, found: !!row });
-});
-
-/* ------------------------------------------------------------------ */
 /*  Seller: get AI credit balance                                      */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/credits", async (c) => {
@@ -307,8 +293,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
     .first<Record<string, unknown>>();
   const isPro = !!proSub;
 
-  console.log(`[AI Credits GET] seller=${sellerId} balance=${balance} free=${freeMonthlyBalance} total=${totalUsed}`);
-  return c.json({ balance, freeMonthlyBalance, totalUsed, isPro, _debug: { sellerId, userId: user.id, role: user.role, email: user.email, hadRow: !!credits } });
+  return c.json({ balance, freeMonthlyBalance, totalUsed, isPro });
 });
 
 /* ------------------------------------------------------------------ */

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { API_BASE } from "../../lib/api";
-import { refreshAccessToken } from "../../context/AuthContext";
+import { API_BASE, authFetch } from "../../lib/api";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -106,11 +105,6 @@ function mergeModels(saved?: ModelConfig[]): ModelConfig[] {
   return [...saved, ...missing];
 }
 
-function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const token = localStorage.getItem("zomieks_token");
-  return { Authorization: `Bearer ${token}`, ...extra };
-}
-
 function maskKey(key: string): string {
   if (!key) return "";
   if (key.length <= 8) return key.slice(0, 2) + "..." + key.slice(-2);
@@ -144,16 +138,7 @@ export function AdminAiSettingsPage() {
   const fetchConfig = async () => {
     try {
       setLoading(true);
-      let res = await fetch(`${API_BASE}/admin/ai/config`, { headers: authHeaders() });
-      // Retry with refreshed token on 403
-      if (res.status === 403) {
-        const newToken = await refreshAccessToken();
-        if (newToken) {
-          res = await fetch(`${API_BASE}/admin/ai/config`, {
-            headers: { Authorization: `Bearer ${newToken}` },
-          });
-        }
-      }
+      const res = await authFetch(`${API_BASE}/admin/ai/config`);
       if (res.ok) {
         const raw = await res.json();
         // API returns { config: {...} } — unwrap it
@@ -179,7 +164,7 @@ export function AdminAiSettingsPage() {
 
   const fetchUsage = async () => {
     try {
-      const res = await fetch(`${API_BASE}/admin/ai/usage`, { headers: authHeaders() });
+      const res = await authFetch(`${API_BASE}/admin/ai/usage`);
       if (res.ok) {
         const raw = await res.json();
         const mapPeriod = (p: Record<string, unknown>): PeriodStats => ({
@@ -226,22 +211,10 @@ export function AdminAiSettingsPage() {
     setMessage("");
     try {
       const body = { ...config, ...overrides };
-      let res = await fetch(`${API_BASE}/admin/ai/config`, {
+      const res = await authFetch(`${API_BASE}/admin/ai/config`, {
         method: "PUT",
-        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(body),
       });
-      // If 403 (token expired), try refreshing the token and retry once
-      if (res.status === 403) {
-        const newToken = await refreshAccessToken();
-        if (newToken) {
-          res = await fetch(`${API_BASE}/admin/ai/config`, {
-            method: "PUT",
-            headers: { Authorization: `Bearer ${newToken}`, "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-        }
-      }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({ error: "Unknown error" }));
         throw new Error(errData.error || `Server error (${res.status})`);

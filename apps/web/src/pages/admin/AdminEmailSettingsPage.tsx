@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 export function AdminEmailSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -19,10 +19,7 @@ export function AdminEmailSettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/settings/email`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await authFetch(`${API_BASE}/admin/settings/email`);
       const data = await res.json();
       if (data) {
         setSettings({
@@ -43,13 +40,8 @@ export function AdminEmailSettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/settings/email`, {
+      const res = await authFetch(`${API_BASE}/admin/settings/email`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
         body: JSON.stringify({
           from_email: settings.from_email,
           api_key: settings.api_key,
@@ -74,13 +66,8 @@ export function AdminEmailSettingsPage() {
     setPushing(true);
     setMessage("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/settings/push-secrets`, {
+      const res = await authFetch(`${API_BASE}/admin/settings/push-secrets`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
         body: JSON.stringify({
           secrets: [{ name: "RESEND_API_KEY", value: settings.api_key }]
         })

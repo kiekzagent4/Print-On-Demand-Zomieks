@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 type KycStatus = "not_started" | "pending" | "verified" | "rejected";
 
@@ -24,10 +24,7 @@ export function KycPage() {
 
   const fetchStatus = async () => {
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/kyc/status`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API_BASE}/kyc/status`);
       const data = await res.json();
       setStatus(data.status || "not_started");
       setRejectionReason(data.rejectionReason || null);
@@ -49,16 +46,14 @@ export function KycPage() {
     setMessage("");
 
     try {
-      const token = localStorage.getItem("zomieks_token");
       const formData = new FormData();
       formData.append("id_document", idDocFile);
       formData.append("selfie", selfieFile);
       formData.append("full_name", fullName.trim());
       formData.append("id_number", idNumber.trim());
 
-      const res = await fetch(`${API_BASE}/kyc/upload`, {
+      const res = await authFetch(`${API_BASE}/kyc/upload`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
 

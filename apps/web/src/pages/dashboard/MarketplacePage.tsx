@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useToast } from "../../components/Toast";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 
 type MarketplaceItem = {
   id: string;
@@ -40,7 +40,6 @@ const SORT_OPTIONS = [
 
 export function MarketplacePage() {
   const { addToast } = useToast();
-  const token = localStorage.getItem("zomieks_token") || "";
   const navigate = useNavigate();
 
   const [items, setItems] = useState<MarketplaceItem[]>([]);
@@ -62,9 +61,7 @@ export function MarketplacePage() {
       if (search.trim()) params.set("q", search.trim());
       if (cursor) params.set("cursor", cursor);
 
-      const res = await fetch(`${API}/marketplace/designs?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API}/marketplace/designs?${params}`);
       if (!res.ok) return;
       const data = (await res.json()) as { items: MarketplaceItem[]; nextCursor: string | null; hasMore: boolean };
       setItems((prev) => (append ? [...prev, ...data.items] : data.items));
@@ -73,7 +70,7 @@ export function MarketplacePage() {
     } catch { /* ignore */ } finally {
       setLoading(false);
     }
-  }, [token, sort, category, search]);
+  }, [sort, category, search]);
 
   useEffect(() => {
     if (!initialFetch.current) {
@@ -95,9 +92,8 @@ export function MarketplacePage() {
   const handlePurchase = useCallback(async (item: MarketplaceItem) => {
     setPurchasing(item.id);
     try {
-      const res = await fetch(`${API}/marketplace/designs/${item.id}/purchase`, {
+      const res = await authFetch(`${API}/marketplace/designs/${item.id}/purchase`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: "{}",
       });
       const data = (await res.json()) as { product?: { id: string; name: string }; error?: string };
@@ -113,7 +109,7 @@ export function MarketplacePage() {
     } finally {
       setPurchasing(null);
     }
-  }, [token, addToast]);
+  }, [addToast]);
 
   // Infinite scroll
   const sentinelRef = useRef<HTMLDivElement>(null);

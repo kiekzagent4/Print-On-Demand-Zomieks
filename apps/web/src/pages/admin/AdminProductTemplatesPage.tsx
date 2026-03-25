@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 /* ------------------------------------------------------------------ *
  *  Types                                                              *
@@ -500,12 +500,10 @@ function AddViewModal({
     setUploading(true);
     setError("");
     try {
-      const token = localStorage.getItem("zomieks_token");
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch(`${API_BASE}/seller/assets`, {
+      const res = await authFetch(`${API_BASE}/seller/assets`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
       const data = await res.json();

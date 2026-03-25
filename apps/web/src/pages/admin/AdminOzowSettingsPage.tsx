@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, authFetch } from "../../lib/api";
 
 interface KeySet {
   site_code: string;
@@ -31,10 +31,7 @@ export function AdminOzowSettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/settings/ozow`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API_BASE}/admin/settings/ozow`);
       const data = await res.json();
       if (data) {
         setIsTestMode(data.ozow_is_test ?? true);
@@ -61,13 +58,8 @@ export function AdminOzowSettingsPage() {
     setSaving(true);
     setMessage("");
     try {
-      const token = localStorage.getItem("zomieks_token");
-      const res = await fetch(`${API_BASE}/admin/settings/ozow`, {
+      const res = await authFetch(`${API_BASE}/admin/settings/ozow`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
         body: JSON.stringify({
           ozow_is_test: isTestMode,
           ozow_test_site_code: testKeys.site_code,
@@ -93,11 +85,8 @@ export function AdminOzowSettingsPage() {
     setPushing(true);
     setMessage("");
     try {
-      const token = localStorage.getItem("zomieks_token");
       // Ping a lightweight endpoint that verifies Ozow credentials are loaded
-      const res = await fetch(`${API_BASE}/admin/settings/ozow/verify`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`${API_BASE}/admin/settings/ozow/verify`);
       const data = await res.json();
       if (data.ok) {
         setMessage(`Settings saved successfully. Active mode: ${data.mode}. Site code: ${data.siteCode || "(empty)"}`);
