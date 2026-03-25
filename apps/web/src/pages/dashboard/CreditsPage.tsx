@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE } from "../../lib/api";
 
@@ -121,12 +121,14 @@ const PACK_EXTRAS: Record<string, { icon: string; tagline: string; color: string
 /* ------------------------------------------------------------------ */
 export function CreditsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const getToken = () => localStorage.getItem("zomieks_token") || "";
   const [packs, setPacks] = useState<CreditPack[]>(DEFAULT_PACKS);
   const [models, setModels] = useState<AiModel[]>([]);
   const [credits, setCredits] = useState({ balance: 0, free: 0 });
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [hoveredPack, setHoveredPack] = useState<string | null>(null);
   const [expandedModel, setExpandedModel] = useState<string | null>(null);
@@ -170,6 +172,29 @@ export function CreditsPage() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // Handle return from Ozow payment — show status and refresh balance
+  useEffect(() => {
+    const status = searchParams.get("success") || searchParams.get("cancelled") || searchParams.get("error");
+    if (!status) return;
+    if (searchParams.get("success")) {
+      setSuccessMsg("Payment successful! Your credits are being added...");
+      // Webhook may take a moment to process — poll for updated balance
+      let attempts = 0;
+      const poll = setInterval(async () => {
+        attempts++;
+        await loadData();
+        if (attempts >= 6) clearInterval(poll);
+      }, 2000);
+      setTimeout(() => clearInterval(poll), 13000);
+    } else if (searchParams.get("cancelled")) {
+      setError("Payment was cancelled. No credits were charged.");
+    } else if (searchParams.get("error")) {
+      setError("Payment failed. Please try again or contact support.");
+    }
+    // Clean up URL params
+    setSearchParams({}, { replace: true });
+  }, []);
 
   /* ---------- Purchase ---------- */
   const handlePurchase = async (packId: string) => {
@@ -292,6 +317,21 @@ export function CreditsPage() {
         <p style={{ fontSize: "0.82rem", color: "#6b7280", marginBottom: 20 }}>
           Pay securely via Ozow (instant EFT). Credits are added immediately and never expire.
         </p>
+
+        {successMsg && (
+          <div style={{
+            padding: "12px 16px", borderRadius: 12, background: "#f0fdf4",
+            border: "1px solid #bbf7d0", color: "#16a34a", fontSize: "0.82rem",
+            marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center",
+          }}>
+            {successMsg}
+            <button type="button" onClick={() => setSuccessMsg("")} style={{
+              border: "none", background: "none", color: "#16a34a", cursor: "pointer", fontWeight: 700,
+            }}>
+              &times;
+            </button>
+          </div>
+        )}
 
         {error && (
           <div style={{

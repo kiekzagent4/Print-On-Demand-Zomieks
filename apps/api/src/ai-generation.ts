@@ -705,13 +705,13 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   const purchaseId = crypto.randomUUID();
   const paymentRef = `AICRED-${purchaseId.slice(0, 8).toUpperCase()}`;
 
-  // Create purchase record as pending (table uses pack_name and purchased_at columns)
+  // Create purchase record as pending
   await db
     .prepare(
-      `INSERT INTO ai_credit_purchases (id, seller_id, pack_name, credits, amount_zar, payment_ref, status, purchased_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', CURRENT_TIMESTAMP)`,
+      `INSERT INTO ai_credit_purchases (id, seller_id, pack_name, pack_id, credits, amount_zar, payment_ref, status, purchased_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', CURRENT_TIMESTAMP)`,
     )
-    .bind(purchaseId, sellerId, pack.name, pack.credits, pack.price_zar, paymentRef)
+    .bind(purchaseId, sellerId, pack.name, pack.id, pack.credits, pack.price_zar, paymentRef)
     .run();
 
   const siteCode = c.env.OZOW_SITE_CODE;
@@ -757,10 +757,11 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   }
 
   // DEV / no credentials: activate immediately
-  await db
-    .prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1")
-    .bind(purchaseId)
-    .run();
+  try {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+  } catch {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid' WHERE id = ?1").bind(purchaseId).run();
+  }
 
   const existing = await db
     .prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1")
@@ -1089,7 +1090,7 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
   if (!purchaseId) return c.json({ error: "Missing purchaseId in Optional2" }, 400);
 
   const purchase = await db
-    .prepare("SELECT id, seller_id, credits, amount_zar, pack_id, status FROM ai_credit_purchases WHERE id = ?1")
+    .prepare("SELECT id, seller_id, pack_name, credits, amount_zar, pack_id, status FROM ai_credit_purchases WHERE id = ?1")
     .bind(purchaseId)
     .first<Record<string, unknown>>();
 
@@ -1101,16 +1102,22 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
     const sellerId = String(purchase.seller_id);
     const credits = Number(purchase.credits);
     const amountZar = Number(purchase.amount_zar);
-    const config = await loadAiConfig(db);
-    const pack = config.credit_packs.find((p) => p.id === String(purchase.pack_id));
+    const packName = String(purchase.pack_name || purchase.pack_id || purchaseId);
 
-    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+    // Mark purchase as paid (use simple UPDATE without paid_at if column doesn't exist yet)
+    try {
+      await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+    } catch {
+      // Fallback if paid_at column doesn't exist yet (pre-migration)
+      await db.prepare("UPDATE ai_credit_purchases SET status = 'paid' WHERE id = ?1").bind(purchaseId).run();
+    }
 
+    // Credit the seller's balance
     const existing = await db.prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
     let newBalance: number;
     if (existing) {
       newBalance = Number(existing.balance || 0) + credits;
-      await db.prepare("UPDATE seller_ai_credits SET balance = ?1 WHERE seller_id = ?2").bind(newBalance, sellerId).run();
+      await db.prepare("UPDATE seller_ai_credits SET balance = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2").bind(newBalance, sellerId).run();
     } else {
       newBalance = credits;
       await db.prepare("INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)").bind(sellerId, newBalance).run();
@@ -1122,7 +1129,7 @@ aiGenerationRouter.post("/payments/ozow/credits-webhook", async (c) => {
       amount: -amountZar,
       referenceType: "credit_purchase",
       referenceId: purchaseId,
-      description: `AI credit pack: ${pack?.name ?? purchaseId} (${credits} credits) — R${amountZar.toFixed(2)}`,
+      description: `AI credit pack: ${packName} (${credits} credits) — R${amountZar.toFixed(2)}`,
     });
 
     console.log(`[AI Credits webhook] Credited ${credits} to seller ${sellerId}, new balance ${newBalance}`);
