@@ -220,6 +220,8 @@ export class CanvasEngine {
     }
     this.scaffoldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.userCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Clear bitmap cache — cached bitmaps are sized for the previous DPR
+    this._scaledBitmapCache.clear();
     this.scaffoldDirty = true;
     this.userDirty = true;
   }
@@ -704,10 +706,12 @@ export class CanvasEngine {
     }
 
     // DT-5: Use pre-scaled bitmap cache for display-resolution rendering
+    // Include zoom and DPR in cache key so zoomed/HiDPI views get sharp bitmaps
     const filterHash = hasFilters && obj.filters
       ? `|${obj.filters.brightness}|${obj.filters.contrast}|${obj.filters.saturation}|${obj.filters.blur}|${obj.filters.hueRotate}`
       : "";
-    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}${filterHash}`;
+    const effectiveZoom = Math.round(this._zoom * 10) / 10;
+    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}|${this.dpr}|${effectiveZoom}${filterHash}`;
     const cached = this._scaledBitmapCache.get(cacheKey);
     if (cached && unchanged) {
       ctx.drawImage(cached.canvas, -w / 2, -h / 2, w, h);
@@ -715,20 +719,22 @@ export class CanvasEngine {
       return;
     }
 
-    // Draw normally
+    // Draw normally from original high-res source
     ctx.drawImage(drawable, -w / 2, -h / 2, w, h);
 
     // Reset filter
     if (hasFilters) ctx.filter = "none";
 
-    // DT-5: Cache the rendered result at display size for future frames
+    // DT-5: Cache the rendered result at zoom-aware resolution for future frames
     try {
       if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
-        const cw = Math.round(w * this.dpr);
-        const ch = Math.round(h * this.dpr);
+        const cw = Math.min(Math.round(w * this.dpr * this._zoom), 4096);
+        const ch = Math.min(Math.round(h * this.dpr * this._zoom), 4096);
         if (cw > 0 && ch > 0 && cw <= 4096 && ch <= 4096) {
           const oc = new OffscreenCanvas(cw, ch);
           const octx = oc.getContext("2d")!;
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = "high";
           octx.drawImage(drawable, 0, 0, cw, ch);
           this._scaledBitmapCache.set(cacheKey, { canvas: oc, w: cw, h: ch });
           // Evict oldest entries if cache too large (max 20 images)
@@ -1651,6 +1657,8 @@ export class CanvasEngine {
     this._panX = pivotX - ratio * (pivotX - this._panX);
     this._panY = pivotY - ratio * (pivotY - this._panY);
     this._zoom = clamped;
+    // Clear bitmap cache — cached bitmaps are sized for the previous zoom level
+    this._scaledBitmapCache.clear();
     // At zoom=1, always reset pan to origin (no panning in normal view)
     if (clamped <= 1) {
       this._panX = 0;

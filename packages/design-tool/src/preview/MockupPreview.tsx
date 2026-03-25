@@ -100,6 +100,8 @@ export function MockupPreview({
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [mockupImg, setMockupImg] = useState<HTMLImageElement | null>(null);
   const [loading, setLoading] = useState(true);
+  // HiDPI: scale canvas buffer for sharp rendering on retina displays
+  const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
 
   // Load both images in parallel when URLs change
   useEffect(() => {
@@ -155,69 +157,65 @@ export function MockupPreview({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const w = canvas.width;
-    const h = canvas.height;
-    const sx = w / CANVAS_W;
-    const sy = h / CANVAS_H;
+    // HiDPI: use DPR transform so we draw in logical 500×600 coords
+    // while the pixel buffer is CANVAS_W*dpr × CANVAS_H*dpr
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.fillStyle = "#edeff1";
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
 
     if (bgImg) {
       const mw = bgImg.naturalWidth;
       const mh = bgImg.naturalHeight;
-      const scale = Math.max(w / mw, h / mh);
+      const scale = Math.max(CANVAS_W / mw, CANVAS_H / mh);
       const dw = mw * scale;
       const dh = mh * scale;
-      const dx = (w - dw) / 2;
-      const dy = (h - dh) / 2;
+      const dx = (CANVAS_W - dw) / 2;
+      const dy = (CANVAS_H - dh) / 2;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(bgImg, dx, dy, dw, dh);
     } else {
       const [first, ...rest] = TSHIRT_PATH;
       ctx.beginPath();
-      ctx.moveTo(first[0] * sx, first[1] * sy);
-      for (const [px, py] of rest) ctx.lineTo(px * sx, py * sy);
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
       ctx.closePath();
       ctx.fillStyle = tshirtColor;
       ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.10)";
-      ctx.lineWidth = 1.5 * Math.min(sx, sy);
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(COLLAR.cx * sx, COLLAR.cy * sy, COLLAR.rx * sx, COLLAR.ry * sy, 0, 0, Math.PI * 2);
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
       ctx.closePath();
       ctx.fillStyle = "#f5f8ff";
       ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2 * Math.min(sx, sy);
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
 
     if (designImg) {
-      const dx = safezone.x * sx;
-      const dy = safezone.y * sy;
-      const dw = safezone.width * sx;
-      const dh = safezone.height * sy;
-
       const imgRatio = designImg.naturalWidth / designImg.naturalHeight;
-      const zoneRatio = dw / dh;
-      let drawW = dw;
-      let drawH = dh;
+      const zoneRatio = safezone.width / safezone.height;
+      let drawW = safezone.width;
+      let drawH = safezone.height;
       if (imgRatio > zoneRatio) {
-        drawH = dw / imgRatio;
+        drawH = safezone.width / imgRatio;
       } else {
-        drawW = dh * imgRatio;
+        drawW = safezone.height * imgRatio;
       }
-      const offsetX = dx + (dw - drawW) / 2;
-      const offsetY = dy + (dh - drawH) / 2;
+      const offsetX = safezone.x + (safezone.width - drawW) / 2;
+      const offsetY = safezone.y + (safezone.height - drawH) / 2;
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(designImg, offsetX, offsetY, drawW, drawH);
     }
-  }, [sideView, tshirtColor, customSafezone]);
+  }, [sideView, tshirtColor, customSafezone, dpr]);
 
   // Paint t-shirt silhouette immediately on mount (visible placeholder while images load)
   useEffect(() => {
@@ -235,8 +233,8 @@ export function MockupPreview({
     <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden" }}>
       <canvas
         ref={canvasRef}
-        width={CANVAS_W}
-        height={CANVAS_H}
+        width={CANVAS_W * dpr}
+        height={CANVAS_H * dpr}
         style={{
           width,
           height,

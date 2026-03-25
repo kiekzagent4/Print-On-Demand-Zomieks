@@ -36,10 +36,10 @@ export const OptimizedImage = memo(function OptimizedImage({
 
   const srcSet = useMemo(() => {
     if (!isResizable) return undefined;
-    const widths = [400, 800, 1200];
+    const widths = [400, 800, 1200, 1600, 2000];
     return widths
       .map((w) => {
-        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=80/${src}`;
+        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=85/${src}`;
         return `${resizedUrl} ${w}w`;
       })
       .join(", ");
