@@ -15,6 +15,7 @@ interface Seller {
   product_count: number;
   order_count: number;
   ai_credits: number;
+  ai_free_credits: number;
 }
 
 export function AdminUsersPage() {
@@ -173,8 +174,13 @@ export function AdminUsersPage() {
                     <button type="button" className="btn-sm btn-ghost"
                       onClick={() => { setEditingCredits(s.id); setCreditInput(String(s.ai_credits || 0)); }}
                       style={{ fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
-                      title="Click to edit AI credits">
-                      {s.ai_credits || 0}
+                      title="Click to edit paid AI credits">
+                      {(s.ai_credits || 0) + (s.ai_free_credits || 0)}
+                      {(s.ai_free_credits || 0) > 0 && (
+                        <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", fontWeight: 400 }}>
+                          {" "}({s.ai_free_credits} free)
+                        </span>
+                      )}
                     </button>
                   )}
                 </td>

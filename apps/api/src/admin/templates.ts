@@ -429,7 +429,8 @@ templatesRouter.get("/admin/sellers", async (context) => {
                       COALESCE(sb.pending_amount, 0) AS pending_amount,
                       (SELECT COUNT(*) FROM products WHERE seller_id = s.id) AS product_count,
                       (SELECT COUNT(*) FROM orders WHERE seller_id = s.id) AS order_count,
-                      COALESCE(ac.balance, 0) AS ai_credits
+                      COALESCE(ac.balance, 0) AS ai_credits,
+                      COALESCE(ac.free_monthly_balance, 0) AS ai_free_credits
                FROM sellers s
                LEFT JOIN seller_balances sb ON sb.seller_id = s.id
                LEFT JOIN seller_ai_credits ac ON ac.seller_id = s.id`;

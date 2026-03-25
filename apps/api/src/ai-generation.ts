@@ -252,18 +252,16 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
       .bind(sellerId)
       .first<Record<string, unknown>>();
 
-    if (sub) {
-      const resetAt = credits.free_monthly_reset_at ? new Date(String(credits.free_monthly_reset_at)) : null;
-      const now = new Date();
-      const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const resetAt = credits.free_monthly_reset_at ? new Date(String(credits.free_monthly_reset_at)) : null;
+    const now = new Date();
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
-      if (!resetAt || (now.getTime() - resetAt.getTime()) > thirtyDaysMs) {
-        freeMonthlyBalance = config.free_monthly_credits_pro;
-        await db
-          .prepare("UPDATE seller_ai_credits SET free_monthly_balance = ?1, free_monthly_reset_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
-          .bind(freeMonthlyBalance, sellerId)
-          .run();
-      }
+    if (!resetAt || (now.getTime() - resetAt.getTime()) > thirtyDaysMs) {
+      freeMonthlyBalance = sub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
+      await db
+        .prepare("UPDATE seller_ai_credits SET free_monthly_balance = ?1, free_monthly_reset_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+        .bind(freeMonthlyBalance, sellerId)
+        .run();
     }
   } else {
     // Check if seller is pro subscriber even when no credits row exists
@@ -438,14 +436,21 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     .first<Record<string, unknown>>();
 
   if (!credits) {
+    // Give free-tier users their initial free credits
+    const config = await loadAiConfig(db);
+    const proSub = await db
+      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+    const freeBalance = proSub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
     await db
       .prepare(
-        `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used)
-         VALUES (?1, 0, 0, 0)`,
+        `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+         VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
       )
-      .bind(sellerId)
+      .bind(sellerId, freeBalance)
       .run();
-    credits = { balance: 0, free_monthly_balance: 0, total_used: 0 };
+    credits = { balance: 0, free_monthly_balance: freeBalance, total_used: 0 };
   }
 
   const currentBalance = Number(credits.balance || 0);
@@ -1288,5 +1293,81 @@ aiGenerationRouter.get("/seller/ai/trending", async (c) => {
       prompt: r.prompt,
       model: r.model_label,
     })),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Admin: list AI credit purchases                                    */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/admin/ai/credit-purchases", async (c) => {
+  const roleErr = requireRole(c, ["admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const cursor = c.req.query("cursor");
+  const status = c.req.query("status"); // paid, pending, failed
+  const limit = 50;
+
+  let query = `SELECT p.id, p.seller_id, p.pack_name, p.credits, p.amount_zar,
+    p.payment_ref, p.status, p.purchased_at, p.paid_at,
+    s.name AS seller_name, s.email AS seller_email
+    FROM ai_credit_purchases p
+    LEFT JOIN sellers s ON s.id = p.seller_id`;
+  const binds: unknown[] = [];
+  const conditions: string[] = [];
+
+  if (status && status !== "all") {
+    conditions.push(`p.status = ?${binds.length + 1}`);
+    binds.push(status);
+  }
+  if (cursor) {
+    conditions.push(`p.purchased_at < ?${binds.length + 1}`);
+    binds.push(cursor);
+  }
+
+  if (conditions.length) query += ` WHERE ${conditions.join(" AND ")}`;
+  query += ` ORDER BY p.purchased_at DESC LIMIT ${limit + 1}`;
+
+  const rows = await db.prepare(query).bind(...binds).all();
+  const results = rows.results || [];
+  const hasMore = results.length > limit;
+  const purchases = (hasMore ? results.slice(0, limit) : results) as Record<string, unknown>[];
+
+  // Summary stats
+  const stats = await db.prepare(
+    `SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS paid_count,
+      SUM(CASE WHEN status = 'paid' THEN amount_zar ELSE 0 END) AS total_revenue,
+      SUM(CASE WHEN status = 'paid' THEN credits ELSE 0 END) AS total_credits_sold,
+      SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+      SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count
+    FROM ai_credit_purchases`,
+  ).first<Record<string, unknown>>();
+
+  return c.json({
+    purchases: purchases.map((p) => ({
+      id: p.id,
+      sellerId: p.seller_id,
+      sellerName: p.seller_name || "Unknown",
+      sellerEmail: p.seller_email || "",
+      packName: p.pack_name,
+      credits: Number(p.credits),
+      amountZar: Number(p.amount_zar),
+      paymentRef: p.payment_ref,
+      status: p.status,
+      purchasedAt: p.purchased_at,
+      paidAt: p.paid_at,
+    })),
+    nextCursor: hasMore ? String(purchases[purchases.length - 1].purchased_at) : null,
+    stats: {
+      total: Number(stats?.total || 0),
+      paidCount: Number(stats?.paid_count || 0),
+      totalRevenue: Number(stats?.total_revenue || 0),
+      totalCreditsSold: Number(stats?.total_credits_sold || 0),
+      pendingCount: Number(stats?.pending_count || 0),
+      failedCount: Number(stats?.failed_count || 0),
+    },
   });
 });
