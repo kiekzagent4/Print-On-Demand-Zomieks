@@ -146,7 +146,8 @@ export function CreditsPage() {
         fetch(`${API_BASE}/seller/ai/credits`, { headers: hdrs }),
       ]);
 
-      if (modRes.status === 403 && !tok) {
+      // If either endpoint returns 403, try refreshing the token
+      if ((modRes.status === 403 || crRes.status === 403) && !tok) {
         const newT = await refreshAccessToken();
         if (newT) return loadData(newT);
       }
@@ -165,7 +166,7 @@ export function CreditsPage() {
       }
       if (crRes.ok) {
         const d = await crRes.json();
-        setCredits({ balance: d.balance || 0, free: d.freeMonthlyBalance || 0 });
+        setCredits({ balance: Number(d.balance) || 0, free: Number(d.freeMonthlyBalance) || 0 });
       }
     } catch { /* network error — use defaults */ }
     setLoaded(true);
@@ -195,7 +196,11 @@ export function CreditsPage() {
           .then((data) => {
             if (data.ok) {
               setSuccessMsg(`Credits added successfully! ${data.alreadyActivated ? "(Already activated)" : `+${data.creditsAdded} credits`}`);
-              loadData(); // Refresh balance
+              // Use balance from activation response directly, then also refresh
+              if (typeof data.balance === "number") {
+                setCredits((prev) => ({ ...prev, balance: data.balance }));
+              }
+              loadData();
             } else {
               setSuccessMsg("Payment received! Credits will appear shortly.");
               loadData();

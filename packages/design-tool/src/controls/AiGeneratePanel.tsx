@@ -97,7 +97,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       });
       if (res.ok) {
         const cData = await res.json();
-        setCredits({ balance: cData.balance || 0, freeMonthlyBalance: cData.freeMonthlyBalance || 0 });
+        setCredits({ balance: Number(cData.balance) || 0, freeMonthlyBalance: Number(cData.freeMonthlyBalance) || 0 });
         if (cData.isPro !== undefined) setIsPro(cData.isPro);
       }
     } catch { /* ignore */ } finally {
@@ -120,7 +120,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       ]);
 
       // If 403 and we have a refresh callback, try to refresh token and retry once
-      if (modelsRes.status === 403 && !token && onTokenRefresh) {
+      if ((modelsRes.status === 403 || creditsRes.status === 403) && !token && onTokenRefresh) {
         const newToken = await onTokenRefresh();
         if (newToken) {
           return loadData(newToken);
@@ -154,7 +154,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       }
       if (creditsRes.ok) {
         const cData = await creditsRes.json();
-        setCredits({ balance: cData.balance || 0, freeMonthlyBalance: cData.freeMonthlyBalance || 0 });
+        setCredits({ balance: Number(cData.balance) || 0, freeMonthlyBalance: Number(cData.freeMonthlyBalance) || 0 });
         if (cData.isPro !== undefined) setIsPro(cData.isPro);
       } else {
         console.error("[AI] credits error:", creditsRes.status);
