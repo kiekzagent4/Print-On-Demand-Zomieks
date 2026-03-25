@@ -173,23 +173,52 @@ export function CreditsPage() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  // Handle return from Ozow payment — show status and refresh balance
+  // Handle return from Ozow payment — activate credits and refresh balance
   useEffect(() => {
-    const status = searchParams.get("success") || searchParams.get("cancelled") || searchParams.get("error");
-    if (!status) return;
-    if (searchParams.get("success")) {
-      setSuccessMsg("Payment successful! Your credits are being added...");
-      // Webhook may take a moment to process — poll for updated balance
-      let attempts = 0;
-      const poll = setInterval(async () => {
-        attempts++;
-        await loadData();
-        if (attempts >= 6) clearInterval(poll);
-      }, 2000);
-      setTimeout(() => clearInterval(poll), 13000);
-    } else if (searchParams.get("cancelled")) {
+    const isSuccess = searchParams.get("success");
+    const isCancelled = searchParams.get("cancelled");
+    const isError = searchParams.get("error");
+    if (!isSuccess && !isCancelled && !isError) return;
+
+    if (isSuccess) {
+      const purchaseId = searchParams.get("purchaseId");
+      if (purchaseId) {
+        // Activate the purchase directly (Ozow sandbox may not send webhooks)
+        setSuccessMsg("Payment successful! Activating your credits...");
+        const t = getToken();
+        fetch(`${API_BASE}/seller/ai/credits/activate`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ purchaseId }),
+        })
+          .then((r) => r.json())
+          .then((data) => {
+            if (data.ok) {
+              setSuccessMsg(`Credits added successfully! ${data.alreadyActivated ? "(Already activated)" : `+${data.creditsAdded} credits`}`);
+              loadData(); // Refresh balance
+            } else {
+              setSuccessMsg("Payment received! Credits will appear shortly.");
+              loadData();
+            }
+          })
+          .catch(() => {
+            setSuccessMsg("Payment received! Refreshing balance...");
+            loadData();
+          });
+      } else {
+        // No purchaseId in URL — fall back to polling for webhook
+        setSuccessMsg("Payment successful! Your credits are being added...");
+        let attempts = 0;
+        const poll = setInterval(async () => {
+          attempts++;
+          await loadData();
+          if (attempts >= 6) clearInterval(poll);
+        }, 2000);
+        setTimeout(() => clearInterval(poll), 13000);
+      }
+    } else if (isCancelled) {
       setError("Payment was cancelled. No credits were charged.");
-    } else if (searchParams.get("error")) {
+    } else if (isError) {
       setError("Payment failed. Please try again or contact support.");
     }
     // Clean up URL params

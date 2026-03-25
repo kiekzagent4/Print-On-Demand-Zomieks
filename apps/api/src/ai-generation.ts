@@ -740,7 +740,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
         Optional3: pack.id,
         CancelUrl: `${siteBase}/dashboard/credits?cancelled=1`,
         ErrorUrl: `${siteBase}/dashboard/credits?error=1`,
-        SuccessUrl: `${siteBase}/dashboard/credits?success=1`,
+        SuccessUrl: `${siteBase}/dashboard/credits?success=1&purchaseId=${purchaseId}`,
         NotifyUrl: `${apiBase}/payments/ozow/credits-webhook`,
         IsTest: isTest,
       },
@@ -796,6 +796,81 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
 
   console.warn("[ai-generation:credits] OZOW credentials not configured — returning simulated payment");
   return c.json({ method: "simulated", ok: true, creditsAdded: pack.credits, newBalance });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: activate credit purchase after Ozow redirect               */
+/*  (Ozow sandbox/test mode doesn't always send webhooks, so the      */
+/*   frontend calls this after returning from a successful payment)    */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.post("/seller/ai/credits/activate", async (c) => {
+  const user = getUserContext(c);
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = await resolveSellerIdForAi(user, db);
+  const body = await c.req.json() as { purchaseId?: string };
+  const { purchaseId } = body;
+
+  if (!purchaseId) return c.json({ error: "purchaseId is required" }, 400);
+
+  // Find the purchase — must belong to this seller and still be pending
+  const purchase = await db
+    .prepare("SELECT id, seller_id, pack_name, credits, amount_zar, status FROM ai_credit_purchases WHERE id = ?1 AND seller_id = ?2")
+    .bind(purchaseId, sellerId)
+    .first<Record<string, unknown>>();
+
+  if (!purchase) return c.json({ error: "Purchase not found" }, 404);
+
+  if (String(purchase.status) === "paid") {
+    // Already activated — just return current balance
+    const bal = await db.prepare("SELECT balance, free_monthly_balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+    return c.json({ ok: true, alreadyActivated: true, balance: Number(bal?.balance || 0) + Number(bal?.free_monthly_balance || 0) });
+  }
+
+  if (String(purchase.status) !== "pending") {
+    return c.json({ error: `Purchase status is '${purchase.status}', cannot activate` }, 400);
+  }
+
+  const credits = Number(purchase.credits);
+  const amountZar = Number(purchase.amount_zar);
+  const packName = String(purchase.pack_name || purchaseId);
+
+  // Mark as paid
+  try {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(purchaseId).run();
+  } catch {
+    await db.prepare("UPDATE ai_credit_purchases SET status = 'paid' WHERE id = ?1").bind(purchaseId).run();
+  }
+
+  // Credit the balance
+  const existing = await db.prepare("SELECT balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  let newBalance: number;
+  if (existing) {
+    newBalance = Number(existing.balance || 0) + credits;
+    await db.prepare("UPDATE seller_ai_credits SET balance = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2").bind(newBalance, sellerId).run();
+  } else {
+    newBalance = credits;
+    await db.prepare("INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used) VALUES (?1, ?2, 0, 0)").bind(sellerId, newBalance).run();
+  }
+
+  await addLedgerEntry(db, {
+    sellerId,
+    type: "credit_purchase",
+    amount: -amountZar,
+    referenceType: "credit_purchase",
+    referenceId: purchaseId,
+    description: `AI credit pack: ${packName} (${credits} credits) — R${amountZar.toFixed(2)}`,
+  });
+
+  // Get total balance including free credits
+  const totalBal = await db.prepare("SELECT balance, free_monthly_balance FROM seller_ai_credits WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  const totalBalance = Number(totalBal?.balance || 0) + Number(totalBal?.free_monthly_balance || 0);
+
+  console.log(`[AI Credits activate] Credited ${credits} to seller ${sellerId}, new balance ${newBalance}`);
+  return c.json({ ok: true, creditsAdded: credits, balance: totalBalance });
 });
 
 /* ------------------------------------------------------------------ */
