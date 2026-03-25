@@ -293,6 +293,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
     .first<Record<string, unknown>>();
   const isPro = !!proSub;
 
+  console.log(`[AI Credits GET] seller=${sellerId} balance=${balance} free=${freeMonthlyBalance} total=${totalUsed}`);
   return c.json({ balance, freeMonthlyBalance, totalUsed, isPro });
 });
 
