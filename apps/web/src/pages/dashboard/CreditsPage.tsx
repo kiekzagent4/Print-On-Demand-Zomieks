@@ -170,7 +170,9 @@ export function CreditsPage() {
         const d = await crRes.json();
         setCredits({ balance: Number(d.balance) || 0, free: Number(d.freeMonthlyBalance) || 0 });
       } else {
-        setError("Failed to load credits. Please refresh the page.");
+        const body = await crRes.text().catch(() => "");
+        setError(`Failed to load credits (status ${crRes.status}). Please refresh the page.`);
+        console.error("[CreditsPage] credits API error:", crRes.status, body);
       }
     } catch { /* network error — use defaults */ }
     setLoaded(true);

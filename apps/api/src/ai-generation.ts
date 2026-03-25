@@ -223,77 +223,82 @@ async function resolveSellerIdForAi(
 /*  Seller: get AI credit balance                                      */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/credits", async (c) => {
-  const user = getUserContext(c);
-  const roleErr = requireRole(c, ["seller", "admin"]);
-  if (roleErr) return roleErr;
-  const db = requireDatabase(c);
-  if (!db) return c.json({ error: "Database not configured" }, 503);
+  try {
+    const user = getUserContext(c);
+    const roleErr = requireRole(c, ["seller", "admin"]);
+    if (roleErr) return roleErr;
+    const db = requireDatabase(c);
+    if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const sellerId = await resolveSellerIdForAi(user, db);
-  const config = await loadAiConfig(db);
+    const sellerId = await resolveSellerIdForAi(user, db);
+    const config = await loadAiConfig(db);
 
-  const credits = await db
-    .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
-    .bind(sellerId)
-    .first<Record<string, unknown>>();
-
-  let balance = 0;
-  let freeMonthlyBalance = 0;
-  let totalUsed = 0;
-
-  if (credits) {
-    balance = Number(credits.balance || 0);
-    freeMonthlyBalance = Number(credits.free_monthly_balance || 0);
-    totalUsed = Number(credits.total_used || 0);
-
-    // Check if seller is pro subscriber
-    const sub = await db
-      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+    const credits = await db
+      .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
       .bind(sellerId)
       .first<Record<string, unknown>>();
 
-    const resetAt = credits.free_monthly_reset_at ? new Date(String(credits.free_monthly_reset_at)) : null;
-    const now = new Date();
-    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    let balance = 0;
+    let freeMonthlyBalance = 0;
+    let totalUsed = 0;
 
-    if (!resetAt || (now.getTime() - resetAt.getTime()) > thirtyDaysMs) {
-      freeMonthlyBalance = sub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
+    if (credits) {
+      balance = Number(credits.balance || 0);
+      freeMonthlyBalance = Number(credits.free_monthly_balance || 0);
+      totalUsed = Number(credits.total_used || 0);
+
+      // Check if seller is pro subscriber
+      const sub = await db
+        .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
+
+      const resetAt = credits.free_monthly_reset_at ? new Date(String(credits.free_monthly_reset_at)) : null;
+      const now = new Date();
+      const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+
+      if (!resetAt || (now.getTime() - resetAt.getTime()) > thirtyDaysMs) {
+        freeMonthlyBalance = sub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
+        await db
+          .prepare("UPDATE seller_ai_credits SET free_monthly_balance = ?1, free_monthly_reset_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .bind(freeMonthlyBalance, sellerId)
+          .run();
+      }
+    } else {
+      // Check if seller is pro subscriber even when no credits row exists
+      const sub = await db
+        .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
+
+      if (sub) {
+        freeMonthlyBalance = config.free_monthly_credits_pro;
+      } else {
+        // Free tier: give free_credits_free_tier credits
+        freeMonthlyBalance = config.free_credits_free_tier;
+      }
+
       await db
-        .prepare("UPDATE seller_ai_credits SET free_monthly_balance = ?1, free_monthly_reset_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
-        .bind(freeMonthlyBalance, sellerId)
+        .prepare(
+          `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+           VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
+        )
+        .bind(sellerId, freeMonthlyBalance)
         .run();
     }
-  } else {
-    // Check if seller is pro subscriber even when no credits row exists
-    const sub = await db
-      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+
+    // Determine seller tier
+    const proSub = await db
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
       .bind(sellerId)
       .first<Record<string, unknown>>();
+    const isPro = !!proSub;
 
-    if (sub) {
-      freeMonthlyBalance = config.free_monthly_credits_pro;
-    } else {
-      // Free tier: give free_credits_free_tier credits
-      freeMonthlyBalance = config.free_credits_free_tier;
-    }
-
-    await db
-      .prepare(
-        `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
-         VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
-      )
-      .bind(sellerId, freeMonthlyBalance)
-      .run();
+    return c.json({ balance, freeMonthlyBalance, totalUsed, isPro });
+  } catch (err) {
+    console.error("[credits] Error:", err instanceof Error ? err.message : err, err instanceof Error ? err.stack : "");
+    return c.json({ error: `Credits endpoint failed: ${err instanceof Error ? err.message : "unknown"}` }, 500);
   }
-
-  // Determine seller tier
-  const proSub = await db
-    .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
-    .bind(sellerId)
-    .first<Record<string, unknown>>();
-  const isPro = !!proSub;
-
-  return c.json({ balance, freeMonthlyBalance, totalUsed, isPro });
 });
 
 /* ------------------------------------------------------------------ */
@@ -311,7 +316,7 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
 
   // Determine if seller has pro plan
   const proSub = await db
-    .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+    .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
     .bind(sellerId)
     .first<Record<string, unknown>>();
   const isPro = !!proSub;
@@ -410,7 +415,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   const freeTierIds = config.free_tier_model_ids || ["gpt-image-mini", "claude-haiku-svg"];
   if (!freeTierIds.includes(model.id)) {
     const proSub = await db
-      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
       .bind(sellerId)
       .first<Record<string, unknown>>();
     if (!proSub) {
@@ -439,7 +444,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     // Give free-tier users their initial free credits
     const config = await loadAiConfig(db);
     const proSub = await db
-      .prepare("SELECT id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
       .bind(sellerId)
       .first<Record<string, unknown>>();
     const freeBalance = proSub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
