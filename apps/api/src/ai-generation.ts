@@ -635,8 +635,35 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
       results.push({ image: res.imageData, format: res.format });
     }
 
+    // Save first image to R2 for gallery persistence
+    let imageUrl: string | null = null;
+    try {
+      const bucket = (c.env as Record<string, unknown>).ASSETS as R2Bucket | undefined;
+      if (bucket && results.length > 0) {
+        const firstResult = results[0];
+        const ext = firstResult.format === "svg" ? "svg" : "png";
+        const r2Key = `ai-generations/${sellerId}/${logId}.${ext}`;
+        const contentType = firstResult.format === "svg" ? "image/svg+xml" : "image/png";
+
+        let body: ArrayBuffer | Uint8Array;
+        if (firstResult.format === "svg") {
+          body = new TextEncoder().encode(firstResult.image);
+        } else {
+          // Base64 → binary
+          const raw = atob(firstResult.image);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          body = bytes;
+        }
+        await bucket.put(r2Key, body, { httpMetadata: { contentType } });
+        imageUrl = `/ai-images/${logId}`;
+      }
+    } catch (uploadErr) {
+      console.error("[ai-generation] R2 upload failed:", uploadErr);
+    }
+
     // Log successful generation
-    await logGeneration(db, logId, sellerId, model, prompt, "success", model.cost_usd * results.length, null);
+    await logGeneration(db, logId, sellerId, model, prompt, "success", model.cost_usd * results.length, null, imageUrl);
 
     const remainingBalance = newBalance + newFreeBalance;
 
@@ -889,6 +916,38 @@ aiGenerationRouter.post("/seller/ai/credits/activate", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Serve AI-generated images from R2                                   */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.get("/ai-images/:id", async (c) => {
+  const id = c.req.param("id");
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const row = await db
+    .prepare("SELECT seller_id, format FROM ai_generation_log WHERE id = ?1 AND status = 'success'")
+    .bind(id)
+    .first<{ seller_id: string; format: string }>();
+  if (!row) return c.json({ error: "Not found" }, 404);
+
+  const bucket = (c.env as Record<string, unknown>).ASSETS as R2Bucket | undefined;
+  if (!bucket) return c.json({ error: "Storage not configured" }, 503);
+
+  const ext = (row.format === "svg" || row.format === "image/svg+xml") ? "svg" : "png";
+  const r2Key = `ai-generations/${row.seller_id}/${id}.${ext}`;
+  const object = await bucket.get(r2Key);
+  if (!object?.body) return c.json({ error: "Image not found in storage" }, 404);
+
+  const contentType = ext === "svg" ? "image/svg+xml" : "image/png";
+  return new Response(object.body, {
+    headers: {
+      "content-type": contentType,
+      "cache-control": "public, max-age=31536000, immutable",
+      "access-control-allow-origin": "*",
+    },
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  Seller: generation history                                         */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/history", async (c) => {
@@ -902,7 +961,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
 
   const rows = await db
     .prepare(
-      `SELECT id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, created_at
+      `SELECT id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, image_url, created_at
        FROM ai_generation_log
        WHERE seller_id = ?1
        ORDER BY created_at DESC
@@ -911,6 +970,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
     .bind(sellerId)
     .all();
 
+  const apiBaseUrl = (c.env as Record<string, unknown>).API_BASE_URL || "";
   return c.json({
     history: (rows.results || []).map((r: Record<string, unknown>) => ({
       id: r.id,
@@ -922,6 +982,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
       costUsd: Number(r.cost_usd || 0),
       format: r.format,
       errorMessage: r.error_message,
+      imageUrl: r.image_url ? `${apiBaseUrl}${r.image_url}` : null,
       createdAt: r.created_at,
     })),
   });
@@ -1121,11 +1182,12 @@ async function logGeneration(
   status: "success" | "error",
   costUsd: number | null,
   errorMessage: string | null,
+  imageUrl?: string | null,
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO ai_generation_log (id, seller_id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CURRENT_TIMESTAMP)`,
+      `INSERT INTO ai_generation_log (id, seller_id, model_id, model_label, prompt, status, credits_used, cost_usd, format, error_message, image_url, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, CURRENT_TIMESTAMP)`,
     )
     .bind(
       logId,
@@ -1138,6 +1200,7 @@ async function logGeneration(
       costUsd,
       model.provider === "anthropic" ? "svg" : "png",
       errorMessage,
+      imageUrl || null,
     )
     .run();
 }

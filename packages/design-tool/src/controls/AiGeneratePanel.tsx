@@ -32,6 +32,15 @@ type GeneratedItem = {
   timestamp: number;
 };
 
+type HistoryItem = {
+  id: string;
+  prompt: string;
+  modelLabel: string;
+  format: string;
+  imageUrl: string | null;
+  createdAt: string;
+};
+
 type AiGeneratePanelProps = {
   apiBase: string;
   authToken: string;
@@ -78,6 +87,8 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const [purchasing, setPurchasing] = useState(false);
   const [isPro, setIsPro] = useState(false);
   const [generatedItems, setGeneratedItems] = useState<GeneratedItem[]>([]);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState("");
   const [transparentBg, setTransparentBg] = useState(true);
   const galleryRef = useRef<HTMLDivElement>(null);
@@ -114,9 +125,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     }
     const hdrs = { Authorization: `Bearer ${currentToken}`, "Content-Type": "application/json" };
     try {
-      const [modelsRes, creditsRes] = await Promise.all([
+      const [modelsRes, creditsRes, historyRes] = await Promise.all([
         fetch(`${apiBase}/seller/ai/models`, { headers: hdrs }),
         fetch(`${apiBase}/seller/ai/credits`, { headers: hdrs }),
+        fetch(`${apiBase}/seller/ai/history`, { headers: hdrs }),
       ]);
 
       // If 403 and we have a refresh callback, try to refresh token and retry once
@@ -158,6 +170,21 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         if (cData.isPro !== undefined) setIsPro(cData.isPro);
       } else {
         console.error("[AI] credits error:", creditsRes.status);
+      }
+      if (historyRes.ok) {
+        const hData = await historyRes.json();
+        const items: HistoryItem[] = (hData.history || [])
+          .filter((h: Record<string, unknown>) => h.status === "success" && h.imageUrl)
+          .map((h: Record<string, unknown>) => ({
+            id: h.id as string,
+            prompt: h.prompt as string,
+            modelLabel: h.modelLabel as string,
+            format: h.format as string,
+            imageUrl: h.imageUrl as string,
+            createdAt: h.createdAt as string,
+          }));
+        setHistoryItems(items);
+        setHistoryLoaded(true);
       }
     } catch (err) {
       console.error("[AI] loadData failed:", err);
@@ -705,17 +732,144 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         </div>
       )}
 
-      {/* ============ GALLERY: Infinite scroll of generated designs ============ */}
+      {/* ============ GALLERY: Session designs + persistent history ============ */}
       <div
         ref={galleryRef}
         style={{
           flex: 1, overflowY: "auto", marginTop: 8,
-          display: "flex", flexDirection: "column", gap: 10,
           paddingBottom: 20,
           minHeight: 0,
         }}
       >
-        {generatedItems.length === 0 && !generating && (
+        {/* Session-generated items (current session, full quality) */}
+        {generatedItems.length > 0 && (
+          <div style={{ marginBottom: 12 }}>
+            <div style={{
+              fontSize: "0.68rem", fontWeight: 700, color: "#64748b",
+              textTransform: "uppercase", letterSpacing: "0.05em",
+              marginBottom: 8, padding: "0 2px",
+            }}>
+              Just created
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {generatedItems.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    borderRadius: 10, overflow: "hidden",
+                    border: "1px solid #e5e7eb", background: "#fff",
+                    cursor: "pointer", transition: "all 0.2s",
+                    boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+                  }}
+                  onClick={() => handlePlaceOnCanvas(item.dataUrl)}
+                  onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(124,58,237,0.15)"; e.currentTarget.style.borderColor = "#c4b5fd"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.04)"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
+                >
+                  <div style={{
+                    aspectRatio: "1", overflow: "hidden",
+                    background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 12px 12px",
+                  }}>
+                    <img
+                      src={item.dataUrl}
+                      alt={item.prompt}
+                      style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+                    />
+                  </div>
+                  <div style={{ padding: "6px 8px" }}>
+                    <div style={{
+                      fontSize: "0.62rem", color: "#374151", lineHeight: 1.3,
+                      display: "-webkit-box", WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical" as const, overflow: "hidden",
+                    }}>
+                      {item.prompt}
+                    </div>
+                    <div style={{
+                      fontSize: "0.55rem", color: "#94a3b8", marginTop: 2,
+                      display: "flex", justifyContent: "space-between", alignItems: "center",
+                    }}>
+                      <span>{item.model}</span>
+                      <span style={{
+                        color: "#10b981", fontWeight: 600, fontSize: "0.55rem",
+                      }}>+ Use</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Persistent history from server (past sessions) */}
+        {historyLoaded && historyItems.length > 0 && (
+          <div style={{ marginBottom: 12 }}>
+            <div style={{
+              fontSize: "0.68rem", fontWeight: 700, color: "#64748b",
+              textTransform: "uppercase", letterSpacing: "0.05em",
+              marginBottom: 8, padding: "0 2px",
+            }}>
+              My designs
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {historyItems.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    borderRadius: 10, overflow: "hidden",
+                    border: "1px solid #e5e7eb", background: "#fff",
+                    cursor: "pointer", transition: "all 0.2s",
+                    boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
+                  }}
+                  onClick={() => item.imageUrl && handlePlaceOnCanvas(item.imageUrl)}
+                  onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(124,58,237,0.15)"; e.currentTarget.style.borderColor = "#c4b5fd"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.04)"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
+                >
+                  <div style={{
+                    aspectRatio: "1", overflow: "hidden",
+                    background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 12px 12px",
+                  }}>
+                    {item.imageUrl ? (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.prompt}
+                        loading="lazy"
+                        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+                      />
+                    ) : (
+                      <div style={{
+                        width: "100%", height: "100%", display: "flex",
+                        alignItems: "center", justifyContent: "center",
+                        color: "#d1d5db", fontSize: "1.5rem",
+                      }}>
+                        🎨
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ padding: "6px 8px" }}>
+                    <div style={{
+                      fontSize: "0.62rem", color: "#374151", lineHeight: 1.3,
+                      display: "-webkit-box", WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical" as const, overflow: "hidden",
+                    }}>
+                      {item.prompt}
+                    </div>
+                    <div style={{
+                      fontSize: "0.55rem", color: "#94a3b8", marginTop: 2,
+                      display: "flex", justifyContent: "space-between", alignItems: "center",
+                    }}>
+                      <span>{item.modelLabel}</span>
+                      <span style={{
+                        color: "#10b981", fontWeight: 600, fontSize: "0.55rem",
+                      }}>+ Use</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Empty state — shown only when no session items AND no history */}
+        {generatedItems.length === 0 && historyItems.length === 0 && !generating && (
           <div style={{
             textAlign: "center", padding: "30px 16px", color: "#94a3b8",
           }}>
@@ -758,71 +912,6 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             </div>
           </div>
         )}
-
-        {generatedItems.map((item) => (
-          <div
-            key={item.id}
-            style={{
-              borderRadius: 14, overflow: "hidden",
-              border: "1px solid #e5e7eb", background: "#fff",
-              transition: "all 0.2s",
-              boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 4px 16px rgba(124,58,237,0.12)"; e.currentTarget.style.borderColor = "#c4b5fd"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.04)"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
-          >
-            {/* Image preview */}
-            <div style={{
-              position: "relative",
-              background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 16px 16px",
-            }}>
-              <img
-                src={item.dataUrl}
-                alt={item.prompt}
-                style={{
-                  width: "100%", display: "block",
-                  maxHeight: 260, objectFit: "contain",
-                }}
-              />
-            </div>
-
-            {/* Prompt text */}
-            <div style={{ padding: "8px 12px", borderTop: "1px solid #f1f5f9" }}>
-              <div style={{
-                fontSize: "0.72rem", color: "#374151", lineHeight: 1.4,
-                display: "-webkit-box", WebkitLineClamp: 2,
-                WebkitBoxOrient: "vertical" as const, overflow: "hidden",
-              }}>
-                {item.prompt}
-              </div>
-              <div style={{
-                display: "flex", justifyContent: "space-between", alignItems: "center",
-                marginTop: 4,
-              }}>
-                <span style={{ fontSize: "0.6rem", color: "#94a3b8" }}>{item.model}</span>
-              </div>
-            </div>
-
-            {/* Action button */}
-            <button
-              type="button"
-              onClick={() => handlePlaceOnCanvas(item.dataUrl)}
-              style={{
-                width: "100%", padding: "10px 14px",
-                border: "none", borderTop: "1px solid #f1f5f9",
-                background: "linear-gradient(135deg, #059669, #10b981)",
-                color: "#fff", fontWeight: 700, fontSize: "0.78rem",
-                cursor: "pointer", transition: "all 0.15s",
-                display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "linear-gradient(135deg, #047857, #059669)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "linear-gradient(135deg, #059669, #10b981)"; }}
-            >
-              <span style={{ fontSize: "0.9rem" }}>+</span>
-              Add to Canvas
-            </button>
-          </div>
-        ))}
       </div>
 
       {/* Spin animation keyframes */}
