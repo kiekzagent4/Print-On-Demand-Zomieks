@@ -4,7 +4,7 @@
  *  listings. Renders admin-uploaded mockup images as background.      *
  * ------------------------------------------------------------------ */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CANVAS_W,
   CANVAS_H,
@@ -148,8 +148,8 @@ export function MockupPreview({
     };
   }, [designImageUrl, mockupImageUrl]);
 
-  // Paint
-  useEffect(() => {
+  // Shared paint function — used by both useEffect and immediate paint
+  const paint = useCallback((designImg: HTMLImageElement | null, bgImg: HTMLImageElement | null) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -160,24 +160,21 @@ export function MockupPreview({
     const sx = w / CANVAS_W;
     const sy = h / CANVAS_H;
 
-    // Studio background — matches CanvasEngine scaffold
     ctx.fillStyle = "#edeff1";
     ctx.fillRect(0, 0, w, h);
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
 
-    // Draw mockup: use admin-uploaded mockup image as background (cover mode — fills canvas)
-    if (mockupImg) {
-      const mw = mockupImg.naturalWidth;
-      const mh = mockupImg.naturalHeight;
+    if (bgImg) {
+      const mw = bgImg.naturalWidth;
+      const mh = bgImg.naturalHeight;
       const scale = Math.max(w / mw, h / mh);
       const dw = mw * scale;
       const dh = mh * scale;
       const dx = (w - dw) / 2;
       const dy = (h - dh) / 2;
-      ctx.drawImage(mockupImg, dx, dy, dw, dh);
+      ctx.drawImage(bgImg, dx, dy, dw, dh);
     } else {
-      // No mockup image — draw t-shirt silhouette
       const [first, ...rest] = TSHIRT_PATH;
       ctx.beginPath();
       ctx.moveTo(first[0] * sx, first[1] * sy);
@@ -188,7 +185,6 @@ export function MockupPreview({
       ctx.strokeStyle = "rgba(0,0,0,0.10)";
       ctx.lineWidth = 1.5 * Math.min(sx, sy);
       ctx.stroke();
-      // Collar
       ctx.beginPath();
       ctx.ellipse(COLLAR.cx * sx, COLLAR.cy * sy, COLLAR.rx * sx, COLLAR.ry * sy, 0, 0, Math.PI * 2);
       ctx.closePath();
@@ -199,14 +195,13 @@ export function MockupPreview({
       ctx.stroke();
     }
 
-    if (img) {
+    if (designImg) {
       const dx = safezone.x * sx;
       const dy = safezone.y * sy;
       const dw = safezone.width * sx;
       const dh = safezone.height * sy;
 
-      // Fit image within safezone preserving aspect ratio
-      const imgRatio = img.naturalWidth / img.naturalHeight;
+      const imgRatio = designImg.naturalWidth / designImg.naturalHeight;
       const zoneRatio = dw / dh;
       let drawW = dw;
       let drawH = dh;
@@ -220,9 +215,21 @@ export function MockupPreview({
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      ctx.drawImage(designImg, offsetX, offsetY, drawW, drawH);
     }
-  }, [img, mockupImg, sideView, tshirtColor, customSafezone]);
+  }, [sideView, tshirtColor, customSafezone]);
+
+  // Paint immediately when no mockup image (show t-shirt silhouette right away)
+  useEffect(() => {
+    if (!mockupImageUrl) {
+      paint(null, null);
+    }
+  }, [mockupImageUrl, paint]);
+
+  // Repaint whenever images change
+  useEffect(() => {
+    paint(img, mockupImg);
+  }, [img, mockupImg, paint]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 

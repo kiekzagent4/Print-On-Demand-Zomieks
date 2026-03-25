@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
 import { StorefrontShell } from "../../components/StorefrontShell";
+import { MockupPreview } from "@zomieks/design-tool";
 import { SearchBar } from "../../components/SearchBar";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
@@ -683,9 +684,11 @@ export function PublicStorefrontPage() {
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
-                        const imgSrc = bestMockup || p.designImageUrl;
-                        if (imgSrc) {
-                          return <img src={imgSrc} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
+                        if (bestMockup) {
+                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
+                        }
+                        if (p.designImageUrl) {
+                          return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#FFFFFF"} safezone={p.safezones?.front ?? null} width={300} />;
                         }
                         return <span style={{ fontSize: "4rem" }}>👕</span>;
                       })()}
@@ -923,7 +926,7 @@ export function PublicStorefrontPage() {
                   if (qvMockup) {
                     return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
                   } else if (quickViewProduct.designImageUrl) {
-                    return <img src={quickViewProduct.designImageUrl} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
+                    return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || quickViewProduct.previewColor || quickViewProduct.tshirtColor || "#FFFFFF"} safezone={quickViewProduct.safezones?.front ?? null} width={360} />;
                   }
                   return <span style={{ fontSize: "5rem" }}>👕</span>;
                 })()}
