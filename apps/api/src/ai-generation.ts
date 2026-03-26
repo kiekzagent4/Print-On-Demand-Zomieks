@@ -203,14 +203,15 @@ async function loadAiConfig(db: D1Database, env?: Partial<Env>): Promise<AiConfi
     }
   }
 
-  // Fall back to environment variables for API keys if not set in DB config
-  if (!config.openai_api_key && env?.OPENAI_API_KEY) {
+  // Environment variables override DB config for API keys (allows local dev
+  // to use wrangler.toml keys without needing to configure via admin panel)
+  if (env?.OPENAI_API_KEY) {
     config.openai_api_key = env.OPENAI_API_KEY;
   }
-  if (!config.anthropic_api_key && env?.ANTHROPIC_API_KEY) {
+  if (env?.ANTHROPIC_API_KEY) {
     config.anthropic_api_key = env.ANTHROPIC_API_KEY;
   }
-  if (!config.gemini_api_key && env?.GEMINI_API_KEY) {
+  if (env?.GEMINI_API_KEY) {
     config.gemini_api_key = env.GEMINI_API_KEY;
   }
 
@@ -522,31 +523,53 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
       if (!config.openai_api_key) return { error: "OpenAI API key not configured" };
 
       // Use 1024x1536 (portrait) to match A4 safe zone aspect ratio for t-shirt printing
+      // gpt-image-1 uses output_format instead of response_format
+      const isGptImage = model.model.startsWith("gpt-image");
+      const bodyParams: Record<string, unknown> = {
+        model: model.model,
+        prompt: genPrompt,
+        size: model.quality === "hd" ? "1536x2048" : "1024x1536",
+        quality: isGptImage ? (model.quality === "hd" ? "high" : "medium") : model.quality,
+      };
+      if (isGptImage) {
+        bodyParams.output_format = "png";
+        bodyParams.background = transparentBg ? "transparent" : "auto";
+      } else {
+        // DALL-E models
+        bodyParams.response_format = "b64_json";
+      }
       const response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${config.openai_api_key}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          model: model.model,
-          prompt: genPrompt,
-          size: model.quality === "hd" ? "1536x2048" : "1024x1536",
-          quality: model.quality,
-          response_format: "b64_json",
-          background: transparentBg ? "transparent" : "auto",
-        }),
+        body: JSON.stringify(bodyParams),
       });
 
       if (!response.ok) {
         const errBody = await response.text();
+        console.error("[ai-generation] OpenAI error:", response.status, errBody);
         await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
-        return { error: "OpenAI API returned an error" };
+        return { error: `OpenAI API returned an error: ${response.status} ${errBody.substring(0, 200)}` };
       }
 
-      const result = (await response.json()) as { data?: Array<{ b64_json?: string }> };
+      const result = (await response.json()) as { data?: Array<{ b64_json?: string; url?: string }> };
       const imgData = result.data?.[0]?.b64_json || "";
-      if (!imgData) return { error: "No image data in response" };
+      if (!imgData) {
+        // gpt-image-1 may return URL instead of b64_json when output_format=png
+        const imgUrl = result.data?.[0]?.url;
+        if (imgUrl) {
+          // Fetch the image and convert to base64
+          const imgResp = await fetch(imgUrl);
+          if (imgResp.ok) {
+            const buf = await imgResp.arrayBuffer();
+            const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+            return { imageData: b64, format: "png" };
+          }
+        }
+        return { error: "No image data in response" };
+      }
       return { imageData: imgData, format: "png" };
 
     } else if (model.provider === "gemini") {
@@ -682,7 +705,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     // Log successful generation
     await logGeneration(db, logId, sellerId, model, prompt, "success", model.cost_usd * results.length, null, imageUrl);
 
-    const remainingBalance = newBalance + newFreeBalance;
+    const remainingBalance = newBalance;
 
     // Return single image for single generation, array for variations
     if (results.length === 1) {

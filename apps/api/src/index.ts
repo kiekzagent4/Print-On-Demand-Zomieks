@@ -155,6 +155,9 @@ app.use("*", async (context, next) => {
   if (path.startsWith("/admin/auth/") || path.startsWith("/auth/")) return next();
   if (path.startsWith("/seller/") || path.startsWith("/admin/")) return next();
 
+  // Local dev: skip bot protection (Vite proxy lacks browser fingerprint headers)
+  if (ip === "unknown" || ip === "127.0.0.1") return next();
+
   // 1. Check persistent KV IP blocklist (survives across worker instances)
   if (context.env.CONFIG_CACHE) {
     const blocked = await isIpBlocked(ip, context.env.CONFIG_CACHE);

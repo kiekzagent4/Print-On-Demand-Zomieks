@@ -82,6 +82,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const [credits, setCredits] = useState({ balance: 0, freeMonthlyBalance: 0 });
   const [error, setError] = useState("");
   const [showBuyCredits, setShowBuyCredits] = useState(false);
+  const [showProModal, setShowProModal] = useState(false);
   const [creditPacks, setCreditPacks] = useState<CreditPack[]>([]);
   const [purchasing, setPurchasing] = useState(false);
   const [isPro, setIsPro] = useState(false);
@@ -246,9 +247,21 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         return;
       }
 
-      const imageDataUrl = data.format === "svg"
-        ? `data:image/svg+xml;base64,${data.image}`
-        : `data:image/png;base64,${data.image}`;
+      // Convert base64 to blob URL for efficient rendering (avoids huge data URLs in DOM)
+      let imageDataUrl: string;
+      if (data.format === "svg") {
+        imageDataUrl = `data:image/svg+xml;base64,${data.image}`;
+      } else {
+        try {
+          const binaryStr = atob(data.image);
+          const bytes = new Uint8Array(binaryStr.length);
+          for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+          const blob = new Blob([bytes], { type: "image/png" });
+          imageDataUrl = URL.createObjectURL(blob);
+        } catch {
+          imageDataUrl = `data:image/png;base64,${data.image}`;
+        }
+      }
 
       const newItem: GeneratedItem = {
         id: crypto.randomUUID(),
@@ -266,9 +279,19 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       // Handle multiple images
       if (data.images && data.images.length > 1) {
         for (const img of data.images.slice(1)) {
-          const url = img.format === "svg"
-            ? `data:image/svg+xml;base64,${img.image}`
-            : `data:image/png;base64,${img.image}`;
+          let url: string;
+          if (img.format === "svg") {
+            url = `data:image/svg+xml;base64,${img.image}`;
+          } else {
+            try {
+              const bin = atob(img.image);
+              const arr = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+              url = URL.createObjectURL(new Blob([arr], { type: "image/png" }));
+            } catch {
+              url = `data:image/png;base64,${img.image}`;
+            }
+          }
           setGeneratedItems((prev) => [{
             id: crypto.randomUUID(),
             dataUrl: url,
@@ -512,7 +535,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             return (
               <button
                 key={model.id} type="button"
-                onClick={() => { if (!locked) setSelectedModelId(model.id); }}
+                onClick={() => { if (locked) { setShowProModal(true); } else { setSelectedModelId(model.id); } }}
                 style={{
                   width: "100%", padding: "6px 10px",
                   border: "none", borderBottom: "1px solid #f3f4f6",
@@ -526,11 +549,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                 onMouseEnter={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = "#fafafe"; }}
                 onMouseLeave={(e) => { if (!locked && !isSelected) e.currentTarget.style.background = isSelected ? "#f5f3ff" : "#fff"; }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }} title={locked ? "Requires Pro plan or purchased credits" : ""}>
                   <span style={{ fontSize: "0.75rem", flexShrink: 0 }}>{info.icon}</span>
                   {isSelected && <span style={{ color: "#7c3aed", fontSize: "0.55rem", flexShrink: 0 }}>{"\u25CF"}</span>}
-                  {locked && <span style={{ fontSize: "0.6rem", flexShrink: 0 }}>{"\uD83D\uDD12"}</span>}
-                  <span style={{ fontWeight: 600, fontSize: "0.68rem", color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <span style={{ fontWeight: 600, fontSize: "0.68rem", color: locked ? "#9ca3af" : "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {model.label}
                   </span>
                   <span style={{
@@ -539,6 +561,15 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                   }}>
                     {info.badge}
                   </span>
+                  {locked && (
+                    <span style={{
+                      padding: "0 5px", borderRadius: 4, fontSize: "0.48rem", fontWeight: 800,
+                      background: "#fef3c7", color: "#92400e", whiteSpace: "nowrap", flexShrink: 0,
+                      letterSpacing: "0.03em", textTransform: "uppercase",
+                    }}>
+                      Pro
+                    </span>
+                  )}
                 </div>
                 <span style={{
                   padding: "1px 6px", borderRadius: 8, fontSize: "0.6rem", fontWeight: 700,
@@ -719,7 +750,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
               >
                 <div style={{
                   aspectRatio: "3/4", overflow: "hidden",
-                  background: "repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 12px 12px",
+                  background: "repeating-conic-gradient(#e2e2e2 0% 25%, #f8f8f8 0% 50%) 50% / 10px 10px",
                 }}>
                   <img
                     src={item.dataUrl}
@@ -758,6 +789,65 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           to { transform: rotate(360deg); }
         }
       `}</style>
+
+      {/* Pro upgrade modal */}
+      {showProModal && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 99999,
+          background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }} onClick={() => setShowProModal(false)}>
+          <div
+            style={{
+              background: "#fff", borderRadius: 16, padding: "28px 24px",
+              maxWidth: 340, width: "90%", textAlign: "center",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: "2.5rem", marginBottom: 8 }}>&#x1F512;</div>
+            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#111827", marginBottom: 6 }}>
+              Pro Model
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "#6b7280", lineHeight: 1.5, marginBottom: 20 }}>
+              This model requires a <strong>Pro plan</strong> or <strong>purchased credits</strong> to use.
+              Upgrade to unlock HD, latest models, and more.
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProModal(false);
+                  try { window.location.href = "/dashboard/credits"; } catch { /* ignore */ }
+                }}
+                style={{
+                  padding: "12px 20px", borderRadius: 10, border: "none",
+                  background: "linear-gradient(135deg, #7c3aed, #a855f7)",
+                  color: "#fff", fontSize: "0.88rem", fontWeight: 700,
+                  cursor: "pointer", transition: "transform 0.15s",
+                  boxShadow: "0 4px 14px rgba(124,58,237,0.4)",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = "scale(1.03)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
+              >
+                Get Credits
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowProModal(false)}
+                style={{
+                  padding: "10px 20px", borderRadius: 10,
+                  border: "1px solid #e5e7eb", background: "#fff",
+                  color: "#6b7280", fontSize: "0.82rem", fontWeight: 500,
+                  cursor: "pointer",
+                }}
+              >
+                Maybe Later
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

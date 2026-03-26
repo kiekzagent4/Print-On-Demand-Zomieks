@@ -111,7 +111,7 @@ export function ClaudeSelector() {
   // ── keyboard toggle ──────────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key === "C") {
+      if (e.altKey && e.shiftKey && e.key === "C") {
         e.preventDefault();
         setActive((v) => !v);
         setHighlight(null);
@@ -265,7 +265,7 @@ export function ClaudeSelector() {
             : status === "error"
             ? "Error saving selection"
             : "Click to select  •  Esc to exit"
-          : "Ctrl+Shift+C  Claude Inspector"}
+          : "Alt+Shift+C  Claude Inspector"}
       </div>
 
       {/* Last selection panel */}

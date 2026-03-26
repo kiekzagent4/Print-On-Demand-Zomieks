@@ -21,3 +21,4 @@ CREDENTIALS.md
 apps/web/src/**/*.js
 apps/web/vite.config.js
 packages/*/src/**/*.js
+.claude-selection.json
