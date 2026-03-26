@@ -534,10 +534,11 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
         IsTest: isTest,
       };
 
-      // Try REST API redirect if bank specified
+      // Use REST API for all payments — avoids WAF/CORS issues with form POST
       const ozowApiKey = context.env.OZOW_API_KEY;
-      if (payload.bank && ozowApiKey) {
-        const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, payload.bank);
+      if (ozowApiKey) {
+        const bankId = payload.bank ? payload.bank.toLowerCase() : undefined;
+        const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
         if ("url" in result) {
           return context.json({
             orderId, orderRef, providerReference,

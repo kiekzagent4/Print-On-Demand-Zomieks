@@ -120,16 +120,13 @@ function normalizeShellSettings(raw: Record<string, any> | null | undefined): Sh
     if (raw.footer.layoutTextColor) layoutTextColor = raw.footer.layoutTextColor;
     else if (raw.footer.textColor) layoutTextColor = raw.footer.textColor;
   }
-  const newsletterEnabled = raw.footer?.newsletterEnabled ?? false;
-  const socialMediaLinks = raw.footer?.socialMediaLinks || {};
-  const footerColumns = Array.isArray(raw.footer?.footerColumns) ? raw.footer.footerColumns : [];
   const announcement = raw.announcement?.enabled
     ? { enabled: true, text: raw.announcement.text || "", link: raw.announcement.link || "" }
     : undefined;
 
   return {
     menu: { title: menuTitle, links: menuLinks },
-    footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor, layoutTextColor, newsletterEnabled, socialMediaLinks, footerColumns },
+    footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor, layoutTextColor },
     announcement,
   };
 }
@@ -168,7 +165,6 @@ function colorsMatch(a: string, b: string): boolean {
 }
 
 const TRUST_BADGES = [
-  { icon: "🚚", text: "Free shipping on orders over R500" },
   { icon: "✅", text: "Premium quality print-on-demand" },
   { icon: "📦", text: "Made to order — ships in 3-5 business days" },
   { icon: "🔒", text: "Secure checkout with OZOW" },

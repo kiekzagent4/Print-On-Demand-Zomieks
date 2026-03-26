@@ -77,20 +77,6 @@ productsRouter.post("/products", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
-  // Enforce 5-published limit on creation
-  if (payload.status === "published") {
-    const publishedCount = await database
-      .prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`)
-      .bind(user.id)
-      .first<Record<string, unknown>>();
-    if (Number(publishedCount?.cnt || 0) >= 5) {
-      return context.json({
-        error: "You can have a maximum of 5 published products. Unpublish an existing product first, or save as draft.",
-        code: "PUBLISH_LIMIT_REACHED",
-      }, 400);
-    }
-  }
-
   // Validate image URLs: only allow https or relative paths
   const urlFields = [payload.designImageUrl, payload.designImageUrlBack, payload.mockupImageUrlFront, payload.mockupImageUrlBack];
   for (const url of urlFields) {
@@ -107,18 +93,34 @@ productsRouter.post("/products", async (context) => {
       .prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`)
       .bind(user.id, `${user.id}@zomieks.local`),
     database
-      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 5)`)
+      .prepare(`INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit) VALUES (?1, 'free', 'active', 'monthly', 0, 50)`)
       .bind(user.id),
   ]);
 
-  const [subscription, productCount] = await database.batch([
-    database.prepare(`SELECT listing_limit FROM seller_subscriptions WHERE seller_id = ?1`).bind(user.id),
-    database.prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1`).bind(user.id),
+  const [subscription, productCounts] = await database.batch([
+    database.prepare(`SELECT plan_code, listing_limit FROM seller_subscriptions WHERE seller_id = ?1`).bind(user.id),
+    database.prepare(`SELECT COUNT(*) as total, SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) as published FROM products WHERE seller_id = ?1`).bind(user.id),
   ]);
 
-  const listingLimit = Number((subscription.results[0] as Record<string, unknown>)?.listing_limit || 1);
-  if (Number((productCount.results[0] as Record<string, unknown>)?.count || 0) >= listingLimit) {
-    return context.json({ error: `Listing limit reached (${listingLimit}). Upgrade plan to add more.` }, 400);
+  const subRow = subscription.results[0] as Record<string, unknown> | undefined;
+  const planCode = String(subRow?.plan_code || "free");
+  const draftLimit = planCode === "pro" ? 150 : 50;
+  const publishLimit = planCode === "pro" ? 500 : 5;
+  const countsRow = productCounts.results[0] as Record<string, unknown> | undefined;
+  const totalProducts = Number(countsRow?.total || 0);
+  const publishedProducts = Number(countsRow?.published || 0);
+
+  // Enforce total design limit (drafts + published)
+  if (totalProducts >= draftLimit) {
+    return context.json({ error: `Design limit reached (${draftLimit}). ${planCode === "free" ? "Upgrade to Pro for 150 designs." : "Delete unused designs to make room."}`, code: "DRAFT_LIMIT_REACHED" }, 400);
+  }
+
+  // Enforce published limit
+  if (payload.status === "published" && publishedProducts >= publishLimit) {
+    return context.json({
+      error: `Publish limit reached (${publishLimit}). ${planCode === "free" ? "Upgrade to Pro to publish up to 500 products." : "Unpublish an existing product first."}`,
+      code: "PUBLISH_LIMIT_REACHED",
+    }, 400);
   }
 
   await database
@@ -189,7 +191,7 @@ productsRouter.patch("/products/:id", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
-  // Enforce 5-published limit: unlimited drafts, max 5 published
+  // Enforce publish limit based on plan
   if (payload.status === "published") {
     const currentProduct = await database
       .prepare(`SELECT status FROM products WHERE id = ?1 AND seller_id = ?2`)
@@ -197,13 +199,15 @@ productsRouter.patch("/products/:id", async (context) => {
       .first<Record<string, unknown>>();
     // Only check limit if moving from non-published to published
     if (!currentProduct || String(currentProduct.status) !== "published") {
-      const publishedCount = await database
-        .prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`)
-        .bind(user.id)
-        .first<Record<string, unknown>>();
-      if (Number(publishedCount?.cnt || 0) >= 5) {
+      const [subRow, publishedCount] = await Promise.all([
+        database.prepare(`SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1`).bind(user.id).first<Record<string, unknown>>(),
+        database.prepare(`SELECT COUNT(*) as cnt FROM products WHERE seller_id = ?1 AND status = 'published'`).bind(user.id).first<Record<string, unknown>>(),
+      ]);
+      const planCode = String(subRow?.plan_code || "free");
+      const publishLimit = planCode === "pro" ? 500 : 5;
+      if (Number(publishedCount?.cnt || 0) >= publishLimit) {
         return context.json({
-          error: "You can have a maximum of 5 published products. Unpublish an existing product first, or save as draft.",
+          error: `Publish limit reached (${publishLimit}). ${planCode === "free" ? "Upgrade to Pro to publish up to 500 products." : "Unpublish an existing product first."}`,
           code: "PUBLISH_LIMIT_REACHED",
         }, 400);
       }

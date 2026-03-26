@@ -300,10 +300,9 @@ export function MockupPreview({
     return () => { cancelled = true; };
   }, [cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Paint t-shirt silhouette immediately on mount (visible placeholder while images load)
-  useEffect(() => {
-    paint(null, null);
-  }, [paint]);
+  // Only paint once all images are loaded — avoids the "blank t-shirt first, design pops in later" effect.
+  // The shimmer overlay covers the canvas while loading, so no blank silhouette is needed.
+  // (Previous behaviour drew the t-shirt silhouette immediately, causing a jarring pop-in.)
 
   // Repaint whenever images change, then cache result
   useEffect(() => {
@@ -335,7 +334,7 @@ export function MockupPreview({
       {loading && (
         <div style={{
           position: "absolute", inset: 0, zIndex: 1,
-          background: "linear-gradient(110deg, rgba(237,239,241,0.5) 30%, rgba(245,246,248,0.5) 50%, rgba(237,239,241,0.5) 70%)",
+          background: "linear-gradient(110deg, #edeff1 30%, #f5f6f8 50%, #edeff1 70%)",
           backgroundSize: "200% 100%",
           animation: "shimmer 1.4s ease-in-out infinite",
           borderRadius: 10,

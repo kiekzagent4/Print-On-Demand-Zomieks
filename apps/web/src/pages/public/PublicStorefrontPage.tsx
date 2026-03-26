@@ -26,8 +26,6 @@ import {
 type StoreTheme = ShellTheme & {
   heroSubtitle: string;
   heroCtaText: string;
-  heroCtaText2?: string;
-  heroCtaLink2?: string;
   productsTitle: string;
   faviconUrl: string | null;
   seoDescription: string;
@@ -163,10 +161,6 @@ function normalizeSettings(raw: Record<string, any> | null | undefined): Normali
   const videoUrl = raw.banner?.videoUrl || undefined;
   const slideshowImages = Array.isArray(raw.banner?.slideshowImages) ? raw.banner.slideshowImages : undefined;
 
-  const newsletterEnabled = raw.footer?.newsletterEnabled ?? false;
-  const socialMediaLinks = raw.footer?.socialMediaLinks || {};
-  const footerColumns = Array.isArray(raw.footer?.footerColumns) ? raw.footer.footerColumns : [];
-
   const announcement = raw.announcement?.enabled
     ? { enabled: true, text: raw.announcement.text || "", link: raw.announcement.link || "" }
     : undefined;
@@ -175,7 +169,7 @@ function normalizeSettings(raw: Record<string, any> | null | undefined): Normali
     menu: { title: menuTitle, links: menuLinks },
     banner: { heading: bannerHeading, imageUrl: bannerImage, heroType, videoUrl, slideshowImages },
     products: { layout: productsLayout, showReviews },
-    footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor, newsletterEnabled, socialMediaLinks, footerColumns },
+    footer: { trackOrderEnabled, socialLinks, layoutBgColor, layoutTextColor },
     announcement,
   };
 }
@@ -487,29 +481,6 @@ export function PublicStorefrontPage() {
                   onClick={() => document.getElementById("products-section")?.scrollIntoView({ behavior: "smooth" })}
                 >
                   {theme.heroCtaText}
-                </motion.button>
-              )}
-              {theme.heroCtaText2 && (
-                <motion.button
-                  initial={{ opacity: 0, y: 30 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.4 }}
-                  type="button"
-                  style={{
-                    marginTop: "2rem", background: "transparent", border: "2px solid rgba(255,255,255,0.8)",
-                    boxShadow: "0 4px 12px rgba(0,0,0,0.1)", color: "#fff",
-                    padding: "0.75rem clamp(1.5rem, 4vw, 2.5rem)", borderRadius: 30, fontWeight: 700,
-                    fontSize: "clamp(0.95rem, 2.5vw, 1.1rem)", cursor: "pointer", transition: "transform 0.2s",
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.05)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
-                  onClick={() => {
-                    const link = theme.heroCtaLink2;
-                    if (link?.startsWith("#")) document.getElementById(link.slice(1))?.scrollIntoView({ behavior: "smooth" });
-                    else if (link) navigate(link);
-                  }}
-                >
-                  {theme.heroCtaText2}
                 </motion.button>
               )}
             </div>

@@ -151,6 +151,7 @@ export function Sidebar({
                 theme={theme}
                 sections={sections}
                 uploadingBanner={uploadingBanner}
+                planCode={planCode}
                 updateTheme={updateTheme}
                 debouncedUpdateTheme={debouncedUpdateTheme}
                 updateSection={updateSection}

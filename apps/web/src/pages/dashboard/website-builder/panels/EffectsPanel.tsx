@@ -44,7 +44,7 @@ export function EffectsPanel({ theme, paidThemeConfig, savePaidThemeConfig }: Ef
           {paidThemeConfig.conversionBarEnabled && (
             <>
               <label style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>Bar Text</label>
-              <input type="text" value={paidThemeConfig.conversionBarText || ""} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, conversionBarText: e.target.value })} placeholder="Free shipping on orders over R500!" />
+              <input type="text" value={paidThemeConfig.conversionBarText || ""} onChange={(e) => savePaidThemeConfig({ ...paidThemeConfig, conversionBarText: e.target.value })} placeholder="Limited time offer — don't miss out!" />
             </>
           )}
         </div>

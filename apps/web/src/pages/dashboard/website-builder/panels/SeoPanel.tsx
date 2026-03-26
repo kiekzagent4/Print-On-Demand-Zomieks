@@ -45,7 +45,7 @@ export function SeoPanel({
           <p style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", marginBottom: "1rem", lineHeight: 1.5 }}>
             Upgrade to Pro to customize meta descriptions, OG images for social sharing, and favicons to boost your store's visibility.
           </p>
-          <a href="/dashboard/settings" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
+          <a href="/dashboard/plans" className="btn" style={{ textDecoration: "none", display: "inline-block" }}>
             Upgrade to Pro
           </a>
         </div>

@@ -107,9 +107,9 @@ export const CARD_SHADOWS = [
 
 export const DEFAULT_SECTIONS: SectionSettings = {
   menu: { title: "My Store", links: ["Home", "Products", "Track Order"] },
-  banner: { heading: "Welcome to my store!", imageUrl: null, heroType: "banner" },
+  banner: { heading: "Welcome to my store!", imageUrl: null, heroType: "banner", showHeading: true, showSubtitle: true, showCta: true },
   products: { layout: "grid", showReviews: false },
-  footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff", newsletterEnabled: false, socialMediaLinks: {}, footerColumns: [] },
+  footer: { trackOrderEnabled: true, socialLinks: [], layoutBgColor: "#111827", layoutTextColor: "#ffffff" },
   announcement: { enabled: false, text: "", link: "" },
 };
 

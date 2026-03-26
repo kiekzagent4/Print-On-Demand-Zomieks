@@ -202,10 +202,10 @@ ordersRouter.post("/checkout", async (context) => {
       IsTest: isTest,
     };
 
-    // Bank pullout: use REST API (PostPaymentRequest) for direct bank flow
+    // Use REST API (PostPaymentRequest) for all payments — avoids WAF/CORS issues with form POST
     const ozowApiKey = context.env.OZOW_API_KEY;
-    if (payload.bank && ozowApiKey) {
-      const bankId = payload.bank.toLowerCase();
+    if (ozowApiKey) {
+      const bankId = payload.bank ? payload.bank.toLowerCase() : undefined;
       const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
       if ("url" in result) {
         return context.json({
@@ -429,7 +429,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
       Amount: cartTotal.toFixed(2),
       TransactionReference: cartPaymentRef,
       BankReference: batchRef.slice(0, 20),
-      Optional1: createdOrders.map((o) => o.orderId).join(",").slice(0, 255),
+      Optional1: cartPaymentRef.slice(0, 50),
       Optional2: "",
       Optional3: "",
       Optional4: "",
@@ -442,10 +442,10 @@ ordersRouter.post("/cart/checkout", async (context) => {
       IsTest: isTest,
     };
 
-    // Bank pullout: use REST API for direct bank flow
+    // Use REST API for all payments — avoids WAF/CORS issues with form POST
     const ozowApiKey = context.env.OZOW_API_KEY;
-    if (payload.bank && ozowApiKey) {
-      const bankId = payload.bank.toLowerCase();
+    if (ozowApiKey) {
+      const bankId = payload.bank ? payload.bank.toLowerCase() : undefined;
       const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
       if ("url" in result) {
         return context.json({

@@ -163,7 +163,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     .prepare(
       `INSERT OR REPLACE INTO seller_subscriptions
         (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at)
-       VALUES (?1,'pro','active',?2,?3,200,datetime('now',?4),
+       VALUES (?1,'pro','active',?2,?3,500,datetime('now',?4),
          COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
          CURRENT_TIMESTAMP)`
     )
@@ -316,7 +316,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
        SET status = 'active',
            billing_cycle = ?1,
            amount_zar = ?2,
-           listing_limit = 200,
+           listing_limit = 500,
            current_period_end = datetime('now', ?3),
            updated_at = CURRENT_TIMESTAMP
        WHERE seller_id = ?4`
@@ -579,7 +579,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
     .prepare(
       `INSERT OR REPLACE INTO seller_subscriptions
         (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at)
-       VALUES (?1,'pro','active',?2,?3,200,datetime('now',?4),
+       VALUES (?1,'pro','active',?2,?3,500,datetime('now',?4),
          COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
          CURRENT_TIMESTAMP)`
     )
