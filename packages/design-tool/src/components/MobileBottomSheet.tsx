@@ -45,7 +45,7 @@ export function MobileQuickActions({
   return (
     <div style={{
       position: "fixed",
-      bottom: hasSelection ? 72 : 72,
+      bottom: 72,
       left: "50%", transform: "translateX(-50%)",
       display: "flex", alignItems: "center", gap: 6,
       padding: "6px 10px",

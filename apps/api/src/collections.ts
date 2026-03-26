@@ -207,15 +207,17 @@ collectionsRouter.post("/seller/collections/:id/items", async (c) => {
     .first<Record<string, unknown>>();
   let sortOrder = (Number(maxOrder?.max_order) || 0) + 1;
 
+  // Batch verify all product IDs belong to seller in one query
+  const placeholders = body.productIds.map((_, i) => `?${i + 2}`).join(", ");
+  const verifiedProducts = await db
+    .prepare(`SELECT id FROM products WHERE seller_id = ?1 AND id IN (${placeholders})`)
+    .bind(user.id, ...body.productIds)
+    .all();
+  const validIds = new Set((verifiedProducts.results || []).map((r: Record<string, unknown>) => String(r.id)));
+
   let added = 0;
   for (const productId of body.productIds) {
-    // Verify product belongs to seller
-    const product = await db
-      .prepare("SELECT id FROM products WHERE id = ?1 AND seller_id = ?2")
-      .bind(productId, user.id)
-      .first();
-    if (!product) continue;
-
+    if (!validIds.has(productId)) continue;
     try {
       await db
         .prepare(

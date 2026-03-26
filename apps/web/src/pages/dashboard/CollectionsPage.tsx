@@ -1,6 +1,17 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE, authFetch } from "../../lib/api";
+
+function useErrorToast() {
+  const [error, setError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const show = useCallback((msg: string) => {
+    setError(msg);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setError(null), 4000);
+  }, []);
+  return { error, show };
+}
 
 interface Collection {
   id: string;
@@ -23,6 +34,7 @@ interface Product {
 
 export function CollectionsPage() {
   const { user } = useAuth();
+  const toast = useErrorToast();
   const [collections, setCollections] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -49,7 +61,7 @@ export function CollectionsPage() {
       const res = await authFetch(`${API_BASE}/seller/collections`);
       const data = await res.json();
       setCollections(data.collections || []);
-    } catch { /* */ }
+    } catch { toast.show("Failed to load collections"); }
     setLoading(false);
   }, [user]);
 
@@ -67,7 +79,7 @@ export function CollectionsPage() {
       setNewDesc("");
       setShowCreate(false);
       loadCollections();
-    } catch { /* */ }
+    } catch { toast.show("Failed to create collection"); }
     setCreating(false);
   };
 
@@ -79,7 +91,7 @@ export function CollectionsPage() {
       });
       setEditingId(null);
       loadCollections();
-    } catch { /* */ }
+    } catch { toast.show("Failed to update collection"); }
   };
 
   const deleteCollection = async (id: string, name: string) => {
@@ -87,7 +99,7 @@ export function CollectionsPage() {
     try {
       await authFetch(`${API_BASE}/seller/collections/${id}`, { method: "DELETE" });
       loadCollections();
-    } catch { /* */ }
+    } catch { toast.show("Failed to delete collection"); }
   };
 
   const loadCollectionProducts = async (collectionId: string) => {
@@ -96,7 +108,7 @@ export function CollectionsPage() {
       const res = await authFetch(`${API_BASE}/seller/collections/${collectionId}/items`);
       const data = await res.json();
       setCollectionProducts(data.items || []);
-    } catch { /* */ }
+    } catch { toast.show("Failed to load products"); }
     setLoadingProducts(false);
   };
 
@@ -115,7 +127,7 @@ export function CollectionsPage() {
       const res = await authFetch(`${API_BASE}/seller/products`);
       const data = await res.json();
       setAllProducts(data.products || []);
-    } catch { /* */ }
+    } catch { toast.show("Failed to load products"); }
   };
 
   const addToCollection = async (productId: string) => {
@@ -127,7 +139,7 @@ export function CollectionsPage() {
       });
       loadCollections();
       loadCollectionProducts(pickingFor);
-    } catch { /* */ }
+    } catch { toast.show("Failed to add product"); }
   };
 
   const removeFromCollection = async (collectionId: string, productId: string) => {
@@ -135,11 +147,20 @@ export function CollectionsPage() {
       await authFetch(`${API_BASE}/seller/collections/${collectionId}/items/${productId}`, { method: "DELETE" });
       loadCollections();
       loadCollectionProducts(collectionId);
-    } catch { /* */ }
+    } catch { toast.show("Failed to remove product"); }
   };
 
   return (
     <>
+      {toast.error && (
+        <div style={{
+          position: "fixed", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 10000,
+          background: "#ef4444", color: "#fff", padding: "8px 20px", borderRadius: 8,
+          fontSize: "0.85rem", fontWeight: 600, boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+        }}>
+          {toast.error}
+        </div>
+      )}
       <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "start" }}>
         <div>
           <h1 className="page-header__title">Collections</h1>

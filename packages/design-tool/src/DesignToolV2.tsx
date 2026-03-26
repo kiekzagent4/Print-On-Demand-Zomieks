@@ -1348,9 +1348,11 @@ export function DesignTool({
                     const ctx2 = offscreen.getContext("2d");
                     if (!ctx2) return;
                     ctx2.drawImage(drawable as CanvasImageSource, 0, 0, w, h);
-                    const dataUrl = offscreen.toDataURL("image/png");
-                    const base64 = dataUrl.split(",")[1];
-                    // Call API
+                    // Use async toBlob to avoid blocking the main thread
+                    const blob = await new Promise<Blob | null>((resolve) => offscreen.toBlob(resolve, "image/png"));
+                    if (!blob) return;
+                    const arrayBuf = await blob.arrayBuffer();
+                    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuf)));
                     const resp = await fetch(`${aiApiBase}/seller/ai/remove-background`, {
                       method: "POST",
                       headers: { "Authorization": `Bearer ${aiAuthToken}`, "Content-Type": "application/json" },

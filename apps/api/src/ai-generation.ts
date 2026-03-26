@@ -797,13 +797,7 @@ aiGenerationRouter.post("/seller/ai/remove-background", async (c) => {
     }
 
     const formData = new FormData();
-    // Convert base64 to blob
-    const binaryStr = atob(body.imageData);
-    const bytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], { type: "image/png" });
+    const blob = new Blob([Uint8Array.from(atob(body.imageData), (ch) => ch.charCodeAt(0))], { type: "image/png" });
     formData.append("image", blob, "image.png");
     formData.append("model", "gpt-image-1");
     formData.append("prompt", "Remove the background from this image completely. Make the background fully transparent. Keep only the main subject with clean edges. Output as a transparent PNG.");
@@ -817,14 +811,13 @@ aiGenerationRouter.post("/seller/ai/remove-background", async (c) => {
       body: formData,
     });
 
+    const refundBgCredits = () =>
+      db.prepare(
+        `UPDATE seller_ai_credits SET balance = balance + ?1, free_monthly_balance = free_monthly_balance + ?2, total_used = total_used - ?3 WHERE seller_id = ?4`,
+      ).bind(paidDeduct, freeDeduct, creditCost, sellerId).run();
+
     if (!response.ok) {
-      // Refund credits on failure
-      await db
-        .prepare(
-          `UPDATE seller_ai_credits SET balance = balance + ?1, free_monthly_balance = free_monthly_balance + ?2, total_used = total_used - ?3 WHERE seller_id = ?4`,
-        )
-        .bind(paidDeduct, freeDeduct, creditCost, sellerId)
-        .run();
+      await refundBgCredits();
       const errText = await response.text();
       console.error("[ai:remove-bg] OpenAI error:", errText);
       return c.json({ error: "Background removal failed. Credits have been refunded." }, 502);
@@ -833,13 +826,7 @@ aiGenerationRouter.post("/seller/ai/remove-background", async (c) => {
     const result = (await response.json()) as { data?: Array<{ b64_json?: string }> };
     const imageData = result.data?.[0]?.b64_json;
     if (!imageData) {
-      // Refund
-      await db
-        .prepare(
-          `UPDATE seller_ai_credits SET balance = balance + ?1, free_monthly_balance = free_monthly_balance + ?2, total_used = total_used - ?3 WHERE seller_id = ?4`,
-        )
-        .bind(paidDeduct, freeDeduct, creditCost, sellerId)
-        .run();
+      await refundBgCredits();
       return c.json({ error: "No image data returned. Credits have been refunded." }, 502);
     }
 
