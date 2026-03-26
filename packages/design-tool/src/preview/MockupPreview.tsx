@@ -224,19 +224,16 @@ export function MockupPreview({
     ctx.fillStyle = "#edeff1";
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
+    // Safezone: use custom (admin-set, already in canvas coords) or default
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
 
     if (bgImg) {
-      const mw = bgImg.naturalWidth;
-      const mh = bgImg.naturalHeight;
-      const scale = Math.max(CANVAS_W / mw, CANVAS_H / mh);
-      const dw = mw * scale;
-      const dh = mh * scale;
-      const dx = (CANVAS_W - dw) / 2;
-      const dy = (CANVAS_H - dh) / 2;
+      // Stretch to fill 500×600 canvas — matches the admin safezone editor
+      // which uses drawImage(img, 0, 0, 500, 600). This ensures safezone
+      // coordinates from the admin are perfectly aligned.
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(bgImg, dx, dy, dw, dh);
+      ctx.drawImage(bgImg, 0, 0, CANVAS_W, CANVAS_H);
     } else {
       const [first, ...rest] = TSHIRT_PATH;
       ctx.beginPath();

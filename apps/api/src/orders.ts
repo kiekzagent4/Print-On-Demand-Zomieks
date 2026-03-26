@@ -184,7 +184,7 @@ ordersRouter.post("/checkout", async (context) => {
   // Build real Ozow payment form if credentials are configured
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const siteBaseUrl = context.req.header("origin") || context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
   // Build return URL with store context so cancelled/errored payments go back to the store
@@ -207,7 +207,7 @@ ordersRouter.post("/checkout", async (context) => {
       Customer: payload.buyerEmail.trim(),
       CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(orderRef)}${storeParam}`,
       ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(orderRef)}${storeParam}`,
-      SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(orderRef)}`,
+      SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(orderRef)}${storeParam}`,
       NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
       IsTest: isTest,
     };
@@ -432,7 +432,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
   // Build Ozow form or return simulated
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const siteBaseUrl = context.req.header("origin") || context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
   const cartStoreParam = payload.storeSlug ? `&store=${encodeURIComponent(payload.storeSlug)}` : "";
@@ -453,7 +453,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
       Customer: payload.buyerEmail.trim(),
       CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(cartPaymentRef)}${cartStoreParam}`,
       ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(cartPaymentRef)}${cartStoreParam}`,
-      SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(cartPaymentRef)}`,
+      SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(cartPaymentRef)}${cartStoreParam}`,
       NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
       IsTest: isTest,
     };

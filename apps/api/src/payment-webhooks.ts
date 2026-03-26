@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
-import { sendEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
+import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
 import { addLedgerEntry } from "./ledger";
 import {
   verifyPaymentWebhookHash,
@@ -369,4 +369,116 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
 
   console.log(`[Ozow Refund Webhook] ${ozowRefundId}: ${internalStatus} — ${statusMessage}`);
   return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  DEV ONLY: Simulate successful Ozow payment (webhook can't reach   */
+/*  localhost, so the frontend calls this after returning from Ozow)   */
+/* ------------------------------------------------------------------ */
+paymentWebhooksRouter.post("/payments/ozow/simulate-success", async (context) => {
+  // Block in production
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Not available in production" }, 403);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{ orderRef?: string }>();
+  const orderRef = body.orderRef;
+  if (!orderRef) return context.json({ error: "orderRef required" }, 400);
+
+  // Find payments for this order ref
+  const payments = await database
+    .prepare("SELECT p.id, p.order_id, p.status FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.order_ref = ?1")
+    .bind(orderRef)
+    .all();
+
+  if (!payments.results || payments.results.length === 0) {
+    return context.json({ error: "No payments found for this order" }, 404);
+  }
+
+  const paymentRows = payments.results as Record<string, unknown>[];
+  const alreadyPaid = paymentRows.some(p => String(p.status) === "paid");
+  if (alreadyPaid) {
+    return context.json({ ok: true, status: "already_paid" });
+  }
+
+  // Update payments to paid
+  await database
+    .prepare("UPDATE payments SET status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE provider_reference = ?1")
+    .bind(orderRef)
+    .run();
+
+  // Process each order
+  for (const pRow of paymentRows) {
+    const orderId = String(pRow.order_id);
+    const order = await database
+      .prepare("SELECT seller_id, seller_amount, platform_fee, subtotal, order_ref FROM orders WHERE id = ?1")
+      .bind(orderId)
+      .first<Record<string, unknown>>();
+    if (!order) continue;
+
+    const sellerAmount = Number(order.seller_amount);
+    const sellerId = String(order.seller_id);
+    const fulfillmentId = crypto.randomUUID();
+
+    try {
+      await database.batch([
+        database
+          .prepare("UPDATE orders SET status = 'paid', fulfillment_status = 'processing', updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+          .bind(orderId),
+        database
+          .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'simulated', ?3, 'submitted', '{}')")
+          .bind(fulfillmentId, orderId, orderRef),
+        database
+          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .bind(sellerAmount, sellerId),
+      ]);
+
+      await addLedgerEntry(database, {
+        sellerId,
+        type: "order_earning",
+        amount: sellerAmount,
+        referenceType: "order",
+        referenceId: orderId,
+        description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
+      });
+    } catch (err) {
+      console.error("[simulate-success] batch failed for order", orderId, ":", (err as Error)?.message || err);
+    }
+  }
+
+  // Send order confirmation email to buyer (fire and forget)
+  try {
+    const firstOrder = await database
+      .prepare("SELECT id, buyer_email, buyer_name, order_ref, subtotal, shipping_amount, product_id FROM orders WHERE order_ref = ?1")
+      .bind(orderRef)
+      .first<Record<string, unknown>>();
+    if (firstOrder && firstOrder.buyer_email) {
+      const product = await database
+        .prepare("SELECT name FROM products WHERE id = ?1")
+        .bind(String(firstOrder.product_id))
+        .first<Record<string, unknown>>();
+      const total = Number(firstOrder.subtotal || 0) + Number(firstOrder.shipping_amount || 0);
+      const confirmEmail = orderConfirmationEmail(
+        String(firstOrder.order_ref),
+        String(product?.name || "Product"),
+        total,
+        String(firstOrder.buyer_name || ""),
+      );
+      confirmEmail.to = String(firstOrder.buyer_email);
+      context.executionCtx.waitUntil(
+        sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) =>
+          console.error("[simulate-success] email failed:", (err as Error)?.message || err)
+        )
+      );
+    }
+  } catch (err) {
+    console.error("[simulate-success] email lookup failed:", (err as Error)?.message || err);
+  }
+
+  console.log(`[Ozow Simulate] Payment simulated as successful for ${orderRef}`);
+  return context.json({ ok: true, status: "paid" });
 });

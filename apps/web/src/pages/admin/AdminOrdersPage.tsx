@@ -839,8 +839,8 @@ export function AdminOrdersPage() {
           </h3>
         </div>
       ) : (
-        <div className="card" style={{ overflow: "auto" }}>
-          <table className="order-table responsive-table">
+        <div className="card" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+          <table className="order-table responsive-table" style={{ minWidth: 1100, width: "100%", tableLayout: "fixed" }}>
             <thead>
               <tr>
                 <th style={{ width: 36 }}>

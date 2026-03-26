@@ -115,6 +115,22 @@ export function TrackOrderPage() {
 
   return (
     <div style={{ maxWidth: 640, margin: "0 auto", padding: "var(--space-12) var(--space-4)" }}>
+      <div style={{ marginBottom: "var(--space-4)" }}>
+        <Link
+          to="/"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            fontSize: "0.88rem",
+            color: "var(--color-text-secondary)",
+            textDecoration: "none",
+            fontWeight: 500,
+          }}
+        >
+          &larr; Back to Home
+        </Link>
+      </div>
       <div style={{ textAlign: "center", marginBottom: "var(--space-8)" }}>
         <div style={{ fontSize: "3rem", marginBottom: "var(--space-4)" }}>📦</div>
         <h1>Track Your Order</h1>
