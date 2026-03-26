@@ -528,9 +528,14 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
   const order = await database
     .prepare(
       `
-      SELECT order_ref, status, fulfillment_status, tracking_number, courier, updated_at
-      FROM orders
-      WHERE order_ref = ?1
+      SELECT o.id, o.order_ref, o.status, o.fulfillment_status, o.tracking_number, o.courier,
+             o.updated_at, o.seller_id, o.product_id, o.tshirt_color, o.tshirt_size, o.quantity,
+             s.name AS seller_name, s.store_slug, s.logo_url,
+             p.name AS product_name, p.mockup_image_url_front
+      FROM orders o
+      LEFT JOIN sellers s ON s.id = o.seller_id
+      LEFT JOIN products p ON p.id = o.product_id
+      WHERE o.order_ref = ?1
       `
     )
     .bind(reference)
@@ -545,12 +550,26 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
       `
       SELECT event_type, created_at
       FROM fulfillment_events
-      WHERE order_id = (SELECT id FROM orders WHERE order_ref = ?1)
+      WHERE order_id = ?1
       ORDER BY created_at ASC
       `
     )
-    .bind(reference)
+    .bind(String(order.id))
     .all();
+
+  // Calculate estimated delivery from paid date
+  let estimatedDelivery: string | null = null;
+  const paidEvent = (timeline.results || []).find((e: Record<string, unknown>) => e.event_type === "payment_received");
+  if (paidEvent) {
+    const paidDate = new Date(String((paidEvent as Record<string, unknown>).created_at));
+    let bizDays = 0;
+    const d = new Date(paidDate);
+    while (bizDays < 5) {
+      d.setDate(d.getDate() + 1);
+      if (d.getDay() !== 0 && d.getDay() !== 6) bizDays++;
+    }
+    estimatedDelivery = d.toISOString().slice(0, 10);
+  }
 
   return context.json({
     reference: String(order.order_ref),
@@ -559,8 +578,21 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
     trackingNumber: order.tracking_number ? String(order.tracking_number) : null,
     courier: order.courier ? String(order.courier) : null,
     etaBusinessDays: "3-5",
+    estimatedDelivery,
     updatedAt: String(order.updated_at),
     timeline: timeline.results || [],
+    seller: {
+      name: order.seller_name ? String(order.seller_name) : null,
+      slug: order.store_slug ? String(order.store_slug) : null,
+      logoUrl: order.logo_url ? String(order.logo_url) : null,
+    },
+    items: [{
+      name: order.product_name ? String(order.product_name) : "Product",
+      mockupUrl: order.mockup_image_url_front ? String(order.mockup_image_url_front) : null,
+      color: order.tshirt_color ? String(order.tshirt_color) : null,
+      size: order.tshirt_size ? String(order.tshirt_size) : null,
+      quantity: order.quantity ? Number(order.quantity) : 1,
+    }],
     note: "Customer details are hidden from sellers by platform policy."
   });
 });

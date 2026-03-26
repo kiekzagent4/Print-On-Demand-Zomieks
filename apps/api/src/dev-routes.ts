@@ -211,5 +211,18 @@ devRoutesRouter.post("/dev/seed", async (context) => {
     results.push(`Admin user ERR: ${(e as Error).message}`);
   }
 
+  // Create test printing partner
+  try {
+    const partnerPw = (context.env as unknown as Record<string, string>).DEV_PARTNER_PASSWORD || "TestPartner123!";
+    const partnerHash = await hashPassword(partnerPw);
+    await database.prepare(
+      `INSERT OR IGNORE INTO printing_partners (id, name, email, password_hash, phone, company_name, is_active, created_at, updated_at)
+       VALUES ('partner-test-001', 'ZomPrint Demo', 'partner@zomieks.com', ?1, '+27123456789', 'ZomPrint Demo (Pty) Ltd', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).bind(partnerHash).run();
+    results.push(`Partner account created (email: partner@zomieks.com, password: ${partnerPw})`);
+  } catch (e: unknown) {
+    results.push(`Partner ERR: ${(e as Error).message}`);
+  }
+
   return context.json({ seeded: true, results });
 });

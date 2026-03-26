@@ -3,8 +3,9 @@
  *  CanvasEngine                                                       *
  * ------------------------------------------------------------------ */
 
-import type { DesignObject, SnapGuide } from "./types";
+import type { DesignObject, ImageObject, SnapGuide } from "./types";
 import { getCorners, getAABB } from "./hitTest";
+import { CANVAS_W } from "../templates/tshirt";
 
 const HANDLE_SIZE = 8;
 const GUIDE_COLOR = "rgba(236, 72, 153, 0.8)";
@@ -67,6 +68,32 @@ export function drawSelection(ctx: CanvasRenderingContext2D, obj: DesignObject):
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText("\u21BB", rotateHandle[0], rotateHandle[1]);
+
+  // DPI quality badge for image objects
+  if (obj.type === "image") {
+    const imgObj = obj as ImageObject;
+    if (imgObj.naturalWidth > 0 && imgObj.naturalHeight > 0) {
+      const printWidth = (obj.width * obj.scaleX) / CANVAS_W * 2480;
+      const effectiveDpi = Math.round((imgObj.naturalWidth / printWidth) * 300);
+      const isGood = effectiveDpi >= 200;
+      const isOk = effectiveDpi >= 150;
+      const badgeColor = isGood ? "rgba(22,163,74,0.85)" : isOk ? "rgba(234,179,8,0.85)" : "rgba(220,38,38,0.85)";
+      const label = `${effectiveDpi} DPI`;
+      const bx = br[0] + 4;
+      const by = br[1] + 4;
+      ctx.font = "bold 9px Inter, system-ui, sans-serif";
+      const tw = ctx.measureText(label).width;
+      const pad = 4;
+      ctx.fillStyle = badgeColor;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw + pad * 2, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(label, bx + pad, by + 3);
+    }
+  }
 
   ctx.restore();
 }

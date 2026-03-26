@@ -105,6 +105,10 @@ export function buildDashboardViewModel({
     requestWithdrawalFromInputs: adapters.requestWithdrawalFromInputs
   };
 
+  const dashboardRefreshFields = {
+    refreshKycStatus: dashboard.refreshKycStatus
+  };
+
   return {
     ...dashboardStateFields,
     ...commerceStateFields,
@@ -115,6 +119,7 @@ export function buildDashboardViewModel({
     ...productActionFields,
     ...commerceActionFields,
     ...sellerActionFields,
-    ...adapterActionFields
+    ...adapterActionFields,
+    ...dashboardRefreshFields
   };
 }

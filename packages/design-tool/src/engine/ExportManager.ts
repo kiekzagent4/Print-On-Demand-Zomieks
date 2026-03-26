@@ -331,6 +331,25 @@ export async function exportFullMockup(
   }
   renderUserObjects(ctx, objects, renderImageFn);
 
+  return canvasToOptimalBlob(canvas);
+}
+
+/**
+ * Convert canvas to WebP (quality 0.95) with automatic PNG fallback.
+ * WebP produces 30-50% smaller files than PNG with near-identical quality.
+ */
+async function canvasToOptimalBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  // Try WebP first for smaller file size
+  const webpBlob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(
+      (blob) => resolve(blob && blob.size > 0 ? blob : null),
+      "image/webp",
+      0.95,
+    );
+  });
+  if (webpBlob) return webpBlob;
+
+  // Fallback to PNG (guaranteed support)
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
@@ -383,11 +402,99 @@ export async function exportRealisticMockup(
     resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.28);
   }
 
-  return new Promise<Blob>((resolve, reject) => {
-    resultCanvas.toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-      "image/png",
-      1.0,
-    );
-  });
+  return canvasToOptimalBlob(resultCanvas);
+}
+
+/**
+ * Export the print area as an uncompressed TIFF at 300 DPI.
+ * TIFF format preserves color accuracy and is preferred by some professional print partners.
+ * Uses minimal TIFF header + raw RGB pixel data (no LZW/deflate for maximum compatibility).
+ */
+export async function exportPrintAreaTIFF(
+  objects: DesignObject[],
+  safezone: { x: number; y: number; width: number; height: number },
+  renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
+  dpi = 300,
+): Promise<Blob> {
+  const sz = safezone;
+  const multiplier = (dpi / 300) * 15.5;
+  const exportW = Math.round(sz.width * multiplier);
+  const exportH = Math.round(sz.height * multiplier);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = exportW;
+  canvas.height = exportH;
+  const ctx = canvas.getContext("2d")!;
+  const scaleX = exportW / sz.width;
+  const scaleY = exportH / sz.height;
+  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  renderUserObjects(ctx, objects, renderImageFn);
+
+  const imageData = ctx.getImageData(0, 0, exportW, exportH);
+  return buildTiffBlob(imageData.data, exportW, exportH, dpi);
+}
+
+/** Build a minimal uncompressed TIFF file from RGBA pixel data */
+function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: number): Blob {
+  const pixelCount = w * h;
+  const rgbSize = pixelCount * 3; // Strip TIFF uses RGB, not RGBA
+  const headerSize = 8; // TIFF header
+  const numTags = 12;
+  const ifdSize = 2 + numTags * 12 + 4; // tag count + tags + next IFD pointer
+  const dpiOffset = headerSize + ifdSize;
+  const stripOffset = dpiOffset + 16; // 2x rational (8 bytes each)
+  const totalSize = stripOffset + rgbSize;
+
+  const buf = new ArrayBuffer(totalSize);
+  const view = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+
+  // TIFF header (little-endian)
+  u8[0] = 0x49; u8[1] = 0x49; // "II" little-endian
+  view.setUint16(2, 42, true); // magic
+  view.setUint32(4, 8, true);  // offset to first IFD
+
+  let offset = 8;
+  // IFD entry count
+  view.setUint16(offset, numTags, true); offset += 2;
+
+  const writeTag = (tag: number, type: number, count: number, value: number) => {
+    view.setUint16(offset, tag, true); offset += 2;
+    view.setUint16(offset, type, true); offset += 2;
+    view.setUint32(offset, count, true); offset += 4;
+    view.setUint32(offset, value, true); offset += 4;
+  };
+
+  writeTag(256, 3, 1, w);                    // ImageWidth
+  writeTag(257, 3, 1, h);                    // ImageLength
+  writeTag(258, 3, 3, 0x00080008);           // BitsPerSample: 8,8,8 packed in value (hack for 3 shorts)
+  writeTag(259, 3, 1, 1);                    // Compression: none
+  writeTag(262, 3, 1, 2);                    // PhotometricInterpretation: RGB
+  writeTag(273, 4, 1, stripOffset);          // StripOffsets
+  writeTag(277, 3, 1, 3);                    // SamplesPerPixel
+  writeTag(278, 4, 1, h);                    // RowsPerStrip
+  writeTag(279, 4, 1, rgbSize);             // StripByteCounts
+  writeTag(282, 5, 1, dpiOffset);           // XResolution offset
+  writeTag(283, 5, 1, dpiOffset + 8);       // YResolution offset
+  writeTag(296, 3, 1, 2);                    // ResolutionUnit: inch
+
+  view.setUint32(offset, 0, true); // next IFD (none)
+
+  // DPI rationals (XRes, YRes) at dpiOffset
+  view.setUint32(dpiOffset, dpi, true);
+  view.setUint32(dpiOffset + 4, 1, true);
+  view.setUint32(dpiOffset + 8, dpi, true);
+  view.setUint32(dpiOffset + 12, 1, true);
+
+  // Strip data — convert RGBA to RGB
+  let si = 0;
+  let di = stripOffset;
+  for (let i = 0; i < pixelCount; i++) {
+    u8[di++] = rgba[si++]; // R
+    u8[di++] = rgba[si++]; // G
+    u8[di++] = rgba[si++]; // B
+    si++; // skip A
+  }
+
+  return new Blob([buf], { type: "image/tiff" });
 }

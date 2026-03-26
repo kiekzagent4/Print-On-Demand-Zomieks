@@ -88,4 +88,5 @@ export type DashboardViewModel = {
   upgradePlan: (billingCycle: BillingCycle) => Promise<void>;
   submitKyc: () => Promise<void>;
   requestWithdrawalFromInputs: () => Promise<void>;
+  refreshKycStatus: () => Promise<void>;
 };

@@ -303,43 +303,6 @@ export function OverviewPage() {
             </div>
           </motion.div>
 
-          {/* KYC Status */}
-          <motion.div
-            className="card card-interactive"
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.55, duration: 0.5 }}
-          >
-            <h3 style={{ marginBottom: "var(--space-4)" }}>KYC Verification</h3>
-            <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "var(--space-4)" }}>
-              <div style={{
-                width: 48, height: 48, borderRadius: "var(--radius-lg)",
-                background: vm.kycStatus === "verified"
-                  ? "linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(20, 184, 166, 0.08))"
-                  : "linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(249, 115, 22, 0.08))",
-                color: vm.kycStatus === "verified" ? "var(--color-success)" : "var(--color-warning)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                transition: "transform 0.3s ease",
-              }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  {vm.kycStatus === "verified"
-                    ? <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3" />
-                    : <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />}
-                </svg>
-              </div>
-              <div>
-                <p style={{ margin: 0, fontWeight: 600 }}>Account Status</p>
-                <span className={`badge badge--${vm.kycStatus === "verified" ? "published" : "pending"}`} style={{ marginTop: "0.2rem", display: "inline-block" }}>
-                  {vm.kycStatus}
-                </span>
-              </div>
-            </div>
-            {vm.kycStatus !== "verified" && (
-              <button type="button" className="btn-outline btn-sm btn-shimmer" onClick={vm.submitKyc} style={{ width: "100%" }}>
-                Submit For Verification
-              </button>
-            )}
-          </motion.div>
         </div>
 
         {/* Product Analytics */}

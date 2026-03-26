@@ -44,6 +44,7 @@ const DesignPage = lazyRetry(() => import("./pages/dashboard/DesignPage").then(m
 const DesignHubPage = lazyRetry(() => import("./pages/dashboard/DesignHubPage").then(m => ({ default: m.DesignHubPage })));
 const DesignHubDetailPage = lazyRetry(() => import("./pages/dashboard/DesignHubDetailPage").then(m => ({ default: m.DesignHubDetailPage })));
 const FinancesPage = lazyRetry(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
+const CollectionsPage = lazyRetry(() => import("./pages/dashboard/CollectionsPage").then(m => ({ default: m.CollectionsPage })));
 const AnalyticsPage = lazyRetry(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
 const WebsiteBuilderPage = lazyRetry(() => import("./pages/dashboard/WebsiteBuilderPage").then(m => ({ default: m.WebsiteBuilderPage })));
 const AdminDashboardPage = lazyRetry(() => import("./pages/admin/AdminDashboardPage").then(m => ({ default: m.AdminDashboardPage })));
@@ -57,6 +58,7 @@ const AdminProductTemplatesPage = lazyRetry(() => import("./pages/admin/AdminPro
 const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
 const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
 const AdminAdminUsersPage = lazyRetry(() => import("./pages/admin/AdminAdminUsersPage").then(m => ({ default: m.AdminAdminUsersPage })));
+const AdminSandboxPage = lazyRetry(() => import("./pages/admin/AdminSandboxPage").then(m => ({ default: m.AdminSandboxPage })));
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
@@ -155,6 +157,7 @@ export function App() {
             <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
+              <Route path="/dashboard/collections" element={<CollectionsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />
               <Route path="/dashboard/storefront" element={<WebsiteBuilderPage />} />
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
@@ -192,6 +195,7 @@ export function App() {
               <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} />
               <Route path="/admin/design-hub" element={<AdminDesignHubPage />} />
               <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
+              <Route path="/admin/sandbox" element={<AdminSandboxPage />} />
             </Route>
           </Route>
 

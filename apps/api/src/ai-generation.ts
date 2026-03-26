@@ -13,6 +13,9 @@ type Env = {
   API_BASE_URL?: string;
   SITE_BASE_URL?: string;
   RESEND_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  GEMINI_API_KEY?: string;
 };
 
 type Variables = {
@@ -165,37 +168,53 @@ async function waitForApiSlot(
   return { allowed: false, waitedMs: Date.now() - start };
 }
 
-async function loadAiConfig(db: D1Database): Promise<AiConfig> {
+async function loadAiConfig(db: D1Database, env?: Partial<Env>): Promise<AiConfig> {
   const row = await db
     .prepare("SELECT value FROM sys_settings WHERE key = 'ai_config'")
     .first<Record<string, unknown>>();
 
-  if (!row || !row.value) return { ...DEFAULT_AI_CONFIG };
-
-  try {
-    const saved = JSON.parse(String(row.value)) as Partial<AiConfig>;
-    // Merge saved config with defaults — ensure ALL fields have valid values
-    const merged: AiConfig = {
-      ...DEFAULT_AI_CONFIG,
-      ...saved,
-    };
-    // Merge models: ensure all models have enabled defaulted to true, and add any new defaults
-    if (saved.models) {
-      merged.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
-      const ids = new Set(merged.models.map((m) => m.id));
-      const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
-      if (missing.length > 0) merged.models = [...merged.models, ...missing];
-    } else {
-      merged.models = [...DEFAULT_AI_CONFIG.models];
+  let config: AiConfig;
+  if (!row || !row.value) {
+    config = { ...DEFAULT_AI_CONFIG };
+  } else {
+    try {
+      const saved = JSON.parse(String(row.value)) as Partial<AiConfig>;
+      // Merge saved config with defaults — ensure ALL fields have valid values
+      const merged: AiConfig = {
+        ...DEFAULT_AI_CONFIG,
+        ...saved,
+      };
+      // Merge models: ensure all models have enabled defaulted to true, and add any new defaults
+      if (saved.models) {
+        merged.models = saved.models.map((m) => ({ ...m, enabled: m.enabled !== false }));
+        const ids = new Set(merged.models.map((m) => m.id));
+        const missing = DEFAULT_AI_CONFIG.models.filter((m) => !ids.has(m.id));
+        if (missing.length > 0) merged.models = [...merged.models, ...missing];
+      } else {
+        merged.models = [...DEFAULT_AI_CONFIG.models];
+      }
+      // Merge credit_packs: use saved if present, otherwise default
+      if (!saved.credit_packs || saved.credit_packs.length === 0) {
+        merged.credit_packs = [...DEFAULT_AI_CONFIG.credit_packs];
+      }
+      config = merged;
+    } catch {
+      config = { ...DEFAULT_AI_CONFIG };
     }
-    // Merge credit_packs: use saved if present, otherwise default
-    if (!saved.credit_packs || saved.credit_packs.length === 0) {
-      merged.credit_packs = [...DEFAULT_AI_CONFIG.credit_packs];
-    }
-    return merged;
-  } catch {
-    return { ...DEFAULT_AI_CONFIG };
   }
+
+  // Fall back to environment variables for API keys if not set in DB config
+  if (!config.openai_api_key && env?.OPENAI_API_KEY) {
+    config.openai_api_key = env.OPENAI_API_KEY;
+  }
+  if (!config.anthropic_api_key && env?.ANTHROPIC_API_KEY) {
+    config.anthropic_api_key = env.ANTHROPIC_API_KEY;
+  }
+  if (!config.gemini_api_key && env?.GEMINI_API_KEY) {
+    config.gemini_api_key = env.GEMINI_API_KEY;
+  }
+
+  return config;
 }
 
 export const aiGenerationRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -231,7 +250,7 @@ aiGenerationRouter.get("/seller/ai/credits", async (c) => {
     if (!db) return c.json({ error: "Database not configured" }, 503);
 
     const sellerId = await resolveSellerIdForAi(user, db);
-    const config = await loadAiConfig(db);
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
 
     const credits = await db
       .prepare("SELECT balance, free_monthly_balance, total_used, free_monthly_reset_at FROM seller_ai_credits WHERE seller_id = ?1")
@@ -312,7 +331,7 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const sellerId = await resolveSellerIdForAi(user, db);
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   // Determine if seller has pro plan
   const proSub = await db
@@ -398,7 +417,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   // Always add t-shirt print dimension awareness
   prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The printable area is A4 portrait (taller than wide). ALL design elements must be centered and compact, leaving margins from the edges. Use bold, high-contrast elements that print clearly on fabric. The image MUST be portrait orientation (taller than wide). Do NOT place any elements near the edges.`;
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   if (!config.enabled) {
     return c.json({ error: "AI generation is currently disabled" }, 503);
@@ -443,7 +462,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 
   if (!credits) {
     // Give free-tier users their initial free credits
-    const config = await loadAiConfig(db);
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
     const proSub = await db
       .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
       .bind(sellerId)
@@ -512,7 +531,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
         body: JSON.stringify({
           model: model.model,
           prompt: genPrompt,
-          size: "1024x1536",
+          size: model.quality === "hd" ? "1536x2048" : "1024x1536",
           quality: model.quality,
           response_format: "b64_json",
           background: transparentBg ? "transparent" : "auto",
@@ -650,7 +669,10 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
           for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
           body = bytes;
         }
-        await bucket.put(r2Key, body, { httpMetadata: { contentType } });
+        await bucket.put(r2Key, body, {
+          httpMetadata: { contentType },
+          customMetadata: { originalSize: String(body.byteLength), format: firstResult.format },
+        });
         imageUrl = `/ai-images/${logId}`;
       }
     } catch (uploadErr) {
@@ -692,6 +714,142 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   } catch (outerErr) {
     console.error("[ai-generate] Outer error:", outerErr instanceof Error ? outerErr.message : outerErr, outerErr instanceof Error ? outerErr.stack : "");
     return c.json({ error: `Generation failed: ${outerErr instanceof Error ? outerErr.message : "unknown"}` }, 500);
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/*  Seller: AI background remover                                       */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.post("/seller/ai/remove-background", async (c) => {
+  try {
+    const user = getUserContext(c);
+    const roleErr = requireRole(c, ["seller", "admin"]);
+    if (roleErr) return roleErr;
+
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    const rateLimitKey = `ai_bg_rm:${user.id}:${minuteBucket}`;
+    if (!(await checkRateLimit(rateLimitKey, 10))) {
+      return c.json({ error: "Rate limit exceeded. Maximum 10 requests per minute." }, 429);
+    }
+
+    const db = requireDatabase(c);
+    if (!db) return c.json({ error: "Database not configured" }, 503);
+
+    const sellerId = await resolveSellerIdForAi(user, db);
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
+
+    if (!config.openai_api_key) {
+      return c.json({ error: "OpenAI API key not configured. Background removal requires OpenAI." }, 503);
+    }
+
+    const body = await c.req.json() as { imageData?: string };
+    if (!body.imageData) {
+      return c.json({ error: "imageData (base64) is required" }, 400);
+    }
+
+    // Cost: 2 credits
+    const creditCost = 2;
+    let credits = await db
+      .prepare("SELECT balance, free_monthly_balance FROM seller_ai_credits WHERE seller_id = ?1")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+
+    if (!credits) {
+      const proSub = await db
+        .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
+      const freeBalance = proSub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
+      await db
+        .prepare(
+          `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+           VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
+        )
+        .bind(sellerId, freeBalance)
+        .run();
+      credits = { balance: 0, free_monthly_balance: freeBalance };
+    }
+
+    const currentBalance = Number(credits.balance || 0);
+    const currentFreeBalance = Number(credits.free_monthly_balance || 0);
+    const totalAvailable = currentBalance + currentFreeBalance;
+
+    if (totalAvailable < creditCost) {
+      return c.json({ error: "Insufficient credits", required: creditCost, available: totalAvailable }, 402);
+    }
+
+    // Deduct credits: free first
+    const freeDeduct = Math.min(currentFreeBalance, creditCost);
+    const paidDeduct = creditCost - freeDeduct;
+
+    await db
+      .prepare(
+        `UPDATE seller_ai_credits SET balance = balance - ?1, free_monthly_balance = free_monthly_balance - ?2, total_used = total_used + ?3 WHERE seller_id = ?4`,
+      )
+      .bind(paidDeduct, freeDeduct, creditCost, sellerId)
+      .run();
+
+    // Use OpenAI gpt-image-1 to remove background
+    const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+    const slot = await waitForApiSlot("openai", 30000, kv);
+    if (!slot.allowed) {
+      return c.json({ error: "API rate limit reached. Please try again in a few seconds." }, 429);
+    }
+
+    const formData = new FormData();
+    const blob = new Blob([Uint8Array.from(atob(body.imageData), (ch) => ch.charCodeAt(0))], { type: "image/png" });
+    formData.append("image", blob, "image.png");
+    formData.append("model", "gpt-image-1");
+    formData.append("prompt", "Remove the background from this image completely. Make the background fully transparent. Keep only the main subject with clean edges. Output as a transparent PNG.");
+    formData.append("size", "1024x1536");
+    formData.append("response_format", "b64_json");
+    formData.append("background", "transparent");
+
+    const response = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${config.openai_api_key}` },
+      body: formData,
+    });
+
+    const refundBgCredits = () =>
+      db.prepare(
+        `UPDATE seller_ai_credits SET balance = balance + ?1, free_monthly_balance = free_monthly_balance + ?2, total_used = total_used - ?3 WHERE seller_id = ?4`,
+      ).bind(paidDeduct, freeDeduct, creditCost, sellerId).run();
+
+    if (!response.ok) {
+      await refundBgCredits();
+      const errText = await response.text();
+      console.error("[ai:remove-bg] OpenAI error:", errText);
+      return c.json({ error: "Background removal failed. Credits have been refunded." }, 502);
+    }
+
+    const result = (await response.json()) as { data?: Array<{ b64_json?: string }> };
+    const imageData = result.data?.[0]?.b64_json;
+    if (!imageData) {
+      await refundBgCredits();
+      return c.json({ error: "No image data returned. Credits have been refunded." }, 502);
+    }
+
+    // Store in R2 if available
+    const r2 = (c.env as Record<string, unknown>).ASSETS as R2Bucket | undefined;
+    let imageUrl: string | null = null;
+    if (r2) {
+      const key = `ai-bg-removed/${sellerId}/${crypto.randomUUID()}.png`;
+      const imgBuffer = Uint8Array.from(atob(imageData), (ch) => ch.charCodeAt(0));
+      await r2.put(key, imgBuffer, { httpMetadata: { contentType: "image/png" } });
+      const apiBase = c.env.API_BASE_URL || "";
+      imageUrl = `${apiBase}/assets/${key}`;
+    }
+
+    return c.json({
+      imageData,
+      imageUrl,
+      creditsUsed: creditCost,
+      creditsRemaining: totalAvailable - creditCost,
+    });
+  } catch (err) {
+    console.error("[ai:remove-bg] Error:", err);
+    return c.json({ error: "Background removal failed" }, 500);
   }
 });
 
@@ -741,7 +899,7 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
     return c.json({ error: "packId is required" }, 400);
   }
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
   const pack = config.credit_packs.find((p) => p.id === packId);
 
   if (!pack) {
@@ -996,7 +1154,7 @@ aiGenerationRouter.get("/admin/ai/config", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   return c.json({ config });
 });
@@ -1039,7 +1197,7 @@ aiGenerationRouter.get("/admin/ai/usage", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   // Total generations all time
   const allTime = await db
@@ -1370,7 +1528,7 @@ aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const sellerId = await resolveSellerIdForAi(user, db);
-  const config = await loadAiConfig(db);
+  const config = await loadAiConfig(db, c.env as Partial<Env>);
 
   const today = await db
     .prepare("SELECT COUNT(*) as cnt, SUM(credits_used) as cr FROM ai_generation_log WHERE seller_id = ?1 AND date(created_at) = date('now') AND status = 'success'")

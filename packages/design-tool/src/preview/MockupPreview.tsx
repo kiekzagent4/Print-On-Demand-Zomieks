@@ -15,6 +15,66 @@ import {
   type Rect,
 } from "../templates/tshirt";
 
+/* ---- IndexedDB mockup cache for instant re-display ---------------- */
+const IDB_NAME = "zomieks-mockup-cache";
+const IDB_STORE = "renders";
+const IDB_VERSION = 1;
+const IDB_MAX_ENTRIES = 50;
+
+function openMockupCacheDB(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") { resolve(null); return; }
+    try {
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+async function getCachedMockup(key: string): Promise<Blob | null> {
+  const db = await openMockupCacheDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+async function setCachedMockup(key: string, blob: Blob): Promise<void> {
+  const db = await openMockupCacheDB();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    const store = tx.objectStore(IDB_STORE);
+    store.put(blob, key);
+    // Evict oldest if too many entries
+    const countReq = store.count();
+    countReq.onsuccess = () => {
+      if (countReq.result > IDB_MAX_ENTRIES) {
+        const cursor = store.openCursor();
+        let deleted = 0;
+        const toDelete = countReq.result - IDB_MAX_ENTRIES;
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (c && deleted < toDelete) { c.delete(); deleted++; c.continue(); }
+        };
+      }
+    };
+  } catch { /* ignore write failures */ }
+}
+
 type MockupPreviewProps = {
   /** URL of the design image to overlay on the chest area. */
   designImageUrl: string | null;
@@ -100,6 +160,8 @@ export function MockupPreview({
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [mockupImg, setMockupImg] = useState<HTMLImageElement | null>(null);
   const [loading, setLoading] = useState(true);
+  // HiDPI: scale canvas buffer for sharp rendering on retina displays
+  const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 3);
 
   // Load both images in parallel when URLs change
   useEffect(() => {
@@ -155,79 +217,105 @@ export function MockupPreview({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const w = canvas.width;
-    const h = canvas.height;
-    const sx = w / CANVAS_W;
-    const sy = h / CANVAS_H;
+    // HiDPI: use DPR transform so we draw in logical 500×600 coords
+    // while the pixel buffer is CANVAS_W*dpr × CANVAS_H*dpr
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.fillStyle = "#edeff1";
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     const safezone = customSafezone ?? getSafezoneForSide(sideView);
 
     if (bgImg) {
       const mw = bgImg.naturalWidth;
       const mh = bgImg.naturalHeight;
-      const scale = Math.max(w / mw, h / mh);
+      const scale = Math.max(CANVAS_W / mw, CANVAS_H / mh);
       const dw = mw * scale;
       const dh = mh * scale;
-      const dx = (w - dw) / 2;
-      const dy = (h - dh) / 2;
+      const dx = (CANVAS_W - dw) / 2;
+      const dy = (CANVAS_H - dh) / 2;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(bgImg, dx, dy, dw, dh);
     } else {
       const [first, ...rest] = TSHIRT_PATH;
       ctx.beginPath();
-      ctx.moveTo(first[0] * sx, first[1] * sy);
-      for (const [px, py] of rest) ctx.lineTo(px * sx, py * sy);
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
       ctx.closePath();
       ctx.fillStyle = tshirtColor;
       ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.10)";
-      ctx.lineWidth = 1.5 * Math.min(sx, sy);
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(COLLAR.cx * sx, COLLAR.cy * sy, COLLAR.rx * sx, COLLAR.ry * sy, 0, 0, Math.PI * 2);
+      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
       ctx.closePath();
       ctx.fillStyle = "#f5f8ff";
       ctx.fill();
       ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2 * Math.min(sx, sy);
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
 
     if (designImg) {
-      const dx = safezone.x * sx;
-      const dy = safezone.y * sy;
-      const dw = safezone.width * sx;
-      const dh = safezone.height * sy;
-
       const imgRatio = designImg.naturalWidth / designImg.naturalHeight;
-      const zoneRatio = dw / dh;
-      let drawW = dw;
-      let drawH = dh;
+      const zoneRatio = safezone.width / safezone.height;
+      let drawW = safezone.width;
+      let drawH = safezone.height;
       if (imgRatio > zoneRatio) {
-        drawH = dw / imgRatio;
+        drawH = safezone.width / imgRatio;
       } else {
-        drawW = dh * imgRatio;
+        drawW = safezone.height * imgRatio;
       }
-      const offsetX = dx + (dw - drawW) / 2;
-      const offsetY = dy + (dh - drawH) / 2;
+      const offsetX = safezone.x + (safezone.width - drawW) / 2;
+      const offsetY = safezone.y + (safezone.height - drawH) / 2;
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(designImg, offsetX, offsetY, drawW, drawH);
     }
-  }, [sideView, tshirtColor, customSafezone]);
+  }, [sideView, tshirtColor, customSafezone, dpr]);
+
+  // Cache key based on visual inputs
+  const cacheKey = `${designImageUrl || ""}|${mockupImageUrl || ""}|${tshirtColor}|${sideView}|${dpr}`;
+
+  // Try to display cached render immediately on mount
+  useEffect(() => {
+    let cancelled = false;
+    getCachedMockup(cacheKey).then((blob) => {
+      if (cancelled || !blob) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const blobImg = new Image();
+      const url = URL.createObjectURL(blob);
+      blobImg.onload = () => {
+        if (cancelled) { URL.revokeObjectURL(url); return; }
+        const ctx = canvas.getContext("2d");
+        if (ctx) { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(blobImg, 0, 0); }
+        URL.revokeObjectURL(url);
+      };
+      blobImg.src = url;
+    });
+    return () => { cancelled = true; };
+  }, [cacheKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Paint t-shirt silhouette immediately on mount (visible placeholder while images load)
   useEffect(() => {
     paint(null, null);
   }, [paint]);
 
-  // Repaint whenever images change
+  // Repaint whenever images change, then cache result
   useEffect(() => {
     paint(img, mockupImg);
-  }, [img, mockupImg, paint]);
+    // Save to IndexedDB cache after painting
+    const canvas = canvasRef.current;
+    if (canvas && (img || mockupImg)) {
+      canvas.toBlob((blob) => {
+        if (blob) setCachedMockup(cacheKey, blob);
+      }, "image/png", 0.92);
+    }
+  }, [img, mockupImg, paint, cacheKey]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
@@ -235,8 +323,8 @@ export function MockupPreview({
     <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden" }}>
       <canvas
         ref={canvasRef}
-        width={CANVAS_W}
-        height={CANVAS_H}
+        width={CANVAS_W * dpr}
+        height={CANVAS_H * dpr}
         style={{
           width,
           height,

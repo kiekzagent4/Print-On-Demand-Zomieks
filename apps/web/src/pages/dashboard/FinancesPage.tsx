@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE, authFetch } from "../../lib/api";
+import { generateFinancialReport } from "../../lib/generateFinancialReport";
 
 interface BankDetails {
   bank_name: string;
@@ -103,7 +104,35 @@ export function FinancesPage() {
           <h1 className="page-header__title">Finances</h1>
           <p className="page-header__subtitle">Track your earnings, fees, and withdrawals.</p>
         </div>
-        {/* Export CSV available in admin ledger */}
+        {vm.planCode === "pro" ? (
+          <button
+            type="button"
+            className="btn"
+            style={{ whiteSpace: "nowrap" }}
+            disabled={loadingSummary || summary.length === 0}
+            onClick={() =>
+              generateFinancialReport({
+                sellerName: user?.name || "Seller",
+                summary,
+                availableBalance: vm.availableBalance,
+                pendingBalance: vm.pendingBalance,
+                totalEarnings: vm.analytics.sellerEarnings,
+              })
+            }
+          >
+            Download PDF Report
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            style={{ whiteSpace: "nowrap", opacity: 0.7 }}
+            onClick={() => navigate("/dashboard/subscription")}
+            title="Upgrade to Pro to download financial reports"
+          >
+            Download PDF Report (Pro)
+          </button>
+        )}
       </div>
 
       {/* Balance Cards */}

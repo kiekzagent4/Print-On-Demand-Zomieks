@@ -22,6 +22,7 @@ import { useAutoSave, clearAutoSave } from "./hooks/useAutoSave";
 import { DesignSidebar, type SidebarTab } from "./components/DesignSidebar";
 import { DesignToolbar } from "./components/DesignToolbar";
 import { RadialMenu, type RadialMenuItem } from "./components/RadialMenu";
+import { MobileQuickActions } from "./components/MobileBottomSheet";
 import { DesignToolErrorBoundary } from "./components/ErrorBoundary";
 
 import { BRAND_COLOR } from "./tokens";
@@ -108,7 +109,7 @@ export function DesignTool({
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
-  const [zoom, setZoomState] = useState(1); // C13
+  const [zoom, setZoomStateRaw] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
 
   /* ---- F11: Shortcuts overlay --------------------------------------- */
@@ -153,6 +154,11 @@ export function DesignTool({
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMobileToast(null), 1500);
   }, []);
+
+  const setZoomState = useCallback((z: number) => {
+    setZoomStateRaw(z);
+    if (isMobile) showToast(`${Math.round(z * 100)}%`);
+  }, [isMobile, showToast]);
 
   /* ---- Radial context menu for long-press (mobile) ------------------- */
   const [radialMenu, setRadialMenu] = useState<{ x: number; y: number } | null>(null);
@@ -305,7 +311,8 @@ export function DesignTool({
     previewTickRef.current++;
     if (splitViewVisible || activeTab === "preview") {
       try {
-        canvasHandle.current?.exportRealisticMockup?.()
+        // Use low-DPI print area export (fast) instead of realistic mockup (slow)
+        canvasHandle.current?.exportPrintArea?.(72)
           .then((blob: Blob) => {
             const url = URL.createObjectURL(blob);
             setPreviewDesignUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
@@ -314,6 +321,18 @@ export function DesignTool({
       } catch {/* ignore */}
     }
   }, [pushHistory, splitViewVisible, activeTab]);
+
+  // Generate preview when preview tab opens (not just on modifications)
+  useEffect(() => {
+    if (activeTab === "preview" && !previewDesignUrl && canvasHandle.current) {
+      canvasHandle.current.exportPrintArea?.(72)
+        .then((blob: Blob) => {
+          const url = URL.createObjectURL(blob);
+          setPreviewDesignUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
+        })
+        .catch(() => {/* ignore */});
+    }
+  }, [activeTab, previewDesignUrl]);
 
   /* ---- Element actions -------------------------------------------- */
 
@@ -959,6 +978,7 @@ export function DesignTool({
         onExport={handleExport}
         editMode={editMode}
         onBack={onBack}
+        mockupImages={mockupImages}
         aiApiBase={aiApiBase}
         aiAuthToken={aiAuthToken}
         aiTokenRefresh={aiTokenRefresh}
@@ -1312,6 +1332,49 @@ export function DesignTool({
                     const engine = canvasHandle.current?.getEngine();
                     if (engine) { engine.updateObject(selectedObject.id, { filters: newFilters } as Partial<ImageObject>); handleCanvasModified(); }
                   }}
+                  onRemoveBackground={aiApiBase && aiAuthToken ? async () => {
+                    const engine = canvasHandle.current?.getEngine();
+                    if (!engine) return;
+                    const obj = engine.getObjects().find((o) => o.id === selectedObject.id) as ImageObject | undefined;
+                    if (!obj) return;
+                    // Get image data from the image element
+                    const drawable = obj.bitmap || obj.imageElement;
+                    if (!drawable) return;
+                    const offscreen = document.createElement("canvas");
+                    const w = obj.naturalWidth || (drawable as HTMLImageElement).naturalWidth || obj.width;
+                    const h = obj.naturalHeight || (drawable as HTMLImageElement).naturalHeight || obj.height;
+                    offscreen.width = w;
+                    offscreen.height = h;
+                    const ctx2 = offscreen.getContext("2d");
+                    if (!ctx2) return;
+                    ctx2.drawImage(drawable as CanvasImageSource, 0, 0, w, h);
+                    // Use async toBlob to avoid blocking the main thread
+                    const blob = await new Promise<Blob | null>((resolve) => offscreen.toBlob(resolve, "image/png"));
+                    if (!blob) return;
+                    const arrayBuf = await blob.arrayBuffer();
+                    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuf)));
+                    const resp = await fetch(`${aiApiBase}/seller/ai/remove-background`, {
+                      method: "POST",
+                      headers: { "Authorization": `Bearer ${aiAuthToken}`, "Content-Type": "application/json" },
+                      body: JSON.stringify({ imageData: base64 }),
+                    });
+                    if (!resp.ok) {
+                      const err = await resp.json().catch(() => ({ error: "Failed" }));
+                      alert((err as { error?: string }).error || "Background removal failed");
+                      return;
+                    }
+                    const result = await resp.json() as { imageData?: string; imageUrl?: string };
+                    // Load new image and replace
+                    const newSrc = result.imageUrl || `data:image/png;base64,${result.imageData}`;
+                    const img = new Image();
+                    img.crossOrigin = "anonymous";
+                    img.onload = () => {
+                      engine.updateObject(selectedObject.id, { src: newSrc, imageElement: img, bitmap: undefined } as unknown as Partial<ImageObject>);
+                      handleCanvasModified();
+                      pushHistory();
+                    };
+                    img.src = newSrc;
+                  } : undefined}
                 />
                 <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
@@ -1632,6 +1695,20 @@ export function DesignTool({
         </div>
       )}
 
+      {/* Mobile Quick Actions — floating bar for undo/redo/delete/duplicate */}
+      <MobileQuickActions
+        hasSelection={hasSelection}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        onDelete={onDelete}
+        onDuplicate={onDuplicate}
+        onBringForward={onBringForward}
+        onSendBackward={onSendBackward}
+        isMobile={isMobile}
+      />
+
       {isMobile && (
       <div className="dt-mobile-bar" style={{
         display: "flex",
@@ -1704,8 +1781,8 @@ export function DesignTool({
                 background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
                 color: activeTab === item.tab ? "#fff" : "#64748b",
                 border: "none", cursor: "pointer", borderRadius: 12,
-                padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
-                minWidth: 56, transition: "all 0.15s",
+                padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
+                minWidth: 48, minHeight: 48, transition: "all 0.15s",
                 WebkitTapHighlightColor: "transparent",
               }}
             >

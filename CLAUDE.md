@@ -12,18 +12,40 @@ ZomieksPOD is a South African print-on-demand (POD) e-commerce platform. Sellers
 zomieks-pod/                    # npm workspaces monorepo
 ├── apps/
 │   ├── api/                    # Cloudflare Workers API (Hono framework)
-│   │   ├── src/                # Route handlers, middleware, helpers
+│   │   ├── src/                # 35 route handler & middleware files
 │   │   │   ├── index.ts        # App entry & route registration
 │   │   │   ├── auth.ts         # JWT middleware (HS256)
 │   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP
 │   │   │   ├── db.ts           # D1 database helpers
-│   │   │   ├── orders.ts       # Checkout & Ozow payment webhooks
+│   │   │   ├── orders.ts       # Checkout & order management
+│   │   │   ├── payment-webhooks.ts # Ozow payment webhooks
+│   │   │   ├── ozow.ts         # Ozow payment integration
 │   │   │   ├── payouts.ts      # KYC & withdrawals
 │   │   │   ├── storefront.ts   # Store templates & themes
-│   │   │   ├── admin.ts        # Admin operations
+│   │   │   ├── themes.ts       # Theme management
+│   │   │   ├── admin.ts        # Admin operations (via admin-orders.ts)
+│   │   │   ├── admin-orders.ts # Admin order management
 │   │   │   ├── email.ts        # Resend API email templates
+│   │   │   ├── ai-generation.ts # AI-powered design generation
+│   │   │   ├── analytics.ts    # Platform analytics
+│   │   │   ├── billing.ts      # Subscription billing
+│   │   │   ├── competitions.ts # Design competitions
+│   │   │   ├── fulfillment.ts  # Order fulfillment
+│   │   │   ├── partner-api.ts  # Printing partner API
+│   │   │   ├── partner-auth.ts # Partner authentication
+│   │   │   ├── partner-admin.ts # Partner admin operations
+│   │   │   ├── notifications.ts # User notifications
+│   │   │   ├── insights.ts     # Business insights
+│   │   │   ├── stock-photos.ts # Stock photo integration
+│   │   │   ├── design-marketplace.ts # Design marketplace
+│   │   │   ├── scheduled.ts    # Cron/scheduled tasks
+│   │   │   ├── cache.ts        # Caching helpers
+│   │   │   ├── kv-cache.ts     # KV-specific caching
+│   │   │   ├── ledger.ts       # Financial ledger
+│   │   │   ├── logger.ts       # Logging utilities
+│   │   │   ├── pagination.ts   # Cursor-based pagination
 │   │   │   └── __tests__/      # Vitest unit tests
-│   │   ├── migrations/         # 36 D1 SQL migration files
+│   │   ├── migrations/         # 48 D1 SQL migration files
 │   │   ├── scripts/            # DB seed & utility scripts
 │   │   └── wrangler.toml       # Cloudflare bindings (D1, R2, KV, vars)
 │   │
@@ -31,9 +53,17 @@ zomieks-pod/                    # npm workspaces monorepo
 │       ├── src/
 │       │   ├── App.tsx          # Route definitions (all lazy-loaded)
 │       │   ├── context/         # AuthContext, CartContext, DashboardContext, PartnerAuthContext
-│       │   ├── hooks/           # 53 custom hooks
+│       │   ├── hooks/           # 54 custom hooks + supporting type/utility files
 │       │   ├── components/      # Shared UI components
-│       │   ├── pages/           # 76 page components (admin/, dashboard/, landing/, public/, partner/)
+│       │   ├── pages/           # 106 page components
+│       │   │   ├── admin/       # Admin panel pages
+│       │   │   ├── dashboard/   # Seller dashboard pages
+│       │   │   │   ├── competitions/ # Design competition pages
+│       │   │   │   └── website-builder/ # Storefront website builder
+│       │   │   │       └── panels/    # Builder UI panels
+│       │   │   ├── landing/     # Landing & marketing pages
+│       │   │   ├── public/      # Public-facing pages
+│       │   │   └── partner/     # Printing partner portal pages
 │       │   └── lib/             # API client, validation, utilities
 │       └── vite.config.ts       # React plugin, API proxy, code splitting
 │
@@ -41,7 +71,21 @@ zomieks-pod/                    # npm workspaces monorepo
 │   └── design-tool/            # Shared t-shirt design editor
 │       ├── src/
 │       │   ├── DesignToolV2.tsx # Main editor component
-│       │   ├── engine/          # Custom Canvas 2D renderer (CanvasEngine, ExportManager, SpatialIndex)
+│       │   ├── engine/          # 14-file custom Canvas 2D renderer
+│       │   │   ├── CanvasEngine.ts    # Core renderer (RAF-throttled, dirty-rect)
+│       │   │   ├── ExportManager.ts   # Export orchestration
+│       │   │   ├── SelectionRenderer.ts # Selection UI rendering
+│       │   │   ├── ShapeRenderer.ts   # Shape drawing
+│       │   │   ├── TextRenderer.ts    # Text rendering
+│       │   │   ├── SpatialIndex.ts    # Hit-test spatial indexing
+│       │   │   ├── hitTest.ts         # Hit testing logic
+│       │   │   ├── displacementMap.ts # Fabric distortion effects
+│       │   │   ├── exportSVG.ts       # SVG export
+│       │   │   ├── exportWorker.ts    # Web worker for exports
+│       │   │   ├── printValidation.ts # Print-ready validation
+│       │   │   ├── versionHistory.ts  # Undo/redo system
+│       │   │   ├── usePointerInteraction.ts # Pointer event handling
+│       │   │   └── types.ts           # Engine type definitions
 │       │   ├── canvas/          # Canvas React wrappers
 │       │   ├── controls/        # Property panels
 │       │   ├── renderers/       # T-shirt mockup renderers
@@ -49,14 +93,16 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   └── __tests__/       # 11 test files
 │
 ├── e2e/                        # Playwright end-to-end tests
-│   ├── tests/                  # 6 specs (API health, auth flows, dashboards)
+│   ├── tests/                  # 8 specs (API health, auth flows, dashboards, public pages)
 │   └── playwright.config.ts
 │
 ├── docs/                       # Detailed documentation
 │   ├── BACKEND.md              # API endpoints, auth, DB schema
 │   ├── FRONTEND.md             # Pages, components, routing, state
 │   ├── CLOUDFLARE_DEPLOYMENT.md
-│   └── USER_TUTORIAL.md
+│   ├── USER_TUTORIAL.md
+│   ├── ADMIN_PRODUCT_TEMPLATES.md # Admin template management
+│   └── DESIGN_ASSET_PROMPTS.md    # AI design asset prompts
 │
 ├── package.json                # Monorepo root (workspaces: apps/*, packages/*)
 ├── tsconfig.base.json          # Shared TS config (ES2022, strict)
@@ -86,9 +132,14 @@ cd apps/api && npx vitest run --reporter=verbose
 cd apps/web && npx vitest run --reporter=verbose
 cd packages/design-tool && npx vitest run --reporter=verbose
 
-# E2E tests (Playwright)
-npm run e2e              # Run all E2E tests (requires dev servers running)
+# E2E tests (Playwright — requires dev servers running)
+npm run e2e              # Run all E2E tests
 npm run e2e:headed       # With browser visible
+npm run e2e:ui           # Interactive Playwright UI
+npm run e2e:debug        # Debug mode
+npm run e2e:auth         # Auth-specific tests only
+npm run e2e:api          # API health tests only
+npm run e2e:report       # View last test report
 npm run e2e:install      # Install Playwright browsers
 ```
 
@@ -113,6 +164,7 @@ cd apps/web && npm run build   # Web production build (tsc + vite)
 cd apps/api
 npm run db:migrate       # Apply D1 migrations locally
 npm run db:seed          # Populate seed data
+npm run db:reset         # Migrate + seed (full reset)
 ```
 
 ## CI Pipeline
@@ -130,33 +182,53 @@ All CI uses Node 20.
 ### Backend (API)
 
 - **Framework**: Hono with middleware chain: security headers → auth → rate limiting → CORS → routes
-- **Auth**: JWT (HS256) with role-based access (`buyer`, `seller`, `admin`)
-- **Database**: Cloudflare D1 (SQLite); helpers in `db.ts`; 36 incremental migrations
-- **Storage**: R2 for file uploads (designs, assets); KV for caching
-- **Payments**: Ozow (SA instant EFT) with webhook idempotency
-- **Email**: Resend API with 12 HTML templates
-- **API style**: RESTful JSON; errors as `{ error: string, code?: string }`; cursor-based pagination
+- **Auth**: JWT (HS256) with role-based access (`buyer`, `seller`, `admin`) + separate partner auth
+- **Database**: Cloudflare D1 (SQLite); helpers in `db.ts`; 48 incremental migrations
+- **Storage**: R2 for file uploads (designs, assets); KV for caching (`cache.ts`, `kv-cache.ts`)
+- **Payments**: Ozow (SA instant EFT) with webhook idempotency via `payment-webhooks.ts`
+- **Email**: Resend API with HTML templates in `email.ts`
+- **AI**: AI-powered design generation via `ai-generation.ts`
+- **Billing**: Subscription management via `billing.ts`
+- **Fulfillment**: Order fulfillment pipeline via `fulfillment.ts`; partner API for printing partners
+- **Competitions**: Design competitions system via `competitions.ts`
+- **Financial ledger**: Transaction tracking via `ledger.ts`
+- **Scheduled tasks**: Cron jobs via `scheduled.ts`
+- **API style**: RESTful JSON; errors as `{ error: string, code?: string }`; cursor-based pagination via `pagination.ts`
 
 ### Frontend (Web)
 
 - **Routing**: React Router v6; all pages lazy-loaded with `React.lazy()` + Suspense
 - **State**: ViewModel pattern via `DashboardContext`; consumers use `useDashboardViewModel()`
-- **Hooks-first**: 53 custom hooks; no class components
-- **Context providers**: Auth, Cart, Dashboard, PartnerAuth
-- **Animation**: Framer Motion
-- **Charts**: Recharts
+- **Hooks-first**: 54 custom hooks + extensive supporting utility files; no class components
+- **Context providers**: Auth, Cart, Dashboard, PartnerAuth (4 contexts)
+- **Animation**: Framer Motion (vendor-chunked in production)
+- **Charts**: Recharts (vendor-chunked in production)
+- **Pages**: 106 page components across admin, dashboard, landing, public, and partner sections
+- **Website builder**: Drag-and-drop storefront builder (`pages/dashboard/website-builder/`)
+- **Partner portal**: Printing partner management pages (`pages/partner/`)
 
 ### Design Tool
 
 - **Custom Canvas 2D engine**: RAF-throttled rendering, dirty-rect tracking, off-screen caching
+- **14-file engine**: `CanvasEngine.ts` (core, ~65K), plus specialized renderers, hit testing, export
 - **Spatial indexing**: `SpatialIndex.ts` for efficient hit testing
-- **Undo/redo**: Version history system
-- **Export**: PNG (mockup), SVG (vector), PDF (print-ready 300 DPI)
+- **Undo/redo**: Version history system (`versionHistory.ts`)
+- **Export**: PNG (mockup), SVG (vector), PDF (print-ready 300 DPI) — with web worker support
+- **Displacement mapping**: Fabric distortion effects for realistic mockups (`displacementMap.ts`)
+- **Print validation**: Pre-flight checks for print readiness (`printValidation.ts`)
 - **Zero external canvas libs**: Entirely custom renderer
+
+### Vite Configuration
+
+- **Dev plugin**: `claudeInspectorPlugin` writes UI selections to `.claude-selection.json`
+- **Path alias**: `@zomieks/design-tool` → `packages/design-tool/src`
+- **API proxy**: `/api` routes proxy to `localhost:8787` in dev
+- **Code splitting**: Manual chunks for `vendor-react`, `vendor-charts`, `vendor-motion`
+- **Production**: CSS code splitting enabled, source maps disabled
 
 ## Code Conventions
 
-- **TypeScript strict mode** everywhere (`strict: true` in tsconfig)
+- **TypeScript strict mode** everywhere (`strict: true`, target ES2022, module ESNext, bundler resolution)
 - **Type-only imports**: Use `import type { ... }` for types
 - **Union types** for state machines (e.g., `UserRole = "buyer" | "seller" | "admin"`)
 - **No ESLint/Prettier** configured — rely on TypeScript strict mode
@@ -164,6 +236,7 @@ All CI uses Node 20.
 - **Lazy loading** for all page routes
 - **Structured returns**: API functions return `{ data, error }` result types
 - **Naming**: RESTful routes (`/products`, `/seller/balance`); action verbs for mutations (`/templates/:id/apply`)
+- **Hook utilities**: Hooks directory includes supporting `.types.ts`, `.constants.ts`, `.formatters.ts` files alongside hook implementations
 
 ## Key Files to Know
 
@@ -172,12 +245,18 @@ All CI uses Node 20.
 | API entry point | `apps/api/src/index.ts` |
 | Auth middleware | `apps/api/src/auth.ts` |
 | Database helpers | `apps/api/src/db.ts` |
+| Security (hashing, CSP) | `apps/api/src/security.ts` |
+| Payment integration | `apps/api/src/ozow.ts`, `apps/api/src/payment-webhooks.ts` |
+| AI design generation | `apps/api/src/ai-generation.ts` |
+| Partner API | `apps/api/src/partner-api.ts`, `apps/api/src/partner-auth.ts` |
+| Billing/subscriptions | `apps/api/src/billing.ts` |
 | Frontend routes | `apps/web/src/App.tsx` |
 | Auth context | `apps/web/src/context/AuthContext.tsx` |
 | Dashboard state | `apps/web/src/context/DashboardContext.tsx` |
+| Vite config | `apps/web/vite.config.ts` |
 | Design editor | `packages/design-tool/src/DesignToolV2.tsx` |
 | Canvas engine | `packages/design-tool/src/engine/CanvasEngine.ts` |
-| DB schema | `apps/api/migrations/` (apply in order) |
+| DB schema | `apps/api/migrations/` (48 files, apply in order) |
 | Cloudflare config | `apps/api/wrangler.toml` |
 
 ## Deployment
@@ -190,8 +269,11 @@ All CI uses Node 20.
 
 1. **Always typecheck** before considering work complete — CI enforces strict TypeScript
 2. **Run relevant tests** after changes — Vitest for unit, Playwright for E2E
-3. **Migrations are incremental** — never modify existing migration files; create new ones
+3. **Migrations are incremental** — never modify existing migration files; create new ones (next: `0049_*.sql`)
 4. **The design tool has no external canvas dependencies** — understand `CanvasEngine.ts` before modifying rendering
 5. **API routes are registered in `index.ts`** — follow existing patterns when adding new endpoints
 6. **All pages must be lazy-loaded** — use `React.lazy()` and add to `App.tsx`
 7. **Check `docs/`** for detailed backend/frontend documentation before making architectural changes
+8. **Partner portal is separate** — partner auth uses `PartnerAuthContext`, not main `AuthContext`
+9. **Hook supporting files** — when adding hooks, follow the pattern of co-located `.types.ts`, `.constants.ts`, and endpoint files
+10. **Vite chunking** — large vendor deps should be added to manual chunk config in `vite.config.ts`

@@ -130,6 +130,12 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     );
   };
 
+  const refreshKycStatus = async () => {
+    await refreshDashboardPayload<KycStatusResponse>(DASHBOARD_ENDPOINTS.kycStatus, (payload) =>
+      applyKycStatusPayload(payload, setKycStatus)
+    );
+  };
+
   const refreshTemplates = async () => {
     await refreshDashboardPayload<TemplatesResponse>(DASHBOARD_ENDPOINTS.sellerStorefrontTemplates, (payload) =>
       applyTemplatesPayload(payload, setDefaultTemplates, setStorefrontTemplates)
@@ -214,6 +220,7 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     refreshInsights,
     refreshGrowth,
     refreshTemplates,
-    refreshProducts
+    refreshProducts,
+    refreshKycStatus
   };
 }

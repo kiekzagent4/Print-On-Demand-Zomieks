@@ -130,6 +130,70 @@ staticRoutesRouter.get("/sitemap.xml", async (context) => {
   return new Response(xml, { headers: { "Content-Type": "application/xml", "Cache-Control": "public, s-maxage=3600" } });
 });
 
+// Server-side OG meta tags for social sharing (crawlers don't run JS)
+staticRoutesRouter.get("/og/product/:sellerId/:productId", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.text("Not found", 404);
+
+  const { sellerId, productId } = context.req.param();
+  const host = context.req.header("host") || "www.zomieks.com";
+  const baseUrl = `https://${host}`;
+
+  try {
+    const row = await database.prepare(
+      `SELECT p.name, p.base_price, p.markup, p.mockup_image_url_front, p.design_image_url,
+              s.name AS seller_name, s.store_slug
+       FROM products p
+       JOIN sellers s ON s.id = p.seller_id
+       WHERE p.id = ?1 AND s.id = ?2 AND p.status = 'published'`
+    ).bind(productId, sellerId).first<Record<string, unknown>>();
+
+    if (!row) return context.text("Not found", 404);
+
+    const price = (Number(row.base_price) + Number(row.markup)).toFixed(2);
+    const image = String(row.mockup_image_url_front || row.design_image_url || "");
+    const title = `${row.name} — R${price}`;
+    const description = `${row.name} — R${price} at ${row.seller_name}. Premium custom t-shirt on Zomieks.`;
+    const productUrl = `${baseUrl}/store/${row.store_slug}/product/${productId}`;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>${escapeHtml(String(title))}</title>
+  <meta name="description" content="${escapeHtml(description)}">
+  <meta property="og:title" content="${escapeHtml(String(title))}">
+  <meta property="og:description" content="${escapeHtml(description)}">
+  <meta property="og:image" content="${escapeHtml(image)}">
+  <meta property="og:url" content="${escapeHtml(productUrl)}">
+  <meta property="og:type" content="product">
+  <meta property="og:site_name" content="Zomieks">
+  <meta property="product:price:amount" content="${price}">
+  <meta property="product:price:currency" content="ZAR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escapeHtml(String(title))}">
+  <meta name="twitter:description" content="${escapeHtml(description)}">
+  <meta name="twitter:image" content="${escapeHtml(image)}">
+  <script>window.location.href="${escapeHtml(productUrl)}";</script>
+</head>
+<body><p>Redirecting to <a href="${escapeHtml(productUrl)}">${escapeHtml(String(row.name))}</a>...</p></body>
+</html>`;
+
+    return new Response(html, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, s-maxage=3600, max-age=300",
+      },
+    });
+  } catch {
+    return context.text("Not found", 404);
+  }
+});
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 staticRoutesRouter.get("/health", (context) => {
   return context.json({
     ok: true,

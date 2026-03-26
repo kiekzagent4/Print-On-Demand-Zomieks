@@ -11,6 +11,20 @@ type Env = {
 
 export const analyticsRouter = new Hono<{ Bindings: Env }>();
 
+/** Check if seller is sandbox and return overrides if so */
+async function getSandboxOverrides(db: D1Database, sellerId: string): Promise<{ analytics: Record<string, unknown>; finances: Record<string, unknown> } | null> {
+  const seller = await db.prepare("SELECT is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  if (!seller?.is_sandbox) return null;
+  const row = await db.prepare("SELECT analytics_json, finances_json FROM sandbox_overrides WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  if (!row) return null;
+  try {
+    return {
+      analytics: row.analytics_json ? JSON.parse(String(row.analytics_json)) : {},
+      finances: row.finances_json ? JSON.parse(String(row.finances_json)) : {},
+    };
+  } catch { return null; }
+}
+
 /* ------------------------------------------------------------------ */
 /*  SELLER: Dashboard Analytics Data                                  */
 /* ------------------------------------------------------------------ */
@@ -20,6 +34,12 @@ analyticsRouter.get("/seller/analytics", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
+
+  // Sandbox: return fake analytics
+  const sandbox = await getSandboxOverrides(db, user.id);
+  if (sandbox) {
+    return c.json(sandbox.analytics);
+  }
 
   const period = c.req.query("period") || "30d";
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;

@@ -397,8 +397,28 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
       ? (engine?.getObject(editingTextId) as TextObject | undefined)
       : undefined;
 
+    /* ---- Sync canvas buffer to actual CSS display size ------------- */
+    const containerRef = useRef<HTMLDivElement>(null!);
+    useEffect(() => {
+      if (!engine || !containerRef.current) return;
+      const ro = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const cssWidth = entry.contentRect.width;
+        if (cssWidth > 0) {
+          engine.setDisplayScale(cssWidth / CANVAS_W);
+        }
+      });
+      ro.observe(containerRef.current);
+      // Initial sync
+      const initW = containerRef.current.clientWidth;
+      if (initW > 0) engine.setDisplayScale(initW / CANVAS_W);
+      return () => ro.disconnect();
+    }, [engine]);
+
     return (
       <div
+        ref={containerRef}
         style={{
           position: "relative",
           width: "100%",

@@ -25,7 +25,7 @@ export const OptimizedImage = memo(function OptimizedImage({
   height,
   style,
   className,
-  sizes = "(max-width: 640px) 400px, (max-width: 1024px) 800px, 1200px",
+  sizes = "(max-width: 640px) 400px, (max-width: 1024px) 800px, (max-width: 1440px) 1600px, 2400px",
   priority = false,
 }: OptimizedImageProps) {
   const [loaded, setLoaded] = useState(false);
@@ -36,10 +36,10 @@ export const OptimizedImage = memo(function OptimizedImage({
 
   const srcSet = useMemo(() => {
     if (!isResizable) return undefined;
-    const widths = [400, 800, 1200];
+    const widths = [400, 800, 1200, 1600, 2000, 2400, 3200];
     return widths
       .map((w) => {
-        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=80/${src}`;
+        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=92/${src}`;
         return `${resizedUrl} ${w}w`;
       })
       .join(", ");

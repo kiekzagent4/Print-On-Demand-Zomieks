@@ -310,7 +310,9 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
   const productCursorValue = paginationParams.cursor ? decodeCursor(paginationParams.cursor) : null;
 
   // P4: Parallelize the independent queries instead of sequential
-  const [sellerInfo, settings, productsResult] = await Promise.all([
+  const collectionSlug = context.req.query("collection")?.trim();
+
+  const [sellerInfo, settings, productsResult, collectionsResult] = await Promise.all([
     database
       .prepare(`SELECT name, store_slug, logo_url, primary_color, secondary_color, font_family, template_id,
                 gradient_enabled, background_pattern, hero_subtitle, hero_cta_text, products_title,
@@ -378,9 +380,36 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
         .bind(resolvedSellerId, fetchLimit)
         .all();
     })(),
+    // Fetch collections for this store
+    database
+      .prepare(
+        `SELECT id, name, slug, description, sort_order
+         FROM product_collections
+         WHERE seller_id = ?1
+         ORDER BY sort_order ASC, created_at DESC`
+      )
+      .bind(resolvedSellerId)
+      .all()
+      .catch(() => ({ results: [] })),
   ]);
 
-  const allProductRows = (productsResult.results || []) as Record<string, unknown>[];
+  let allProductRows = (productsResult.results || []) as Record<string, unknown>[];
+
+  // Filter by collection if specified
+  if (collectionSlug && allProductRows.length > 0) {
+    const collectionRow = (collectionsResult.results || []).find(
+      (cr: Record<string, unknown>) => String(cr.slug) === collectionSlug
+    ) as Record<string, unknown> | undefined;
+    if (collectionRow) {
+      const collectionItems = await database
+        .prepare("SELECT product_id FROM product_collection_items WHERE collection_id = ?1")
+        .bind(String(collectionRow.id))
+        .all();
+      const productIds = new Set((collectionItems.results || []).map((r: Record<string, unknown>) => String(r.product_id)));
+      allProductRows = allProductRows.filter((r) => productIds.has(String(r.id)));
+    }
+  }
+
   const hasMoreProducts = allProductRows.length > paginationParams.limit;
   const productRows = hasMoreProducts ? allProductRows.slice(0, paginationParams.limit) : allProductRows;
 
@@ -560,6 +589,12 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       nextCursor: nextProductCursor,
       prevCursor: prevProductCursor,
     },
+    collections: ((collectionsResult.results || []) as Record<string, unknown>[]).map((cr) => ({
+      id: String(cr.id),
+      name: String(cr.name),
+      slug: String(cr.slug),
+      description: String(cr.description || ""),
+    })),
     themeIsFree,
     paidThemeConfig,
     sellerPlanCode,

@@ -56,6 +56,34 @@ import {
 
 const SNAP_THRESHOLD = 5;
 
+/**
+ * Lightweight unsharp mask for cached bitmaps — restores perceived sharpness
+ * after downscale. Uses a 3×3 Laplacian approximation for speed (~1-2ms for 1024×1024).
+ * @param data - RGBA pixel data (modified in-place)
+ * @param w - Image width
+ * @param h - Image height
+ * @param amount - Sharpening strength (0.0 – 1.0, recommended 0.2–0.4)
+ */
+function applyUnsharpMask(data: Uint8ClampedArray, w: number, h: number, amount: number): void {
+  const len = data.length;
+  const copy = new Uint8ClampedArray(len);
+  copy.set(data);
+  const stride = w * 4;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        // 3×3 Laplacian: center*5 - top - bottom - left - right
+        const center = copy[idx + c] * 5;
+        const neighbors = copy[idx - stride + c] + copy[idx + stride + c]
+          + copy[idx - 4 + c] + copy[idx + 4 + c];
+        const sharp = center - neighbors;
+        data[idx + c] = Math.max(0, Math.min(255, copy[idx + c] + sharp * amount));
+      }
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ *
  *  CanvasEngine                                                       *
  * ------------------------------------------------------------------ */
@@ -135,6 +163,9 @@ export class CanvasEngine {
   private _fullDpr: number = 0;
   private _resUpgradeTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /* ---- Display scale: CSS display width / CANVAS_W ---------------- */
+  private _displayScale = 1;
+
   /* ---- Callbacks -------------------------------------------------- */
   public onSelectionChange: ((id: string | null, obj: DesignObject | null) => void) | null = null;
   public onModified: (() => void) | null = null;
@@ -178,6 +209,22 @@ export class CanvasEngine {
     this.startRenderLoop();
   };
 
+  /* ---- Display scale: match buffer to CSS display size ------------- */
+
+  /**
+   * Update the display scale factor. This is CSS display width / CANVAS_W.
+   * When the canvas is displayed at e.g. 800 CSS px but CANVAS_W is 500,
+   * displayScale = 1.6 so the buffer becomes 800 * devicePixelRatio pixels
+   * instead of 500 * devicePixelRatio — preventing browser upscaling blur.
+   */
+  setDisplayScale(scale: number): void {
+    const clamped = Math.max(0.5, Math.min(scale, 6));
+    if (Math.abs(clamped - this._displayScale) < 0.01) return;
+    this._displayScale = clamped;
+    this._scaffoldCache = null;
+    this.resizeCanvases();
+  }
+
   /* ---- D4: Smart resolution scaling -------------------------------- */
 
   /** Call when user starts a drag/resize/zoom interaction. Drops to half DPR for smoother feel. */
@@ -185,7 +232,7 @@ export class CanvasEngine {
     if (this._interacting) return;
     this._interacting = true;
     if (this._resUpgradeTimer) { clearTimeout(this._resUpgradeTimer); this._resUpgradeTimer = null; }
-    const lowDpr = Math.max(1, this._fullDpr * 0.5);
+    const lowDpr = Math.max(1, this._fullDpr * 0.75);
     if (this.dpr !== lowDpr) {
       this.dpr = lowDpr;
       this.resizeCanvases();
@@ -209,17 +256,21 @@ export class CanvasEngine {
   /* ---- Canvas sizing (HiDPI) ------------------------------------- */
 
   private resizeCanvases(): void {
-    const dpr = this.dpr;
+    // Effective DPR accounts for CSS upscaling: if the canvas is displayed
+    // larger than CANVAS_W logical pixels, we need more buffer pixels.
+    const effectiveDpr = this.dpr * this._displayScale;
     for (const c of [this.scaffoldCanvas, this.userCanvas]) {
-      c.width = CANVAS_W * dpr;
-      c.height = CANVAS_H * dpr;
+      c.width = Math.round(CANVAS_W * effectiveDpr);
+      c.height = Math.round(CANVAS_H * effectiveDpr);
       // Do NOT set c.style.width / c.style.height here — React controls
       // the CSS sizing (width:100%, height:auto) for responsive layout.
       // Overriding it caused canvas jumps during drag interactions and
       // clipped the bottom in mockup view.
     }
-    this.scaffoldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.userCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.scaffoldCtx.setTransform(effectiveDpr, 0, 0, effectiveDpr, 0, 0);
+    this.userCtx.setTransform(effectiveDpr, 0, 0, effectiveDpr, 0, 0);
+    // Clear bitmap cache — cached bitmaps are sized for the previous DPR
+    this._scaledBitmapCache.clear();
     this.scaffoldDirty = true;
     this.userDirty = true;
   }
@@ -412,10 +463,11 @@ export class CanvasEngine {
       !mockupStillLoading &&
       !isZoomed
     ) {
+      const eDpr = this.dpr * this._displayScale;
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this._scaffoldCache, 0, 0);
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.setTransform(eDpr, 0, 0, eDpr, 0, 0);
       ctx.restore();
       return;
     }
@@ -704,10 +756,13 @@ export class CanvasEngine {
     }
 
     // DT-5: Use pre-scaled bitmap cache for display-resolution rendering
+    // Include zoom and DPR in cache key so zoomed/HiDPI views get sharp bitmaps
     const filterHash = hasFilters && obj.filters
       ? `|${obj.filters.brightness}|${obj.filters.contrast}|${obj.filters.saturation}|${obj.filters.blur}|${obj.filters.hueRotate}`
       : "";
-    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}${filterHash}`;
+    const effectiveZoom = Math.round(this._zoom * 10) / 10;
+    const eDpr = this.dpr * this._displayScale;
+    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}|${eDpr}|${effectiveZoom}${filterHash}`;
     const cached = this._scaledBitmapCache.get(cacheKey);
     if (cached && unchanged) {
       ctx.drawImage(cached.canvas, -w / 2, -h / 2, w, h);
@@ -715,21 +770,34 @@ export class CanvasEngine {
       return;
     }
 
-    // Draw normally
+    // Draw normally from original high-res source
     ctx.drawImage(drawable, -w / 2, -h / 2, w, h);
 
     // Reset filter
     if (hasFilters) ctx.filter = "none";
 
-    // DT-5: Cache the rendered result at display size for future frames
+    // DT-5: Cache the rendered result at zoom-aware resolution for future frames
     try {
       if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
-        const cw = Math.round(w * this.dpr);
-        const ch = Math.round(h * this.dpr);
-        if (cw > 0 && ch > 0 && cw <= 4096 && ch <= 4096) {
+        const cw = Math.min(Math.round(w * eDpr * this._zoom), 8192);
+        const ch = Math.min(Math.round(h * eDpr * this._zoom), 8192);
+        if (cw > 0 && ch > 0 && cw <= 8192 && ch <= 8192) {
           const oc = new OffscreenCanvas(cw, ch);
           const octx = oc.getContext("2d")!;
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = "high";
           octx.drawImage(drawable, 0, 0, cw, ch);
+          // Apply lightweight unsharp mask when image was downscaled significantly
+          // This restores perceived sharpness lost during bilinear interpolation
+          const srcArea = (drawable instanceof HTMLImageElement ? drawable.naturalWidth * drawable.naturalHeight : w * h);
+          const dstArea = cw * ch;
+          if (dstArea < srcArea * 0.6 && cw <= 2048 && ch <= 2048) {
+            try {
+              const imgData = octx.getImageData(0, 0, cw, ch);
+              applyUnsharpMask(imgData.data, cw, ch, 0.3);
+              octx.putImageData(imgData, 0, 0);
+            } catch { /* security or perf — skip sharpening */ }
+          }
           this._scaledBitmapCache.set(cacheKey, { canvas: oc, w: cw, h: ch });
           // Evict oldest entries if cache too large (max 20 images)
           if (this._scaledBitmapCache.size > 20) {
@@ -1651,6 +1719,8 @@ export class CanvasEngine {
     this._panX = pivotX - ratio * (pivotX - this._panX);
     this._panY = pivotY - ratio * (pivotY - this._panY);
     this._zoom = clamped;
+    // Clear bitmap cache — cached bitmaps are sized for the previous zoom level
+    this._scaledBitmapCache.clear();
     // At zoom=1, always reset pan to origin (no panning in normal view)
     if (clamped <= 1) {
       this._panX = 0;

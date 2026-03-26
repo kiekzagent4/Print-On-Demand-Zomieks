@@ -25,6 +25,7 @@ import { partnerApiRouter } from "./partner-api";
 import { competitionsRouter } from "./competitions";
 import { stockPhotosRouter } from "./stock-photos";
 import { designMarketplaceRouter } from "./design-marketplace";
+import { collectionsRouter } from "./collections";
 import {
   securityHeaders,
   checkRateLimit,
@@ -397,6 +398,7 @@ app.route("/", partnerApiRouter);
 app.route("/", competitionsRouter);
 app.route("/", stockPhotosRouter);
 app.route("/", designMarketplaceRouter);
+app.route("/", collectionsRouter);
 
 export default {
   fetch: app.fetch,
