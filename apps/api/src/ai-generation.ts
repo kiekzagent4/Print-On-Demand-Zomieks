@@ -718,6 +718,155 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Seller: AI background remover                                       */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.post("/seller/ai/remove-background", async (c) => {
+  try {
+    const user = getUserContext(c);
+    const roleErr = requireRole(c, ["seller", "admin"]);
+    if (roleErr) return roleErr;
+
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    const rateLimitKey = `ai_bg_rm:${user.id}:${minuteBucket}`;
+    if (!(await checkRateLimit(rateLimitKey, 10))) {
+      return c.json({ error: "Rate limit exceeded. Maximum 10 requests per minute." }, 429);
+    }
+
+    const db = requireDatabase(c);
+    if (!db) return c.json({ error: "Database not configured" }, 503);
+
+    const sellerId = await resolveSellerIdForAi(user, db);
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
+
+    if (!config.openai_api_key) {
+      return c.json({ error: "OpenAI API key not configured. Background removal requires OpenAI." }, 503);
+    }
+
+    const body = await c.req.json() as { imageData?: string };
+    if (!body.imageData) {
+      return c.json({ error: "imageData (base64) is required" }, 400);
+    }
+
+    // Cost: 2 credits
+    const creditCost = 2;
+    let credits = await db
+      .prepare("SELECT balance, free_monthly_balance FROM seller_ai_credits WHERE seller_id = ?1")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+
+    if (!credits) {
+      const proSub = await db
+        .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+        .bind(sellerId)
+        .first<Record<string, unknown>>();
+      const freeBalance = proSub ? config.free_monthly_credits_pro : config.free_credits_free_tier;
+      await db
+        .prepare(
+          `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, free_monthly_reset_at)
+           VALUES (?1, 0, ?2, 0, CURRENT_TIMESTAMP)`,
+        )
+        .bind(sellerId, freeBalance)
+        .run();
+      credits = { balance: 0, free_monthly_balance: freeBalance };
+    }
+
+    const currentBalance = Number(credits.balance || 0);
+    const currentFreeBalance = Number(credits.free_monthly_balance || 0);
+    const totalAvailable = currentBalance + currentFreeBalance;
+
+    if (totalAvailable < creditCost) {
+      return c.json({ error: "Insufficient credits", required: creditCost, available: totalAvailable }, 402);
+    }
+
+    // Deduct credits: free first
+    const freeDeduct = Math.min(currentFreeBalance, creditCost);
+    const paidDeduct = creditCost - freeDeduct;
+
+    await db
+      .prepare(
+        `UPDATE seller_ai_credits SET balance = balance - ?1, free_monthly_balance = free_monthly_balance - ?2, total_used = total_used + ?3 WHERE seller_id = ?4`,
+      )
+      .bind(paidDeduct, freeDeduct, creditCost, sellerId)
+      .run();
+
+    // Use OpenAI gpt-image-1 to remove background
+    const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+    const slot = await waitForApiSlot("openai", 30000, kv);
+    if (!slot.allowed) {
+      return c.json({ error: "API rate limit reached. Please try again in a few seconds." }, 429);
+    }
+
+    const formData = new FormData();
+    // Convert base64 to blob
+    const binaryStr = atob(body.imageData);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+      bytes[i] = binaryStr.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: "image/png" });
+    formData.append("image", blob, "image.png");
+    formData.append("model", "gpt-image-1");
+    formData.append("prompt", "Remove the background from this image completely. Make the background fully transparent. Keep only the main subject with clean edges. Output as a transparent PNG.");
+    formData.append("size", "1024x1536");
+    formData.append("response_format", "b64_json");
+    formData.append("background", "transparent");
+
+    const response = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${config.openai_api_key}` },
+      body: formData,
+    });
+
+    if (!response.ok) {
+      // Refund credits on failure
+      await db
+        .prepare(
+          `UPDATE seller_ai_credits SET balance = balance + ?1, free_monthly_balance = free_monthly_balance + ?2, total_used = total_used - ?3 WHERE seller_id = ?4`,
+        )
+        .bind(paidDeduct, freeDeduct, creditCost, sellerId)
+        .run();
+      const errText = await response.text();
+      console.error("[ai:remove-bg] OpenAI error:", errText);
+      return c.json({ error: "Background removal failed. Credits have been refunded." }, 502);
+    }
+
+    const result = (await response.json()) as { data?: Array<{ b64_json?: string }> };
+    const imageData = result.data?.[0]?.b64_json;
+    if (!imageData) {
+      // Refund
+      await db
+        .prepare(
+          `UPDATE seller_ai_credits SET balance = balance + ?1, free_monthly_balance = free_monthly_balance + ?2, total_used = total_used - ?3 WHERE seller_id = ?4`,
+        )
+        .bind(paidDeduct, freeDeduct, creditCost, sellerId)
+        .run();
+      return c.json({ error: "No image data returned. Credits have been refunded." }, 502);
+    }
+
+    // Store in R2 if available
+    const r2 = (c.env as Record<string, unknown>).ASSETS as R2Bucket | undefined;
+    let imageUrl: string | null = null;
+    if (r2) {
+      const key = `ai-bg-removed/${sellerId}/${crypto.randomUUID()}.png`;
+      const imgBuffer = Uint8Array.from(atob(imageData), (ch) => ch.charCodeAt(0));
+      await r2.put(key, imgBuffer, { httpMetadata: { contentType: "image/png" } });
+      const apiBase = c.env.API_BASE_URL || "";
+      imageUrl = `${apiBase}/assets/${key}`;
+    }
+
+    return c.json({
+      imageData,
+      imageUrl,
+      creditsUsed: creditCost,
+      creditsRemaining: totalAvailable - creditCost,
+    });
+  } catch (err) {
+    console.error("[ai:remove-bg] Error:", err);
+    return c.json({ error: "Background removal failed" }, 500);
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /*  Seller: check API queue status                                      */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.get("/seller/ai/queue-status", async (c) => {

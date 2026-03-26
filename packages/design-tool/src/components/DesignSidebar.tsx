@@ -377,6 +377,16 @@ export function DesignSidebar({
           borderRadius: isMobile ? "16px 16px 0 0" : undefined,
           borderTop: isMobile ? "1px solid rgba(0,0,0,0.08)" : undefined,
         }}>
+          {/* Mobile drag handle */}
+          {isMobile && (
+            <div
+              onClick={() => onTabChange(null)}
+              style={{ display: "flex", justifyContent: "center", padding: "4px 0 8px", cursor: "pointer" }}
+            >
+              <div style={{ width: 36, height: 4, borderRadius: 2, background: "rgba(0,0,0,0.15)" }} />
+            </div>
+          )}
+
           {/* Panel header */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
             <span style={{ fontWeight: 700, fontSize: "0.9rem", color: "#1e293b" }}>

@@ -1,10 +1,24 @@
 import { type FormEvent, useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 
 interface TimelineEvent {
   event_type: string;
   created_at: string;
+}
+
+interface TrackingItem {
+  name: string;
+  mockupUrl: string | null;
+  color: string | null;
+  size: string | null;
+  quantity: number;
+}
+
+interface TrackingSeller {
+  name: string | null;
+  slug: string | null;
+  logoUrl: string | null;
 }
 
 interface TrackingResult {
@@ -14,24 +28,28 @@ interface TrackingResult {
   trackingNumber: string | null;
   courier: string | null;
   etaBusinessDays: string;
+  estimatedDelivery: string | null;
   updatedAt: string;
   timeline: TimelineEvent[];
+  seller?: TrackingSeller;
+  items?: TrackingItem[];
 }
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  pending_payment: { label: "Awaiting Payment", color: "#f59e0b", bg: "#fef3c7" },
-  paid: { label: "Payment Confirmed", color: "#3b82f6", bg: "#dbeafe" },
-  printing: { label: "Being Printed", color: "#8b5cf6", bg: "#ede9fe" },
-  shipped: { label: "Shipped", color: "#06b6d4", bg: "#cffafe" },
-  delivered: { label: "Delivered", color: "#22c55e", bg: "#dcfce7" },
-  refunded: { label: "Refunded", color: "#ef4444", bg: "#fee2e2" },
-  cancelled: { label: "Cancelled", color: "#6b7280", bg: "#f3f4f6" },
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
+  pending_payment: { label: "Awaiting Payment", color: "#f59e0b", bg: "#fef3c7", icon: "⏳" },
+  paid: { label: "Payment Confirmed", color: "#3b82f6", bg: "#dbeafe", icon: "💳" },
+  printing: { label: "Being Printed", color: "#8b5cf6", bg: "#ede9fe", icon: "🖨" },
+  shipped: { label: "Shipped", color: "#06b6d4", bg: "#cffafe", icon: "🚚" },
+  delivered: { label: "Delivered", color: "#22c55e", bg: "#dcfce7", icon: "✅" },
+  refunded: { label: "Refunded", color: "#ef4444", bg: "#fee2e2", icon: "↩" },
+  cancelled: { label: "Cancelled", color: "#6b7280", bg: "#f3f4f6", icon: "✕" },
 };
 
+const STEP_ICONS = ["📋", "💳", "🖨", "🚚", "📦"];
 const FULFILLMENT_STEPS = ["pending_payment", "paid", "printing", "shipped", "delivered"];
 
 function getStatusConfig(status: string) {
-  return STATUS_CONFIG[status] || { label: status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), color: "#6b7280", bg: "#f3f4f6" };
+  return STATUS_CONFIG[status] || { label: status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), color: "#6b7280", bg: "#f3f4f6", icon: "•" };
 }
 
 function formatDate(d: string) {
@@ -59,15 +77,13 @@ export function TrackOrderPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const apiBase = API_BASE;
-
   const fetchTracking = async (ref: string) => {
     if (!ref.trim()) return;
     setLoading(true);
     setResult(null);
     setError("");
     try {
-      const res = await fetch(`${apiBase}/orders/track/${encodeURIComponent(ref.trim())}`);
+      const res = await fetch(`${API_BASE}/orders/track/${encodeURIComponent(ref.trim())}`);
       if (!res.ok) {
         setError("Order not found. Please check the reference number.");
         return;
@@ -81,7 +97,6 @@ export function TrackOrderPage() {
     }
   };
 
-  // Auto-track if ref is provided via URL
   useEffect(() => {
     const refParam = params.get("ref");
     if (refParam) {
@@ -96,6 +111,7 @@ export function TrackOrderPage() {
   };
 
   const stepIndex = result ? FULFILLMENT_STEPS.indexOf(result.status) : -1;
+  const accentColor = "#7b2cbf";
 
   return (
     <div style={{ maxWidth: 640, margin: "0 auto", padding: "var(--space-12) var(--space-4)" }}>
@@ -117,7 +133,7 @@ export function TrackOrderPage() {
           autoFocus
         />
         <button type="submit" disabled={loading}>
-          {loading ? "Searching…" : "Track"}
+          {loading ? "Searching\u2026" : "Track"}
         </button>
       </form>
 
@@ -129,10 +145,52 @@ export function TrackOrderPage() {
 
       {result && (() => {
         const cfg = getStatusConfig(result.status);
+        const seller = result.seller;
+        const item = result.items?.[0];
+
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+            {/* Seller Branding Header */}
+            {seller?.name && (
+              <div className="card" style={{ padding: "var(--space-4)", display: "flex", alignItems: "center", gap: "var(--space-3)" }}>
+                {seller.logoUrl ? (
+                  <img
+                    src={seller.logoUrl}
+                    alt={seller.name}
+                    style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover" }}
+                  />
+                ) : (
+                  <div style={{
+                    width: 40, height: 40, borderRadius: 8,
+                    background: `linear-gradient(135deg, ${accentColor}, #c084fc)`,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: "#fff", fontWeight: 700, fontSize: "1.1rem",
+                  }}>
+                    {seller.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: "1rem" }}>{seller.name}</div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>Order from this store</div>
+                </div>
+                {seller.slug && (
+                  <Link
+                    to={`/store/${seller.slug}`}
+                    style={{
+                      fontSize: "0.82rem", fontWeight: 600, color: accentColor,
+                      textDecoration: "none", padding: "0.4rem 0.8rem",
+                      borderRadius: 6, background: `${accentColor}10`,
+                    }}
+                  >
+                    Visit Store
+                  </Link>
+                )}
+              </div>
+            )}
+
             {/* Status Card */}
             <div className="card" style={{ textAlign: "center", padding: "var(--space-6)" }}>
+              <div style={{ fontSize: "2rem", marginBottom: "var(--space-2)" }}>{cfg.icon}</div>
               <div style={{
                 display: "inline-block",
                 padding: "0.4rem 1.2rem",
@@ -151,7 +209,38 @@ export function TrackOrderPage() {
               <div style={{ color: "var(--color-text-muted)", fontSize: "0.8rem", marginTop: "var(--space-1)" }}>
                 Last updated: {formatDate(result.updatedAt)}
               </div>
+              {result.estimatedDelivery && result.status !== "delivered" && result.status !== "refunded" && result.status !== "cancelled" && (
+                <div style={{ marginTop: "var(--space-2)", fontSize: "0.85rem", color: "#059669", fontWeight: 600 }}>
+                  Estimated delivery: {new Date(result.estimatedDelivery).toLocaleDateString("en-ZA", { day: "numeric", month: "long", year: "numeric" })}
+                </div>
+              )}
             </div>
+
+            {/* Product Card */}
+            {item && (
+              <div className="card" style={{ padding: "var(--space-4)", display: "flex", gap: "var(--space-4)", alignItems: "center" }}>
+                {item.mockupUrl && (
+                  <img
+                    src={item.mockupUrl}
+                    alt={item.name}
+                    style={{ width: 80, height: 80, borderRadius: 8, objectFit: "cover", background: "#f3f4f6" }}
+                  />
+                )}
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: "0.95rem", marginBottom: 4 }}>{item.name}</div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--color-text-muted)", display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
+                    {item.color && (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <span style={{ width: 10, height: 10, borderRadius: "50%", background: item.color, border: "1px solid #e5e7eb", display: "inline-block" }} />
+                        {item.color}
+                      </span>
+                    )}
+                    {item.size && <span>Size: {item.size.toUpperCase()}</span>}
+                    {item.quantity > 1 && <span>Qty: {item.quantity}</span>}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Progress Steps */}
             {result.status !== "refunded" && result.status !== "cancelled" && (
@@ -167,34 +256,37 @@ export function TrackOrderPage() {
                         {i > 0 && (
                           <div style={{
                             position: "absolute",
-                            top: 12,
+                            top: 16,
                             right: "50%",
                             width: "100%",
                             height: 3,
-                            background: isComplete ? "#7b2cbf" : "var(--color-border)",
+                            background: isComplete ? accentColor : "var(--color-border)",
                             zIndex: 0,
                           }} />
                         )}
                         <div style={{
-                          width: 26,
-                          height: 26,
+                          width: 34,
+                          height: 34,
                           borderRadius: "50%",
-                          background: isComplete ? "#7b2cbf" : "var(--color-border)",
+                          background: isComplete ? accentColor : "#f3f4f6",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          color: isComplete ? "#fff" : "var(--color-text-muted)",
-                          fontWeight: 700,
-                          fontSize: "0.7rem",
+                          fontSize: isComplete ? "1rem" : "0.85rem",
                           zIndex: 1,
                           position: "relative",
-                          border: isCurrent ? "3px solid #c084fc" : "none",
+                          border: isCurrent ? `3px solid #c084fc` : "none",
                           boxSizing: "border-box",
+                          transition: "all 0.3s ease",
                         }}>
-                          {isComplete ? "✓" : i + 1}
+                          {isComplete ? (
+                            <span style={{ filter: "grayscale(0)" }}>{STEP_ICONS[i]}</span>
+                          ) : (
+                            <span style={{ color: "var(--color-text-muted)", fontSize: "0.7rem", fontWeight: 700 }}>{i + 1}</span>
+                          )}
                         </div>
                         <div style={{
-                          fontSize: "0.65rem",
+                          fontSize: "0.62rem",
                           marginTop: "var(--space-1)",
                           textAlign: "center",
                           color: isCurrent ? stepCfg.color : "var(--color-text-muted)",
@@ -239,13 +331,12 @@ export function TrackOrderPage() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
                   {result.timeline.map((event, i) => (
                     <div key={`${event.event_type}-${event.created_at}`} style={{ display: "flex", gap: "var(--space-3)", position: "relative" }}>
-                      {/* Dot + line */}
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 16 }}>
                         <div style={{
                           width: 10,
                           height: 10,
                           borderRadius: "50%",
-                          background: i === result.timeline.length - 1 ? "#7b2cbf" : "var(--color-border)",
+                          background: i === result.timeline.length - 1 ? accentColor : "var(--color-border)",
                           flexShrink: 0,
                           marginTop: 4,
                         }} />
@@ -253,7 +344,6 @@ export function TrackOrderPage() {
                           <div style={{ width: 2, flex: 1, background: "var(--color-border)", minHeight: 24 }} />
                         )}
                       </div>
-                      {/* Content */}
                       <div style={{ paddingBottom: "var(--space-3)" }}>
                         <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{formatEventType(event.event_type)}</div>
                         <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>{formatDate(event.created_at)}</div>

@@ -222,6 +222,7 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
   { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
+  { to: "/dashboard/collections", icon: FileIcon, label: "Collections" },
   { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub" },
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
@@ -289,6 +290,7 @@ const ADMIN_SWIPE_PAGES = [
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard": { title: "Overview" },
   "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
+  "/dashboard/collections": { title: "Collections", breadcrumb: ["Dashboard", "Collections"] },
   "/dashboard/products/design": { title: "Design Tool", breadcrumb: ["Dashboard", "Products", "Design"] },
   "/dashboard/storefront": { title: "Website Builder", breadcrumb: ["Dashboard", "Website Builder"] },
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },

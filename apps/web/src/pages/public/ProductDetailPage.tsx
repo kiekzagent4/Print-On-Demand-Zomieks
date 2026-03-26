@@ -690,8 +690,9 @@ export function ProductDetailPage() {
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <span style={{ fontSize: "0.85rem", color: "#9ca3af", fontWeight: 500 }}>Share:</span>
                 <ShareButtons
-                  url={typeof window !== "undefined" ? window.location.href : ""}
-                  title={`${product.name} — R${product.salePrice.toFixed(2)}`}
+                  url={`${API_BASE}/og/product/${encodeURIComponent(store.sellerId)}/${encodeURIComponent(product.id)}`}
+                  title={product.name}
+                  price={`R${product.salePrice.toFixed(2)}`}
                   description={`Check out ${product.name} at ${store.storeName}`}
                 />
               </div>

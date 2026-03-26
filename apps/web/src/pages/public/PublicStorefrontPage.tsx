@@ -92,6 +92,13 @@ type PaidThemeConfig = {
   animationStyle?: "fadeUp" | "scaleIn" | "slideIn";
 };
 
+interface StoreCollection {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+}
+
 type StoreData = {
   sellerId: string;
   storeName: string;
@@ -100,6 +107,7 @@ type StoreData = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   settings: Record<string, any>;
   products: StoreProduct[];
+  collections?: StoreCollection[];
   themeIsFree: boolean;
   paidThemeConfig: PaidThemeConfig;
   sellerPlanCode?: string;
@@ -233,6 +241,8 @@ export function PublicStorefrontPage() {
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<string>("newest");
+  const [activeCollection, setActiveCollection] = useState<string | null>(null);
+  const [collectionProductIds, setCollectionProductIds] = useState<Set<string> | null>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [quickViewProduct, setQuickViewProduct] = useState<StoreProduct | null>(null);
@@ -269,6 +279,24 @@ export function PublicStorefrontPage() {
     loadStore();
     return () => { cancelled = true; };
   }, [storeSlug]);
+
+  /* Fetch collection items when a collection is selected */
+  useEffect(() => {
+    if (!activeCollection || !store?.collections) {
+      setCollectionProductIds(null);
+      return;
+    }
+    const col = store.collections.find((c) => c.slug === activeCollection);
+    if (!col) { setCollectionProductIds(null); return; }
+    // Refetch store with collection filter to get filtered product IDs
+    fetch(`${API_BASE}/stores/${encodeURIComponent(storeSlug!)}?collection=${encodeURIComponent(activeCollection)}`)
+      .then((r) => r.json())
+      .then((data: StoreData) => {
+        const ids = new Set((data.products || []).map((p) => p.id));
+        setCollectionProductIds(ids);
+      })
+      .catch(() => setCollectionProductIds(null));
+  }, [activeCollection, store?.collections, storeSlug]);
 
   /* Track page view */
   useEffect(() => {
@@ -571,6 +599,41 @@ export function PublicStorefrontPage() {
             {theme.productsTitle || "Featured Collection"}
           </h2>
 
+          {/* Collection tabs */}
+          {store.collections && store.collections.length > 0 && (
+            <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 8, marginBottom: "clamp(1rem, 3vw, 2rem)" }}>
+              <button
+                type="button"
+                onClick={() => setActiveCollection(null)}
+                style={{
+                  padding: "6px 16px", borderRadius: 999, border: "none", cursor: "pointer",
+                  fontSize: "0.82rem", fontWeight: 600,
+                  background: activeCollection === null ? theme.primaryColor : "rgba(0,0,0,0.06)",
+                  color: activeCollection === null ? "#fff" : "#4b5563",
+                  transition: "all 0.2s ease",
+                }}
+              >
+                All
+              </button>
+              {store.collections.map((col) => (
+                <button
+                  key={col.id}
+                  type="button"
+                  onClick={() => setActiveCollection(col.slug)}
+                  style={{
+                    padding: "6px 16px", borderRadius: 999, border: "none", cursor: "pointer",
+                    fontSize: "0.82rem", fontWeight: 600,
+                    background: activeCollection === col.slug ? theme.primaryColor : "rgba(0,0,0,0.06)",
+                    color: activeCollection === col.slug ? "#fff" : "#4b5563",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  {col.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           {store.products.length > 3 && (
             <div style={{ maxWidth: "min(400px, 100%)", margin: "0 auto 2rem" }}>
               <SearchBar
@@ -614,7 +677,7 @@ export function PublicStorefrontPage() {
               <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a" }}>No products yet</h3>
               <p style={{ color: "#6b7280" }}>Check back soon for new designs!</p>
             </div>
-          ) : store.products.filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
+          ) : store.products.filter((p) => (!searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!collectionProductIds || collectionProductIds.has(p.id))).length === 0 ? (
             <div style={{ textAlign: "center", padding: "4rem 2rem" }}>
               <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a" }}>No results found</h3>
               <p style={{ color: "#6b7280" }}>Try a different search term.</p>
@@ -630,7 +693,7 @@ export function PublicStorefrontPage() {
               }}
             >
               {store.products
-                .filter((p) => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                .filter((p) => (!searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!collectionProductIds || collectionProductIds.has(p.id)))
                 .slice()
                 .sort((a, b) => {
                   switch (sortBy) {

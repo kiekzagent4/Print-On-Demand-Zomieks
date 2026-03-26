@@ -2,6 +2,7 @@
  *  FilterPanel — Image filters & blend mode controls                  *
  * ------------------------------------------------------------------ */
 
+import { useState } from "react";
 import type { ImageFilters } from "../engine/types";
 
 const BRAND_COLOR = "#7b2cbf";
@@ -23,6 +24,7 @@ type FilterPanelProps = {
   blendMode?: string;
   onFiltersChange: (filters: ImageFilters) => void;
   onBlendModeChange?: (mode: string) => void;
+  onRemoveBackground?: () => Promise<void>;
 };
 
 export function FilterPanel({
@@ -30,7 +32,19 @@ export function FilterPanel({
   blendMode = "normal",
   onFiltersChange,
   onBlendModeChange,
+  onRemoveBackground,
 }: FilterPanelProps) {
+  const [removingBg, setRemovingBg] = useState(false);
+
+  const handleRemoveBg = async () => {
+    if (!onRemoveBackground || removingBg) return;
+    setRemovingBg(true);
+    try {
+      await onRemoveBackground();
+    } finally {
+      setRemovingBg(false);
+    }
+  };
   const f = { ...DEFAULT_FILTERS, ...filters };
 
   const updateFilter = (key: keyof ImageFilters, value: number) => {
@@ -62,6 +76,44 @@ export function FilterPanel({
 
   return (
     <div style={{ display: "grid", gap: 8 }}>
+      {/* AI Background Remover */}
+      {onRemoveBackground && (
+        <button
+          type="button"
+          onClick={handleRemoveBg}
+          disabled={removingBg}
+          style={{
+            padding: "8px 12px", borderRadius: 8,
+            border: "none",
+            background: removingBg ? "#e2e8f0" : `linear-gradient(135deg, ${BRAND_COLOR}, #c084fc)`,
+            cursor: removingBg ? "wait" : "pointer",
+            fontSize: "0.78rem", fontWeight: 700,
+            color: removingBg ? "#94a3b8" : "#fff",
+            textAlign: "center",
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+            transition: "all 0.2s ease",
+          }}
+        >
+          {removingBg ? (
+            <>
+              <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid #94a3b8", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+              Removing...
+            </>
+          ) : (
+            <>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 5h14v14H5z" opacity="0.3" />
+                <path d="M9 3H5a2 2 0 0 0-2 2v4" />
+                <path d="M15 3h4a2 2 0 0 1 2 2v4" />
+                <path d="M9 21H5a2 2 0 0 1-2-2v-4" />
+                <path d="M15 21h4a2 2 0 0 0 2-2v-4" />
+              </svg>
+              Remove Background (2 credits)
+            </>
+          )}
+        </button>
+      )}
+
       {/* Blend Mode */}
       {onBlendModeChange && (
         <div>
