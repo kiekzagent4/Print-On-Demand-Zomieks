@@ -250,7 +250,13 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       // Convert base64 to blob URL for efficient rendering (avoids huge data URLs in DOM)
       let imageDataUrl: string;
       if (data.format === "svg") {
-        imageDataUrl = `data:image/svg+xml;base64,${data.image}`;
+        // SVG image data is raw XML, needs base64 encoding for data URL
+        try {
+          imageDataUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(data.image)))}`;
+        } catch {
+          // Fallback: use URL-encoded data URI
+          imageDataUrl = `data:image/svg+xml,${encodeURIComponent(data.image)}`;
+        }
       } else {
         try {
           const binaryStr = atob(data.image);
@@ -281,7 +287,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         for (const img of data.images.slice(1)) {
           let url: string;
           if (img.format === "svg") {
-            url = `data:image/svg+xml;base64,${img.image}`;
+            try {
+              url = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(img.image)))}`;
+            } catch {
+              url = `data:image/svg+xml,${encodeURIComponent(img.image)}`;
+            }
           } else {
             try {
               const bin = atob(img.image);
