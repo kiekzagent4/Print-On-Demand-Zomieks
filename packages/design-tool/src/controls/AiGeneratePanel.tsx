@@ -805,20 +805,20 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: "2.5rem", marginBottom: 8 }}>&#x1F512;</div>
+            <div style={{ fontSize: "2.5rem", marginBottom: 8 }}>&#x1F451;</div>
             <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#111827", marginBottom: 6 }}>
-              Pro Model
+              Upgrade to Pro
             </div>
             <div style={{ fontSize: "0.82rem", color: "#6b7280", lineHeight: 1.5, marginBottom: 20 }}>
-              This model requires a <strong>Pro plan</strong> or <strong>purchased credits</strong> to use.
-              Upgrade to unlock HD, latest models, and more.
+              This model is available on the <strong>Pro plan</strong>.
+              Upgrade to unlock HD, latest AI models, and higher quality designs.
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <button
                 type="button"
                 onClick={() => {
                   setShowProModal(false);
-                  try { window.location.href = "/dashboard/credits"; } catch { /* ignore */ }
+                  try { window.location.href = "/dashboard/settings?tab=billing"; } catch { /* ignore */ }
                 }}
                 style={{
                   padding: "12px 20px", borderRadius: 10, border: "none",
@@ -830,7 +830,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
                 onMouseEnter={(e) => { e.currentTarget.style.transform = "scale(1.03)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
               >
-                Get Credits
+                Upgrade Plan
               </button>
               <button
                 type="button"

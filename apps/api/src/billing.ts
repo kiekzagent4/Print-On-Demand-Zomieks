@@ -92,7 +92,9 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   // Without credentials (dev mode), we activate immediately (simulated).
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  // Use request Origin for redirect URLs so local dev redirects correctly
+  const origin = context.req.header("origin");
+  const siteBaseUrl = origin || context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
@@ -233,7 +235,9 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
   // Renewal is activated ONLY after Ozow confirms payment via webhook.
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  // Use request Origin for redirect URLs so local dev redirects correctly
+  const origin = context.req.header("origin");
+  const siteBaseUrl = origin || context.env.SITE_BASE_URL || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 

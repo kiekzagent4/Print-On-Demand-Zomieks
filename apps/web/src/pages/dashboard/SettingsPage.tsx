@@ -12,12 +12,26 @@ const VALID_TABS: Tab[] = ["profile", "security", "store", "billing"];
 export function SettingsPage() {
   const { user } = useAuth();
   const { planCode, currentPeriodEnd, subscriptionStatus } = useDashboard();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = VALID_TABS.includes(searchParams.get("tab") as Tab) ? (searchParams.get("tab") as Tab) : "profile";
   const [activeTab, setActiveTab] = useState<Tab>(initialTab);
   const [name, setName] = useState(user?.name || "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState<"success" | "cancelled" | "error" | null>(null);
+
+  // Detect payment redirect from Ozow and show appropriate banner
+  useEffect(() => {
+    const payment = searchParams.get("payment") as "success" | "cancelled" | "error" | null;
+    if (payment) {
+      setPaymentStatus(payment);
+      setActiveTab("billing");
+      // Clear payment param from URL without reload
+      const next = new URLSearchParams(searchParams);
+      next.delete("payment");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Security tab
   const [currentPw, setCurrentPw] = useState("");
@@ -206,6 +220,63 @@ export function SettingsPage() {
       {activeTab === "billing" && (
         <div className="card">
           <h3 style={{ marginBottom: "var(--space-4)" }}>Billing & Subscription</h3>
+
+          {/* Payment redirect banners */}
+          {paymentStatus === "success" && (
+            <div style={{
+              padding: "1.25rem 1.5rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)",
+              background: "linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(59, 130, 246, 0.1))",
+              border: "1px solid rgba(16, 185, 129, 0.3)",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
+                <span style={{ fontSize: "1.5rem" }}>&#x1F389;</span>
+                <span style={{ fontWeight: 800, fontSize: "1.1rem", color: "#059669" }}>
+                  Welcome to Pro!
+                </span>
+              </div>
+              <p style={{ color: "#065f46", fontSize: "0.88rem", lineHeight: 1.5, margin: 0 }}>
+                Your payment was successful. Your Pro plan is now active. You now have access to 200 product listings, premium themes, HD AI models, advanced analytics, and more.
+              </p>
+              <button type="button" onClick={() => setPaymentStatus(null)} style={{
+                marginTop: "0.75rem", padding: "0.25rem 0.75rem", borderRadius: 6,
+                border: "1px solid rgba(16, 185, 129, 0.3)", background: "transparent",
+                color: "#059669", fontSize: "0.75rem", cursor: "pointer",
+              }}>Dismiss</button>
+            </div>
+          )}
+          {paymentStatus === "cancelled" && (
+            <div style={{
+              padding: "1rem 1.5rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)",
+              background: "rgba(245, 158, 11, 0.08)", border: "1px solid rgba(245, 158, 11, 0.3)",
+            }}>
+              <div style={{ fontWeight: 700, color: "#92400e", marginBottom: "0.25rem" }}>Payment Cancelled</div>
+              <p style={{ color: "#78350f", fontSize: "0.85rem", margin: 0 }}>
+                Your payment was cancelled. No charges were made. You can try again when you're ready.
+              </p>
+              <button type="button" onClick={() => setPaymentStatus(null)} style={{
+                marginTop: "0.5rem", padding: "0.25rem 0.75rem", borderRadius: 6,
+                border: "1px solid rgba(245, 158, 11, 0.3)", background: "transparent",
+                color: "#92400e", fontSize: "0.75rem", cursor: "pointer",
+              }}>Dismiss</button>
+            </div>
+          )}
+          {paymentStatus === "error" && (
+            <div style={{
+              padding: "1rem 1.5rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)",
+              background: "rgba(220, 38, 38, 0.08)", border: "1px solid rgba(220, 38, 38, 0.3)",
+            }}>
+              <div style={{ fontWeight: 700, color: "#dc2626", marginBottom: "0.25rem" }}>Payment Error</div>
+              <p style={{ color: "#991b1b", fontSize: "0.85rem", margin: 0 }}>
+                Something went wrong with your payment. Please try again or contact support if the issue persists.
+              </p>
+              <button type="button" onClick={() => setPaymentStatus(null)} style={{
+                marginTop: "0.5rem", padding: "0.25rem 0.75rem", borderRadius: 6,
+                border: "1px solid rgba(220, 38, 38, 0.3)", background: "transparent",
+                color: "#dc2626", fontSize: "0.75rem", cursor: "pointer",
+              }}>Dismiss</button>
+            </div>
+          )}
+
           {planCode === "pro" ? (
             <div style={{ marginBottom: "var(--space-4)" }}>
               <div style={{

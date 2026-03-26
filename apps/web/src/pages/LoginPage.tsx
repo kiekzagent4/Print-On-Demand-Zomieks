@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { useTurnstile } from "../hooks/useTurnstile";
@@ -31,6 +31,8 @@ const SOCIAL_PROOF = [
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = (location.state as { from?: { pathname: string; search: string } })?.from;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +53,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       await login(email.trim(), password, turnstileToken);
-      navigate("/dashboard");
+      navigate(returnTo ? `${returnTo.pathname}${returnTo.search || ""}` : "/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed. Please try again.");
       resetTurnstile();
