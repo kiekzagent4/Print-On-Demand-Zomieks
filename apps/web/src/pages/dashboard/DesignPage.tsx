@@ -216,8 +216,12 @@ export function DesignPage() {
     if (!selectedTemplate || !selectedTemplate.colors.length) return null;
 
     const resolveUrl = (raw: string) => {
-      const isAbsolute = raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:");
-      return isAbsolute ? raw : `${API}${raw}`;
+      if (raw.startsWith("data:")) return raw;
+      // Strip absolute origin to get relative path, then prepend API base for proxy
+      if (raw.startsWith("http://") || raw.startsWith("https://")) {
+        try { raw = new URL(raw).pathname; } catch { /* keep as-is */ }
+      }
+      return raw.startsWith("/api") ? raw : `${API}${raw}`;
     };
 
     const colorIdToHex: Record<string, string> = {};
@@ -256,7 +260,10 @@ export function DesignPage() {
         link.rel = "preload";
         link.as = "image";
         link.href = url;
-        link.crossOrigin = "anonymous";
+        // Only set crossOrigin for truly external URLs
+        if (url.startsWith("http") && !url.includes(window.location.host)) {
+          link.crossOrigin = "anonymous";
+        }
         document.head.appendChild(link);
       }
     }

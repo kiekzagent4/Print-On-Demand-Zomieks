@@ -390,7 +390,9 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     })),
     ...historyItems.map((item) => ({
       key: `history-${item.id}`,
-      dataUrl: item.imageUrl || "",
+      dataUrl: item.imageUrl
+        ? (item.imageUrl.startsWith("http") || item.imageUrl.startsWith("data:") ? item.imageUrl : `${apiBase}${item.imageUrl}`)
+        : "",
       prompt: item.prompt,
       label: item.modelLabel,
       isSession: false,
