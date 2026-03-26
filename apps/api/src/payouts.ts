@@ -405,7 +405,17 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     return context.json({ error: "KYC must be verified before withdrawal." }, 400);
   }
 
-  // Duplicate withdrawal prevention: reject if same seller+amount within 60s
+  // Duplicate withdrawal prevention: reject ANY withdrawal from this seller within 10s,
+  // plus same-amount withdrawals within 60s (catches accidental double-clicks & race conditions)
+  const recentAny = await database
+    .prepare(
+      "SELECT id FROM withdrawal_requests WHERE seller_id = ?1 AND status = 'requested' AND created_at > datetime('now', '-10 seconds')"
+    )
+    .bind(user.id)
+    .first();
+  if (recentAny) {
+    return context.json({ error: "Please wait before submitting another withdrawal." }, 409);
+  }
   const recentDup = await database
     .prepare(
       "SELECT id FROM withdrawal_requests WHERE seller_id = ?1 AND amount = ?2 AND status = 'requested' AND created_at > datetime('now', '-60 seconds')"

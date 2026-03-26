@@ -62,6 +62,13 @@ ordersRouter.post("/checkout", async (context) => {
   if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
     return context.json({ error: "A valid email address is required." }, 400);
   }
+  // Validate field lengths to prevent oversized payloads
+  if (payload.shippingAddress && payload.shippingAddress.length > 500) {
+    return context.json({ error: "Shipping address is too long (max 500 characters)." }, 400);
+  }
+  if (payload.buyerName && payload.buyerName.length > 100) {
+    return context.json({ error: "Buyer name is too long (max 100 characters)." }, 400);
+  }
 
   const rawQty = payload.quantity && payload.quantity > 0 ? Math.floor(payload.quantity) : 1;
   if (rawQty > 50) {
@@ -122,7 +129,10 @@ ordersRouter.post("/checkout", async (context) => {
   const platformFee = (markupPerUnit * quantity) * (feePercent / 100);
   const sellerAmount = (markupPerUnit * quantity) - platformFee;
 
-  // VAT: extract VAT-inclusive amount (price already includes VAT)
+  // VAT: extract VAT-inclusive amount (SA uses VAT-inclusive pricing).
+  // Both product prices and shipping are VAT-inclusive in South Africa,
+  // so we extract VAT from the full checkout total (subtotal + shipping).
+  // Formula: total * (15/115) extracts the VAT portion from a 15% VAT-inclusive amount.
   const vatAmount = checkoutTotal * (vatRatePercent / (100 + vatRatePercent));
 
   const orderId = crypto.randomUUID();
@@ -312,6 +322,12 @@ ordersRouter.post("/cart/checkout", async (context) => {
 
   if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
     return context.json({ error: "A valid email address is required." }, 400);
+  }
+  if (payload.shippingAddress && payload.shippingAddress.length > 500) {
+    return context.json({ error: "Shipping address is too long (max 500 characters)." }, 400);
+  }
+  if (payload.buyerName && payload.buyerName.length > 100) {
+    return context.json({ error: "Buyer name is too long (max 100 characters)." }, 400);
   }
   if (!payload.items || !Array.isArray(payload.items) || payload.items.length === 0) {
     return context.json({ error: "At least one item is required." }, 400);

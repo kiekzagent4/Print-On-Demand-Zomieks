@@ -422,9 +422,15 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
     .first<Record<string, unknown>>();
   const productName = product ? String(product.name) : "your product";
 
-  // Attempt real Ozow refund if credentials & transaction ID are available
+  // Production guard: require Ozow credentials for refunds on production
   const ozowApiKey = context.env.OZOW_API_KEY;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
+  const siteBaseUrl = context.env.SITE_BASE_URL || "";
+  if (siteBaseUrl.includes("zomieks.com") && (!ozowApiKey || !ozowPrivateKey)) {
+    return context.json({ error: "Payment gateway not configured for refunds." }, 503);
+  }
+
+  // Attempt real Ozow refund if credentials & transaction ID are available
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const refundId = crypto.randomUUID();
   const refundAmount = Number(body.amount || order.seller_amount || 0);
@@ -483,9 +489,16 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
   // If no Ozow (manual mode), immediately finalize the refund
   if (!ozowRefundId || !ozowApiKey) {
     const sellerAmount = Number(order.seller_amount);
+    // Deduct from the correct balance bucket based on order status:
+    // - "paid" (not yet delivered): funds are still in pending_amount
+    // - "delivered": funds have been moved to available_amount
+    const orderStatus = String(order.status);
+    const balanceUpdateSql = orderStatus === "delivered"
+      ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+      : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
     await database.batch([
       database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(orderId),
-      database.prepare("UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2").bind(sellerAmount, sellerId),
+      database.prepare(balanceUpdateSql).bind(sellerAmount, sellerId),
       database.prepare("UPDATE refunds SET status = 'completed', updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(refundId),
     ]);
 

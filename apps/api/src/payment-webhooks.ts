@@ -318,14 +318,22 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
         .run();
 
       const order = await database
-        .prepare("SELECT seller_id, order_ref, buyer_email, buyer_name FROM orders WHERE id = ?1")
+        .prepare("SELECT seller_id, order_ref, buyer_email, buyer_name, status, fulfillment_status FROM orders WHERE id = ?1")
         .bind(orderId)
         .first<Record<string, unknown>>();
 
       if (order) {
-        // Reverse the seller earning
+        // Reverse the seller earning from the correct balance bucket:
+        // - If order was delivered/shipped, funds are in available_amount
+        // - Otherwise (paid, processing), funds are in pending_amount
+        const orderFulfillment = String(order.fulfillment_status || "");
+        const orderStatus = String(order.status || "");
+        const fundsInAvailable = orderStatus === "delivered" || orderFulfillment === "delivered" || orderFulfillment === "shipped";
+        const balanceReversalSql = fundsInAvailable
+          ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+          : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
         await database
-          .prepare("UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .prepare(balanceReversalSql)
           .bind(refundAmount, String(order.seller_id))
           .run();
 

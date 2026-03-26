@@ -11,6 +11,14 @@ import {
 } from "../security";
 import { createRouter } from "./types";
 
+/** Slugs reserved for platform routes — reject during registration */
+const RESERVED_SLUGS = [
+  "admin", "api", "pay", "checkout", "store", "stores",
+  "login", "register", "dashboard", "settings", "partner",
+  "health", "assets", "static", "www", "mail", "support",
+  "help", "billing", "pricing",
+];
+
 export const registerRouter = createRouter();
 
 registerRouter.post("/auth/register", async (context) => {
@@ -69,6 +77,9 @@ registerRouter.post("/auth/register", async (context) => {
   }
   if (/--|^-|-$/.test(slug)) {
     return context.json({ error: "Store URL cannot start/end with hyphens or have consecutive hyphens." }, 400);
+  }
+  if (RESERVED_SLUGS.includes(slug)) {
+    return context.json({ error: "That store URL is reserved. Please choose a different one." }, 400);
   }
 
   // Check slug uniqueness

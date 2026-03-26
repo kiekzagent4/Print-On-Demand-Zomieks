@@ -4,6 +4,7 @@ import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { sendEmail, subscriptionRenewedEmail } from "./email";
 import { buildOzowPaymentForm, postPaymentRequest, verifyPaymentWebhookHash } from "./ozow";
+import { checkRateLimit } from "./security";
 
 type BillingEnv = {
   RESEND_API_KEY?: string;
@@ -76,6 +77,12 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   }
 
   const user = getUserContext(context);
+
+  // Prevent duplicate subscription payments (1 per minute per seller)
+  if (!(await checkRateLimit(`sub-upgrade:${user.id}`, 1, 60000))) {
+    return context.json({ error: "Please wait before trying again." }, 429);
+  }
+
   const payload = (await context.req.json()) as {
     planCode: "pro";
     billingCycle: "monthly" | "yearly";
