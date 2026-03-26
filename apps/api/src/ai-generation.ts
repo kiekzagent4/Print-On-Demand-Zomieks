@@ -585,15 +585,15 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
           contents: [{ parts: [{ text: `${genPrompt} The image MUST be in portrait orientation (taller than wide), matching a 3:4 aspect ratio.` }] }],
           generationConfig: {
             responseModalities: ["TEXT", "IMAGE"],
-            aspectRatio: "3:4",
           },
         }),
       });
 
       if (!response.ok) {
         const errBody = await response.text();
+        console.error("[ai-generation] Gemini error:", response.status, errBody);
         await logGeneration(db, crypto.randomUUID(), sellerId, model, genPrompt, "error", null, errBody);
-        return { error: "Gemini API returned an error" };
+        return { error: `Gemini API error: ${response.status} ${errBody.substring(0, 200)}` };
       }
 
       type GeminiPart = { text?: string; inlineData?: { mimeType: string; data: string } };
@@ -1150,7 +1150,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
     .bind(sellerId)
     .all();
 
-  const apiBaseUrl = (c.env as Record<string, unknown>).API_BASE_URL || "";
+  // Return relative /ai-images/ paths — frontend resolves through API proxy
   return c.json({
     history: (rows.results || []).map((r: Record<string, unknown>) => ({
       id: r.id,
@@ -1162,7 +1162,7 @@ aiGenerationRouter.get("/seller/ai/history", async (c) => {
       costUsd: Number(r.cost_usd || 0),
       format: r.format,
       errorMessage: r.error_message,
-      imageUrl: r.image_url ? `${apiBaseUrl}${r.image_url}` : null,
+      imageUrl: r.image_url || null,
       createdAt: r.created_at,
     })),
   });
