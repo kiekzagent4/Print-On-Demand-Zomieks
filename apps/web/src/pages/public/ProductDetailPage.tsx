@@ -304,16 +304,20 @@ export function ProductDetailPage() {
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
-  // Determine mockup to show: prefer per-color mockups from template, fall back to product-level HD mockup
-  const colorMockupEntry = product.colorMockups
-    ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
-    : null;
+  // Determine mockup to show: for hero color use composited HD export, for others use MockupPreview overlay
   const heroColor = product.tshirtColor || product.previewColor || "#1A1A1A";
   const isHeroColor = colorsMatch(selectedColor, heroColor);
-  const currentMockupFront = colorMockupEntry?.front
-    || (isHeroColor && product.mockupImageUrlFront ? product.mockupImageUrlFront : null);
-  const currentMockupBack = colorMockupEntry?.back
-    || (isHeroColor && product.mockupImageUrlBack ? product.mockupImageUrlBack : null);
+  // Hero color: use the design-tool-exported HD mockup (has design composited)
+  // Non-hero colors: use colorMockup template as background for MockupPreview overlay
+  const colorMockupEntry = !isHeroColor && product.colorMockups
+    ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
+    : null;
+  const currentMockupFront = isHeroColor && product.mockupImageUrlFront
+    ? product.mockupImageUrlFront
+    : (colorMockupEntry?.front || null);
+  const currentMockupBack = isHeroColor && product.mockupImageUrlBack
+    ? product.mockupImageUrlBack
+    : (colorMockupEntry?.back || null);
 
   return (
     <StorefrontShell
