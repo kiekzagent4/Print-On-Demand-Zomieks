@@ -3,12 +3,13 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { sendEmail, subscriptionRenewedEmail } from "./email";
-import { buildOzowPaymentForm, verifyPaymentWebhookHash } from "./ozow";
+import { buildOzowPaymentForm, postPaymentRequest, verifyPaymentWebhookHash } from "./ozow";
 
 type BillingEnv = {
   RESEND_API_KEY?: string;
   OZOW_SITE_CODE?: string;
   OZOW_PRIVATE_KEY?: string;
+  OZOW_API_KEY?: string;
   OZOW_IS_TEST?: string;
   API_BASE_URL?: string;
   SITE_BASE_URL?: string;
@@ -98,7 +99,9 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
-  if (ozowSiteCode && ozowPrivateKey) {
+  const ozowApiKey = context.env.OZOW_API_KEY;
+
+  if (ozowSiteCode && ozowPrivateKey && ozowApiKey) {
     // Get seller email for Customer field
     const seller = await database
       .prepare("SELECT email FROM sellers WHERE id = ?1")
@@ -125,15 +128,21 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
       NotifyUrl: `${apiBaseUrl}/payments/ozow/subscription-webhook`,
       IsTest: isTest,
     };
-    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+
+    // Use REST API (PostPaymentRequest) instead of form POST to avoid CORS/WAF issues
+    const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey);
+    if ("error" in result) {
+      console.error("[billing] Ozow PostPaymentRequest failed:", result.error);
+      return context.json({ error: "Payment gateway error: " + result.error }, 502);
+    }
+
     return context.json({
       ok: true,
       requiresPayment: true,
       checkout: {
         provider: "ozow",
-        method: "form_post",
-        action: "https://pay.ozow.com/",
-        fields: formFields,
+        method: "redirect",
+        redirectUrl: result.url,
         amount,
         planCode: "pro",
         billingCycle: payload.billingCycle,
@@ -241,7 +250,9 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
-  if (ozowSiteCode && ozowPrivateKey) {
+  const ozowApiKey = context.env.OZOW_API_KEY;
+
+  if (ozowSiteCode && ozowPrivateKey && ozowApiKey) {
     const seller = await database
       .prepare("SELECT email FROM sellers WHERE id = ?1")
       .bind(user.id)
@@ -267,15 +278,20 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
       NotifyUrl: `${apiBaseUrl}/payments/ozow/subscription-webhook`,
       IsTest: isTest,
     };
-    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+
+    const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey);
+    if ("error" in result) {
+      console.error("[billing] Ozow renew PostPaymentRequest failed:", result.error);
+      return context.json({ error: "Payment gateway error: " + result.error }, 502);
+    }
+
     return context.json({
       ok: true,
       requiresPayment: true,
       checkout: {
         provider: "ozow",
-        method: "form_post",
-        action: "https://pay.ozow.com/",
-        fields: formFields,
+        method: "redirect",
+        redirectUrl: result.url,
         amount,
         planCode: "pro",
         billingCycle: payload.billingCycle,

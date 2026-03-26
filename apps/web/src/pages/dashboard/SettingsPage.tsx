@@ -320,7 +320,8 @@ export function SettingsPage() {
                         body: JSON.stringify({ billingCycle: "monthly" }),
                       });
                       const data = await res.json().catch(() => ({})) as Record<string, unknown>;
-                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string } | undefined;
+                      if (checkout?.method === "redirect" && checkout.redirectUrl) { window.location.href = checkout.redirectUrl; return; }
                       if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
                         const action = checkout.action;
                         if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
@@ -356,7 +357,8 @@ export function SettingsPage() {
                         body: JSON.stringify({ billingCycle: "yearly" }),
                       });
                       const data = await res.json().catch(() => ({})) as Record<string, unknown>;
-                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                      const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string } | undefined;
+                      if (checkout?.method === "redirect" && checkout.redirectUrl) { window.location.href = checkout.redirectUrl; return; }
                       if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
                         const action = checkout.action;
                         if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
@@ -447,7 +449,8 @@ export function SettingsPage() {
                           body: JSON.stringify({ planCode: "pro", billingCycle: "monthly" }),
                         });
                         const data = await res.json().catch(() => ({})) as Record<string, unknown>;
-                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string } | undefined;
+                      if (checkout?.method === "redirect" && checkout.redirectUrl) { window.location.href = checkout.redirectUrl; return; }
                         if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
                           const action = checkout.action;
                           if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {
@@ -486,7 +489,8 @@ export function SettingsPage() {
                           body: JSON.stringify({ planCode: "pro", billingCycle: "yearly" }),
                         });
                         const data = await res.json().catch(() => ({})) as Record<string, unknown>;
-                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string> } | undefined;
+                        const checkout = data.checkout as { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string } | undefined;
+                      if (checkout?.method === "redirect" && checkout.redirectUrl) { window.location.href = checkout.redirectUrl; return; }
                         if (checkout?.method === "form_post" && checkout.action && checkout.fields) {
                           const action = checkout.action;
                           if (!action.startsWith("https://pay.ozow.com") && !action.startsWith("https://paytest.ozow.com")) {

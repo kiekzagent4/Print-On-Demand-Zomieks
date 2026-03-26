@@ -138,18 +138,25 @@ export function MyPlansPage() {
       );
       const data = await res.json();
       if (data.requiresPayment && data.checkout) {
-        const form = document.createElement("form");
-        form.method = "POST";
-        form.action = data.checkout.action;
-        for (const [key, value] of Object.entries(data.checkout.fields)) {
-          const input = document.createElement("input");
-          input.type = "hidden";
-          input.name = key;
-          input.value = String(value);
-          form.appendChild(input);
+        if (data.checkout.method === "redirect" && data.checkout.redirectUrl) {
+          window.location.href = data.checkout.redirectUrl;
+          return;
         }
-        document.body.appendChild(form);
-        form.submit();
+        // Fallback: form POST method
+        if (data.checkout.action && data.checkout.fields) {
+          const form = document.createElement("form");
+          form.method = "POST";
+          form.action = data.checkout.action;
+          for (const [key, value] of Object.entries(data.checkout.fields)) {
+            const input = document.createElement("input");
+            input.type = "hidden";
+            input.name = key;
+            input.value = String(value);
+            form.appendChild(input);
+          }
+          document.body.appendChild(form);
+          form.submit();
+        }
       }
     } catch {
       /* handled by authFetch */
