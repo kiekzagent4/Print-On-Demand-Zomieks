@@ -72,7 +72,10 @@ function SafezonePreview({
     if (!ctx) return;
 
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    // Only set crossOrigin for external URLs — same-origin proxy requests don't need it
+    if (mockupUrl.startsWith("http") && !mockupUrl.includes(window.location.host)) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => {
       ctx.clearRect(0, 0, canvasW, canvasH);
       ctx.drawImage(img, 0, 0, canvasW, canvasH);
@@ -93,6 +96,16 @@ function SafezonePreview({
       ctx.fillStyle = "#7c3aed";
       ctx.fillText("SAFEZONE", safezone.x + 4, safezone.y + 14);
       ctx.restore();
+    };
+    img.onerror = () => {
+      ctx.clearRect(0, 0, canvasW, canvasH);
+      ctx.fillStyle = "#f3f4f6";
+      ctx.fillRect(0, 0, canvasW, canvasH);
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillStyle = "#9ca3af";
+      ctx.textAlign = "center";
+      ctx.fillText("Image not found", canvasW / 2, canvasH / 2 - 8);
+      ctx.fillText("Click 🔄 to re-upload", canvasW / 2, canvasH / 2 + 12);
     };
     img.src = mockupUrl;
   }, [mockupUrl, safezone, canvasW, canvasH]);
