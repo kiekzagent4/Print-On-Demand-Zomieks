@@ -470,7 +470,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       }
 
       // Build template → hex → { front, back } lookup
-      const apiOrigin = new URL(context.req.url).origin;
+      // Return relative /assets/ paths so the frontend can proxy them (avoids CORS issues)
       const templateColorMockups: Record<string, Record<string, { front: string | null; back: string | null }>> = {};
       for (const row of (mockupsResult.results || []) as Record<string, unknown>[]) {
         const tid = String(row.template_id);
@@ -479,10 +479,11 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
         if (!templateColorMockups[tid]) templateColorMockups[tid] = {};
         if (!templateColorMockups[tid][hex]) templateColorMockups[tid][hex] = { front: null, back: null };
         const view = String(row.view_name);
-        const url = String(row.mockup_url);
-        const fullUrl = url.startsWith("http") ? url : `${apiOrigin}${url}`;
-        if (view === "front") templateColorMockups[tid][hex].front = fullUrl;
-        if (view === "back") templateColorMockups[tid][hex].back = fullUrl;
+        const rawUrl = String(row.mockup_url);
+        // Strip any absolute origin prefix — return relative path for CORS-safe loading
+        const url = rawUrl.startsWith("http") ? new URL(rawUrl).pathname : rawUrl;
+        if (view === "front") templateColorMockups[tid][hex].front = url;
+        if (view === "back") templateColorMockups[tid][hex].back = url;
       }
 
       // Build template → view → safezone lookup

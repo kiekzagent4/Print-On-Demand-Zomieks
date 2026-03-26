@@ -312,8 +312,14 @@ export function ProductDetailPage() {
   const colorMockupEntry = product.colorMockups
     ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
     : null;
-  const currentMockupFront = colorMockupEntry?.front || null;
-  const currentMockupBack = colorMockupEntry?.back || null;
+  // Prepend API_BASE for relative paths so they route through the Vite proxy
+  const resolveUrl = (url: string | null) => {
+    if (!url) return null;
+    if (url.startsWith("http")) return url;
+    return url.startsWith("/api") ? url : `${API_BASE}${url}`;
+  };
+  const currentMockupFront = resolveUrl(colorMockupEntry?.front || null);
+  const currentMockupBack = resolveUrl(colorMockupEntry?.back || null);
 
   return (
     <StorefrontShell

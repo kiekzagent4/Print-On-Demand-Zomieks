@@ -57,18 +57,25 @@ type StoreProduct = {
 };
 
 /** Find the best mockup URL for a product's display color */
+// Resolve asset URLs: prepend API_BASE for relative /assets/ paths
+function resolveAssetUrl(url: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith("http") || url.startsWith("/api")) return url;
+  return `${API_BASE}${url}`;
+}
+
 function getBestMockupUrl(p: StoreProduct): string | null {
   // 1. Direct mockup URL (seller's exported HD mockup)
-  if (p.mockupImageUrlFront) return p.mockupImageUrlFront;
+  if (p.mockupImageUrlFront) return resolveAssetUrl(p.mockupImageUrlFront);
   // 2. Template color mockup for the product's preview/tshirt color
   if (p.colorMockups) {
     const color = (p.previewColor || p.tshirtColor || "").toUpperCase();
     for (const [hex, mockup] of Object.entries(p.colorMockups)) {
-      if (hex.toUpperCase() === color && mockup.front) return mockup.front;
+      if (hex.toUpperCase() === color && mockup.front) return resolveAssetUrl(mockup.front);
     }
     // Fall back to any available front mockup from the template
     for (const mockup of Object.values(p.colorMockups)) {
-      if (mockup.front) return mockup.front;
+      if (mockup.front) return resolveAssetUrl(mockup.front);
     }
   }
   return null;
