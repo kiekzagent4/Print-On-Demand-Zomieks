@@ -164,6 +164,7 @@ function colorsMatch(a: string, b: string): boolean {
   return dist < 50; // e.g. #1A1A1A and #000000 have distance ~45
 }
 
+// Trust badges shown on every PDP
 const TRUST_BADGES = [
   { icon: "✅", text: "Premium quality print-on-demand" },
   { icon: "📦", text: "Made to order — ships in 3-5 business days" },
@@ -304,20 +305,15 @@ export function ProductDetailPage() {
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
-  // Determine mockup to show: for hero color use composited HD export, for others use MockupPreview overlay
+  // Always use MockupPreview canvas overlay so the design renders on every color.
+  // Use per-color template images as backgrounds when available.
   const heroColor = product.tshirtColor || product.previewColor || "#1A1A1A";
   const isHeroColor = colorsMatch(selectedColor, heroColor);
-  // Hero color: use the design-tool-exported HD mockup (has design composited)
-  // Non-hero colors: use colorMockup template as background for MockupPreview overlay
-  const colorMockupEntry = !isHeroColor && product.colorMockups
+  const colorMockupEntry = product.colorMockups
     ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
     : null;
-  const currentMockupFront = isHeroColor && product.mockupImageUrlFront
-    ? product.mockupImageUrlFront
-    : (colorMockupEntry?.front || null);
-  const currentMockupBack = isHeroColor && product.mockupImageUrlBack
-    ? product.mockupImageUrlBack
-    : (colorMockupEntry?.back || null);
+  const currentMockupFront = colorMockupEntry?.front || null;
+  const currentMockupBack = colorMockupEntry?.back || null;
 
   return (
     <StorefrontShell
@@ -408,40 +404,19 @@ export function ProductDetailPage() {
                   transition: isZoomed ? "transform 0.1s ease-out" : "transform 0.3s ease",
                 }}
               >
-                {/* Use instant <img> when pre-rendered HD mockup exists, canvas fallback otherwise */}
-                {viewSide === "front" && currentMockupFront && isHeroColor ? (
-                  <HdMockupImage src={currentMockupFront} alt={product.name} width={560} />
-                ) : viewSide === "back" && currentMockupBack && isHeroColor ? (
-                  <HdMockupImage src={currentMockupBack} alt={`${product.name} back`} width={560} />
-                ) : viewSide === "front" && currentMockupFront ? (
-                  <MockupPreview
-                    designImageUrl={product.designImageUrl}
-                    tshirtColor={selectedColor}
-                    mockupImageUrl={currentMockupFront}
-                    safezone={product.safezones?.front ?? null}
-                    width={560}
-                  />
-                ) : viewSide === "back" && currentMockupBack ? (
-                  <MockupPreview
-                    designImageUrl={product.designImageUrlBack}
-                    tshirtColor={selectedColor}
-                    mockupImageUrl={currentMockupBack}
-                    safezone={product.safezones?.back ?? null}
-                    width={560}
-                  />
-                ) : (
-                  <MockupPreview
-                    designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                    tshirtColor={selectedColor}
-                    safezone={product.safezones?.[viewSide] ?? null}
-                    width={560}
-                  />
-                )}
+                {/* Always use MockupPreview canvas overlay — design renders on every color */}
+                <MockupPreview
+                  designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
+                  tshirtColor={selectedColor}
+                  mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
+                  safezone={product.safezones?.[viewSide] ?? null}
+                  width={560}
+                />
               </motion.div>
             </AnimatePresence>
 
-            {/* HD badge */}
-            {isHeroColor && product.mockupImageUrlFront && (
+            {/* HD badge — shown when color template mockup is available */}
+            {currentMockupFront && (
               <div style={{
                 position: "absolute", top: 16, left: 16, zIndex: 3,
                 background: "rgba(0,0,0,0.6)", color: "#fff",
