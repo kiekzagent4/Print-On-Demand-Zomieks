@@ -658,7 +658,8 @@ export function PublicStorefrontPage() {
               className="storefront-product-grid"
               style={{
                 display: settings.products.layout === "list" ? "flex" : "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 320px))",
+                justifyContent: "center",
                 flexDirection: "column",
                 gap: "clamp(1rem, 3vw, 2rem)",
               }}
