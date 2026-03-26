@@ -420,11 +420,11 @@ export function SettingsPage() {
                     "200 products & designs",
                     "Premium theme library",
                     "Remove Zomieks branding",
-                    "Advanced analytics",
+                    "Advanced analytics & growth tools",
                     "200 AI credits/month",
                     "Custom domain (R199)",
                     "SEO & OG image tools",
-                    "Email order alerts",
+                    "Campaign tracker & ROI tools",
                   ].map((f) => (
                     <div key={f} style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.82rem", padding: "0.2rem 0" }}>
                       <span style={{ color: "#a5f3fc", fontSize: "0.75rem" }}>✓</span> {f}

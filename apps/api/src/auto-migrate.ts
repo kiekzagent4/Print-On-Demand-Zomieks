@@ -312,10 +312,16 @@ const seedInserts: string[] = [
   `CREATE TABLE IF NOT EXISTS refund_requests (id TEXT PRIMARY KEY, order_ref TEXT NOT NULL, buyer_email TEXT NOT NULL, buyer_name TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', bank_name TEXT NOT NULL DEFAULT '', account_holder TEXT NOT NULL DEFAULT '', account_number TEXT NOT NULL DEFAULT '', branch_code TEXT NOT NULL DEFAULT '', image_urls TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', admin_notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE INDEX IF NOT EXISTS idx_refund_requests_order_ref ON refund_requests(order_ref)`,
   `CREATE INDEX IF NOT EXISTS idx_refund_requests_status ON refund_requests(status)`,
+  // 0049 — Campaign tracking & goals
+  `CREATE TABLE IF NOT EXISTS seller_campaigns (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, budget_zar REAL DEFAULT 0, platform TEXT DEFAULT 'other', start_date TEXT NOT NULL, end_date TEXT, status TEXT DEFAULT 'active', notes TEXT, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_campaigns_seller ON seller_campaigns(seller_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_campaigns_status ON seller_campaigns(seller_id, status)`,
+  `CREATE TABLE IF NOT EXISTS seller_goals (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, month TEXT NOT NULL, revenue_target_zar REAL DEFAULT 0, orders_target INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_goals_seller_month ON seller_goals(seller_id, month)`,
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v38";
+const MIGRATION_VERSION = "v39";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.

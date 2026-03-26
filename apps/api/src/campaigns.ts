@@ -1,0 +1,386 @@
+/**
+ * Campaign tracking & growth tools API for Pro sellers.
+ *
+ * Endpoints:
+ *   GET    /seller/campaigns          — list campaigns
+ *   POST   /seller/campaigns          — create campaign
+ *   PUT    /seller/campaigns/:id      — update campaign
+ *   DELETE /seller/campaigns/:id      — delete campaign
+ *   GET    /seller/campaigns/:id/stats — campaign performance
+ *   GET    /seller/growth-tools       — ROI data, AI tips, goals
+ *   POST   /seller/goals              — set monthly goal
+ */
+
+import { Hono } from "hono";
+import { getUserContext, type UserContext } from "./auth";
+import { requireDatabase } from "./db";
+
+type Env = {
+  PLATFORM_FEE_PERCENT: string;
+  DEFAULT_CURRENCY: string;
+  DB?: D1Database;
+};
+type Variables = { user: UserContext };
+
+export const campaignsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+function requireRole(c: { get(key: "user"): UserContext }, roles: string[]) {
+  const user = c.get("user");
+  if (!roles.includes(user.role)) {
+    return { error: "Forbidden", status: 403 };
+  }
+  return null;
+}
+
+// ── List campaigns ──────────────────────────────────────────────────────
+campaignsRouter.get("/seller/campaigns", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const rows = await db
+    .prepare("SELECT * FROM seller_campaigns WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 50")
+    .bind(user.id)
+    .all();
+
+  return c.json({ campaigns: rows.results || [] });
+});
+
+// ── Create campaign ─────────────────────────────────────────────────────
+campaignsRouter.post("/seller/campaigns", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const body = await c.req.json() as {
+    name?: string;
+    budgetZar?: number;
+    platform?: string;
+    startDate?: string;
+    endDate?: string;
+    notes?: string;
+  };
+
+  if (!body.name || !body.startDate) {
+    return c.json({ error: "name and startDate are required" }, 400);
+  }
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO seller_campaigns (id, seller_id, name, budget_zar, platform, start_date, end_date, notes)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    )
+    .bind(id, user.id, body.name, body.budgetZar || 0, body.platform || "other", body.startDate, body.endDate || null, body.notes || null)
+    .run();
+
+  return c.json({ ok: true, id }, 201);
+});
+
+// ── Update campaign ─────────────────────────────────────────────────────
+campaignsRouter.put("/seller/campaigns/:id", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const id = c.req.param("id");
+  const body = await c.req.json() as {
+    name?: string;
+    budgetZar?: number;
+    platform?: string;
+    startDate?: string;
+    endDate?: string;
+    status?: string;
+    notes?: string;
+  };
+
+  const existing = await db
+    .prepare("SELECT id FROM seller_campaigns WHERE id = ?1 AND seller_id = ?2")
+    .bind(id, user.id)
+    .first();
+  if (!existing) return c.json({ error: "Campaign not found" }, 404);
+
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  let idx = 1;
+
+  if (body.name !== undefined) { sets.push(`name = ?${idx}`); vals.push(body.name); idx++; }
+  if (body.budgetZar !== undefined) { sets.push(`budget_zar = ?${idx}`); vals.push(body.budgetZar); idx++; }
+  if (body.platform !== undefined) { sets.push(`platform = ?${idx}`); vals.push(body.platform); idx++; }
+  if (body.startDate !== undefined) { sets.push(`start_date = ?${idx}`); vals.push(body.startDate); idx++; }
+  if (body.endDate !== undefined) { sets.push(`end_date = ?${idx}`); vals.push(body.endDate); idx++; }
+  if (body.status !== undefined) { sets.push(`status = ?${idx}`); vals.push(body.status); idx++; }
+  if (body.notes !== undefined) { sets.push(`notes = ?${idx}`); vals.push(body.notes); idx++; }
+
+  if (sets.length === 0) return c.json({ error: "No fields to update" }, 400);
+
+  sets.push(`updated_at = datetime('now')`);
+  vals.push(id, user.id);
+
+  await db
+    .prepare(`UPDATE seller_campaigns SET ${sets.join(", ")} WHERE id = ?${idx} AND seller_id = ?${idx + 1}`)
+    .bind(...vals)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+// ── Delete campaign ─────────────────────────────────────────────────────
+campaignsRouter.delete("/seller/campaigns/:id", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const id = c.req.param("id");
+  await db
+    .prepare("DELETE FROM seller_campaigns WHERE id = ?1 AND seller_id = ?2")
+    .bind(id, user.id)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+// ── Campaign stats ──────────────────────────────────────────────────────
+campaignsRouter.get("/seller/campaigns/:id/stats", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const id = c.req.param("id");
+  const campaign = await db
+    .prepare("SELECT * FROM seller_campaigns WHERE id = ?1 AND seller_id = ?2")
+    .bind(id, user.id)
+    .first<Record<string, unknown>>();
+
+  if (!campaign) return c.json({ error: "Campaign not found" }, 404);
+
+  const startDate = String(campaign.start_date);
+  const endDate = campaign.end_date ? String(campaign.end_date) : new Date().toISOString().slice(0, 10);
+  const budget = Number(campaign.budget_zar || 0);
+
+  // Get analytics for campaign period
+  const periodStats = await db
+    .prepare(
+      `SELECT
+        COALESCE(SUM(CASE WHEN event = 'page_view' THEN 1 ELSE 0 END), 0) as views,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
+       FROM analytics_events
+       WHERE seller_id = ?1 AND date(created_at) >= date(?2) AND date(created_at) <= date(?3)`,
+    )
+    .bind(user.id, startDate, endDate)
+    .first<Record<string, unknown>>();
+
+  const views = Number(periodStats?.views || 0);
+  const orders = Number(periodStats?.orders || 0);
+  const revenue = Number(periodStats?.revenue || 0);
+
+  const roi = budget > 0 ? ((revenue - budget) / budget) * 100 : 0;
+  const costPerOrder = orders > 0 ? budget / orders : 0;
+  const costPerView = views > 0 ? budget / views : 0;
+
+  return c.json({
+    campaign: {
+      id: campaign.id,
+      name: campaign.name,
+      platform: campaign.platform,
+      budget,
+      startDate,
+      endDate,
+      status: campaign.status,
+    },
+    stats: {
+      views,
+      orders,
+      revenue: Math.round(revenue * 100) / 100,
+      roi: Math.round(roi * 10) / 10,
+      costPerOrder: Math.round(costPerOrder * 100) / 100,
+      costPerView: Math.round(costPerView * 100) / 100,
+    },
+  });
+});
+
+// ── Growth tools data ───────────────────────────────────────────────────
+campaignsRouter.get("/seller/growth-tools", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const platformFee = Number(c.env.PLATFORM_FEE_PERCENT || "15");
+
+  // Get seller's product data for avg markup
+  const productStats = await db
+    .prepare(
+      `SELECT
+        COUNT(*) as productCount,
+        COALESCE(AVG(markup), 0) as avgMarkup,
+        COALESCE(MIN(markup), 0) as minMarkup,
+        COALESCE(MAX(markup), 0) as maxMarkup
+       FROM products WHERE seller_id = ?1 AND status = 'published'`,
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  // 30-day analytics summary
+  const summary30d = await db
+    .prepare(
+      `SELECT
+        COALESCE(SUM(CASE WHEN event = 'page_view' THEN 1 ELSE 0 END), 0) as views,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
+       FROM analytics_events
+       WHERE seller_id = ?1 AND created_at >= datetime('now', '-30 days')`,
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  // Previous 30-day period for comparison
+  const summaryPrev = await db
+    .prepare(
+      `SELECT
+        COALESCE(SUM(CASE WHEN event = 'page_view' THEN 1 ELSE 0 END), 0) as views,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
+       FROM analytics_events
+       WHERE seller_id = ?1 AND created_at >= datetime('now', '-60 days') AND created_at < datetime('now', '-30 days')`,
+    )
+    .bind(user.id)
+    .first<Record<string, unknown>>();
+
+  // Current month goal
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const goal = await db
+    .prepare("SELECT * FROM seller_goals WHERE seller_id = ?1 AND month = ?2")
+    .bind(user.id, currentMonth)
+    .first<Record<string, unknown>>();
+
+  // Month-to-date stats
+  const monthStart = currentMonth + "-01";
+  const mtdStats = await db
+    .prepare(
+      `SELECT
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
+        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
+       FROM analytics_events
+       WHERE seller_id = ?1 AND date(created_at) >= date(?2)`,
+    )
+    .bind(user.id, monthStart)
+    .first<Record<string, unknown>>();
+
+  // Top products for tips
+  const topProducts = await db
+    .prepare(
+      `SELECT p.title, p.markup,
+        COALESCE((SELECT COUNT(*) FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE oi.product_id = p.id AND o.status != 'cancelled'), 0) as orderCount
+       FROM products p WHERE p.seller_id = ?1 AND p.status = 'published'
+       ORDER BY orderCount DESC LIMIT 5`,
+    )
+    .bind(user.id)
+    .all();
+
+  const views30d = Number(summary30d?.views || 0);
+  const orders30d = Number(summary30d?.orders || 0);
+  const revenue30d = Number(summary30d?.revenue || 0);
+  const viewsPrev = Number(summaryPrev?.views || 0);
+  const ordersPrev = Number(summaryPrev?.orders || 0);
+  const conversionRate = views30d > 0 ? (orders30d / views30d) * 100 : 0;
+
+  // Generate AI tips based on data
+  const tips: string[] = [];
+  if (conversionRate < 2 && views30d > 20) {
+    tips.push("Your conversion rate is " + conversionRate.toFixed(1) + "%. Try adding lifestyle mockup photos to your top products to boost conversions.");
+  }
+  if (views30d === 0) {
+    tips.push("You haven't had any store views yet. Share your store link on social media to drive traffic.");
+  }
+  if (views30d > 0 && orders30d === 0) {
+    tips.push("You're getting views but no orders. Consider lowering your markup or adding more product variety.");
+  }
+  if (orders30d > ordersPrev && ordersPrev > 0) {
+    tips.push("Your orders grew " + Math.round(((orders30d - ordersPrev) / ordersPrev) * 100) + "% this month. Keep up the momentum!");
+  }
+  if (orders30d < ordersPrev && ordersPrev > 0) {
+    tips.push("Orders dropped vs last period. Try running a social media campaign to re-engage your audience.");
+  }
+  const avgMarkup = Number(productStats?.avgMarkup || 0);
+  if (avgMarkup > 100) {
+    tips.push("Your average markup is R" + avgMarkup.toFixed(0) + ". Consider testing lower markups on some products — lower prices often lead to more sales and higher total profit.");
+  }
+  if (avgMarkup < 30 && avgMarkup > 0) {
+    tips.push("Your markup is quite low at R" + avgMarkup.toFixed(0) + ". You could increase it slightly — your customers are already buying at this price point.");
+  }
+  const productCount = Number(productStats?.productCount || 0);
+  if (productCount < 3) {
+    tips.push("You only have " + productCount + " products. Stores with 5+ designs get 3x more views on average.");
+  }
+  if (tips.length === 0) {
+    tips.push("Your store is performing well! Keep adding fresh designs and promoting on social media.");
+  }
+
+  // Base price from admin (hardcoded platform default; admin can override per-template)
+  const basePrice = 250;
+  const shippingFlat = 100;
+
+  return c.json({
+    platformSettings: { basePrice, shippingFlat, platformFeePercent: platformFee },
+    productStats: {
+      count: productCount,
+      avgMarkup: Math.round(avgMarkup),
+      minMarkup: Number(productStats?.minMarkup || 0),
+      maxMarkup: Number(productStats?.maxMarkup || 0),
+    },
+    analytics: {
+      views30d,
+      orders30d,
+      revenue30d: Math.round(revenue30d * 100) / 100,
+      conversionRate: Math.round(conversionRate * 100) / 100,
+      viewsGrowth: viewsPrev > 0 ? Math.round(((views30d - viewsPrev) / viewsPrev) * 100) : 0,
+      ordersGrowth: ordersPrev > 0 ? Math.round(((orders30d - ordersPrev) / ordersPrev) * 100) : 0,
+    },
+    tips,
+    goal: goal ? {
+      revenueTarget: Number(goal.revenue_target_zar || 0),
+      ordersTarget: Number(goal.orders_target || 0),
+      currentRevenue: Number(mtdStats?.revenue || 0),
+      currentOrders: Number(mtdStats?.orders || 0),
+    } : null,
+    topProducts: (topProducts.results || []).map((p: Record<string, unknown>) => ({
+      title: p.title,
+      markup: Number(p.markup || 0),
+      orders: Number(p.orderCount || 0),
+    })),
+  });
+});
+
+// ── Set monthly goal ────────────────────────────────────────────────────
+campaignsRouter.post("/seller/goals", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const body = await c.req.json() as {
+    month?: string;
+    revenueTarget?: number;
+    ordersTarget?: number;
+  };
+
+  const month = body.month || new Date().toISOString().slice(0, 7);
+  const id = crypto.randomUUID();
+
+  await db
+    .prepare(
+      `INSERT OR REPLACE INTO seller_goals (id, seller_id, month, revenue_target_zar, orders_target)
+       VALUES (?1, ?2, ?3, ?4, ?5)`,
+    )
+    .bind(id, user.id, month, body.revenueTarget || 0, body.ordersTarget || 0)
+    .run();
+
+  return c.json({ ok: true });
+});

@@ -1,5 +1,7 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
+import { useDashboard } from "../../context/DashboardContext";
+import { ProFeatureGate } from "../../components/ProFeatureGate";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
@@ -34,6 +36,30 @@ type AdvancedData = {
     current: { revenue: number; orders: number; views: number };
     previous: { revenue: number; orders: number; views: number };
   };
+};
+
+/* ---------- Growth-tools types ---------- */
+type Campaign = {
+  id: string;
+  name: string;
+  platform: string;
+  budget: number;
+  startDate: string;
+  endDate: string;
+  notes?: string;
+  views?: number;
+  orders?: number;
+  revenue?: number;
+  roi?: number;
+  costPerOrder?: number;
+};
+
+type GrowthToolsData = {
+  platformSettings: { basePrice: number; shippingFlat: number; platformFeePercent: number };
+  productStats?: { avgMarkup: number };
+  tips: string[];
+  goal?: { revenueTarget: number; ordersTarget: number; currentRevenue: number; currentOrders: number; projectedRevenue?: number; projectedOrders?: number };
+  topProducts?: Array<{ name: string; orderCount: number }>;
 };
 
 /* ---------- Palette ---------- */
@@ -102,16 +128,141 @@ function buildDateRange(days: number): string[] {
   return result;
 }
 
+/* ---------- Platform icons for campaigns ---------- */
+const PLATFORM_ICONS: Record<string, string> = {
+  instagram: "\uD83D\uDCF7",
+  facebook: "\uD83D\uDC4D",
+  tiktok: "\uD83C\uDFB5",
+  "google ads": "\uD83D\uDD0D",
+  other: "\uD83D\uDCE2",
+};
+
+/* ---------- Inline style helpers ---------- */
+const proSectionStyle: React.CSSProperties = {
+  marginTop: "2rem",
+};
+
+const proCardStyle: React.CSSProperties = {
+  background: "var(--color-surface, #fff)",
+  borderRadius: 16,
+  border: "1px solid rgba(123,44,191,0.15)",
+  boxShadow: "0 4px 24px rgba(123,44,191,0.06), 0 1px 4px rgba(0,0,0,0.04)",
+  padding: "1.5rem",
+  marginBottom: "1rem",
+};
+
+const proHeadingStyle: React.CSSProperties = {
+  fontSize: "1.2rem",
+  fontWeight: 700,
+  color: "var(--color-text, #0e1318)",
+  margin: "0 0 1rem",
+  display: "flex",
+  alignItems: "center",
+  gap: "0.5rem",
+};
+
+const proBadgeStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.3rem",
+  padding: "2px 10px",
+  borderRadius: 100,
+  background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
+  color: "#fff",
+  fontSize: "0.65rem",
+  fontWeight: 700,
+  letterSpacing: "0.5px",
+  textTransform: "uppercase" as const,
+};
+
+const inputStyle: React.CSSProperties = {
+  width: "100%",
+  padding: "0.6rem 0.8rem",
+  borderRadius: 10,
+  border: "1px solid var(--color-border, #e2e8f0)",
+  background: "var(--color-surface, #fff)",
+  color: "var(--color-text, #0e1318)",
+  fontSize: "0.85rem",
+  outline: "none",
+};
+
+const inputReadOnlyStyle: React.CSSProperties = {
+  ...inputStyle,
+  background: "var(--color-surface-alt, #f8f9fa)",
+  color: "var(--color-text-muted, #6b7581)",
+  cursor: "not-allowed",
+};
+
+const btnPrimaryStyle: React.CSSProperties = {
+  padding: "0.6rem 1.4rem",
+  borderRadius: 10,
+  border: "none",
+  background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
+  color: "#fff",
+  fontWeight: 700,
+  fontSize: "0.85rem",
+  cursor: "pointer",
+  boxShadow: "0 4px 16px rgba(123,44,191,0.25)",
+};
+
+const btnSecondaryStyle: React.CSSProperties = {
+  padding: "0.5rem 1rem",
+  borderRadius: 10,
+  border: "1px solid var(--color-border, #e2e8f0)",
+  background: "var(--color-surface, #fff)",
+  color: "var(--color-text, #0e1318)",
+  fontWeight: 600,
+  fontSize: "0.8rem",
+  cursor: "pointer",
+};
+
+const labelStyle: React.CSSProperties = {
+  display: "block",
+  fontSize: "0.78rem",
+  fontWeight: 600,
+  color: "var(--color-text-muted, #6b7581)",
+  marginBottom: "0.3rem",
+};
+
+const overlayStyle: React.CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  backdropFilter: "blur(6px)",
+  WebkitBackdropFilter: "blur(6px)",
+  background: "rgba(255,255,255,0.6)",
+  borderRadius: 16,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  zIndex: 10,
+};
+
 /* ================================================================== */
 /*  Component                                                         */
 /* ================================================================== */
 export function AnalyticsPage() {
   const { user } = useAuth();
+  const { planCode } = useDashboard();
+  const isPro = planCode === "pro";
+
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [daily, setDaily] = useState<DailyData | null>(null);
   const [advanced, setAdvanced] = useState<AdvancedData | null>(null);
   const [loading, setLoading] = useState(true);
   const [period, setPeriod] = useState<"7d" | "30d" | "90d">("30d");
+
+  /* ---- Growth tools state (Pro only) ---- */
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [growthTools, setGrowthTools] = useState<GrowthToolsData | null>(null);
+  const [showCampaignModal, setShowCampaignModal] = useState(false);
+  const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
+  const [campaignForm, setCampaignForm] = useState({ name: "", platform: "instagram", budget: "", startDate: "", endDate: "", notes: "" });
+  const [adSpend, setAdSpend] = useState("");
+  const [markupOverride, setMarkupOverride] = useState("");
+  const [marginSlider, setMarginSlider] = useState(100);
+  const [goalForm, setGoalForm] = useState({ revenueTarget: "", ordersTarget: "" });
+  const [savingGoal, setSavingGoal] = useState(false);
+  const [savingCampaign, setSavingCampaign] = useState(false);
 
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
 
@@ -138,6 +289,82 @@ export function AnalyticsPage() {
     load();
     return () => { active = false; };
   }, [user, period, days]);
+
+  /* ---- Load growth tools data for Pro users ---- */
+  useEffect(() => {
+    if (!isPro) return;
+    let active = true;
+    const loadGrowth = async () => {
+      try {
+        const [campRes, gtRes] = await Promise.all([
+          authFetch(`${API_BASE}/seller/campaigns`),
+          authFetch(`${API_BASE}/seller/growth-tools`),
+        ]);
+        if (active) {
+          if (campRes.ok) setCampaigns(await campRes.json() as Campaign[]);
+          if (gtRes.ok) {
+            const gt = await gtRes.json() as GrowthToolsData;
+            setGrowthTools(gt);
+            if (gt.productStats?.avgMarkup) {
+              setMarkupOverride(gt.productStats.avgMarkup.toFixed(0));
+              setMarginSlider(Math.round(gt.productStats.avgMarkup));
+            }
+          }
+        }
+      } catch { /* ignore */ }
+    };
+    loadGrowth();
+    return () => { active = false; };
+  }, [isPro]);
+
+  /* ---- Campaign CRUD ---- */
+  const handleCreateCampaign = useCallback(async () => {
+    if (!campaignForm.name || !campaignForm.budget) return;
+    setSavingCampaign(true);
+    try {
+      const res = await authFetch(`${API_BASE}/seller/campaigns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: campaignForm.name,
+          platform: campaignForm.platform,
+          budget: parseFloat(campaignForm.budget),
+          startDate: campaignForm.startDate,
+          endDate: campaignForm.endDate,
+          notes: campaignForm.notes,
+        }),
+      });
+      if (res.ok) {
+        const newCamp = await res.json() as Campaign;
+        setCampaigns((prev) => [...prev, newCamp]);
+        setCampaignForm({ name: "", platform: "instagram", budget: "", startDate: "", endDate: "", notes: "" });
+        setShowCampaignModal(false);
+      }
+    } catch { /* ignore */ }
+    setSavingCampaign(false);
+  }, [campaignForm]);
+
+  /* ---- Save goal ---- */
+  const handleSaveGoal = useCallback(async () => {
+    if (!goalForm.revenueTarget && !goalForm.ordersTarget) return;
+    setSavingGoal(true);
+    try {
+      const res = await authFetch(`${API_BASE}/seller/goals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revenueTarget: parseFloat(goalForm.revenueTarget) || 0,
+          ordersTarget: parseInt(goalForm.ordersTarget) || 0,
+        }),
+      });
+      if (res.ok) {
+        // Refresh growth tools to get updated goal
+        const gtRes = await authFetch(`${API_BASE}/seller/growth-tools`);
+        if (gtRes.ok) setGrowthTools(await gtRes.json() as GrowthToolsData);
+      }
+    } catch { /* ignore */ }
+    setSavingGoal(false);
+  }, [goalForm]);
 
   /* ---- Date range for current period ---- */
   const dateRange = useMemo(() => buildDateRange(days), [days]);
@@ -273,6 +500,29 @@ export function AnalyticsPage() {
     { key: "30d" as const, label: "30 Days" },
     { key: "90d" as const, label: "90 Days" },
   ];
+
+  /* ---- ROI / Margin calculations ---- */
+  const ps = growthTools?.platformSettings;
+  const basePrice = ps?.basePrice ?? 250;
+  const shippingFlat = ps?.shippingFlat ?? 100;
+  const platformFeePercent = ps?.platformFeePercent ?? 15;
+  const markupVal = parseFloat(markupOverride) || 0;
+  const adSpendVal = parseFloat(adSpend) || 0;
+
+  const roiSalePrice = basePrice + markupVal;
+  const roiFeeAmt = roiSalePrice * (platformFeePercent / 100);
+  const roiProfitPerSale = markupVal - roiFeeAmt;
+  const roiBreakEven = roiProfitPerSale > 0 ? Math.ceil(adSpendVal / roiProfitPerSale) : 0;
+  const convRate = a.conversionRate > 0 ? a.conversionRate / 100 : 0.02;
+  const roiMonthlyProfit = roiProfitPerSale > 0 ? (roiProfitPerSale * Math.round(30 * convRate * 100)) - adSpendVal : -adSpendVal;
+
+  const marginSalePrice = basePrice + marginSlider;
+  const marginFee = marginSalePrice * (platformFeePercent / 100);
+  const marginProfit = marginSlider - marginFee;
+  const marginPct = marginSalePrice > 0 ? (marginProfit / marginSalePrice) * 100 : 0;
+  const marginBaseWidth = marginSalePrice > 0 ? (basePrice / marginSalePrice) * 100 : 0;
+  const marginFeeWidth = marginSalePrice > 0 ? (marginFee / marginSalePrice) * 100 : 0;
+  const marginProfitWidth = marginSalePrice > 0 ? (Math.max(marginProfit, 0) / marginSalePrice) * 100 : 0;
 
   /* ================================================================ */
   return (
@@ -522,203 +772,753 @@ export function AnalyticsPage() {
       </div>
 
       {/* ============================================================ */}
-      {/*  ADVANCED ANALYTICS                                          */}
+      {/*  ADVANCED ANALYTICS — PRO GATED                              */}
       {/* ============================================================ */}
-      {advanced && (
-        <>
-          {/* ---- Period-over-Period Comparison ---- */}
-          <div className="ana-card ana-card--full">
-            <div className="ana-card__head">
-              <h3 className="ana-card__title">Period Comparison</h3>
-              <span className="ana-card__badge">vs previous {days} days</span>
-            </div>
-            <div className="ana-compare-grid">
-              {([
-                { label: "Revenue", curr: advanced.periodComparison.current.revenue, prev: advanced.periodComparison.previous.revenue, fmt: fmtMoney },
-                { label: "Orders", curr: advanced.periodComparison.current.orders, prev: advanced.periodComparison.previous.orders, fmt: fmtNum },
-                { label: "Page Views", curr: advanced.periodComparison.current.views, prev: advanced.periodComparison.previous.views, fmt: fmtNum },
-              ] as const).map((m) => {
-                const delta = m.prev > 0 ? ((m.curr - m.prev) / m.prev) * 100 : m.curr > 0 ? 100 : 0;
-                const up = delta >= 0;
-                return (
-                  <div className="ana-compare" key={m.label}>
-                    <span className="ana-compare__label">{m.label}</span>
-                    <span className="ana-compare__value">{m.fmt(m.curr)}</span>
-                    <span className={`ana-compare__delta ${up ? "ana-compare__delta--up" : "ana-compare__delta--down"}`}>
-                      {up ? "↑" : "↓"} {Math.abs(delta).toFixed(1)}%
-                    </span>
-                    <span className="ana-compare__prev">prev: {m.fmt(m.prev)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ---- Row: Peak Hours + Traffic Sources ---- */}
-          <div className="ana-row">
-            {/* Peak Sales Hours */}
-            <div className="ana-card ana-card--half">
+      {isPro ? (
+        advanced && (
+          <>
+            {/* ---- Period-over-Period Comparison ---- */}
+            <div className="ana-card ana-card--full">
               <div className="ana-card__head">
-                <h3 className="ana-card__title">Peak Sales Hours</h3>
+                <h3 className="ana-card__title">Period Comparison</h3>
+                <span className="ana-card__badge">vs previous {days} days</span>
               </div>
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={advanced.hourlyOrders} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" vertical={false} />
-                  <XAxis
-                    dataKey="hour"
-                    stroke="var(--color-text-muted)"
-                    tick={{ fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(h: number) => `${h.toString().padStart(2, "0")}:00`}
-                    interval={2}
-                  />
-                  <YAxis stroke="var(--color-text-muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={TT_STYLE}
-                    labelFormatter={(h: number) => `${h.toString().padStart(2, "0")}:00 – ${((h + 1) % 24).toString().padStart(2, "0")}:00`}
-                    formatter={(val: number, name: string) => [name === "revenue" ? fmtMoney(val) : val, name === "revenue" ? "Revenue" : "Orders"]}
-                  />
-                  <Bar dataKey="orders" fill={ACCENT} radius={[4, 4, 0, 0]} name="Orders" barSize={14} />
-                </BarChart>
-              </ResponsiveContainer>
+              <div className="ana-compare-grid">
+                {([
+                  { label: "Revenue", curr: advanced.periodComparison.current.revenue, prev: advanced.periodComparison.previous.revenue, fmt: fmtMoney },
+                  { label: "Orders", curr: advanced.periodComparison.current.orders, prev: advanced.periodComparison.previous.orders, fmt: fmtNum },
+                  { label: "Page Views", curr: advanced.periodComparison.current.views, prev: advanced.periodComparison.previous.views, fmt: fmtNum },
+                ] as const).map((m) => {
+                  const delta = m.prev > 0 ? ((m.curr - m.prev) / m.prev) * 100 : m.curr > 0 ? 100 : 0;
+                  const up = delta >= 0;
+                  return (
+                    <div className="ana-compare" key={m.label}>
+                      <span className="ana-compare__label">{m.label}</span>
+                      <span className="ana-compare__value">{m.fmt(m.curr)}</span>
+                      <span className={`ana-compare__delta ${up ? "ana-compare__delta--up" : "ana-compare__delta--down"}`}>
+                        {up ? "\u2191" : "\u2193"} {Math.abs(delta).toFixed(1)}%
+                      </span>
+                      <span className="ana-compare__prev">prev: {m.fmt(m.prev)}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Traffic Sources */}
-            <div className="ana-card ana-card--half">
-              <div className="ana-card__head">
-                <h3 className="ana-card__title">Traffic Sources</h3>
-              </div>
-              {advanced.referrers.length > 0 ? (
-                <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
-                  <div style={{ width: "50%", minWidth: 140 }}>
-                    <ResponsiveContainer width="100%" height={220}>
-                      <PieChart>
-                        <Pie
-                          data={advanced.referrers}
-                          dataKey="views"
-                          nameKey="source"
-                          cx="50%"
-                          cy="50%"
-                          outerRadius={85}
-                          innerRadius={50}
-                          strokeWidth={0}
-                          paddingAngle={2}
-                        >
-                          {advanced.referrers.map((_, i) => (
-                            <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip contentStyle={TT_STYLE} formatter={(val: number) => [fmtNum(val), "Views"]} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="ana-legend">
-                    {advanced.referrers.map((r, i) => {
-                      const total = advanced.referrers.reduce((s, x) => s + x.views, 0);
-                      const pct = total > 0 ? ((r.views / total) * 100).toFixed(1) : "0.0";
-                      return (
-                        <div key={r.source} className="ana-legend__item">
-                          <span className="ana-legend__dot" style={{ background: COLORS[i % COLORS.length] }} />
-                          <span className="ana-legend__name" style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.source}</span>
-                          <span className="ana-legend__val">{fmtNum(r.views)}</span>
-                          <span className="ana-legend__pct">{pct}%</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+            {/* ---- Row: Peak Hours + Traffic Sources ---- */}
+            <div className="ana-row">
+              {/* Peak Sales Hours */}
+              <div className="ana-card ana-card--half">
+                <div className="ana-card__head">
+                  <h3 className="ana-card__title">Peak Sales Hours</h3>
                 </div>
-              ) : (
-                <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0" }}>No traffic data yet</p>
-              )}
-            </div>
-          </div>
-
-          {/* ---- Row: Top Pages + Customer Insights ---- */}
-          <div className="ana-row">
-            {/* Top Pages */}
-            <div className="ana-card ana-card--half">
-              <div className="ana-card__head">
-                <h3 className="ana-card__title">Top Pages</h3>
-              </div>
-              {advanced.topPages.length > 0 ? (
-                <ResponsiveContainer width="100%" height={Math.max(200, advanced.topPages.length * 32)}>
-                  <BarChart data={advanced.topPages} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" horizontal={false} />
-                    <XAxis type="number" stroke="var(--color-text-muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                    <YAxis
-                      dataKey="path"
-                      type="category"
-                      width={110}
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={advanced.hourlyOrders} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" vertical={false} />
+                    <XAxis
+                      dataKey="hour"
                       stroke="var(--color-text-muted)"
                       tick={{ fontSize: 11 }}
                       tickLine={false}
                       axisLine={false}
+                      tickFormatter={(h: number) => `${h.toString().padStart(2, "0")}:00`}
+                      interval={2}
                     />
-                    <Tooltip contentStyle={TT_STYLE} formatter={(val: number) => [fmtNum(val), "Views"]} />
-                    <Bar dataKey="views" fill={PINK} radius={[0, 6, 6, 0]} barSize={16} name="Views" />
+                    <YAxis stroke="var(--color-text-muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={TT_STYLE}
+                      labelFormatter={(h: number) => `${h.toString().padStart(2, "0")}:00 \u2013 ${((h + 1) % 24).toString().padStart(2, "0")}:00`}
+                      formatter={(val: number, name: string) => [name === "revenue" ? fmtMoney(val) : val, name === "revenue" ? "Revenue" : "Orders"]}
+                    />
+                    <Bar dataKey="orders" fill={ACCENT} radius={[4, 4, 0, 0]} name="Orders" barSize={14} />
                   </BarChart>
                 </ResponsiveContainer>
-              ) : (
-                <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0" }}>No page view data yet</p>
-              )}
+              </div>
+
+              {/* Traffic Sources */}
+              <div className="ana-card ana-card--half">
+                <div className="ana-card__head">
+                  <h3 className="ana-card__title">Traffic Sources</h3>
+                </div>
+                {advanced.referrers.length > 0 ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
+                    <div style={{ width: "50%", minWidth: 140 }}>
+                      <ResponsiveContainer width="100%" height={220}>
+                        <PieChart>
+                          <Pie
+                            data={advanced.referrers}
+                            dataKey="views"
+                            nameKey="source"
+                            cx="50%"
+                            cy="50%"
+                            outerRadius={85}
+                            innerRadius={50}
+                            strokeWidth={0}
+                            paddingAngle={2}
+                          >
+                            {advanced.referrers.map((_, i) => (
+                              <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip contentStyle={TT_STYLE} formatter={(val: number) => [fmtNum(val), "Views"]} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="ana-legend">
+                      {advanced.referrers.map((r, i) => {
+                        const total = advanced.referrers.reduce((s, x) => s + x.views, 0);
+                        const pct = total > 0 ? ((r.views / total) * 100).toFixed(1) : "0.0";
+                        return (
+                          <div key={r.source} className="ana-legend__item">
+                            <span className="ana-legend__dot" style={{ background: COLORS[i % COLORS.length] }} />
+                            <span className="ana-legend__name" style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.source}</span>
+                            <span className="ana-legend__val">{fmtNum(r.views)}</span>
+                            <span className="ana-legend__pct">{pct}%</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0" }}>No traffic data yet</p>
+                )}
+              </div>
             </div>
 
-            {/* Customer Insights */}
-            <div className="ana-card ana-card--half">
-              <div className="ana-card__head">
-                <h3 className="ana-card__title">Customer Insights</h3>
-              </div>
-              <div className="ana-customer-grid">
-                <div className="ana-customer-stat">
-                  <span className="ana-customer-stat__num" style={{ color: ACCENT }}>{fmtNum(advanced.customers.unique)}</span>
-                  <span className="ana-customer-stat__label">Unique Customers</span>
+            {/* ---- Row: Top Pages + Customer Insights ---- */}
+            <div className="ana-row">
+              {/* Top Pages */}
+              <div className="ana-card ana-card--half">
+                <div className="ana-card__head">
+                  <h3 className="ana-card__title">Top Pages</h3>
                 </div>
-                <div className="ana-customer-stat">
-                  <span className="ana-customer-stat__num" style={{ color: TEAL }}>{fmtNum(advanced.customers.newCustomers)}</span>
-                  <span className="ana-customer-stat__label">New Customers</span>
-                </div>
-                <div className="ana-customer-stat">
-                  <span className="ana-customer-stat__num" style={{ color: PINK }}>{fmtNum(advanced.customers.repeat)}</span>
-                  <span className="ana-customer-stat__label">Repeat Customers</span>
-                </div>
-                <div className="ana-customer-stat">
-                  <span className="ana-customer-stat__num" style={{ color: ORANGE }}>{fmtPct(advanced.customers.repeatRate)}</span>
-                  <span className="ana-customer-stat__label">Repeat Rate</span>
-                </div>
-              </div>
-              {/* Mini donut for new vs repeat */}
-              {advanced.customers.unique > 0 && (
-                <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
-                  <ResponsiveContainer width={180} height={160}>
-                    <PieChart>
-                      <Pie
-                        data={[
-                          { name: "New", value: advanced.customers.newCustomers },
-                          { name: "Repeat", value: advanced.customers.repeat },
-                        ]}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={60}
-                        innerRadius={38}
-                        strokeWidth={0}
-                        paddingAngle={3}
-                      >
-                        <Cell fill={TEAL} />
-                        <Cell fill={PINK} />
-                      </Pie>
-                      <Tooltip contentStyle={TT_STYLE} />
-                      <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 11 }} />
-                    </PieChart>
+                {advanced.topPages.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={Math.max(200, advanced.topPages.length * 32)}>
+                    <BarChart data={advanced.topPages} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" horizontal={false} />
+                      <XAxis type="number" stroke="var(--color-text-muted)" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                      <YAxis
+                        dataKey="path"
+                        type="category"
+                        width={110}
+                        stroke="var(--color-text-muted)"
+                        tick={{ fontSize: 11 }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip contentStyle={TT_STYLE} formatter={(val: number) => [fmtNum(val), "Views"]} />
+                      <Bar dataKey="views" fill={PINK} radius={[0, 6, 6, 0]} barSize={16} name="Views" />
+                    </BarChart>
                   </ResponsiveContainer>
+                ) : (
+                  <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0" }}>No page view data yet</p>
+                )}
+              </div>
+
+              {/* Customer Insights */}
+              <div className="ana-card ana-card--half">
+                <div className="ana-card__head">
+                  <h3 className="ana-card__title">Customer Insights</h3>
+                </div>
+                <div className="ana-customer-grid">
+                  <div className="ana-customer-stat">
+                    <span className="ana-customer-stat__num" style={{ color: ACCENT }}>{fmtNum(advanced.customers.unique)}</span>
+                    <span className="ana-customer-stat__label">Unique Customers</span>
+                  </div>
+                  <div className="ana-customer-stat">
+                    <span className="ana-customer-stat__num" style={{ color: TEAL }}>{fmtNum(advanced.customers.newCustomers)}</span>
+                    <span className="ana-customer-stat__label">New Customers</span>
+                  </div>
+                  <div className="ana-customer-stat">
+                    <span className="ana-customer-stat__num" style={{ color: PINK }}>{fmtNum(advanced.customers.repeat)}</span>
+                    <span className="ana-customer-stat__label">Repeat Customers</span>
+                  </div>
+                  <div className="ana-customer-stat">
+                    <span className="ana-customer-stat__num" style={{ color: ORANGE }}>{fmtPct(advanced.customers.repeatRate)}</span>
+                    <span className="ana-customer-stat__label">Repeat Rate</span>
+                  </div>
+                </div>
+                {/* Mini donut for new vs repeat */}
+                {advanced.customers.unique > 0 && (
+                  <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
+                    <ResponsiveContainer width={180} height={160}>
+                      <PieChart>
+                        <Pie
+                          data={[
+                            { name: "New", value: advanced.customers.newCustomers },
+                            { name: "Repeat", value: advanced.customers.repeat },
+                          ]}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          outerRadius={60}
+                          innerRadius={38}
+                          strokeWidth={0}
+                          paddingAngle={3}
+                        >
+                          <Cell fill={TEAL} />
+                          <Cell fill={PINK} />
+                        </Pie>
+                        <Tooltip contentStyle={TT_STYLE} />
+                        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 11 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )
+      ) : (
+        /* ---- FREE USER: Advanced Analytics gate ---- */
+        <div style={proSectionStyle}>
+          <ProFeatureGate
+            icon="\uD83D\uDCC8"
+            title="Advanced Analytics"
+            description="Unlock peak sales hours, traffic sources, top pages, customer insights, and period-over-period comparisons to supercharge your growth."
+            benefits={[
+              "Hourly sales heatmap",
+              "Traffic source breakdown",
+              "Top pages & referrers",
+              "Customer retention insights",
+              "Period-over-period comparison",
+            ]}
+            delay={0.1}
+          />
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/*  PRO GROWTH TOOLS                                            */}
+      {/* ============================================================ */}
+      <div style={{ marginTop: "2.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.5rem" }}>
+          <h2 style={{ margin: 0, fontSize: "1.4rem", fontWeight: 800, color: "var(--color-text, #0e1318)" }}>
+            Growth Tools
+          </h2>
+          <span style={proBadgeStyle}>PRO</span>
+        </div>
+
+        {/* ---- 1. Campaign Tracker ---- */}
+        {isPro ? (
+          <div style={proCardStyle}>
+            <div style={{ ...proHeadingStyle, justifyContent: "space-between" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                {"\uD83C\uDFAF"} Campaign Tracker
+              </span>
+              <button
+                type="button"
+                style={btnPrimaryStyle}
+                onClick={() => setShowCampaignModal(true)}
+              >
+                + New Campaign
+              </button>
+            </div>
+
+            {/* Campaign list */}
+            {campaigns.length === 0 ? (
+              <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "2rem 0", fontSize: "0.9rem" }}>
+                No campaigns yet. Create your first campaign to start tracking ROI.
+              </p>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "1rem" }}>
+                {campaigns.map((c) => {
+                  const isSelected = selectedCampaign?.id === c.id;
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => setSelectedCampaign(isSelected ? null : c)}
+                      style={{
+                        background: isSelected ? "rgba(123,44,191,0.04)" : "var(--color-surface-alt, #f8f9fa)",
+                        border: isSelected ? "2px solid rgba(123,44,191,0.3)" : "1px solid var(--color-border, #e2e8f0)",
+                        borderRadius: 12,
+                        padding: "1rem",
+                        cursor: "pointer",
+                        transition: "all 0.2s",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
+                        <span style={{ fontSize: "1.2rem" }}>{PLATFORM_ICONS[c.platform.toLowerCase()] || "\uD83D\uDCE2"}</span>
+                        <span style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--color-text)" }}>{c.name}</span>
+                      </div>
+                      <div style={{ display: "flex", gap: "1rem", fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
+                        <span>Budget: {fmtMoney(c.budget)}</span>
+                        <span>{c.platform}</span>
+                      </div>
+                      {c.startDate && c.endDate && (
+                        <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: "0.3rem" }}>
+                          {shortDate(c.startDate)} - {shortDate(c.endDate)}
+                        </div>
+                      )}
+
+                      {/* Expanded stats */}
+                      {isSelected && (
+                        <div style={{ marginTop: "0.75rem", paddingTop: "0.75rem", borderTop: "1px solid var(--color-border, #e2e8f0)" }}>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", fontSize: "0.8rem" }}>
+                            <div><span style={{ color: "var(--color-text-muted)" }}>Views:</span> <strong>{fmtNum(c.views ?? 0)}</strong></div>
+                            <div><span style={{ color: "var(--color-text-muted)" }}>Orders:</span> <strong>{fmtNum(c.orders ?? 0)}</strong></div>
+                            <div><span style={{ color: "var(--color-text-muted)" }}>Revenue:</span> <strong>{fmtMoney(c.revenue ?? 0)}</strong></div>
+                            <div><span style={{ color: "var(--color-text-muted)" }}>ROI:</span> <strong style={{ color: (c.roi ?? 0) >= 0 ? "#22c55e" : "#ef4444" }}>{fmtPct(c.roi ?? 0)}</strong></div>
+                            <div style={{ gridColumn: "1 / -1" }}><span style={{ color: "var(--color-text-muted)" }}>Cost/Order:</span> <strong>{fmtMoney(c.costPerOrder ?? 0)}</strong></div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* New Campaign Modal */}
+            {showCampaignModal && (
+              <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}>
+                <div style={{ background: "var(--color-surface, #fff)", borderRadius: 16, padding: "2rem", maxWidth: 480, width: "100%", boxShadow: "0 24px 80px rgba(0,0,0,0.2)" }}>
+                  <h3 style={{ margin: "0 0 1.25rem", fontSize: "1.1rem", fontWeight: 700 }}>New Campaign</h3>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                    <div>
+                      <label style={labelStyle}>Campaign Name</label>
+                      <input
+                        style={inputStyle}
+                        value={campaignForm.name}
+                        onChange={(e) => setCampaignForm({ ...campaignForm, name: e.target.value })}
+                        placeholder="e.g. Summer Sale Push"
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Platform</label>
+                      <select
+                        style={inputStyle}
+                        value={campaignForm.platform}
+                        onChange={(e) => setCampaignForm({ ...campaignForm, platform: e.target.value })}
+                      >
+                        <option value="instagram">Instagram</option>
+                        <option value="facebook">Facebook</option>
+                        <option value="tiktok">TikTok</option>
+                        <option value="google ads">Google Ads</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Budget (R)</label>
+                      <input
+                        style={inputStyle}
+                        type="number"
+                        value={campaignForm.budget}
+                        onChange={(e) => setCampaignForm({ ...campaignForm, budget: e.target.value })}
+                        placeholder="500"
+                      />
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                      <div>
+                        <label style={labelStyle}>Start Date</label>
+                        <input
+                          style={inputStyle}
+                          type="date"
+                          value={campaignForm.startDate}
+                          onChange={(e) => setCampaignForm({ ...campaignForm, startDate: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>End Date</label>
+                        <input
+                          style={inputStyle}
+                          type="date"
+                          value={campaignForm.endDate}
+                          onChange={(e) => setCampaignForm({ ...campaignForm, endDate: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Notes (optional)</label>
+                      <textarea
+                        style={{ ...inputStyle, minHeight: 60, resize: "vertical" }}
+                        value={campaignForm.notes}
+                        onChange={(e) => setCampaignForm({ ...campaignForm, notes: e.target.value })}
+                        placeholder="Campaign objectives, targeting notes..."
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "1.5rem" }}>
+                    <button type="button" style={btnSecondaryStyle} onClick={() => setShowCampaignModal(false)}>Cancel</button>
+                    <button type="button" style={{ ...btnPrimaryStyle, opacity: savingCampaign ? 0.6 : 1 }} onClick={handleCreateCampaign} disabled={savingCampaign}>
+                      {savingCampaign ? "Saving..." : "Create Campaign"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <ProFeatureGate
+            icon="\uD83C\uDFAF"
+            title="Campaign Tracker"
+            description="Track your marketing campaigns, measure ROI, and see exactly which ads are driving sales to your store."
+            benefits={[
+              "Track spend across platforms",
+              "Automatic ROI calculation",
+              "Cost-per-order insights",
+              "Campaign performance comparison",
+            ]}
+            delay={0.15}
+          />
+        )}
+
+        {/* ---- 2. ROI Calculator ---- */}
+        <div style={{ marginTop: "1.5rem" }}>
+          {isPro ? (
+            <div style={proCardStyle}>
+              <h3 style={proHeadingStyle}>{"\uD83D\uDCB0"} ROI Calculator</h3>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem" }}>
+                {/* Read-only platform settings */}
+                <div>
+                  <label style={labelStyle}>Base Price</label>
+                  <input style={inputReadOnlyStyle} value={`R${basePrice.toFixed(2)}`} readOnly />
+                </div>
+                <div>
+                  <label style={labelStyle}>Shipping</label>
+                  <input style={inputReadOnlyStyle} value={`R${shippingFlat.toFixed(2)}`} readOnly />
+                </div>
+                <div>
+                  <label style={labelStyle}>Platform Fee</label>
+                  <input style={inputReadOnlyStyle} value={`${platformFeePercent}%`} readOnly />
+                </div>
+                {/* Editable */}
+                <div>
+                  <label style={labelStyle}>Monthly Ad Spend (R)</label>
+                  <input style={inputStyle} type="number" value={adSpend} onChange={(e) => setAdSpend(e.target.value)} placeholder="0" />
+                </div>
+                <div>
+                  <label style={labelStyle}>Your Markup (R)</label>
+                  <input style={inputStyle} type="number" value={markupOverride} onChange={(e) => setMarkupOverride(e.target.value)} placeholder="100" />
+                </div>
+              </div>
+
+              {/* Calculated outputs */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "1rem", marginTop: "1.25rem", padding: "1rem", background: "rgba(123,44,191,0.03)", borderRadius: 12, border: "1px solid rgba(123,44,191,0.08)" }}>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Sale Price</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--color-text)" }}>{fmtMoney(roiSalePrice)}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Platform Fee</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: ORANGE }}>{fmtMoney(roiFeeAmt)}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Profit/Sale</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: roiProfitPerSale >= 0 ? "#22c55e" : "#ef4444" }}>{fmtMoney(roiProfitPerSale)}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Break-even Orders</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: ACCENT }}>{roiBreakEven}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Est. Monthly Profit</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: roiMonthlyProfit >= 0 ? "#22c55e" : "#ef4444" }}>{fmtMoney(roiMonthlyProfit)}</div>
+                </div>
+              </div>
+
+              {/* Profit zone gauge */}
+              <div style={{ marginTop: "1rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>
+                  <span>Loss zone</span>
+                  <span>Profit zone</span>
+                </div>
+                <div style={{ height: 12, borderRadius: 6, background: "linear-gradient(90deg, #ef4444 0%, #f59e0b 40%, #22c55e 70%, #14b8a6 100%)", position: "relative" }}>
+                  <div style={{
+                    position: "absolute",
+                    top: -4,
+                    left: `${Math.min(Math.max(roiProfitPerSale > 0 ? 50 + (roiProfitPerSale / (markupVal || 1)) * 50 : 20, 2), 98)}%`,
+                    width: 20, height: 20, borderRadius: "50%",
+                    background: "#fff", border: "3px solid " + ACCENT,
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
+                    transform: "translateX(-50%)",
+                  }} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <ProFeatureGate
+              icon="\uD83D\uDCB0"
+              title="ROI Calculator"
+              description="Calculate your return on investment with auto-populated platform costs. See exactly how many orders you need to break even."
+              benefits={[
+                "Auto-populated platform costs",
+                "Break-even order calculation",
+                "Monthly profit projections",
+                "Visual profit zone indicator",
+              ]}
+              delay={0.2}
+            />
+          )}
+        </div>
+
+        {/* ---- 3. Profit Margin Calculator ---- */}
+        <div style={{ marginTop: "1.5rem" }}>
+          {isPro ? (
+            <div style={proCardStyle}>
+              <h3 style={proHeadingStyle}>{"\uD83D\uDCC9"} Profit Margin Calculator</h3>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
+                <div>
+                  <label style={labelStyle}>Base Price</label>
+                  <input style={inputReadOnlyStyle} value={`R${basePrice.toFixed(2)}`} readOnly />
+                </div>
+                <div>
+                  <label style={labelStyle}>Platform Fee</label>
+                  <input style={inputReadOnlyStyle} value={`${platformFeePercent}%`} readOnly />
+                </div>
+              </div>
+
+              {/* Markup slider */}
+              <div style={{ marginBottom: "1rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>Your Markup</label>
+                  <span style={{ fontWeight: 700, color: ACCENT, fontSize: "1rem" }}>R{marginSlider}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={500}
+                  value={marginSlider}
+                  onChange={(e) => setMarginSlider(parseInt(e.target.value))}
+                  style={{ width: "100%", accentColor: ACCENT }}
+                />
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.7rem", color: "var(--color-text-muted)" }}>
+                  <span>R0</span>
+                  <span>R500</span>
+                </div>
+              </div>
+
+              {/* Live calculations */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "1rem", marginBottom: "1rem", padding: "1rem", background: "rgba(123,44,191,0.03)", borderRadius: 12 }}>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Sale Price</div>
+                  <div style={{ fontSize: "1.05rem", fontWeight: 700 }}>{fmtMoney(marginSalePrice)}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Platform Fee</div>
+                  <div style={{ fontSize: "1.05rem", fontWeight: 700, color: ORANGE }}>{fmtMoney(marginFee)}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Your Profit</div>
+                  <div style={{ fontSize: "1.05rem", fontWeight: 700, color: marginProfit >= 0 ? "#22c55e" : "#ef4444" }}>{fmtMoney(marginProfit)}</div>
+                </div>
+                <div style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginBottom: 4 }}>Margin %</div>
+                  <div style={{ fontSize: "1.05rem", fontWeight: 700, color: marginPct >= 20 ? "#22c55e" : marginPct >= 10 ? ORANGE : "#ef4444" }}>{fmtPct(marginPct)}</div>
+                </div>
+              </div>
+
+              {/* Visual breakdown bar */}
+              <div>
+                <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--color-text-muted)", marginBottom: 6 }}>Price Breakdown</div>
+                <div style={{ display: "flex", height: 32, borderRadius: 8, overflow: "hidden" }}>
+                  <div style={{ width: `${marginBaseWidth}%`, background: "var(--color-text-muted, #6b7581)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: "0.7rem", fontWeight: 700, minWidth: marginBaseWidth > 10 ? "auto" : 0 }}>
+                    {marginBaseWidth > 15 ? "Base" : ""}
+                  </div>
+                  <div style={{ width: `${marginFeeWidth}%`, background: ORANGE, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: "0.7rem", fontWeight: 700, minWidth: marginFeeWidth > 10 ? "auto" : 0 }}>
+                    {marginFeeWidth > 12 ? "Fee" : ""}
+                  </div>
+                  <div style={{ width: `${marginProfitWidth}%`, background: "#22c55e", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: "0.7rem", fontWeight: 700, minWidth: marginProfitWidth > 10 ? "auto" : 0 }}>
+                    {marginProfitWidth > 15 ? "Profit" : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "1rem", fontSize: "0.7rem", color: "var(--color-text-muted)", marginTop: 6 }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 2, background: "var(--color-text-muted, #6b7581)" }} /> Base Cost
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 2, background: ORANGE }} /> Platform Fee
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 2, background: "#22c55e" }} /> Your Profit
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <ProFeatureGate
+              icon="\uD83D\uDCC9"
+              title="Profit Margin Calculator"
+              description="Visualise your profit margins with an interactive slider. See exactly how markup, base costs, and platform fees affect your bottom line."
+              benefits={[
+                "Interactive markup slider",
+                "Live margin percentage",
+                "Visual price breakdown",
+                "Auto-populated platform costs",
+              ]}
+              delay={0.25}
+            />
+          )}
+        </div>
+
+        {/* ---- 4. AI Growth Advisor ---- */}
+        <div style={{ marginTop: "1.5rem" }}>
+          {isPro ? (
+            <div style={proCardStyle}>
+              <h3 style={proHeadingStyle}>{"\uD83D\uDCA1"} AI Growth Advisor</h3>
+              {growthTools?.tips && growthTools.tips.length > 0 ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                  {growthTools.tips.map((tip, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem", padding: "0.75rem 1rem", background: "rgba(123,44,191,0.03)", borderRadius: 10, border: "1px solid rgba(123,44,191,0.06)" }}>
+                      <span style={{ fontSize: "1.1rem", lineHeight: 1, flexShrink: 0 }}>{"\uD83D\uDCA1"}</span>
+                      <span style={{ fontSize: "0.88rem", color: "var(--color-text)", lineHeight: 1.6 }}>{tip}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ color: "var(--color-text-muted)", textAlign: "center", padding: "1.5rem 0", fontSize: "0.9rem" }}>
+                  Sell more products to unlock personalised growth tips.
+                </p>
+              )}
+
+              {/* Top products by orders */}
+              {growthTools?.topProducts && growthTools.topProducts.length > 0 && (
+                <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--color-border, #e2e8f0)" }}>
+                  <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--color-text)", marginBottom: "0.6rem" }}>Top Performing Products</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                    {growthTools.topProducts.map((p, i) => (
+                      <div key={i} style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", padding: "0.35rem 0.75rem", borderRadius: 100, background: `${COLORS[i % COLORS.length]}14`, border: `1px solid ${COLORS[i % COLORS.length]}30`, fontSize: "0.8rem" }}>
+                        <span style={{ fontWeight: 700, color: COLORS[i % COLORS.length] }}>{p.orderCount}</span>
+                        <span style={{ color: "var(--color-text)" }}>{p.name}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
-          </div>
-        </>
-      )}
+          ) : (
+            <ProFeatureGate
+              icon="\uD83D\uDCA1"
+              title="AI Growth Advisor"
+              description="Get personalised AI-powered tips to grow your store based on your sales data, trends, and top-performing products."
+              benefits={[
+                "Personalised growth tips",
+                "Data-driven recommendations",
+                "Top product insights",
+                "Actionable next steps",
+              ]}
+              delay={0.3}
+            />
+          )}
+        </div>
+
+        {/* ---- 5. Goal Tracker ---- */}
+        <div style={{ marginTop: "1.5rem" }}>
+          {isPro ? (
+            <div style={proCardStyle}>
+              <h3 style={proHeadingStyle}>{"\uD83C\uDFAF"} Goal Tracker</h3>
+              {growthTools?.goal ? (
+                <>
+                  {/* Revenue goal progress */}
+                  {growthTools.goal.revenueTarget > 0 && (
+                    <div style={{ marginBottom: "1.25rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                        <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--color-text)" }}>Revenue Goal</span>
+                        <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+                          {fmtMoney(growthTools.goal.currentRevenue)} / {fmtMoney(growthTools.goal.revenueTarget)}
+                        </span>
+                      </div>
+                      <div style={{ height: 14, borderRadius: 7, background: "var(--color-border-light, #e2e8f0)", overflow: "hidden" }}>
+                        <div style={{
+                          height: "100%",
+                          borderRadius: 7,
+                          background: `linear-gradient(90deg, ${ACCENT}, ${ACCENT2})`,
+                          width: `${Math.min((growthTools.goal.currentRevenue / growthTools.goal.revenueTarget) * 100, 100)}%`,
+                          transition: "width 0.6s ease",
+                        }} />
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.73rem", color: "var(--color-text-muted)", marginTop: 4 }}>
+                        <span>{fmtPct(Math.min((growthTools.goal.currentRevenue / growthTools.goal.revenueTarget) * 100, 100))} complete</span>
+                        {growthTools.goal.projectedRevenue != null && (
+                          <span>Projected: {fmtMoney(growthTools.goal.projectedRevenue)}</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Orders goal progress */}
+                  {growthTools.goal.ordersTarget > 0 && (
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                        <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--color-text)" }}>Orders Goal</span>
+                        <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
+                          {fmtNum(growthTools.goal.currentOrders)} / {fmtNum(growthTools.goal.ordersTarget)}
+                        </span>
+                      </div>
+                      <div style={{ height: 14, borderRadius: 7, background: "var(--color-border-light, #e2e8f0)", overflow: "hidden" }}>
+                        <div style={{
+                          height: "100%",
+                          borderRadius: 7,
+                          background: `linear-gradient(90deg, ${TEAL}, #22c55e)`,
+                          width: `${Math.min((growthTools.goal.currentOrders / growthTools.goal.ordersTarget) * 100, 100)}%`,
+                          transition: "width 0.6s ease",
+                        }} />
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.73rem", color: "var(--color-text-muted)", marginTop: 4 }}>
+                        <span>{fmtPct(Math.min((growthTools.goal.currentOrders / growthTools.goal.ordersTarget) * 100, 100))} complete</span>
+                        {growthTools.goal.projectedOrders != null && (
+                          <span>Projected: {fmtNum(growthTools.goal.projectedOrders)} orders</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                /* No goal set — show form */
+                <div style={{ maxWidth: 400 }}>
+                  <p style={{ fontSize: "0.88rem", color: "var(--color-text-muted)", marginBottom: "1rem" }}>
+                    Set your monthly goals to track progress and stay motivated.
+                  </p>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                    <div>
+                      <label style={labelStyle}>Monthly Revenue Target (R)</label>
+                      <input
+                        style={inputStyle}
+                        type="number"
+                        value={goalForm.revenueTarget}
+                        onChange={(e) => setGoalForm({ ...goalForm, revenueTarget: e.target.value })}
+                        placeholder="e.g. 10000"
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Monthly Orders Target</label>
+                      <input
+                        style={inputStyle}
+                        type="number"
+                        value={goalForm.ordersTarget}
+                        onChange={(e) => setGoalForm({ ...goalForm, ordersTarget: e.target.value })}
+                        placeholder="e.g. 50"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      style={{ ...btnPrimaryStyle, opacity: savingGoal ? 0.6 : 1, alignSelf: "flex-start" }}
+                      onClick={handleSaveGoal}
+                      disabled={savingGoal}
+                    >
+                      {savingGoal ? "Saving..." : "Set Goals"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <ProFeatureGate
+              icon="\uD83C\uDFAF"
+              title="Goal Tracker"
+              description="Set monthly revenue and order goals, track your progress with visual bars, and see projected month-end estimates."
+              benefits={[
+                "Revenue & order goal setting",
+                "Visual progress tracking",
+                "Month-end projections",
+                "Stay motivated and focused",
+              ]}
+              delay={0.35}
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 }

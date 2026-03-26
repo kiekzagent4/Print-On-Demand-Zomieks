@@ -26,6 +26,7 @@ import { competitionsRouter } from "./competitions";
 import { stockPhotosRouter } from "./stock-photos";
 import { designMarketplaceRouter } from "./design-marketplace";
 import { collectionsRouter } from "./collections";
+import { campaignsRouter } from "./campaigns";
 import {
   securityHeaders,
   checkRateLimit,
@@ -402,6 +403,7 @@ app.route("/", competitionsRouter);
 app.route("/", stockPhotosRouter);
 app.route("/", designMarketplaceRouter);
 app.route("/", collectionsRouter);
+app.route("/", campaignsRouter);
 
 export default {
   fetch: app.fetch,

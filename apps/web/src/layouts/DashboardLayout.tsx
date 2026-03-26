@@ -201,6 +201,13 @@ const UsersIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const CrownIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <path d="M2 20h20L19 8l-5 6-2-8-2 8-5-6L2 20z" />
+    <path d="M5 20v1h14v-1" />
+  </SidebarGlyph>
+);
+
 const SparklesIcon = (props: NavIconProps) => (
   <SidebarGlyph {...props}>
     <path d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3Z" />
@@ -226,6 +233,7 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub" },
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
+  { to: "/dashboard/plans", icon: CrownIcon, label: "My Plans" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
   { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
   { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
