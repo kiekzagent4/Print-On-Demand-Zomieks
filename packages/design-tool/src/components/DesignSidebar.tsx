@@ -103,6 +103,7 @@ export type DesignSidebarProps = {
   splitViewVisible: boolean;
   onSplitViewToggle: () => void;
   mockupImages?: Record<string, string> | null;
+  safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
 
   /* Export */
   exporting: boolean;
@@ -163,6 +164,7 @@ export function DesignSidebar({
   splitViewVisible,
   onSplitViewToggle,
   mockupImages,
+  safezones,
   exporting,
   onExport,
   onBack,
@@ -276,8 +278,8 @@ export function DesignSidebar({
           );
         })}
 
-        {/* AI Gallery mini-button — shows count of generated images */}
-        {aiGalleryImages.length > 0 && (
+        {/* AI Gallery mini-button — removed, all AI images now in main AI Designs tab */}
+        {false && aiGalleryImages.length > 0 && (
           <button type="button" onClick={() => setShowAiGallery(!showAiGallery)}
             title={`AI Gallery (${aiGalleryImages.length} designs)`}
             style={{
@@ -321,8 +323,8 @@ export function DesignSidebar({
       </div>
       )}
 
-      {/* ========== AI GALLERY POPUP (collapsible) ========== */}
-      {showAiGallery && aiGalleryImages.length > 0 && (
+      {/* ========== AI GALLERY POPUP — removed, all images in main AI tab ========== */}
+      {false && showAiGallery && aiGalleryImages.length > 0 && (
         <div style={{
           position: "absolute", left: isMobile ? 0 : 48, top: isMobile ? "auto" : "50%",
           transform: isMobile ? "none" : "translateY(-50%)",
@@ -704,6 +706,7 @@ export function DesignSidebar({
                       width={204}
                       sideView={currentView}
                       mockupImageUrl={mockupImages?.[`${currentView}|${tshirtColor.toLowerCase()}`] ?? null}
+                      safezone={safezones?.[currentView] ?? null}
                     />
                   </div>
                   {/* Product info */}
