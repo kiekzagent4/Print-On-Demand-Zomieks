@@ -186,7 +186,8 @@ export async function postPaymentRequest(
       body.bankId = bankId;
     }
 
-    const res = await fetch(`${OZOW_API_BASE}/PostPaymentRequest`, {
+    const apiBase = getOzowApiBase(fields.IsTest === "true");
+    const res = await fetch(`${apiBase}/PostPaymentRequest`, {
       method: "POST",
       headers: {
         ApiKey: apiKey,
@@ -330,7 +331,12 @@ export async function verifyPaymentWebhookHash(
 /* Refund API                                                           */
 /* ------------------------------------------------------------------ */
 
-const OZOW_API_BASE = "https://api.ozow.com";
+const OZOW_API_BASE_LIVE = "https://api.ozow.com";
+const OZOW_API_BASE_TEST = "https://stagingapi.ozow.com";
+
+function getOzowApiBase(isTest: boolean): string {
+  return isTest ? OZOW_API_BASE_TEST : OZOW_API_BASE_LIVE;
+}
 
 /**
  * Get a short-lived Ozow API bearer token.
@@ -338,7 +344,7 @@ const OZOW_API_BASE = "https://api.ozow.com";
  */
 export async function getOzowAuthToken(apiKey: string): Promise<string | null> {
   try {
-    const res = await fetch(`${OZOW_API_BASE}/GetToken`, {
+    const res = await fetch(`${OZOW_API_BASE_LIVE}/GetToken`, {
       method: "POST",
       headers: { ApiKey: apiKey, Accept: "application/json" },
     });
@@ -414,7 +420,7 @@ export async function submitOzowRefund(
       HashCheck: hashCheck,
     });
 
-    const res = await fetch(`${OZOW_API_BASE}/Merchant/RequestRefund`, {
+    const res = await fetch(`${OZOW_API_BASE_LIVE}/Merchant/RequestRefund`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -502,7 +508,7 @@ export async function getOzowTransaction(
   transactionId: string,
 ): Promise<Record<string, unknown> | null> {
   try {
-    const url = `${OZOW_API_BASE}/GetTransaction?siteCode=${encodeURIComponent(siteCode)}&transactionId=${encodeURIComponent(transactionId)}`;
+    const url = `${OZOW_API_BASE_LIVE}/GetTransaction?siteCode=${encodeURIComponent(siteCode)}&transactionId=${encodeURIComponent(transactionId)}`;
     const res = await fetch(url, {
       headers: { ApiKey: apiKey, Accept: "application/json" },
     });
