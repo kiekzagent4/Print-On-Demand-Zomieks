@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import JSZip from "jszip";
 
@@ -631,22 +631,133 @@ export function AdminOrdersPage() {
   };
 
   // ---- Modal backdrop helper ----
-  const Modal = ({ onClose, title, children }: { onClose: () => void; title: string; children: React.ReactNode }) => (
+  const Modal = ({ onClose, title, children, wide }: { onClose: () => void; title: string; children: React.ReactNode; wide?: boolean }) => (
     <div style={{ position: "fixed", inset: 0, zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)", zIndex: 200 }} onClick={onClose} />
+      <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 200 }} onClick={onClose} />
       <div style={{
-        position: "relative", background: "var(--color-bg, white)", borderRadius: "var(--radius-lg)", padding: "24px",
-        maxWidth: 560, width: "90%", maxHeight: "80vh", overflow: "auto",
-        boxShadow: "0 16px 48px rgba(0,0,0,0.15)",
+        position: "relative", background: "#ffffff", borderRadius: 12, padding: "24px",
+        maxWidth: wide ? 720 : 560, width: "90%", maxHeight: "85vh", overflow: "auto",
+        boxShadow: "0 16px 48px rgba(0,0,0,0.2)", zIndex: 300,
       }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{title}</h3>
-          <button type="button" onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.2rem", color: "var(--color-text-muted)" }}>X</button>
+          <h3 style={{ margin: 0, fontSize: "1.1rem", color: "#111" }}>{title}</h3>
+          <button type="button" onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.2rem", color: "#888", padding: "4px 8px" }}>X</button>
         </div>
         {children}
       </div>
     </div>
   );
+
+  // ---- Actions dropdown for table rows ----
+  const ActionsDropdown = ({ order }: { order: AdminOrder }) => {
+    const [open, setOpen] = useState(false);
+    const ref = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+      if (!open) return;
+      const handler = (e: MouseEvent) => {
+        if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      };
+      document.addEventListener("mousedown", handler);
+      return () => document.removeEventListener("mousedown", handler);
+    }, [open]);
+
+    const o = order;
+    return (
+      <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
+        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          {/* Primary action: Print Front */}
+          <button type="button" onClick={() => downloadPrintFile(o, "front")} disabled={!o.design_image_url}
+            style={{ padding: "3px 8px", fontSize: "0.72rem", fontWeight: 600, background: "var(--color-primary, #6366f1)", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", whiteSpace: "nowrap" }}>
+            Print
+          </button>
+          <button type="button" onClick={() => setPreviewOrder(o)}
+            style={{ padding: "3px 8px", fontSize: "0.72rem", background: "transparent", color: "var(--color-text-muted, #6b7280)", border: "1px solid var(--glass-border, #d1d5db)", borderRadius: 4, cursor: "pointer", whiteSpace: "nowrap" }}>
+            Preview
+          </button>
+          <button type="button" onClick={() => setOpen(!open)}
+            style={{ padding: "3px 6px", fontSize: "0.82rem", background: "transparent", color: "var(--color-text-muted, #6b7280)", border: "1px solid var(--glass-border, #d1d5db)", borderRadius: 4, cursor: "pointer", lineHeight: 1 }}>
+            ...
+          </button>
+        </div>
+        {open && (
+          <div style={{
+            position: "absolute", right: 0, top: "100%", marginTop: 4, background: "#fff", border: "1px solid #e5e7eb",
+            borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.12)", minWidth: 200, zIndex: 50, padding: "4px 0",
+            fontSize: "0.8rem",
+          }}>
+            {/* Downloads group */}
+            <div style={{ padding: "4px 12px", fontSize: "0.68rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Downloads</div>
+            <button type="button" onClick={() => { downloadMockup(o, "front"); setOpen(false); }} disabled={!o.mockup_image_url_front}
+              style={menuItemStyle}>Mockup Front</button>
+            {o.mockup_image_url_back && (
+              <button type="button" onClick={() => { downloadMockup(o, "back"); setOpen(false); }} style={menuItemStyle}>Mockup Back</button>
+            )}
+            {o.design_image_url_back && (
+              <button type="button" onClick={() => { downloadPrintFile(o, "back"); setOpen(false); }} style={menuItemStyle}>Print Back</button>
+            )}
+            <button type="button" onClick={() => { downloadAllForOrder(o); setOpen(false); }}
+              style={{ ...menuItemStyle, color: "#10b981", fontWeight: 600 }}>Download All (ZIP)</button>
+
+            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
+
+            {/* Status group */}
+            <div style={{ padding: "4px 12px", fontSize: "0.68rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Status</div>
+            <div style={{ padding: "4px 12px" }}>
+              <select value={o.status} onChange={(e) => { updateStatus(o.id, e.target.value); setOpen(false); }}
+                style={{ width: "100%", padding: "4px 6px", fontSize: "0.78rem", borderRadius: 4, border: "1px solid #e5e7eb", cursor: "pointer" }}>
+                {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+              </select>
+            </div>
+            <div style={{ padding: "4px 12px" }}>
+              <select value={o.fulfillment_status} onChange={(e) => {
+                if (e.target.value === "shipped") { setTrackingOrderId(o.id); } else { updateStatus(o.id, o.status, e.target.value); }
+                setOpen(false);
+              }}
+                style={{ width: "100%", padding: "4px 6px", fontSize: "0.78rem", borderRadius: 4, border: "1px solid #e5e7eb", cursor: "pointer" }}>
+                {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+              </select>
+            </div>
+
+            {/* Print queue quick actions */}
+            {activeTab === "print-queue" && o.fulfillment_status === "processing" && (
+              <button type="button" onClick={() => { updateStatus(o.id, o.status, "printing"); setOpen(false); }}
+                style={{ ...menuItemStyle, color: "#8b5cf6", fontWeight: 600 }}>Start Printing</button>
+            )}
+            {activeTab === "print-queue" && o.fulfillment_status === "printing" && (
+              <button type="button" onClick={() => { setTrackingOrderId(o.id); setOpen(false); }}
+                style={{ ...menuItemStyle, color: "#06b6d4", fontWeight: 600 }}>Mark Shipped</button>
+            )}
+
+            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
+
+            {/* Partner assignment */}
+            {assignedPartners[o.id] ? (
+              <div style={{ padding: "6px 12px", fontSize: "0.78rem", color: "#8b5cf6" }}>Partner: {assignedPartners[o.id]}</div>
+            ) : (
+              <button type="button" onClick={() => { setAssigningOrderId(o.id); setOpen(false); }}
+                style={{ ...menuItemStyle, color: "#8b5cf6" }}>Assign Partner</button>
+            )}
+
+            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
+
+            {/* Other actions */}
+            <button type="button" onClick={() => { loadNotes(o.id); setOpen(false); }} style={menuItemStyle}>Notes</button>
+            <button type="button" onClick={() => { loadTimeline(o.id); setOpen(false); }} style={menuItemStyle}>Timeline</button>
+            {["paid", "completed", "shipped", "delivered"].includes(o.status) && o.status !== "refunded" && (
+              <button type="button" onClick={() => { setRefundOrderId(o.id); setRefundReason(""); setOpen(false); }}
+                style={{ ...menuItemStyle, color: "#ef4444" }}>Refund</button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const menuItemStyle: React.CSSProperties = {
+    display: "block", width: "100%", textAlign: "left", padding: "6px 12px", background: "none",
+    border: "none", cursor: "pointer", fontSize: "0.8rem", color: "#374151",
+  };
 
   const displayedOrders = activeTab === "print-queue" ? printQueue : filtered;
 
@@ -840,55 +951,61 @@ export function AdminOrdersPage() {
         </div>
       ) : (
         <div className="card" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-          <table className="order-table responsive-table" style={{ minWidth: 1100, width: "100%", tableLayout: "fixed" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", whiteSpace: "nowrap" }}>
             <thead>
-              <tr>
-                <th style={{ width: 36 }}>
+              <tr style={{ borderBottom: "2px solid #e5e7eb" }}>
+                <th style={{ width: 32, padding: "8px 4px", textAlign: "center" }}>
                   <input type="checkbox" checked={selectedIds.size === displayedOrders.length && displayedOrders.length > 0} onChange={toggleSelectAll} />
                 </th>
-                <th>Reference</th>
-                <th>Seller</th>
-                <th>Product</th>
-                <th>Color</th>
-                <th>Customer</th>
-                <th>Total</th>
-                <th>Status</th>
-                <th>Fulfillment</th>
-                <th>Date</th>
-                <th>Actions</th>
+                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Ref</th>
+                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Seller</th>
+                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Product</th>
+                <th style={{ padding: "8px 8px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em", width: 40 }}>Color</th>
+                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Customer</th>
+                <th style={{ padding: "8px 8px", textAlign: "right", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total</th>
+                <th style={{ padding: "8px 8px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Status</th>
+                <th style={{ padding: "8px 8px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Fulfillment</th>
+                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Date</th>
+                <th style={{ padding: "8px 8px", textAlign: "right", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {displayedOrders.map((o) => (
-                <tr key={o.id}>
-                  <td>
+                <tr key={o.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                  <td style={{ padding: "6px 4px", textAlign: "center" }}>
                     <input type="checkbox" checked={selectedIds.has(o.id)} onChange={() => toggleSelect(o.id)} />
                   </td>
-                  <td data-label="Ref" style={{ fontWeight: 600, fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>
+                  <td style={{ padding: "6px 8px", fontWeight: 600, fontFamily: "var(--font-mono, monospace)", fontSize: "0.75rem", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis" }} title={o.order_ref}>
                     {o.order_ref}
                   </td>
-                  <td data-label="Seller" style={{ fontSize: "0.85rem" }}>{o.seller_name || o.store_slug || "—"}</td>
-                  <td data-label="Product" style={{ fontSize: "0.85rem" }}>{o.product_name || "—"}</td>
-                  <td data-label="Color">
+                  <td style={{ padding: "6px 8px", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis" }} title={o.seller_name || o.store_slug || ""}>
+                    {o.seller_name || o.store_slug || "\u2014"}
+                  </td>
+                  <td style={{ padding: "6px 8px", maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={o.product_name || ""}>
+                    {o.product_name || "\u2014"}
+                  </td>
+                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
                     <span style={{
-                      display: "inline-block", width: 20, height: 20, borderRadius: 4,
+                      display: "inline-block", width: 18, height: 18, borderRadius: 3,
                       background: o.tshirt_color || "#fff",
                       border: "1px solid #ccc", verticalAlign: "middle",
                     }} title={o.tshirt_color} />
                   </td>
-                  <td data-label="Customer" style={{ fontSize: "0.85rem" }}>{o.buyer_email}</td>
-                  <td data-label="Total" style={{ fontWeight: 600 }}>R{(o.subtotal || 0).toFixed(2)}</td>
-                  <td data-label="Status"><span className={statusClass(o.status)}>{o.status.replace(/_/g, " ")}</span></td>
-                  <td data-label="Fulfillment"><span className={fulfillmentClass(o.fulfillment_status)}>{o.fulfillment_status.replace(/_/g, " ")}</span></td>
-                  <td data-label="Date" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+                  <td style={{ padding: "6px 8px", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }} title={o.buyer_email}>
+                    {o.buyer_email}
+                  </td>
+                  <td style={{ padding: "6px 8px", fontWeight: 600, textAlign: "right" }}>R{(o.subtotal || 0).toFixed(2)}</td>
+                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
+                    <span className={statusClass(o.status)} style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>{o.status.replace(/_/g, " ")}</span>
+                  </td>
+                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
+                    <span className={fulfillmentClass(o.fulfillment_status)} style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>{o.fulfillment_status.replace(/_/g, " ")}</span>
+                  </td>
+                  <td style={{ padding: "6px 8px", fontSize: "0.75rem", color: "#6b7280" }}>
                     {new Date(o.created_at).toLocaleDateString("en-ZA")}
-                    {/* #8: Downloaded badge */}
                     {o.print_downloaded_at && (
-                      <div style={{ fontSize: "0.68rem", color: "#10b981", fontWeight: 600, marginTop: 2 }}>
-                        Downloaded
-                      </div>
+                      <div style={{ fontSize: "0.65rem", color: "#10b981", fontWeight: 600, marginTop: 1 }}>Downloaded</div>
                     )}
-                    {/* #10: Validation warnings indicator */}
                     {(() => {
                       const w = validateDesign(o.design_json);
                       const wb = validateDesign(o.design_json_back);
@@ -896,146 +1013,49 @@ export function AdminOrdersPage() {
                       if (all.length === 0) return null;
                       const hasError = all.some(x => x.severity === "error");
                       return (
-                        <div style={{ fontSize: "0.68rem", color: hasError ? "#ef4444" : "#f59e0b", fontWeight: 600, marginTop: 2, cursor: "pointer" }}
+                        <div style={{ fontSize: "0.65rem", color: hasError ? "#ef4444" : "#f59e0b", fontWeight: 600, marginTop: 1, cursor: "pointer" }}
                           title={all.map(x => x.message).join("\n")}>
-                          {hasError ? "!" : "!"} {all.length} warning{all.length > 1 ? "s" : ""}
+                          {all.length} warning{all.length > 1 ? "s" : ""}
                         </div>
                       );
                     })()}
                   </td>
-                  <td>
-                    <div style={{ display: "flex", gap: "var(--space-1)", flexWrap: "wrap", alignItems: "center" }}>
-                      {/* Print file buttons */}
-                      <button type="button" className="btn-sm btn-outline" onClick={() => downloadMockup(o, "front")} disabled={!o.mockup_image_url_front} title="Download front mockup">
-                        Mockup F
-                      </button>
-                      {o.mockup_image_url_back && (
-                        <button type="button" className="btn-sm btn-outline" onClick={() => downloadMockup(o, "back")} title="Download back mockup">
-                          Mockup B
-                        </button>
-                      )}
-                      <button type="button" className="btn-sm btn-outline" onClick={() => downloadPrintFile(o, "front")} disabled={!o.design_image_url}
-                        style={{ background: "var(--color-primary)", color: "#fff", border: "none" }} title="Download front print file">
-                        Print F
-                      </button>
-                      {o.design_image_url_back && (
-                        <button type="button" className="btn-sm btn-outline" onClick={() => downloadPrintFile(o, "back")}
-                          style={{ background: "var(--color-primary)", color: "#fff", border: "none" }} title="Download back print file">
-                          Print B
-                        </button>
-                      )}
-
-                      {/* #5: Print preview button */}
-                      <button type="button" className="btn-sm btn-outline" onClick={() => setPreviewOrder(o)}
-                        title="Print preview" style={{ fontSize: "0.75rem" }}>
-                        Preview
-                      </button>
-                      {/* #4: One-click Download All */}
-                      <button type="button" className="btn-sm btn-outline" onClick={() => downloadAllForOrder(o)}
-                        title="Download all files as ZIP" style={{ fontSize: "0.75rem", background: "#10b981", color: "#fff", border: "none" }}>
-                        All
-                      </button>
-
-                      {/* Print queue quick actions */}
-                      {activeTab === "print-queue" && o.fulfillment_status === "processing" && (
-                        <button type="button" className="btn-sm" onClick={() => updateStatus(o.id, o.status, "printing")}
-                          style={{ background: "#8b5cf6", color: "white", border: "none" }}>
-                          Start Printing
-                        </button>
-                      )}
-                      {activeTab === "print-queue" && o.fulfillment_status === "printing" && (
-                        <button type="button" className="btn-sm" onClick={() => setTrackingOrderId(o.id)}
-                          style={{ background: "#06b6d4", color: "white", border: "none" }}>
-                          Mark Shipped
-                        </button>
-                      )}
-
-                      {/* Status dropdown */}
-                      <select
-                        className="btn-sm btn-outline"
-                        value={o.status}
-                        onChange={(e) => updateStatus(o.id, e.target.value)}
-                        style={{ padding: "4px 8px", fontSize: "0.75rem", background: "transparent", color: "inherit", border: "1px solid var(--glass-border)", borderRadius: "var(--radius-sm)", cursor: "pointer" }}
-                      >
-                        {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
-                      </select>
-
-                      {/* Fulfillment dropdown */}
-                      <select
-                        className="btn-sm btn-outline"
-                        value={o.fulfillment_status}
-                        onChange={(e) => {
-                          if (e.target.value === "shipped") {
-                            setTrackingOrderId(o.id);
-                          } else {
-                            updateStatus(o.id, o.status, e.target.value);
-                          }
-                        }}
-                        style={{ padding: "4px 8px", fontSize: "0.75rem", background: "transparent", color: "inherit", border: "1px solid var(--glass-border)", borderRadius: "var(--radius-sm)", cursor: "pointer" }}
-                      >
-                        {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
-                      </select>
-
-                      {/* Tracking info display */}
-                      {o.tracking_number && (
-                        <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", background: "rgba(6,182,212,0.1)", padding: "2px 6px", borderRadius: 4 }}>
-                          {o.courier ? `${o.courier}: ` : ""}{o.tracking_number}
-                        </span>
-                      )}
-
-                      {/* Partner assignment */}
-                      {assignedPartners[o.id] ? (
-                        <span style={{ fontSize: "0.7rem", color: "#8b5cf6", background: "rgba(139,92,246,0.1)", padding: "2px 6px", borderRadius: 4, fontWeight: 600 }}>
-                          {assignedPartners[o.id]}
-                        </span>
-                      ) : (
-                        assigningOrderId === o.id ? (
-                          <select
-                            autoFocus
-                            onChange={(e) => { if (e.target.value) assignToPartner(o.id, e.target.value); }}
-                            onBlur={() => setAssigningOrderId(null)}
-                            style={{ padding: "4px 8px", fontSize: "0.75rem", borderRadius: "var(--radius-sm)", border: "1px solid var(--glass-border)", cursor: "pointer" }}
-                          >
-                            <option value="">Select partner...</option>
-                            {partners.map((p) => (
-                              <option key={p.id} value={p.id}>{p.name}{p.company_name ? ` (${p.company_name})` : ""}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <button type="button" className="btn-sm" onClick={() => setAssigningOrderId(o.id)}
-                            style={{ background: "#8b5cf6", color: "white", border: "none", fontSize: "0.75rem" }}>
-                            Assign
-                          </button>
-                        )
-                      )}
-
-                      {/* Notes button */}
-                      <button type="button" className="btn-sm btn-outline" onClick={() => loadNotes(o.id)} title="Notes"
-                        style={{ fontSize: "0.75rem" }}>
-                        Notes
-                      </button>
-
-                      {/* Timeline button */}
-                      <button type="button" className="btn-sm btn-outline" onClick={() => loadTimeline(o.id)} title="Timeline"
-                        style={{ fontSize: "0.75rem" }}>
-                        Timeline
-                      </button>
-
-                      {/* Refund button */}
-                      {["paid", "completed", "shipped", "delivered"].includes(o.status) && o.status !== "refunded" && (
-                        <button type="button" className="btn-sm" onClick={() => { setRefundOrderId(o.id); setRefundReason(""); }}
-                          style={{ background: "#ef4444", color: "white", border: "none", fontSize: "0.75rem" }}>
-                          Refund
-                        </button>
-                      )}
-                    </div>
+                  <td style={{ padding: "6px 8px", textAlign: "right" }}>
+                    <ActionsDropdown order={o} />
+                    {/* Tracking info inline badge */}
+                    {o.tracking_number && (
+                      <div style={{ fontSize: "0.65rem", color: "#6b7280", marginTop: 2 }} title={`${o.courier || ""} ${o.tracking_number}`}>
+                        {o.courier ? `${o.courier}: ` : ""}{o.tracking_number.slice(0, 12)}{o.tracking_number.length > 12 ? "..." : ""}
+                      </div>
+                    )}
+                    {/* Partner badge */}
+                    {assignedPartners[o.id] && (
+                      <div style={{ fontSize: "0.65rem", color: "#8b5cf6", fontWeight: 600, marginTop: 1 }}>{assignedPartners[o.id]}</div>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
       ))}
+
+      {/* Partner assignment modal (shown when assigning from dropdown) */}
+      {assigningOrderId && (
+        <Modal title="Assign Partner" onClose={() => setAssigningOrderId(null)}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {partners.length === 0 ? (
+              <p style={{ color: "#6b7280", fontSize: "0.85rem" }}>No active partners available.</p>
+            ) : partners.map((p) => (
+              <button key={p.id} type="button" onClick={() => assignToPartner(assigningOrderId, p.id)}
+                style={{ padding: "10px 14px", border: "1px solid #e5e7eb", borderRadius: 6, background: "#fff", cursor: "pointer", textAlign: "left", fontSize: "0.85rem" }}>
+                <strong>{p.name}</strong>{p.company_name ? ` \u2014 ${p.company_name}` : ""}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
 
       {/* AI Purchases Tab */}
       {activeTab === "ai-purchases" && (
@@ -1224,46 +1244,70 @@ export function AdminOrdersPage() {
 
       {/* #5: Print Preview Modal */}
       {previewOrder && (
-        <Modal title={`Print Preview — ${previewOrder.order_ref}`} onClose={() => setPreviewOrder(null)}>
+        <Modal title={`Print Preview \u2014 ${previewOrder.order_ref}`} onClose={() => setPreviewOrder(null)} wide>
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {/* Order details summary */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: "0.85rem" }}>
-              <div><strong>Product:</strong> {previewOrder.product_name}</div>
-              <div><strong>Qty:</strong> {previewOrder.quantity}</div>
-              <div><strong>Size:</strong> {previewOrder.tshirt_size || "N/A"}</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: "0.82rem", padding: "10px 14px", background: "#f9fafb", borderRadius: 8 }}>
+              <div><span style={{ color: "#6b7280" }}>Product:</span> <strong>{previewOrder.product_name}</strong></div>
+              <div><span style={{ color: "#6b7280" }}>Qty:</span> <strong>{previewOrder.quantity}</strong></div>
+              <div><span style={{ color: "#6b7280" }}>Size:</span> {previewOrder.tshirt_size || "N/A"}</div>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <strong>Color:</strong>
-                <span style={{ display: "inline-block", width: 16, height: 16, borderRadius: 3, background: previewOrder.tshirt_color || "#fff", border: "1px solid #ccc" }} />
-                {previewOrder.tshirt_color}
+                <span style={{ color: "#6b7280" }}>Color:</span>
+                <span style={{ display: "inline-block", width: 14, height: 14, borderRadius: 3, background: previewOrder.tshirt_color || "#fff", border: "1px solid #d1d5db" }} />
+                <span>{previewOrder.tshirt_color || "N/A"}</span>
               </div>
-              <div><strong>Customer:</strong> {previewOrder.buyer_name || previewOrder.buyer_email}</div>
-              <div><strong>Shipping:</strong> {previewOrder.shipping_address || "N/A"}</div>
+              <div><span style={{ color: "#6b7280" }}>Customer:</span> {previewOrder.buyer_name || previewOrder.buyer_email}</div>
+              <div><span style={{ color: "#6b7280" }}>Shipping:</span> {previewOrder.shipping_address || "N/A"}</div>
             </div>
 
-            {/* Image previews */}
-            <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-              {previewOrder.design_image_url && (
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Front Print</div>
-                  <img src={previewOrder.design_image_url} alt="Front" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
+            {/* Main preview area: show mockup if available, otherwise show print design on white bg */}
+            <div style={{ display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
+              {/* Front side */}
+              <div style={{ textAlign: "center", flex: "0 1 300px" }}>
+                <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Front</div>
+                <div style={{
+                  background: "#ffffff", borderRadius: 8, border: "1px solid #e5e7eb",
+                  padding: 12, display: "flex", alignItems: "center", justifyContent: "center",
+                  minHeight: 220,
+                }}>
+                  {previewOrder.mockup_image_url_front ? (
+                    <img src={previewOrder.mockup_image_url_front} alt="Front Mockup"
+                      style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }}
+                      onError={(e) => {
+                        // Fallback to design image if mockup fails
+                        if (previewOrder.design_image_url) (e.target as HTMLImageElement).src = previewOrder.design_image_url;
+                      }}
+                    />
+                  ) : previewOrder.design_image_url ? (
+                    <img src={previewOrder.design_image_url} alt="Front Design"
+                      style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }} />
+                  ) : (
+                    <div style={{ color: "#9ca3af", fontSize: "0.82rem" }}>No front image</div>
+                  )}
                 </div>
-              )}
-              {previewOrder.design_image_url_back && (
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Back Print</div>
-                  <img src={previewOrder.design_image_url_back} alt="Back" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
-                </div>
-              )}
-              {previewOrder.mockup_image_url_front && (
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Front Mockup</div>
-                  <img src={previewOrder.mockup_image_url_front} alt="Front Mockup" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
-                </div>
-              )}
-              {previewOrder.mockup_image_url_back && (
-                <div style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 4 }}>Back Mockup</div>
-                  <img src={previewOrder.mockup_image_url_back} alt="Back Mockup" style={{ maxWidth: 200, maxHeight: 200, borderRadius: 6, border: "1px solid #e5e7eb" }} />
+              </div>
+
+              {/* Back side (only if there is a back design) */}
+              {(previewOrder.design_image_url_back || previewOrder.mockup_image_url_back) && (
+                <div style={{ textAlign: "center", flex: "0 1 300px" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Back</div>
+                  <div style={{
+                    background: "#ffffff", borderRadius: 8, border: "1px solid #e5e7eb",
+                    padding: 12, display: "flex", alignItems: "center", justifyContent: "center",
+                    minHeight: 220,
+                  }}>
+                    {previewOrder.mockup_image_url_back ? (
+                      <img src={previewOrder.mockup_image_url_back} alt="Back Mockup"
+                        style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }}
+                        onError={(e) => {
+                          if (previewOrder.design_image_url_back) (e.target as HTMLImageElement).src = previewOrder.design_image_url_back;
+                        }}
+                      />
+                    ) : previewOrder.design_image_url_back ? (
+                      <img src={previewOrder.design_image_url_back} alt="Back Design"
+                        style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }} />
+                    ) : null}
+                  </div>
                 </div>
               )}
             </div>
@@ -1272,19 +1316,18 @@ export function AdminOrdersPage() {
             {(() => {
               const w = [...validateDesign(previewOrder.design_json), ...validateDesign(previewOrder.design_json_back)];
               if (w.length === 0) return (
-                <div style={{ padding: "8px 12px", background: "rgba(16,185,129,0.1)", borderRadius: 6, fontSize: "0.82rem", color: "#10b981", fontWeight: 600 }}>
-                  No print warnings — design looks good
+                <div style={{ padding: "8px 12px", background: "#ecfdf5", borderRadius: 6, fontSize: "0.82rem", color: "#10b981", fontWeight: 600 }}>
+                  No print warnings \u2014 design looks good
                 </div>
               );
               return (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#f59e0b" }}>Print Warnings:</div>
                   {w.map((warning, i) => (
                     <div key={i} style={{
-                      padding: "6px 10px", borderRadius: 4, fontSize: "0.8rem",
-                      background: warning.severity === "error" ? "rgba(239,68,68,0.1)" : "rgba(245,158,11,0.1)",
+                      padding: "5px 10px", borderRadius: 4, fontSize: "0.78rem",
+                      background: warning.severity === "error" ? "#fef2f2" : "#fffbeb",
                       color: warning.severity === "error" ? "#ef4444" : "#f59e0b",
-                      border: `1px solid ${warning.severity === "error" ? "rgba(239,68,68,0.2)" : "rgba(245,158,11,0.2)"}`,
                     }}>
                       [{warning.severity.toUpperCase()}] {warning.message}
                     </div>
@@ -1294,33 +1337,34 @@ export function AdminOrdersPage() {
             })()}
 
             {/* #6: DPI selector + download buttons */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid #f3f4f6" }}>
               <select value={exportDpi} onChange={(e) => setExportDpi(Number(e.target.value))}
-                style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid var(--glass-border, #d1d5db)", fontSize: "0.82rem" }}>
+                style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.82rem" }}>
                 <option value={150}>150 DPI (draft)</option>
                 <option value={300}>300 DPI (standard)</option>
                 <option value={600}>600 DPI (high quality)</option>
               </select>
-              <button type="button" className="btn btn-sm" onClick={() => { downloadAllForOrder(previewOrder); setPreviewOrder(null); }}
-                style={{ background: "#10b981", color: "white" }}>
+              <button type="button" onClick={() => { downloadAllForOrder(previewOrder); setPreviewOrder(null); }}
+                style={{ padding: "6px 14px", borderRadius: 6, border: "none", background: "#10b981", color: "white", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
                 Download All (ZIP)
               </button>
-              <button type="button" className="btn-outline btn-sm" onClick={() => { downloadPrintFile(previewOrder, "front"); }}>
+              <button type="button" onClick={() => downloadPrintFile(previewOrder, "front")}
+                style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", fontSize: "0.82rem", cursor: "pointer" }}>
                 Print Front
               </button>
               {previewOrder.design_image_url_back && (
-                <button type="button" className="btn-outline btn-sm" onClick={() => { downloadPrintFile(previewOrder, "back"); }}>
+                <button type="button" onClick={() => downloadPrintFile(previewOrder, "back")}
+                  style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", fontSize: "0.82rem", cursor: "pointer" }}>
                   Print Back
                 </button>
               )}
-              {/* #3: Print-ready with crop marks */}
-              <button type="button" className="btn-outline btn-sm" onClick={() => downloadPrintReady(previewOrder, "front")}
-                style={{ borderColor: "#8b5cf6", color: "#8b5cf6" }}>
+              <button type="button" onClick={() => downloadPrintReady(previewOrder, "front")}
+                style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #8b5cf6", background: "#fff", color: "#8b5cf6", fontSize: "0.82rem", cursor: "pointer" }}>
                 Print-Ready Front
               </button>
               {previewOrder.design_image_url_back && (
-                <button type="button" className="btn-outline btn-sm" onClick={() => downloadPrintReady(previewOrder, "back")}
-                  style={{ borderColor: "#8b5cf6", color: "#8b5cf6" }}>
+                <button type="button" onClick={() => downloadPrintReady(previewOrder, "back")}
+                  style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #8b5cf6", background: "#fff", color: "#8b5cf6", fontSize: "0.82rem", cursor: "pointer" }}>
                   Print-Ready Back
                 </button>
               )}
@@ -1328,8 +1372,8 @@ export function AdminOrdersPage() {
 
             {/* Instruction sheet preview */}
             <details style={{ fontSize: "0.8rem" }}>
-              <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--color-text-muted)" }}>View Instruction Sheet</summary>
-              <pre style={{ marginTop: 8, padding: 12, background: "rgba(0,0,0,0.03)", borderRadius: 6, fontSize: "0.72rem", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
+              <summary style={{ cursor: "pointer", fontWeight: 600, color: "#6b7280" }}>View Instruction Sheet</summary>
+              <pre style={{ marginTop: 8, padding: 12, background: "#f9fafb", borderRadius: 6, fontSize: "0.72rem", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
                 {generateInstructionSheet(previewOrder)}
               </pre>
             </details>
