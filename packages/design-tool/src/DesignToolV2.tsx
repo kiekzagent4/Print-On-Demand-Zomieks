@@ -322,9 +322,9 @@ export function DesignTool({
     }
   }, [pushHistory, splitViewVisible, activeTab]);
 
-  // Generate preview when preview tab opens (not just on modifications)
+  // Generate preview when preview tab opens or view changes (front/back)
   useEffect(() => {
-    if (activeTab === "preview" && !previewDesignUrl && canvasHandle.current) {
+    if ((activeTab === "preview" || splitViewVisible) && canvasHandle.current) {
       canvasHandle.current.exportPrintArea?.(72)
         .then((blob: Blob) => {
           const url = URL.createObjectURL(blob);
@@ -332,7 +332,7 @@ export function DesignTool({
         })
         .catch(() => {/* ignore */});
     }
-  }, [activeTab, previewDesignUrl]);
+  }, [activeTab, splitViewVisible, currentView]);
 
   /* ---- Element actions -------------------------------------------- */
 
