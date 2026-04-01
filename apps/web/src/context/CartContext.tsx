@@ -33,7 +33,19 @@ function getStorageKey(slug: string | null): string {
 
 function getStoreSlugFromUrl(): string | null {
   const match = window.location.pathname.match(/^\/store\/([^/]+)/);
-  return match ? match[1] : null;
+  if (match) return match[1];
+  // Fallback: check ?store= query param (used by checkout, track-order, etc.)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const storeParam = params.get("store");
+    if (storeParam) return storeParam;
+  } catch { /* ignore */ }
+  // Fallback: last known store slug from localStorage
+  try {
+    const last = localStorage.getItem("zomieks_last_store_slug");
+    if (last) return last;
+  } catch { /* ignore */ }
+  return null;
 }
 
 function loadCart(slug: string | null): CartItem[] {
@@ -58,6 +70,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // When navigating to /checkout or other non-store pages, keep the
       // current store's cart intact so checkout can access the items.
       if (newSlug !== null) {
+        try { localStorage.setItem("zomieks_last_store_slug", newSlug); } catch { /* ignore */ }
         setStoreSlug((prev) => {
           if (prev !== newSlug) {
             setItems(loadCart(newSlug));
@@ -124,8 +137,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
       return [...prev, { ...newItem, quantity: 1 }];
     });
-    // Update storeSlug context to match the item being added
+    // Update storeSlug context to match the item being added + persist for cross-page nav
     setStoreSlug(newItem.storeSlug);
+    try { localStorage.setItem("zomieks_last_store_slug", newItem.storeSlug); } catch { /* ignore */ }
     setIsOpen(true);
   }, []);
 
