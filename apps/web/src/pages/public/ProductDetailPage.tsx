@@ -374,7 +374,7 @@ export function ProductDetailPage() {
               </div>
             )}
 
-            {(product.mockupImageUrlBack || product.designImageUrlBack) && (
+            {(currentMockupBack || product.mockupImageUrlBack || product.designImageUrlBack) && (
               <div style={{
                 position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", zIndex: 3,
                 display: "flex", gap: 8, background: "rgba(255,255,255,0.9)",

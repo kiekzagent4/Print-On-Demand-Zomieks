@@ -8,8 +8,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CANVAS_W,
   CANVAS_H,
-  TSHIRT_PATH,
-  COLLAR,
   getSafezoneForSide,
   type TshirtSide,
   type Rect,
@@ -235,24 +233,9 @@ export function MockupPreview({
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(bgImg, 0, 0, CANVAS_W, CANVAS_H);
     } else {
-      const [first, ...rest] = TSHIRT_PATH;
-      ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
+      // No admin mockup — clean solid color fill as placeholder
       ctx.fillStyle = tshirtColor;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.10)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.fillStyle = "#f5f8ff";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     }
 
     if (designImg) {

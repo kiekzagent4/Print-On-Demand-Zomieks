@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
-import { checkRateLimit, sanitizeText } from "../security";
+import { checkRateLimit, sanitizeText, hashPassword, isValidEmail } from "../security";
 import { parsePaginationParams, decodeCursor, buildPaginatedResponse } from "../pagination";
 
 type Variables = {
@@ -424,7 +424,7 @@ templatesRouter.get("/admin/sellers", async (context) => {
   const search = context.req.query("q")?.trim();
   const cursorValue = params.cursor ? decodeCursor(params.cursor) : null;
 
-  let query = `SELECT s.id, s.name, s.email, s.store_slug, s.kyc_status, s.role, s.created_at,
+  let query = `SELECT s.id, s.name, s.email, s.store_slug, s.kyc_status, s.role, s.created_at, s.is_email_verified,
                       COALESCE(sb.available_amount, 0) AS available_amount,
                       COALESCE(sb.pending_amount, 0) AS pending_amount,
                       (SELECT COUNT(*) FROM products WHERE seller_id = s.id) AS product_count,
@@ -580,6 +580,146 @@ templatesRouter.put("/admin/sellers/:id/credits", async (context) => {
   ).bind(sellerId, credits).run();
 
   return context.json({ ok: true, balance: credits });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Seller verify email                                          */
+/* ------------------------------------------------------------------ */
+templatesRouter.put("/admin/sellers/:id/verify-email", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("id");
+  await database
+    .prepare("UPDATE sellers SET is_email_verified = 1, email_verification_token = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+    .bind(sellerId)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Seller KYC quick-action                                      */
+/* ------------------------------------------------------------------ */
+templatesRouter.put("/admin/sellers/:id/kyc", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("id");
+  const body = await context.req.json<{ status?: string; rejectionReason?: string }>().catch(() => ({} as { status?: string; rejectionReason?: string }));
+  const status = body.status;
+  if (!status || !["verified", "rejected", "pending"].includes(status)) {
+    return context.json({ error: "Status must be verified, rejected, or pending." }, 400);
+  }
+
+  const userCtx = getUserContext(context);
+
+  // Get old status for audit
+  const seller = await database.prepare("SELECT kyc_status FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  const oldStatus = seller ? String(seller.kyc_status || "pending") : "pending";
+
+  await database.batch([
+    database.prepare("UPDATE sellers SET kyc_status = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2").bind(status, sellerId),
+    database.prepare(
+      `INSERT OR REPLACE INTO kyc_profiles (seller_id, status, rejection_reason, reviewed_at, updated_at)
+       VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).bind(sellerId, status, status === "rejected" ? (body.rejectionReason || null) : null),
+    database.prepare(
+      `INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type, rejection_reason, created_at)
+       VALUES (?1, ?2, ?3, ?4, 'admin_action', ?5, CURRENT_TIMESTAMP)`
+    ).bind(sellerId, oldStatus, status, userCtx?.id || "admin", status === "rejected" ? (body.rejectionReason || null) : null),
+  ]);
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Reset seller password                                        */
+/* ------------------------------------------------------------------ */
+templatesRouter.put("/admin/sellers/:id/password", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("id");
+  const body = await context.req.json<{ password?: string }>().catch(() => ({} as { password?: string }));
+  if (!body.password || body.password.length < 8) {
+    return context.json({ error: "Password must be at least 8 characters." }, 400);
+  }
+
+  const hashed = await hashPassword(body.password);
+  await database
+    .prepare("UPDATE sellers SET password_hash = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2")
+    .bind(hashed, sellerId)
+    .run();
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: Create seller manually                                       */
+/* ------------------------------------------------------------------ */
+const RESERVED_SLUGS = new Set([
+  "admin", "api", "pay", "checkout", "store", "stores", "login", "register",
+  "dashboard", "settings", "partner", "health", "assets", "static", "www",
+  "mail", "support", "help", "billing", "pricing",
+]);
+
+templatesRouter.post("/admin/sellers", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const body = await context.req.json<{ name?: string; email?: string; password?: string; storeSlug?: string }>()
+    .catch(() => ({} as { name?: string; email?: string; password?: string; storeSlug?: string }));
+
+  const name = (body.name || "").trim();
+  const email = (body.email || "").trim().toLowerCase();
+  const password = body.password || "";
+  const storeSlug = (body.storeSlug || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+
+  if (!name || name.length < 2) return context.json({ error: "Name is required (min 2 chars)." }, 400);
+  if (!email || !isValidEmail(email)) return context.json({ error: "Valid email is required." }, 400);
+  if (!password || password.length < 8) return context.json({ error: "Password must be at least 8 characters." }, 400);
+  if (!storeSlug || storeSlug.length < 3 || storeSlug.length > 40) return context.json({ error: "Store slug must be 3-40 characters." }, 400);
+  if (RESERVED_SLUGS.has(storeSlug)) return context.json({ error: "That store slug is reserved." }, 400);
+
+  // Check uniqueness
+  const existing = await database
+    .prepare("SELECT id FROM sellers WHERE email = ?1 OR store_slug = ?2")
+    .bind(email, storeSlug)
+    .first();
+  if (existing) return context.json({ error: "Email or store slug already in use." }, 409);
+
+  const sellerId = crypto.randomUUID();
+  const hashed = await hashPassword(password);
+  const defaultMenu = JSON.stringify({ items: [{ label: "Home", url: "/" }, { label: "Products", url: "/products" }, { label: "Track Order", url: "/track" }] });
+  const defaultBanner = JSON.stringify({ headline: name, subheadline: "Welcome to our store" });
+  const defaultProducts = JSON.stringify({ title: "Our Products", columns: 3 });
+  const defaultFooter = JSON.stringify({ text: `© ${new Date().getFullYear()} ${name}` });
+
+  await database.batch([
+    database.prepare(
+      `INSERT INTO sellers (id, email, role, name, store_slug, password_hash, is_email_verified, kyc_status, created_at)
+       VALUES (?1, ?2, 'seller', ?3, ?4, ?5, 1, 'pending', CURRENT_TIMESTAMP)`
+    ).bind(sellerId, email, name, storeSlug, hashed),
+    database.prepare(
+      `INSERT INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at)
+       VALUES (?1, 'free', 'active', 'monthly', 0, 5, datetime('now', '+100 years'), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).bind(sellerId),
+    database.prepare(
+      `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json)
+       VALUES (?1, ?2, ?3, ?4, ?5)`
+    ).bind(sellerId, defaultMenu, defaultBanner, defaultProducts, defaultFooter),
+  ]);
+
+  return context.json({ ok: true, seller: { id: sellerId, name, email, storeSlug } }, 201);
 });
 
 /* ------------------------------------------------------------------ */

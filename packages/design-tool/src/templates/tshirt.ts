@@ -10,63 +10,16 @@ export const MOCKUP_EXPORT_W = CANVAS_W * MOCKUP_EXPORT_SCALE;
 export const MOCKUP_EXPORT_H = CANVAS_H * MOCKUP_EXPORT_SCALE;
 
 /**
- * T-shirt silhouette expressed as a closed polygon of [x,y] vertices
- * drawn on the 500×600 reference canvas.  The outline is deliberately
- * simplified so it renders crisply at any scale and is easy to fill.
+ * @deprecated — Admin-uploaded mockup images are used instead.
+ * Kept as empty array so existing imports don't break at compile time.
  */
-export const TSHIRT_PATH: [number, number][] = [
-  // left collar
-  [200, 58],
-  // collar dip center
-  [250, 78],
-  // right collar
-  [300, 58],
-  // right shoulder
-  [360, 48],
-  // right sleeve top
-  [440, 110],
-  // right sleeve tip
-  [470, 195],
-  // right sleeve bottom
-  [420, 210],
-  // right armpit
-  [365, 150],
-  // right torso
-  [365, 520],
-  // bottom right
-  [355, 540],
-  // bottom hem right
-  [260, 545],
-  // bottom hem center
-  [250, 548],
-  // bottom hem left
-  [240, 545],
-  // bottom left
-  [145, 540],
-  // bottom left corner
-  [135, 520],
-  // left torso
-  [135, 150],
-  // left armpit
-  [80, 210],
-  // left sleeve bottom
-  [30, 195],
-  // left sleeve tip
-  [60, 110],
-  // left sleeve top
-  [140, 48],
-];
+export const TSHIRT_PATH: [number, number][] = [];
 
 /**
- * Collar (neck hole) drawn as a simple elliptical arc so we can
- * "cut out" the neckline from the filled shirt body.
+ * @deprecated — Admin-uploaded mockup images are used instead.
+ * Kept as stub so existing imports don't break at compile time.
  */
-export const COLLAR = {
-  cx: 250,
-  cy: 62,
-  rx: 52,
-  ry: 22,
-} as const;
+export const COLLAR = { cx: 250, cy: 62, rx: 0, ry: 0 } as const;
 
 /* ------------------------------------------------------------------ *
  *  Colour palette                                                     *

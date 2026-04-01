@@ -1,64 +1,27 @@
 /* ------------------------------------------------------------------ *
- *  DEPRECATED — Fabric.js v6 builds shirt silhouette as Fabric objects *
- *  in DesignCanvas.tsx.  This file is kept as a stub.                 *
- *                                                                      *
- *  The raw-canvas helpers are retained for MockupPreview which uses a *
- *  StaticCanvas and still needs them.                                  *
+ *  T-shirt drawing helpers — polygon silhouette removed in favour of  *
+ *  admin-uploaded mockup images. Only safezone/background helpers     *
+ *  remain.                                                            *
  * ------------------------------------------------------------------ */
 
 import {
   CANVAS_W,
   CANVAS_H,
-  TSHIRT_PATH,
-  COLLAR,
   type Rect,
 } from "../templates/tshirt";
 
-/* ---- T-shirt body ------------------------------------------------ */
-
-function traceTshirtPath(ctx: CanvasRenderingContext2D, sx: number, sy: number): void {
-  const [first, ...rest] = TSHIRT_PATH;
-  ctx.beginPath();
-  ctx.moveTo(first[0] * sx, first[1] * sy);
-  for (const [px, py] of rest) {
-    ctx.lineTo(px * sx, py * sy);
-  }
-  ctx.closePath();
-}
-
-function traceCollar(ctx: CanvasRenderingContext2D, sx: number, sy: number): void {
-  const { cx, cy, rx, ry } = COLLAR;
-  ctx.beginPath();
-  ctx.ellipse(cx * sx, cy * sy, rx * sx, ry * sy, 0, 0, Math.PI * 2);
-  ctx.closePath();
-}
-
+/**
+ * Draw a solid color fill as the shirt placeholder.
+ * Admin mockup images replace this when loaded.
+ */
 export function drawTshirt(
   ctx: CanvasRenderingContext2D,
   color: string,
   canvasW: number,
   canvasH: number,
 ): void {
-  const sx = canvasW / CANVAS_W;
-  const sy = canvasH / CANVAS_H;
-
-  traceTshirtPath(ctx, sx, sy);
   ctx.fillStyle = color;
-  ctx.fill();
-
-  traceTshirtPath(ctx, sx, sy);
-  ctx.strokeStyle = "rgba(0,0,0,0.12)";
-  ctx.lineWidth = 2 * Math.min(sx, sy);
-  ctx.stroke();
-
-  traceCollar(ctx, sx, sy);
-  ctx.fillStyle = "#f5f8ff";
-  ctx.fill();
-
-  traceCollar(ctx, sx, sy);
-  ctx.strokeStyle = "rgba(0,0,0,0.18)";
-  ctx.lineWidth = 1.5 * Math.min(sx, sy);
-  ctx.stroke();
+  ctx.fillRect(0, 0, canvasW, canvasH);
 }
 
 export function drawSafezone(
@@ -103,4 +66,3 @@ export function drawBackground(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvasW, canvasH);
 }
-

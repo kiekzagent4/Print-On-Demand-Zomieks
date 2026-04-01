@@ -14,8 +14,6 @@
 import {
   CANVAS_W,
   CANVAS_H,
-  TSHIRT_PATH,
-  COLLAR,
   getSafezoneForSide,
   type Rect,
 } from "../templates/tshirt";
@@ -498,38 +496,11 @@ export class CanvasEngine {
       const dy = (h - dh) / 2;
       ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
     } else {
-      // No admin mockup — draw a t-shirt silhouette so users see the garment shape
-      // Background already filled with #edeff1 above
-
-      // Draw t-shirt body
-      const [first, ...rest] = TSHIRT_PATH;
-      ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
+      // No admin mockup loaded (yet) — show a clean solid color fill
+      // instead of nothing. The admin mockup image loads async and will
+      // replace this on the next render frame.
       ctx.fillStyle = this.tshirtColor;
-      ctx.fill();
-      // Subtle outline
-      ctx.beginPath();
-      ctx.moveTo(first[0], first[1]);
-      for (const [px, py] of rest) ctx.lineTo(px, py);
-      ctx.closePath();
-      ctx.strokeStyle = "rgba(0,0,0,0.10)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Draw collar
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.fillStyle = "#f5f8ff";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(COLLAR.cx, COLLAR.cy, COLLAR.rx, COLLAR.ry, 0, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.strokeStyle = "rgba(0,0,0,0.15)";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      ctx.fillRect(0, 0, w, h);
     }
 
     // Safezone overlay
