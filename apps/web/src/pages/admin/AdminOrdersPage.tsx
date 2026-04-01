@@ -388,15 +388,24 @@ export function AdminOrdersPage() {
     } catch { return []; }
   };
 
+  /** Resolve image URLs: prepend API base for relative /assets/ paths */
+  const resolveImgUrl = (url: string): string => {
+    if (!url) return url;
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("data:")) return url;
+    return `${API}${url.startsWith("/") ? "" : "/"}${url}`;
+  };
+
   /** Generate a print-ready PNG blob at a given DPI (A4 with crop marks & bleed) */
   const generatePrintReadyBlob = async (imageUrl: string, order: AdminOrder, side: string, dpi: number): Promise<Blob | null> => {
     try {
+      const resolvedUrl = resolveImgUrl(imageUrl);
       const img = new Image();
       img.crossOrigin = "anonymous";
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
         img.onerror = () => reject(new Error("Failed to load image"));
-        img.src = imageUrl;
+        img.src = resolvedUrl;
       });
 
       const dpiScale = dpi / 72;
@@ -696,12 +705,13 @@ export function AdminOrdersPage() {
   /** Generate white underbase layer for dark shirts (white silhouette of all non-transparent design areas) */
   const generateWhiteUnderbase = async (imageUrl: string, order: AdminOrder, side: string): Promise<Blob | null> => {
     try {
+      const resolvedUrl = resolveImgUrl(imageUrl);
       const img = new Image();
       img.crossOrigin = "anonymous";
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
         img.onerror = () => reject(new Error("Failed to load image"));
-        img.src = imageUrl;
+        img.src = resolvedUrl;
       });
 
       const canvas = document.createElement("canvas");
