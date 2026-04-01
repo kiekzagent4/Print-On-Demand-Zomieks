@@ -17,7 +17,7 @@ describe("subscription constants", () => {
 
   it("should set listing limits correctly per plan tier", () => {
     expect(FREE_LISTING_LIMIT).toBe(5);
-    expect(PRO_LISTING_LIMIT).toBe(200);
+    expect(PRO_LISTING_LIMIT).toBe(500);
   });
 
   it("pro plan should have a higher listing limit than free", () => {

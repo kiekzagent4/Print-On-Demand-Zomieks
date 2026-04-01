@@ -22,48 +22,21 @@ describe("Canvas dimensions", () => {
   });
 });
 
-describe("TSHIRT_PATH", () => {
-  it("should be a non-empty array of [x, y] tuples", () => {
-    expect(TSHIRT_PATH.length).toBeGreaterThan(10);
-    for (const point of TSHIRT_PATH) {
-      expect(point).toHaveLength(2);
-      expect(point[0]).toBeTypeOf("number");
-      expect(point[1]).toBeTypeOf("number");
-    }
-  });
-
-  it("should have all points within canvas bounds", () => {
-    for (const [x, y] of TSHIRT_PATH) {
-      expect(x).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThanOrEqual(CANVAS_W);
-      expect(y).toBeGreaterThanOrEqual(0);
-      expect(y).toBeLessThanOrEqual(CANVAS_H);
-    }
-  });
-
-  it("should be symmetrical about the vertical center (x=250)", () => {
-    // Check that the overall shape spans roughly symmetrically
-    const xs = TSHIRT_PATH.map(([x]) => x);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const center = CANVAS_W / 2;
-    // Left extent and right extent should be roughly equal
-    expect(Math.abs((center - minX) - (maxX - center))).toBeLessThan(5);
+describe("TSHIRT_PATH (deprecated)", () => {
+  it("should be an empty array (deprecated — admin mockups replace polygon)", () => {
+    expect(Array.isArray(TSHIRT_PATH)).toBe(true);
+    expect(TSHIRT_PATH.length).toBe(0);
   });
 });
 
-describe("COLLAR", () => {
+describe("COLLAR (deprecated)", () => {
   it("should be centered at x=250 (canvas center)", () => {
     expect(COLLAR.cx).toBe(250);
   });
 
-  it("should have positive radii", () => {
-    expect(COLLAR.rx).toBeGreaterThan(0);
-    expect(COLLAR.ry).toBeGreaterThan(0);
-  });
-
-  it("should be near the top of the shirt", () => {
-    expect(COLLAR.cy).toBeLessThan(100);
+  it("should have zero radii (deprecated stub)", () => {
+    expect(COLLAR.rx).toBe(0);
+    expect(COLLAR.ry).toBe(0);
   });
 });
 

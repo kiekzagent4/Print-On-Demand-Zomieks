@@ -1,9 +1,11 @@
 /// <reference types="node" />
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ASSET_DIR = resolve(new URL("../assets/mockups", import.meta.url).pathname);
+const __dir = dirname(fileURLToPath(import.meta.url));
+const ASSET_DIR = resolve(__dir, "../assets/mockups");
 
 describe("mockup assets", () => {
   it.each([

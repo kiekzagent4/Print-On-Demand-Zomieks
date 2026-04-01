@@ -68,7 +68,7 @@ describe("requireRole", () => {
     const result = requireRole(mockContext, ["seller", "admin"]);
     expect(result).toBe("forbidden-response");
     expect(mockContext.json).toHaveBeenCalledWith(
-      { error: "Forbidden for current role." },
+      { error: "Forbidden for current role.", currentRole: "buyer", requiredRoles: ["seller", "admin"] },
       403
     );
   });
