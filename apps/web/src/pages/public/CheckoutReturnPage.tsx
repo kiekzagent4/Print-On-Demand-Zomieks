@@ -18,11 +18,21 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
   useEffect(() => {
     if (state !== "success" || !ref) return;
 
+    // Check if the user actually returned from Ozow with payment confirmation.
+    // Ozow appends Status, TransactionReference, etc. to the return URL.
+    // Only simulate the webhook (in local dev) if Ozow returned the user with
+    // a completed status — otherwise the order was navigated to directly
+    // without actual payment.
+    const ozowStatus = params.get("Status") || params.get("status");
+    const ozowTxRef = params.get("TransactionReference") || params.get("transactionReference");
+    const hasOzowReturn = !!(ozowStatus || ozowTxRef);
+
     let cancelled = false;
     let attempts = 0;
     const maxAttempts = 10; // 30 seconds (3s intervals)
 
     // In local dev, simulate the webhook since Ozow can't reach localhost
+    // BUT only when the user genuinely returned from Ozow (has Ozow URL params)
     async function simulateWebhook() {
       if (simulated.current) return;
       simulated.current = true;
@@ -62,14 +72,15 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
     }
 
     // Start: in dev, simulate first then poll; in prod, just poll
-    if (IS_LOCAL_DEV) {
+    // Only simulate if user actually came back from Ozow (has return params)
+    if (IS_LOCAL_DEV && hasOzowReturn) {
       simulateWebhook().then(() => setTimeout(pollStatus, 1000));
     } else {
       pollStatus();
     }
 
     return () => { cancelled = true; };
-  }, [state, ref]);
+  }, [state, ref, params]);
 
   if (state === "success") {
     return (
@@ -114,7 +125,7 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
           )}
           <div style={{ display: "flex", gap: "var(--space-3)", justifyContent: "center", flexWrap: "wrap" }}>
             {ref && (
-              <Link to={`/track-order?ref=${ref}`} className="btn" style={{ textDecoration: "none" }}>
+              <Link to={`/track-order?ref=${ref}${store ? `&store=${encodeURIComponent(store)}` : ""}`} className="btn" style={{ textDecoration: "none" }}>
                 Track Your Order
               </Link>
             )}

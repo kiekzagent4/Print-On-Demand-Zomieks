@@ -12,6 +12,7 @@ import { API_BASE, authFetch } from "../../lib/api";
 /* ---------- Types ---------- */
 type AnalyticsData = {
   totalRevenue: number;
+  totalEarnings: number;
   totalOrders: number;
   totalProducts: number;
   averageOrderValue: number;
@@ -100,6 +101,7 @@ const Icon = ({ d, color = "currentColor" }: { d: string; color?: string }) => (
 
 const Icons = {
   revenue: "M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6",
+  profit: "M23 6l-9.5 9.5-5-5L1 18M17 6h6v6",
   orders: "M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4zM3 6h18M16 10a4 4 0 01-8 0",
   products: "M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z",
   avgOrder: "M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l4.58-4.58c.94-.94.94-2.48 0-3.42L9 5zM6 9h.01",
@@ -390,7 +392,7 @@ export function AnalyticsPage() {
 
   /* ---- Defaults ---- */
   const a: AnalyticsData = data || {
-    totalRevenue: 0, totalOrders: 0, totalProducts: 0,
+    totalRevenue: 0, totalEarnings: 0, totalOrders: 0, totalProducts: 0,
     averageOrderValue: 0, conversionRate: 0,
     topProducts: [], revenueOverTime: [], ordersByStatus: [],
   };
@@ -486,7 +488,8 @@ export function AnalyticsPage() {
 
   /* ---- KPI cards definition ---- */
   const kpis = [
-    { label: "Total Revenue", value: fmtMoney(a.totalRevenue), icon: Icons.revenue, color: ACCENT },
+    { label: "Total Sales", value: fmtMoney(a.totalRevenue), icon: Icons.revenue, color: ACCENT },
+    { label: "Total Profit", value: fmtMoney(a.totalEarnings), icon: Icons.profit, color: "#22c55e" },
     { label: "Total Orders", value: fmtNum(a.totalOrders), icon: Icons.orders, color: "#6366f1" },
     { label: "Products Listed", value: fmtNum(a.totalProducts), icon: Icons.products, color: TEAL },
     { label: "Avg Order Value", value: fmtMoney(a.averageOrderValue), icon: Icons.avgOrder, color: ORANGE },

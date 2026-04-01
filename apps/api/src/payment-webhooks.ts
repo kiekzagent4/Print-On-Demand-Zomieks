@@ -453,20 +453,27 @@ paymentWebhooksRouter.post("/payments/ozow/simulate-success", async (context) =>
   // Send order confirmation email to buyer (fire and forget)
   try {
     const firstOrder = await database
-      .prepare("SELECT id, buyer_email, buyer_name, order_ref, subtotal, shipping_amount, product_id FROM orders WHERE order_ref = ?1")
+      .prepare("SELECT id, buyer_email, buyer_name, order_ref, subtotal, shipping_amount, product_id, seller_id FROM orders WHERE order_ref = ?1")
       .bind(orderRef)
       .first<Record<string, unknown>>();
     if (firstOrder && firstOrder.buyer_email) {
-      const product = await database
-        .prepare("SELECT name FROM products WHERE id = ?1")
-        .bind(String(firstOrder.product_id))
-        .first<Record<string, unknown>>();
+      const [product, sellerRow] = await Promise.all([
+        database.prepare("SELECT name FROM products WHERE id = ?1").bind(String(firstOrder.product_id)).first<Record<string, unknown>>(),
+        database.prepare("SELECT name, primary_color, secondary_color FROM sellers WHERE id = ?1").bind(String(firstOrder.seller_id)).first<Record<string, unknown>>(),
+      ]);
       const total = Number(firstOrder.subtotal || 0) + Number(firstOrder.shipping_amount || 0);
+      const sellerStoreName = sellerRow?.name ? String(sellerRow.name) : "Zomieks";
+      const sellerPrimaryColor = sellerRow?.primary_color ? String(sellerRow.primary_color) : undefined;
+      const sellerSecondaryColor = sellerRow?.secondary_color ? String(sellerRow.secondary_color) : undefined;
       const confirmEmail = orderConfirmationEmail(
         String(firstOrder.order_ref),
         String(product?.name || "Product"),
         total,
         String(firstOrder.buyer_name || ""),
+        sellerStoreName,
+        undefined,
+        sellerPrimaryColor,
+        sellerSecondaryColor,
       );
       confirmEmail.to = String(firstOrder.buyer_email);
       context.executionCtx.waitUntil(

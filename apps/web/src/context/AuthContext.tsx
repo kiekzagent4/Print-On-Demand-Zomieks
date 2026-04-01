@@ -17,6 +17,7 @@ export type AuthUser = {
   role: UserRole;
   name: string;
   storeSlug?: string;
+  isEmailVerified?: boolean;
 };
 
 type AuthContextValue = {
@@ -26,6 +27,7 @@ type AuthContextValue = {
   register: (name: string, email: string, password: string, storeSlug: string, turnstileToken?: string) => Promise<void>;
   adminLogin: (email: string, passphrase: string) => Promise<void>;
   logout: () => void;
+  markEmailVerified: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -220,9 +222,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     storeRefreshToken(null);
   }, []);
 
+  const markEmailVerified = useCallback(() => {
+    setUser(prev => {
+      if (!prev) return prev;
+      const updated = { ...prev, isEmailVerified: true };
+      storeUser(updated);
+      return updated;
+    });
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, login, register, adminLogin, logout }),
-    [user, loading, login, register, adminLogin, logout],
+    () => ({ user, loading, login, register, adminLogin, logout, markEmailVerified }),
+    [user, loading, login, register, adminLogin, logout, markEmailVerified],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

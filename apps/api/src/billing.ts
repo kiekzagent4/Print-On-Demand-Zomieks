@@ -107,6 +107,12 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   const ozowApiKey = context.env.OZOW_API_KEY;
+  // In local dev, Ozow's servers can't reach localhost NotifyUrl — use a public endpoint
+  // so Ozow's response-test page can complete and redirect to our SuccessUrl.
+  const isLocalDev = siteBaseUrl.includes("localhost") || siteBaseUrl.includes("127.0.0.1");
+  const notifyUrl = isLocalDev && isTest === "true"
+    ? "https://httpbin.org/post"
+    : `${apiBaseUrl}/payments/ozow/subscription-webhook`;
 
   if (ozowSiteCode && ozowPrivateKey && ozowApiKey) {
     // Get seller email for Customer field
@@ -131,8 +137,8 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
       Customer: seller?.email ? String(seller.email) : "",
       CancelUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=cancelled`,
       ErrorUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=error`,
-      SuccessUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=success`,
-      NotifyUrl: `${apiBaseUrl}/payments/ozow/subscription-webhook`,
+      SuccessUrl: `${siteBaseUrl}/dashboard/plans?payment=success&cycle=${payload.billingCycle}`,
+      NotifyUrl: notifyUrl,
       IsTest: isTest,
     };
 
@@ -258,6 +264,10 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
   const ozowApiKey = context.env.OZOW_API_KEY;
+  const isLocalDevRen = siteBaseUrl.includes("localhost") || siteBaseUrl.includes("127.0.0.1");
+  const notifyUrlRen = isLocalDevRen && isTest === "true"
+    ? "https://httpbin.org/post"
+    : `${apiBaseUrl}/payments/ozow/subscription-webhook`;
 
   if (ozowSiteCode && ozowPrivateKey && ozowApiKey) {
     const seller = await database
@@ -281,8 +291,8 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
       Customer: seller?.email ? String(seller.email) : "",
       CancelUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=cancelled`,
       ErrorUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=error`,
-      SuccessUrl: `${siteBaseUrl}/dashboard/settings?tab=billing&payment=success`,
-      NotifyUrl: `${apiBaseUrl}/payments/ozow/subscription-webhook`,
+      SuccessUrl: `${siteBaseUrl}/dashboard/plans?payment=success&cycle=${payload.billingCycle}`,
+      NotifyUrl: notifyUrlRen,
       IsTest: isTest,
     };
 
@@ -617,5 +627,56 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
   } catch (err) { console.error("[billing:webhook-log] insert failed:", (err as Error)?.message || err); }
 
   console.log(`[Ozow Sub Webhook] Activated Pro (${billingCycle}) for seller ${sellerId}`);
+  return context.json({ ok: true, status: "activated" });
+});
+
+/**
+ * POST /payments/ozow/simulate-subscription-success
+ * Dev-only: activate Pro subscription without going through Ozow webhook.
+ * Used by MyPlansPage in local dev after returning from Ozow's sandbox.
+ */
+billingRouter.post("/payments/ozow/simulate-subscription-success", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  // Only allow in dev / test mode
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  const isTest = context.env.OZOW_IS_TEST !== "false";
+  if (siteUrl.includes("zomieks.com") && !isTest) {
+    return context.json({ error: "Not available in production" }, 403);
+  }
+
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const user = getUserContext(context);
+  if (!user) return context.json({ error: "Unauthorized" }, 401);
+
+  const body = await context.req.json<{ billingCycle?: string }>().catch(() => ({} as { billingCycle?: string }));
+  const billingCycle = body.billingCycle === "yearly" ? "yearly" : "monthly";
+  const amount = billingCycle === "yearly" ? 2990 : 299;
+  const periodEnd = billingCycle === "yearly" ? "+1 year" : "+1 month";
+  const simRef = `SIM-${user.id.slice(0, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+
+  await database
+    .prepare(
+      `INSERT OR REPLACE INTO seller_subscriptions
+        (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end, created_at, updated_at)
+       VALUES (?1,'pro','active',?2,?3,500,datetime('now',?4),
+         COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
+         CURRENT_TIMESTAMP)`
+    )
+    .bind(user.id, billingCycle, amount, periodEnd)
+    .run();
+
+  await addLedgerEntry(database, {
+    sellerId: user.id,
+    type: "subscription_payment",
+    amount: -amount,
+    referenceType: "subscription",
+    referenceId: simRef,
+    description: `[DEV SIMULATE] Pro plan activated (${billingCycle}): R${amount}`,
+  });
+
+  console.log(`[billing:simulate-sub] Activated Pro (${billingCycle}) for seller ${user.id}`);
   return context.json({ ok: true, status: "activated" });
 });

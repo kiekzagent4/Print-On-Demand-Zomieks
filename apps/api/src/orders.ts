@@ -174,8 +174,22 @@ ordersRouter.post("/checkout", async (context) => {
 
   await database.batch(batchStatements);
 
+  // Look up seller's store name and theme colors for branded email
+  let sellerStoreName = "Zomieks";
+  let sellerPrimaryColor: string | undefined;
+  let sellerSecondaryColor: string | undefined;
+  try {
+    const sellerRow = await database
+      .prepare("SELECT name, primary_color, secondary_color FROM sellers WHERE id = ?1")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+    if (sellerRow?.name) sellerStoreName = String(sellerRow.name);
+    if (sellerRow?.primary_color) sellerPrimaryColor = String(sellerRow.primary_color);
+    if (sellerRow?.secondary_color) sellerSecondaryColor = String(sellerRow.secondary_color);
+  } catch { /* fallback to default */ }
+
   // Send order confirmation email (fire and forget)
-  const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "");
+  const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "", sellerStoreName, undefined, sellerPrimaryColor, sellerSecondaryColor);
   confirmEmail.to = payload.buyerEmail.trim();
   context.executionCtx.waitUntil(
     sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:checkout] email failed:", err?.message || err))
@@ -184,11 +198,18 @@ ordersRouter.post("/checkout", async (context) => {
   // Build real Ozow payment form if credentials are configured
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.req.header("origin") || context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const siteBaseUrl = context.env.SITE_BASE_URL || context.req.header("origin") || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
   // Build return URL with store context so cancelled/errored payments go back to the store
   const storeParam = payload.storeSlug ? `&store=${encodeURIComponent(payload.storeSlug)}` : "";
+  // In local dev (SITE_BASE_URL is localhost), Ozow's servers can't reach the NotifyUrl.
+  // Use a publicly accessible endpoint so Ozow's response-test page doesn't hang waiting for
+  // the webhook. Actual payment processing uses /payments/ozow/simulate-success on the client.
+  const isLocalDev = siteBaseUrl.includes("localhost") || siteBaseUrl.includes("127.0.0.1");
+  const notifyUrl = isLocalDev && isTest === "true"
+    ? "https://httpbin.org/post"
+    : `${apiBaseUrl}/payments/ozow/webhook`;
 
   if (ozowSiteCode && ozowPrivateKey) {
     const amountStr = checkoutTotal.toFixed(2);
@@ -208,7 +229,7 @@ ordersRouter.post("/checkout", async (context) => {
       CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(orderRef)}${storeParam}`,
       ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(orderRef)}${storeParam}`,
       SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(orderRef)}${storeParam}`,
-      NotifyUrl: `${apiBaseUrl}/payments/ozow/webhook`,
+      NotifyUrl: notifyUrl,
       IsTest: isTest,
     };
 
@@ -432,7 +453,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
   // Build Ozow form or return simulated
   const ozowSiteCode = context.env.OZOW_SITE_CODE;
   const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-  const siteBaseUrl = context.req.header("origin") || context.env.SITE_BASE_URL || "https://www.zomieks.com";
+  const siteBaseUrl = context.env.SITE_BASE_URL || context.req.header("origin") || "https://www.zomieks.com";
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
   const cartStoreParam = payload.storeSlug ? `&store=${encodeURIComponent(payload.storeSlug)}` : "";
@@ -546,7 +567,7 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
       `
       SELECT o.id, o.order_ref, o.status, o.fulfillment_status, o.tracking_number, o.courier,
              o.updated_at, o.seller_id, o.product_id, o.tshirt_color, o.tshirt_size, o.quantity,
-             s.name AS seller_name, s.store_slug, s.logo_url,
+             s.name AS seller_name, s.store_slug, s.logo_url, s.primary_color AS seller_primary_color, s.secondary_color AS seller_secondary_color,
              p.name AS product_name, p.mockup_image_url_front
       FROM orders o
       LEFT JOIN sellers s ON s.id = o.seller_id
@@ -601,6 +622,8 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
       name: order.seller_name ? String(order.seller_name) : null,
       slug: order.store_slug ? String(order.store_slug) : null,
       logoUrl: order.logo_url ? String(order.logo_url) : null,
+      primaryColor: order.seller_primary_color ? String(order.seller_primary_color) : null,
+      secondaryColor: order.seller_secondary_color ? String(order.seller_secondary_color) : null,
     },
     items: [{
       name: order.product_name ? String(order.product_name) : "Product",

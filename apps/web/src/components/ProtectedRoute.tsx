@@ -34,5 +34,10 @@ export function ProtectedRoute({
     return <Navigate to={fallbackPath} replace />;
   }
 
+  // Require email verification for sellers before accessing dashboard
+  if (user.role === "seller" && !user.isEmailVerified && location.pathname.startsWith("/dashboard")) {
+    return <Navigate to="/verify-email-required" replace />;
+  }
+
   return <Outlet />;
 }

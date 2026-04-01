@@ -87,7 +87,16 @@ export function AdminUsersPage() {
       headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
       body: JSON.stringify({ suspended }),
     });
-    // Refetch to get correct kyc_status (backend restores previous status on unsuspend)
+    fetchSellers();
+  };
+
+  const handleDelete = async (sellerId: string, email: string) => {
+    if (!user) return;
+    if (!window.confirm(`Permanently delete seller "${email}" and ALL their data? This cannot be undone.`)) return;
+    await fetch(`${API_BASE}/admin/sellers/${sellerId}`, {
+      method: "DELETE",
+      headers: getAuthHeaders(user),
+    });
     fetchSellers();
   };
 
@@ -190,17 +199,23 @@ export function AdminUsersPage() {
                   </span>
                 </td>
                 <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
-                  {s.kyc_status === "suspended" ? (
-                    <button type="button" className="btn-sm btn-ghost" onClick={() => handleSuspend(s.id, false)}
-                      style={{ fontSize: "0.78rem", color: "#10b981" }}>
-                      Unsuspend
+                  <div style={{ display: "flex", gap: "4px", justifyContent: "center" }}>
+                    {s.kyc_status === "suspended" ? (
+                      <button type="button" className="btn-sm btn-ghost" onClick={() => handleSuspend(s.id, false)}
+                        style={{ fontSize: "0.78rem", color: "#10b981" }}>
+                        Unsuspend
+                      </button>
+                    ) : (
+                      <button type="button" className="btn-sm btn-ghost" onClick={() => handleSuspend(s.id, true)}
+                        style={{ fontSize: "0.78rem", color: "#ef4444" }}>
+                        Suspend
+                      </button>
+                    )}
+                    <button type="button" className="btn-sm btn-ghost" onClick={() => handleDelete(s.id, s.email)}
+                      style={{ fontSize: "0.78rem", color: "#991b1b" }}>
+                      Delete
                     </button>
-                  ) : (
-                    <button type="button" className="btn-sm btn-ghost" onClick={() => handleSuspend(s.id, true)}
-                      style={{ fontSize: "0.78rem", color: "#ef4444" }}>
-                      Suspend
-                    </button>
-                  )}
+                  </div>
                 </td>
               </tr>
             ))}

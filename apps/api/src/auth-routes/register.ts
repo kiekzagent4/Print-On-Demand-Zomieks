@@ -1,5 +1,5 @@
 import { requireDatabase } from "../db";
-import { sendEmail, welcomeEmail, emailVerificationEmail } from "../email";
+import { sendEmail, welcomeEmail, emailVerificationCodeEmail } from "../email";
 import {
   hashPassword,
   createJWT,
@@ -104,7 +104,8 @@ registerRouter.post("/auth/register", async (context) => {
   const passwordHash = await hashPassword(body.password);
 
   const id = crypto.randomUUID();
-  const emailVerificationToken = crypto.randomUUID() + "-" + crypto.randomUUID();
+  // 6-digit verification code (easier UX than click-link)
+  const emailVerificationToken = String(Math.floor(100000 + Math.random() * 900000));
 
   // Batch all registration inserts atomically — prevents orphaned records if any fails
   await database.batch([
@@ -147,10 +148,8 @@ registerRouter.post("/auth/register", async (context) => {
     sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err))
   );
 
-  // Send verification email (kept alive via waitUntil)
-  const siteBase = context.env.SITE_BASE_URL || "https://www.zomieks.com";
-  const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(emailVerificationToken)}`;
-  const verifyEmail = emailVerificationEmail(name, verifyUrl);
+  // Send verification code email
+  const verifyEmail = emailVerificationCodeEmail(name, emailVerificationToken);
   verifyEmail.to = email;
   context.executionCtx.waitUntil(
     sendEmail(verifyEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] verify email failed:", err?.message || err))

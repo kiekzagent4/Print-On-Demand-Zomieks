@@ -8,10 +8,13 @@ PLATFORM_FEE_PERCENT = "15"
 DEFAULT_CURRENCY = "ZAR"
 WITHDRAWAL_MIN_ZAR = "100"
 ENABLE_DEV_HTTP_ROUTES = "false"
-# ── Ozow payment settings (non-secret) ──────────────────────────────────────
-OZOW_IS_TEST = "false"  # Production: real payments enabled
-API_BASE_URL = "https://zomieks-api.example.workers.dev"
+OZOW_IS_TEST = "false"
 SITE_BASE_URL = "https://www.zomieks.com"
+API_BASE_URL = "https://api.zomieks.com"
+# ── Ozow payment settings (non-secret) ──────────────────────────────────────
+# OZOW_IS_TEST — set via .dev.vars (true) for local, wrangler secrets (false) for production
+# API_BASE_URL and SITE_BASE_URL — set via .dev.vars for local, wrangler secrets for production
+# Local dev uses Origin header; production uses wrangler secrets
 
 # ── SECRETS — NEVER put secrets in this file ─────────────────────────────────
 # Run these commands once per environment to set secrets:

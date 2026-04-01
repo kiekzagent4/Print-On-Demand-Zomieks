@@ -148,61 +148,38 @@ app.use("*", async (context, next) => {
   const path = context.req.path;
 
   // Always allow the health endpoint so uptime monitors are not affected
-  // Skip bot protection for auth endpoints — protected by Turnstile.
-  // Skip for authenticated dashboard routes (/seller/*, /admin/*) — these
-  // require a valid JWT and have their own rate limiter. Running KV-based
-  // velocity checks on every dashboard API call adds 100-400ms latency.
   if (path === "/health" || path === "/csp-report") return next();
-  if (path.startsWith("/admin/auth/") || path.startsWith("/auth/")) return next();
-  if (path.startsWith("/seller/") || path.startsWith("/admin/")) return next();
+
+  // Skip ALL bot protection for public-facing routes that buyers/visitors use.
+  // These must always be accessible — blocking real users breaks storefronts.
+  const isPublicRoute =
+    path.startsWith("/stores/") ||
+    path.startsWith("/auth/") ||
+    path.startsWith("/admin/auth/") ||
+    path.startsWith("/seller/") ||
+    path.startsWith("/admin/") ||
+    path.startsWith("/products") ||
+    path.startsWith("/checkout") ||
+    path.startsWith("/pricing-settings") ||
+    path.startsWith("/available-colors") ||
+    path.startsWith("/policies") ||
+    path.startsWith("/payments/") ||
+    path.startsWith("/orders/track");
+  if (isPublicRoute) return next();
 
   // Local dev: skip bot protection (Vite proxy lacks browser fingerprint headers)
   if (ip === "unknown" || ip === "127.0.0.1") return next();
 
-  // 1. Check persistent KV IP blocklist (survives across worker instances)
-  if (context.env.CONFIG_CACHE) {
-    const blocked = await isIpBlocked(ip, context.env.CONFIG_CACHE);
-    if (blocked) {
-      logSecurityEvent("ip_blocked", ip, ua, path);
-      await tarpit(1_500); // slow down repeat offenders
-      return context.json({ error: "Forbidden" }, 403);
-    }
-  }
-
-  // 2. Block known AI/scraper user agents, then persist the IP block
+  // 1. Block known AI/scraper user agents
   if (isKnownBot(ua)) {
     logSecurityEvent("bot_ua_blocked", ip, ua, path);
-    if (context.env.CONFIG_CACHE) {
-      // Block for 1 hour so re-tries with a different UA are also caught
-      await blockIp(ip, context.env.CONFIG_CACHE, "bot_ua", 3_600);
-    }
-    await tarpit(2_000); // waste the crawler's connection slot
     return context.json({ error: "Forbidden" }, 403);
   }
 
-  // 3. Bot fingerprint check on data-bearing routes
-  //    (only applied where real content would be scraped)
-  const isDataRoute =
-    path.startsWith("/stores/") ||
-    path.startsWith("/seller/") ||
-    path.startsWith("/orders") ||
-    path.startsWith("/products");
-  if (isDataRoute && detectBotFingerprint(context.req.raw.headers)) {
+  // 2. Bot fingerprint check on remaining non-public routes
+  if (detectBotFingerprint(context.req.raw.headers)) {
     logSecurityEvent("fingerprint_blocked", ip, ua, path);
     return context.json({ error: "Forbidden" }, 403);
-  }
-
-  // 4. Burst / velocity detection (>15 requests in 5 s from same IP)
-  if (!(await checkRequestVelocity(ip, 5_000, 15, context.env.CONFIG_CACHE))) {
-    logSecurityEvent("velocity_blocked", ip, ua, path);
-    if (context.env.CONFIG_CACHE) {
-      await blockIp(ip, context.env.CONFIG_CACHE, "velocity", 1_800); // 30-min block
-    }
-    return context.json(
-      { error: "Too many requests. Please try again later." },
-      429,
-      { "Retry-After": "60" },
-    );
   }
 
   await next();

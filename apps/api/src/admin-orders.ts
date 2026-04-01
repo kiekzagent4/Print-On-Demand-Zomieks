@@ -57,10 +57,14 @@ adminOrdersRouter.get("/admin/orders", async (context) => {
               o.status, o.fulfillment_status, o.tshirt_color, o.tshirt_size,
               o.tracking_number, o.courier, o.created_at,
               o.print_downloaded_at, o.print_downloaded_by,
-              s.name AS seller_name, s.store_slug
+              s.name AS seller_name, s.store_slug,
+              pv_front.safezone_json AS front_safezone_json,
+              pv_back.safezone_json AS back_safezone_json
        FROM orders o
        LEFT JOIN products p ON p.id = o.product_id
-       LEFT JOIN sellers s ON s.id = o.seller_id`;
+       LEFT JOIN sellers s ON s.id = o.seller_id
+       LEFT JOIN product_views pv_front ON pv_front.template_id = p.template_id AND pv_front.view_name = 'front'
+       LEFT JOIN product_views pv_back ON pv_back.template_id = p.template_id AND pv_back.view_name = 'back'`;
 
   const binds: unknown[] = [];
   if (cursor) {

@@ -86,15 +86,48 @@ const LOGO_SVG = `<table cellpadding="0" cellspacing="0" style="margin:0 auto 16
   </tr>
 </table>`;
 
-function baseTemplate(content: string, headerAccent?: string): string {
-  const headerBg = headerAccent || "linear-gradient(135deg, #7b2cbf 0%, #6366f1 100%)";
+function brandedLogoSvg(letter: string, accentColor: string): string {
+  return `<table cellpadding="0" cellspacing="0" style="margin:0 auto 16px;">
+  <tr>
+    <td style="background:white;border-radius:14px;width:56px;height:56px;text-align:center;vertical-align:middle;box-shadow:0 4px 16px rgba(0,0,0,0.18);">
+      <span style="font-size:28px;font-weight:900;color:${accentColor};font-family:'Inter',system-ui,sans-serif;line-height:56px;display:block;">${letter}</span>
+    </td>
+  </tr>
+</table>`;
+}
+
+interface BrandingOptions {
+  headerAccent?: string;
+  storeName?: string;
+  subtitle?: string;
+  logoLetter?: string;
+  logoAccentColor?: string;
+}
+
+function baseTemplate(content: string, headerAccentOrOptions?: string | BrandingOptions): string {
+  let headerBg = "linear-gradient(135deg, #7b2cbf 0%, #6366f1 100%)";
+  let headerTitle = "Zomieks";
+  let headerSubtitle = "South Africa's Print-on-Demand Platform";
+  let logoHtml = LOGO_SVG;
+
+  if (typeof headerAccentOrOptions === "string") {
+    headerBg = headerAccentOrOptions;
+  } else if (headerAccentOrOptions) {
+    if (headerAccentOrOptions.headerAccent) headerBg = headerAccentOrOptions.headerAccent;
+    if (headerAccentOrOptions.storeName) headerTitle = headerAccentOrOptions.storeName;
+    if (headerAccentOrOptions.subtitle) headerSubtitle = headerAccentOrOptions.subtitle;
+    if (headerAccentOrOptions.logoLetter && headerAccentOrOptions.logoAccentColor) {
+      logoHtml = brandedLogoSvg(headerAccentOrOptions.logoLetter, headerAccentOrOptions.logoAccentColor);
+    }
+  }
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
   <meta name="color-scheme" content="light">
-  <title>Zomieks</title>
+  <title>${escHtml(headerTitle)}</title>
 </head>
 <body style="margin:0;padding:0;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;background:#f0f2f5;-webkit-font-smoothing:antialiased;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f0f2f5;">
@@ -106,9 +139,9 @@ function baseTemplate(content: string, headerAccent?: string): string {
           <tr>
             <td>
               <div style="background:${headerBg};border-radius:20px 20px 0 0;padding:36px 40px 32px;text-align:center;">
-                ${LOGO_SVG}
-                <div style="color:white;font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1;">Zomieks</div>
-                <div style="color:rgba(255,255,255,0.72);font-size:12px;font-weight:500;margin-top:6px;letter-spacing:0.5px;text-transform:uppercase;">South Africa's Print-on-Demand Platform</div>
+                ${logoHtml}
+                <div style="color:white;font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1;">${escHtml(headerTitle)}</div>
+                <div style="color:rgba(255,255,255,0.72);font-size:12px;font-weight:500;margin-top:6px;letter-spacing:0.5px;text-transform:uppercase;">${escHtml(headerSubtitle)}</div>
               </div>
             </td>
           </tr>
@@ -194,6 +227,28 @@ export function emailVerificationEmail(name: string, verifyUrl: string): EmailPa
   };
 }
 
+export function emailVerificationCodeEmail(name: string, code: string): EmailPayload {
+  return {
+    to: "",
+    subject: `Your Zomieks verification code: ${code}`,
+    html: baseTemplate(`
+      <div style="text-align:center;margin-bottom:32px;">
+        <div style="font-size:52px;line-height:1;margin-bottom:16px;">&#9993;</div>
+        <h1 style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0e1318;letter-spacing:-0.5px;">Verify Your Email</h1>
+        <p style="margin:0;font-size:15px;color:#6b7581;">Enter this code to activate your account.</p>
+      </div>
+
+      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 24px;text-align:center;">Hi <strong style="color:#0e1318;">${escHtml(name)}</strong>, use the code below to verify your email address:</p>
+
+      <div style="text-align:center;margin:0 0 32px;">
+        <div style="display:inline-block;background:linear-gradient(135deg,rgba(123,44,191,0.08),rgba(99,102,241,0.08));border:2px solid rgba(123,44,191,0.2);border-radius:16px;padding:20px 40px;letter-spacing:12px;font-size:36px;font-weight:900;color:#7b2cbf;font-family:monospace;">${code}</div>
+      </div>
+
+      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">This code expires in 24 hours. If you didn't create a Zomieks account, you can safely ignore this email.</p>
+    `),
+  };
+}
+
 export function welcomeEmail(name: string): EmailPayload {
   return {
     to: "",
@@ -266,46 +321,68 @@ export function passwordResetEmail(name: string, resetUrl: string): EmailPayload
   };
 }
 
-export function orderConfirmationEmail(orderRef: string, productName: string, total: number, buyerName: string): EmailPayload {
+export function orderConfirmationEmail(
+  orderRef: string,
+  productName: string,
+  total: number,
+  buyerName: string,
+  storeName?: string,
+  siteBaseUrl?: string,
+  storePrimaryColor?: string,
+  storeSecondaryColor?: string,
+): EmailPayload {
+  const displayStore = storeName || "Zomieks";
+  const baseUrl = siteBaseUrl || "https://www.zomieks.com";
+  const primary = storePrimaryColor || "#7b2cbf";
+  const secondary = storeSecondaryColor || "#6366f1";
+  const gradient = `linear-gradient(135deg, ${primary} 0%, ${secondary} 100%)`;
+  const storeInitial = displayStore.charAt(0).toUpperCase();
+
   return {
     to: "",
-    subject: `Order Confirmed — ${orderRef} ✅`,
+    subject: `Order Confirmed — ${orderRef} from ${displayStore} ✅`,
     html: baseTemplate(`
       <div style="text-align:center;margin-bottom:32px;">
         <div style="display:inline-block;background:linear-gradient(135deg,#10b981,#059669);border-radius:50%;width:64px;height:64px;line-height:64px;text-align:center;margin-bottom:16px;font-size:32px;">✓</div>
         <h1 style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0e1318;letter-spacing:-0.5px;">Order Confirmed!</h1>
-        <p style="margin:0;font-size:15px;color:#6b7581;">We've got your order and we're on it.</p>
+        <p style="margin:0;font-size:15px;color:#6b7581;">Your order from <strong>${escHtml(displayStore)}</strong> is on its way.</p>
       </div>
 
-      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${buyerName || "there"}</strong>, thank you for your purchase! Here's a summary of your order:</p>
+      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${escHtml(buyerName || "there")}</strong>, thank you for your purchase from <strong>${escHtml(displayStore)}</strong>! Here's a summary of your order:</p>
 
-      <div style="background:linear-gradient(135deg,rgba(123,44,191,0.06),rgba(99,102,241,0.06));border:1px solid rgba(123,44,191,0.15);border-radius:12px;padding:20px 24px;margin:0 0 24px;">
+      <div style="background:linear-gradient(135deg,${primary}0F,${secondary}0F);border:1px solid ${primary}26;border-radius:12px;padding:20px 24px;margin:0 0 24px;">
         <table cellpadding="0" cellspacing="0" border="0" width="100%">
           <tr>
             <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Order Reference</td>
-            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:700;text-align:right;font-family:monospace;">${orderRef}</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:700;text-align:right;font-family:monospace;">${escHtml(orderRef)}</td>
           </tr>
           <tr>
-            <td colspan="2" style="padding:2px 0;"><div style="height:1px;background:rgba(123,44,191,0.1);"></div></td>
+            <td colspan="2" style="padding:2px 0;"><div style="height:1px;background:${primary}1A;"></div></td>
           </tr>
           <tr>
             <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Product</td>
-            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:600;text-align:right;">${productName}</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;font-weight:600;text-align:right;">${escHtml(productName)}</td>
           </tr>
           <tr>
-            <td colspan="2" style="padding:2px 0;"><div style="height:1px;background:rgba(123,44,191,0.1);"></div></td>
+            <td colspan="2" style="padding:2px 0;"><div style="height:1px;background:${primary}1A;"></div></td>
           </tr>
           <tr>
             <td style="padding:10px 0 6px;font-size:14px;color:#0e1318;font-weight:700;">Total Paid</td>
-            <td style="padding:10px 0 6px;font-size:22px;font-weight:900;color:#7b2cbf;text-align:right;letter-spacing:-0.5px;">R${total.toFixed(2)}</td>
+            <td style="padding:10px 0 6px;font-size:22px;font-weight:900;color:${primary};text-align:right;letter-spacing:-0.5px;">R${total.toFixed(2)}</td>
           </tr>
         </table>
       </div>
 
-      <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">We'll send you updates as your order moves through printing and shipping. Keep an eye on your inbox! 👀</p>
+      <p style="color:#3b434c;font-size:14px;line-height:1.7;margin:0 0 4px;">We'll send you updates as your order moves through printing and shipping. Keep an eye on your inbox!</p>
 
-      ${ctaButton("Track My Order", `https://www.zomieks.com/track-order?ref=${orderRef}`)}
-    `),
+      ${ctaButton("Track My Order", `${baseUrl}/track-order?ref=${orderRef}`, gradient)}
+    `, {
+      headerAccent: gradient,
+      storeName: displayStore,
+      subtitle: "Your order is on its way!",
+      logoLetter: storeInitial,
+      logoAccentColor: primary,
+    }),
   };
 }
 

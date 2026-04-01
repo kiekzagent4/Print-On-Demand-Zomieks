@@ -51,6 +51,7 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     db.prepare(
       `SELECT
          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)) AS totalRevenue,
+         (SELECT COALESCE(SUM(seller_amount), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', ?2)) AS totalEarnings,
          (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', ?2)) AS totalOrders,
          (SELECT COUNT(*) FROM products WHERE seller_id = ?1) AS totalProducts,
          (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', ?2)) AS totalViews
@@ -83,6 +84,7 @@ analyticsRouter.get("/seller/analytics", async (c) => {
   ]);
 
   const totalRevenue = Number(kpis?.totalRevenue || 0);
+  const totalEarnings = Number(kpis?.totalEarnings || 0);
   const totalOrders = Number(kpis?.totalOrders || 0);
   const totalProducts = Number(kpis?.totalProducts || 0);
   const totalViews = Number(kpis?.totalViews || 0);
@@ -92,6 +94,7 @@ analyticsRouter.get("/seller/analytics", async (c) => {
 
   return c.json({
     totalRevenue,
+    totalEarnings,
     totalOrders,
     totalProducts,
     averageOrderValue,
@@ -446,4 +449,224 @@ analyticsRouter.get("/public/stats", async (c) => {
   const res = c.json(stats);
   res.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
   return res;
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Comprehensive Finances Data                                 */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/admin/finances", async (c) => {
+  const authError = requireRole(c, ["admin"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  const [overview, ozow, monthlySql, orderBreakdown, costs] = await Promise.all([
+    // 1. Overview cards
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(subtotal + shipping_amount), 0) AS total_revenue,
+         COALESCE(SUM(platform_fee), 0) AS platform_fee_revenue,
+         COALESCE(SUM(seller_amount), 0) AS total_seller_payouts,
+         COALESCE(SUM(platform_fee + shipping_markup), 0) AS net_platform_profit,
+         (SELECT COALESCE(SUM(pending_amount), 0) FROM seller_balances) AS pending_payouts
+       FROM orders WHERE status IN ('paid','completed','shipped','delivered')`
+    ).first<Record<string, number>>(),
+
+    // 2. Ozow transaction stats
+    db.prepare(
+      `SELECT
+         COUNT(*) AS total_transactions,
+         SUM(CASE WHEN status IN ('paid','completed','shipped','delivered') THEN 1 ELSE 0 END) AS successful,
+         SUM(CASE WHEN status IN ('payment_failed','cancelled') THEN 1 ELSE 0 END) AS failed,
+         COALESCE(AVG(CASE WHEN status IN ('paid','completed','shipped','delivered') THEN subtotal + shipping_amount END), 0) AS avg_value,
+         COALESCE(SUM(CASE WHEN status IN ('paid','completed','shipped','delivered') THEN subtotal + shipping_amount END), 0) AS total_processed
+       FROM orders WHERE status != 'pending_payment'`
+    ).first<Record<string, number>>(),
+
+    // 3. Monthly revenue (last 12 months)
+    db.prepare(
+      `SELECT
+         strftime('%Y-%m', created_at) AS month,
+         COALESCE(SUM(subtotal + shipping_amount), 0) AS revenue,
+         COALESCE(SUM(platform_fee), 0) AS platform_fees,
+         COALESCE(SUM(seller_amount), 0) AS seller_payouts,
+         COUNT(*) AS order_count
+       FROM orders
+       WHERE status IN ('paid','completed','shipped','delivered')
+         AND created_at >= DATE('now', '-12 months')
+       GROUP BY month ORDER BY month`
+    ).all(),
+
+    // 4. Per-sale breakdown (last 50 orders)
+    db.prepare(
+      `SELECT
+         o.order_ref, o.subtotal AS product_price,
+         p.base_price AS base_cost, p.markup,
+         o.platform_fee, o.seller_amount AS seller_earnings,
+         o.shipping_amount, o.actual_shipping_cost, o.shipping_markup,
+         o.created_at
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       WHERE o.status IN ('paid','completed','shipped','delivered')
+       ORDER BY o.created_at DESC LIMIT 50`
+    ).all(),
+
+    // 5. Cost analysis
+    db.prepare(
+      `SELECT
+         (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE status = 'completed') AS partner_printing_costs,
+         (SELECT COALESCE(SUM(actual_shipping_cost), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS shipping_costs,
+         (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS shipping_profit,
+         (SELECT COALESCE(SUM(amount_zar), 0) FROM ai_credit_purchases WHERE status = 'paid') AS ai_generation_costs`
+    ).first<Record<string, number>>(),
+  ]);
+
+  const totalTransactions = Number(ozow?.total_transactions || 0);
+  const successful = Number(ozow?.successful || 0);
+  const totalProcessed = Number(ozow?.total_processed || 0);
+
+  const finRes = c.json({
+    overview: {
+      totalRevenue: Number(overview?.total_revenue || 0),
+      platformFeeRevenue: Number(overview?.platform_fee_revenue || 0),
+      totalSellerPayouts: Number(overview?.total_seller_payouts || 0),
+      netPlatformProfit: Number(overview?.net_platform_profit || 0),
+      pendingPayouts: Number(overview?.pending_payouts || 0),
+    },
+    ozow: {
+      totalTransactions,
+      successRate: totalTransactions > 0 ? ((successful / totalTransactions) * 100) : 0,
+      failed: Number(ozow?.failed || 0),
+      avgTransactionValue: Number(ozow?.avg_value || 0),
+      estimatedOzowFees: totalProcessed * 0.015,
+    },
+    monthly: monthlySql.results || [],
+    orderBreakdown: (orderBreakdown.results || []).map((r: Record<string, unknown>) => ({
+      ...r,
+      ozow_fee_estimate: Number(r.product_price || 0) * 0.015,
+      net_profit: Number(r.platform_fee || 0) + Number(r.shipping_markup || 0) - (Number(r.product_price || 0) * 0.015),
+    })),
+    costs: {
+      partnerPrintingCosts: Number(costs?.partner_printing_costs || 0),
+      shippingCosts: Number(costs?.shipping_costs || 0),
+      shippingProfit: Number(costs?.shipping_profit || 0),
+      aiGenerationCosts: Number(costs?.ai_generation_costs || 0),
+    },
+  });
+  finRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
+  return finRes;
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: KPI / Analytics Dashboard                                   */
+/* ------------------------------------------------------------------ */
+analyticsRouter.get("/admin/analytics/kpis", async (c) => {
+  const authError = requireRole(c, ["admin"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  const [growth, ratios, revTrend, sellerTrend, statusDist, topSellers, topProducts] = await Promise.all([
+    // 1. Growth metrics
+    db.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM sellers) AS total_sellers,
+         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-30 days')) AS new_sellers_30d,
+         (SELECT COUNT(*) FROM sellers WHERE created_at >= DATE('now', '-60 days') AND created_at < DATE('now', '-30 days')) AS new_sellers_prev_30d,
+         (SELECT COUNT(DISTINCT buyer_email) FROM orders WHERE status NOT IN ('pending_payment','payment_failed')) AS total_buyers,
+         (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed')) AS total_orders,
+         (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-30 days')) AS orders_30d,
+         (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-60 days') AND created_at < DATE('now', '-30 days')) AS orders_prev_30d,
+         (SELECT COALESCE(SUM(subtotal + shipping_amount), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS gmv`
+    ).first<Record<string, number>>(),
+
+    // 2. Key ratios
+    db.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM page_views WHERE viewed_at >= DATE('now', '-30 days')) AS views_30d,
+         (SELECT COUNT(*) FROM orders WHERE status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-30 days')) AS orders_30d,
+         (SELECT COALESCE(AVG(subtotal), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS avg_order_value,
+         (SELECT COUNT(DISTINCT seller_id) FROM products WHERE status = 'published') AS sellers_with_products,
+         (SELECT COUNT(*) FROM sellers) AS total_sellers`
+    ).first<Record<string, number>>(),
+
+    // 3. Revenue trend (last 30 days)
+    db.prepare(
+      `SELECT DATE(created_at) AS day, COALESCE(SUM(subtotal + shipping_amount), 0) AS revenue, COUNT(*) AS orders
+       FROM orders
+       WHERE status IN ('paid','completed','shipped','delivered') AND created_at >= DATE('now', '-30 days')
+       GROUP BY day ORDER BY day`
+    ).all(),
+
+    // 4. New sellers trend (last 30 days)
+    db.prepare(
+      `SELECT DATE(created_at) AS day, COUNT(*) AS signups
+       FROM sellers
+       WHERE created_at >= DATE('now', '-30 days')
+       GROUP BY day ORDER BY day`
+    ).all(),
+
+    // 5. Orders by status
+    db.prepare(
+      `SELECT status, COUNT(*) AS count
+       FROM orders
+       WHERE status != 'pending_payment'
+       GROUP BY status`
+    ).all(),
+
+    // 6. Top 5 sellers by revenue
+    db.prepare(
+      `SELECT s.id, COALESCE(s.name, s.store_slug, s.email) AS name, COALESCE(SUM(o.subtotal), 0) AS revenue, COUNT(*) AS orders
+       FROM orders o
+       JOIN sellers s ON s.id = o.seller_id
+       WHERE o.status IN ('paid','completed','shipped','delivered')
+       GROUP BY o.seller_id
+       ORDER BY revenue DESC LIMIT 5`
+    ).all(),
+
+    // 7. Top 5 products by sales
+    db.prepare(
+      `SELECT p.name, COALESCE(SUM(o.quantity), 0) AS sales, COALESCE(SUM(o.subtotal), 0) AS revenue
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       WHERE o.status IN ('paid','completed','shipped','delivered')
+       GROUP BY o.product_id
+       ORDER BY sales DESC LIMIT 5`
+    ).all(),
+  ]);
+
+  const totalSellers = Number(growth?.total_sellers || 0);
+  const newSellers30d = Number(growth?.new_sellers_30d || 0);
+  const newSellersPrev30d = Number(growth?.new_sellers_prev_30d || 0);
+  const totalOrders = Number(growth?.total_orders || 0);
+  const orders30d = Number(growth?.orders_30d || 0);
+  const ordersPrev30d = Number(growth?.orders_prev_30d || 0);
+  const views30d = Number(ratios?.views_30d || 0);
+  const ratioOrders30d = Number(ratios?.orders_30d || 0);
+  const sellersWithProducts = Number(ratios?.sellers_with_products || 0);
+  const ratioTotalSellers = Number(ratios?.total_sellers || 0);
+
+  const kpiRes = c.json({
+    growth: {
+      totalSellers,
+      sellerGrowth: newSellersPrev30d > 0 ? (((newSellers30d - newSellersPrev30d) / newSellersPrev30d) * 100) : 0,
+      totalBuyers: Number(growth?.total_buyers || 0),
+      totalOrders,
+      orderGrowth: ordersPrev30d > 0 ? (((orders30d - ordersPrev30d) / ordersPrev30d) * 100) : 0,
+      gmv: Number(growth?.gmv || 0),
+    },
+    ratios: {
+      conversionRate: views30d > 0 ? ((ratioOrders30d / views30d) * 100) : 0,
+      avgOrderValue: Number(ratios?.avg_order_value || 0),
+      ordersPerSeller: totalSellers > 0 ? (totalOrders / totalSellers) : 0,
+      sellerActivationRate: ratioTotalSellers > 0 ? ((sellersWithProducts / ratioTotalSellers) * 100) : 0,
+    },
+    revenueTrend: revTrend.results || [],
+    sellerTrend: sellerTrend.results || [],
+    ordersByStatus: statusDist.results || [],
+    topSellers: topSellers.results || [],
+    topProducts: topProducts.results || [],
+  });
+  kpiRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
+  return kpiRes;
 });

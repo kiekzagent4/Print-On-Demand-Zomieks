@@ -60,6 +60,8 @@ const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").
 const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
 const AdminAdminUsersPage = lazyRetry(() => import("./pages/admin/AdminAdminUsersPage").then(m => ({ default: m.AdminAdminUsersPage })));
 const AdminSandboxPage = lazyRetry(() => import("./pages/admin/AdminSandboxPage").then(m => ({ default: m.AdminSandboxPage })));
+const AdminFinancesPage = lazyRetry(() => import("./pages/admin/AdminFinancesPage").then(m => ({ default: m.AdminFinancesPage })));
+const AdminAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminAnalyticsPage").then(m => ({ default: m.AdminAnalyticsPage })));
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
@@ -90,6 +92,7 @@ const AdminPartnerWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminP
 const CheckoutReturnPage = lazyRetry(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
 const RefundRequestPage = lazyRetry(() => import("./pages/public/RefundRequestPage").then(m => ({ default: m.RefundRequestPage })));
 const VerifyEmailPage = lazyRetry(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
+const VerifyEmailRequiredPage = lazyRetry(() => import("./pages/VerifyEmailRequiredPage").then(m => ({ default: m.VerifyEmailRequiredPage })));
 const NotFoundPage = lazyRetry(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
 
 /** Minimal loading indicator shown while lazy chunks download */
@@ -141,6 +144,7 @@ export function App() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/verify-email-required" element={<VerifyEmailRequiredPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
           <Route path="/partner/contract" element={<PartnerAuthProvider><PartnerContractPage /></PartnerAuthProvider>} />
           <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardLayout /></PartnerAuthProvider>}>
@@ -197,6 +201,8 @@ export function App() {
               <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} />
               <Route path="/admin/design-hub" element={<AdminDesignHubPage />} />
               <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
+              <Route path="/admin/finances" element={<AdminFinancesPage />} />
+              <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
               <Route path="/admin/sandbox" element={<AdminSandboxPage />} />
             </Route>
           </Route>

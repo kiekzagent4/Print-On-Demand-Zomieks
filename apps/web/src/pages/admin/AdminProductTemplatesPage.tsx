@@ -1302,6 +1302,14 @@ function MockupGrid({
                         src={`${API_BASE}${mockup.mockup_url}`}
                         alt={`${color.color_name} ${viewName}`}
                         style={{ width: "100%", height: 140, objectFit: "contain", padding: 4 }}
+                        onError={(e) => {
+                          const el = e.currentTarget;
+                          el.style.display = "none";
+                          const placeholder = document.createElement("div");
+                          placeholder.style.cssText = "width:100%;height:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f3f4f6;border-radius:6px;gap:6px;";
+                          placeholder.innerHTML = `<svg width="28" height="28" fill="none" stroke="#9ca3af" stroke-width="1.5" viewBox="0 0 24 24"><path d="M12 16v-4m0-4h.01M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg><span style="font-size:0.72rem;color:#9ca3af;font-weight:500;text-align:center;line-height:1.3">Image unavailable<br/>Re-upload</span>`;
+                          el.parentElement?.appendChild(placeholder);
+                        }}
                       />
                     )}
                     {/* Top-right: replace / delete */}

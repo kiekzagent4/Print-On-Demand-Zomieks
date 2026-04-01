@@ -2,7 +2,7 @@
  *  ProductDetailPage — PDP with themed nav/footer via StorefrontShell  *
  * ------------------------------------------------------------------ */
 
-import { useEffect, useState, useCallback, memo } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE } from "../../lib/api";
@@ -12,39 +12,6 @@ import { useCart } from "../../context/CartContext";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
-
-/* ---- HD Mockup Image — instant PDP render with blur-up ----------- */
-const HdMockupImage = memo(function HdMockupImage({ src, alt, width }: { src: string; alt: string; width: number }) {
-  const [loaded, setLoaded] = useState(false);
-  const height = Math.round(width * 1.2); // 5:6 aspect ratio matching CANVAS_H/CANVAS_W
-  return (
-    <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden", background: "#edeff1" }}>
-      {!loaded && (
-        <div style={{
-          position: "absolute", inset: 0,
-          background: "linear-gradient(110deg, rgba(237,239,241,0.8) 30%, rgba(250,250,252,0.8) 50%, rgba(237,239,241,0.8) 70%)",
-          backgroundSize: "200% 100%",
-          animation: "shimmer 1.4s ease-in-out infinite",
-          borderRadius: 10,
-        }} />
-      )}
-      <img
-        src={src}
-        alt={alt}
-        width={width}
-        height={height}
-        loading="eager"
-        decoding="async"
-        fetchPriority="high"
-        onLoad={() => setLoaded(true)}
-        style={{
-          width: "100%", height: "100%", objectFit: "contain", borderRadius: 10,
-          opacity: loaded ? 1 : 0, transition: "opacity 0.25s ease",
-        }}
-      />
-    </div>
-  );
-});
 
 /* ---- Types ------------------------------------------------------- */
 
@@ -206,10 +173,7 @@ export function ProductDetailPage() {
   const [selectedColor, setSelectedColor] = useState<string>("#1A1A1A");
   const [selectedSize, setSelectedSize] = useState<string>("M");
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
-  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [isZoomed, setIsZoomed] = useState(false);
-  const [zoomPos, setZoomPos] = useState({ x: 50, y: 50 });
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
 
   useEffect(() => {
@@ -307,10 +271,10 @@ export function ProductDetailPage() {
 
   // Always use MockupPreview canvas overlay so the design renders on every color.
   // Use per-color template images as backgrounds when available.
-  const heroColor = product.tshirtColor || product.previewColor || "#1A1A1A";
-  const isHeroColor = colorsMatch(selectedColor, heroColor);
   const colorMockupEntry = product.colorMockups
-    ? Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
+    ? (Object.entries(product.colorMockups).find(([hex]) => colorsMatch(hex, selectedColor))?.[1]
+       ?? product.colorMockups["__default"]
+       ?? null)
     : null;
   // Prepend API_BASE for relative paths so they route through the Vite proxy
   const resolveUrl = (url: string | null) => {
@@ -365,26 +329,6 @@ export function ProductDetailPage() {
               borderRadius: 24, padding: 0,
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
-              cursor: isZoomed ? "zoom-out" : "zoom-in",
-            }}
-            onClick={() => {
-              // On mobile: tap toggles zoom
-              if ("ontouchstart" in window) {
-                setIsZoomed((z) => !z);
-              } else {
-                setLightboxOpen(true);
-              }
-            }}
-            onMouseMove={(e) => {
-              if ("ontouchstart" in window) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = ((e.clientX - rect.left) / rect.width) * 100;
-              const y = ((e.clientY - rect.top) / rect.height) * 100;
-              setZoomPos({ x, y });
-              if (!isZoomed) setIsZoomed(true);
-            }}
-            onMouseLeave={() => {
-              if (!("ontouchstart" in window)) setIsZoomed(false);
             }}
           >
             <div style={{
@@ -405,9 +349,6 @@ export function ProductDetailPage() {
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                 style={{
                   position: "relative", zIndex: 1,
-                  transform: isZoomed ? `scale(2)` : "scale(1)",
-                  transformOrigin: `${zoomPos.x}% ${zoomPos.y}%`,
-                  transition: isZoomed ? "transform 0.1s ease-out" : "transform 0.3s ease",
                 }}
               >
                 {/* Always use MockupPreview canvas overlay — design renders on every color */}
@@ -430,20 +371,6 @@ export function ProductDetailPage() {
                 fontWeight: 700, letterSpacing: "0.05em", backdropFilter: "blur(4px)",
               }}>
                 HD
-              </div>
-            )}
-
-            {/* Zoom hint badge */}
-            {!isZoomed && (
-              <div style={{
-                position: "absolute", top: 16, right: 16, zIndex: 3,
-                background: "rgba(0,0,0,0.5)", color: "#fff",
-                padding: "4px 10px", borderRadius: 8, fontSize: "0.7rem",
-                fontWeight: 600, backdropFilter: "blur(4px)",
-                display: "flex", alignItems: "center", gap: 4,
-                opacity: 0.8, transition: "opacity 0.3s",
-              }}>
-                <span style={{ fontSize: "0.85rem" }}>🔍</span> Hover to zoom
               </div>
             )}
 
@@ -801,113 +728,6 @@ export function ProductDetailPage() {
                 </tbody>
               </table>
               <p style={{ fontSize: "0.75rem", color: "#9ca3af", marginTop: "0.75rem" }}>Tip: If between sizes, we recommend sizing up for a relaxed fit.</p>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ---- HD Lightbox ---- */}
-      <AnimatePresence>
-        {lightboxOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={() => setLightboxOpen(false)}
-            onContextMenu={(e) => e.preventDefault()}
-            style={{
-              position: "fixed", inset: 0, zIndex: 9999,
-              background: "rgba(0,0,0,0.85)", backdropFilter: "blur(8px)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              cursor: "zoom-out",
-            }}
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              transition={{ duration: 0.25 }}
-              onClick={(e) => e.stopPropagation()}
-              style={{ position: "relative", maxWidth: "90vw", maxHeight: "90vh" }}
-            >
-              {/* Transparent overlay for protection */}
-              <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
-
-              {viewSide === "front" && currentMockupFront && isHeroColor ? (
-                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
-                  <HdMockupImage src={currentMockupFront} alt={product.name} width={600} />
-                </div>
-              ) : viewSide === "back" && currentMockupBack && isHeroColor ? (
-                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
-                  <HdMockupImage src={currentMockupBack} alt={`${product.name} back`} width={600} />
-                </div>
-              ) : viewSide === "front" && currentMockupFront ? (
-                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
-                  <MockupPreview
-                    designImageUrl={product.designImageUrl}
-                    tshirtColor={selectedColor}
-                    mockupImageUrl={currentMockupFront}
-                    safezone={product.safezones?.front ?? null}
-                    width={600}
-                  />
-                </div>
-              ) : viewSide === "back" && currentMockupBack ? (
-                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
-                  <MockupPreview
-                    designImageUrl={product.designImageUrlBack}
-                    tshirtColor={selectedColor}
-                    mockupImageUrl={currentMockupBack}
-                    safezone={product.safezones?.back ?? null}
-                    width={600}
-                  />
-                </div>
-              ) : (
-                <div style={{ background: "#f8fafc", borderRadius: 12, padding: "2rem" }}>
-                  <MockupPreview
-                    designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                    tshirtColor={selectedColor}
-                    safezone={product.safezones?.[viewSide] ?? null}
-                    width={600}
-                  />
-                </div>
-              )}
-
-              {/* Close button */}
-              <button type="button" onClick={() => setLightboxOpen(false)}
-                style={{
-                  position: "absolute", top: -16, right: -16, zIndex: 3,
-                  width: 36, height: 36, borderRadius: "50%",
-                  background: "rgba(255,255,255,0.9)", border: "none",
-                  fontSize: "1.2rem", cursor: "pointer", fontWeight: 700,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
-                }}>
-                ✕
-              </button>
-
-              {/* Side switcher in lightbox */}
-              {(product.mockupImageUrlBack || product.designImageUrlBack) && (
-                <div style={{
-                  position: "absolute", bottom: -48, left: "50%", transform: "translateX(-50%)", zIndex: 3,
-                  display: "flex", gap: 8, background: "rgba(255,255,255,0.15)",
-                  backdropFilter: "blur(8px)", borderRadius: 20, padding: "4px 6px",
-                }}>
-                  {(["front", "back"] as const).map((side) => (
-                    <button key={side} type="button" onClick={() => setViewSide(side)}
-                      style={{
-                        padding: "6px 20px", borderRadius: 16, border: "none",
-                        background: viewSide === side ? "#fff" : "transparent",
-                        color: viewSide === side ? "#1a1a1a" : "rgba(255,255,255,0.7)",
-                        fontWeight: 600, fontSize: "0.85rem", cursor: "pointer",
-                        transition: "all 0.2s ease", textTransform: "capitalize",
-                      }}
-                    >
-                      {side}
-                    </button>
-                  ))}
-                </div>
-              )}
             </motion.div>
           </motion.div>
         )}

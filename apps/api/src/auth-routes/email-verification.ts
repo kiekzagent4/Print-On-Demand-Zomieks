@@ -1,13 +1,13 @@
 import { getUserContext } from "../auth";
 import { requireDatabase } from "../db";
-import { sendEmail, emailVerificationEmail } from "../email";
+import { sendEmail, emailVerificationCodeEmail } from "../email";
 import { createRouter } from "./types";
 
 export const emailVerificationRouter = createRouter();
 
 /**
  * POST /auth/resend-verification
- * Generates a new verification token, saves it to DB, and sends the email.
+ * Generates a new 6-digit verification code, saves it to DB, and sends the email.
  */
 emailVerificationRouter.post("/auth/resend-verification", async (context) => {
   const user = getUserContext(context);
@@ -20,7 +20,6 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Fetch seller info
   const seller = await database
     .prepare("SELECT id, email, name, is_email_verified FROM sellers WHERE id = ?1")
     .bind(user.id)
@@ -34,23 +33,15 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     return context.json({ error: "Email is already verified." }, 400);
   }
 
-  // Generate a secure token
-  const token = crypto.randomUUID() + "-" + crypto.randomUUID();
+  // Generate 6-digit code
+  const code = String(Math.floor(100000 + Math.random() * 900000));
 
-  // Store the token in the database
   await database
     .prepare("UPDATE sellers SET email_verification_token = ?1 WHERE id = ?2")
-    .bind(token, user.id)
+    .bind(code, user.id)
     .run();
 
-  // Build verification URL
-  const siteBase = (String((context.env as unknown as Record<string, string>).SITE_BASE_URL || "")
-    || context.req.header("origin")
-    || "https://www.zomieks.com").replace(/\/$/, "");
-  const verifyUrl = `${siteBase}/verify-email?token=${encodeURIComponent(token)}`;
-
-  // Send verification email
-  const emailPayload = emailVerificationEmail(seller.name || "there", verifyUrl);
+  const emailPayload = emailVerificationCodeEmail(seller.name || "there", code);
   emailPayload.to = seller.email;
   context.executionCtx.waitUntil(
     sendEmail(emailPayload, context.env.RESEND_API_KEY).catch((err) =>
@@ -62,9 +53,45 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
 });
 
 /**
+ * POST /auth/verify-code
+ * Validates a 6-digit code and marks email as verified.
+ */
+emailVerificationRouter.post("/auth/verify-code", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) {
+    return context.json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const body = await context.req.json<{ code?: string }>().catch(() => ({} as { code?: string }));
+  const code = body.code?.trim();
+  if (!code || code.length !== 6) {
+    return context.json({ error: "Please enter a valid 6-digit code.", emailVerified: "error" }, 400);
+  }
+
+  const seller = await database
+    .prepare("SELECT id, is_email_verified FROM sellers WHERE email_verification_token = ?1")
+    .bind(code)
+    .first<{ id: string; is_email_verified: number }>();
+
+  if (!seller) {
+    return context.json({ error: "Invalid or expired code.", emailVerified: "error" }, 400);
+  }
+
+  if (seller.is_email_verified) {
+    return context.json({ ok: true, emailVerified: "already" });
+  }
+
+  await database
+    .prepare("UPDATE sellers SET is_email_verified = 1, email_verification_token = NULL WHERE id = ?1")
+    .bind(seller.id)
+    .run();
+
+  return context.json({ ok: true, emailVerified: "success" });
+});
+
+/**
  * GET /auth/verify-email?token=xxx
- * Validates the token and marks the email as verified.
- * Redirects to the dashboard with a success/error query param.
+ * Legacy link-based verification (still works for old emails).
  */
 emailVerificationRouter.get("/auth/verify-email", async (context) => {
   const database = requireDatabase(context);
@@ -73,11 +100,10 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
   }
 
   const token = context.req.query("token");
-  if (!token || token.length < 10) {
+  if (!token || token.length < 6) {
     return context.json({ error: "Invalid or expired verification link.", emailVerified: "error" }, 400);
   }
 
-  // Look up the seller by token
   const seller = await database
     .prepare("SELECT id, is_email_verified FROM sellers WHERE email_verification_token = ?1")
     .bind(token)
@@ -91,7 +117,6 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
     return context.json({ ok: true, emailVerified: "already" });
   }
 
-  // Mark as verified and clear the token
   await database
     .prepare("UPDATE sellers SET is_email_verified = 1, email_verification_token = NULL WHERE id = ?1")
     .bind(seller.id)

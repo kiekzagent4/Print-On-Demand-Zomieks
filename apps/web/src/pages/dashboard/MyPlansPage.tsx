@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useDashboard } from "../../context/DashboardContext";
 import { authFetch, API_BASE } from "../../lib/api";
@@ -109,11 +109,39 @@ export function MyPlansPage() {
   const { planCode, subscriptionStatus, currentPeriodEnd, listingLimit } =
     useDashboard();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const [upgrading, setUpgrading] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [devOzowUrl, setDevOzowUrl] = useState("");
+  const [devCycle, setDevCycle] = useState<BillingCycle>("monthly");
+  const [devState, setDevState] = useState<"idle" | "pending" | "simulating">("idle");
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const isLocalhost = typeof window !== "undefined" && window.location.hostname === "localhost";
 
   const isPro = planCode === "pro" && subscriptionStatus === "active";
+
+  // Handle return from Ozow sandbox (?payment=success&cycle=...) in local dev
+  useEffect(() => {
+    const payment = searchParams.get("payment");
+    const cycle = searchParams.get("cycle") as BillingCycle | null;
+    if (payment !== "success" || !isLocalhost) return;
+    const billingCycleToActivate = cycle === "yearly" ? "yearly" : "monthly";
+    // Auto-simulate the subscription activation since NotifyUrl went to httpbin in dev
+    authFetch(`${API_BASE}/payments/ozow/simulate-subscription-success`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ billingCycle: billingCycleToActivate }),
+    })
+      .then(() => {
+        setPaymentSuccess(true);
+        window.location.reload();
+        // Clean up query params
+        navigate("/dashboard/plans", { replace: true });
+      })
+      .catch(() => setPaymentSuccess(true));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const renewalDate = currentPeriodEnd
     ? new Date(currentPeriodEnd).toLocaleDateString("en-ZA", {
         day: "numeric",
@@ -139,6 +167,13 @@ export function MyPlansPage() {
       const data = await res.json();
       if (data.requiresPayment && data.checkout) {
         if (data.checkout.method === "redirect" && data.checkout.redirectUrl) {
+          if (isLocalhost) {
+            // Show dev mode: user can either open Ozow sandbox or simulate
+            setDevOzowUrl(data.checkout.redirectUrl);
+            setDevCycle(billingCycle);
+            setDevState("pending");
+            return;
+          }
           window.location.href = data.checkout.redirectUrl;
           return;
         }
@@ -165,6 +200,56 @@ export function MyPlansPage() {
     }
   }
 
+  async function handleSimulateSubscription() {
+    setDevState("simulating");
+    try {
+      await authFetch(`${API_BASE}/payments/ozow/simulate-subscription-success`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ billingCycle: devCycle }),
+      });
+      setPaymentSuccess(true);
+      setDevState("idle");
+      window.location.reload();
+    } catch {
+      setDevState("pending");
+    }
+  }
+
+  // Dev mode: show Ozow sandbox + simulate options
+  if (devState !== "idle") {
+    return (
+      <div style={{ maxWidth: 480, margin: "var(--space-12) auto", padding: "var(--space-4)" }}>
+        <div className="card" style={{ textAlign: "center" }}>
+          <div style={{ background: "#fef3c7", color: "#92400e", padding: "10px 14px", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid #fcd34d", fontSize: "0.85rem" }}>
+            DEV MODE: Ozow sandbox cannot redirect back to localhost. Use the options below.
+          </div>
+          <h2 style={{ marginBottom: "var(--space-2)" }}>Pro Plan — R{devCycle === "yearly" ? "2,990" : "299"}</h2>
+          <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)", fontSize: "0.9rem" }}>
+            {devCycle === "yearly" ? "Yearly billing" : "Monthly billing"}
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+            <a href={devOzowUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary" style={{ textDecoration: "none", display: "block" }}>
+              Pay via Ozow Sandbox
+            </a>
+            <button
+              type="button"
+              className="btn"
+              style={{ background: "#10b981" }}
+              onClick={handleSimulateSubscription}
+              disabled={devState === "simulating"}
+            >
+              {devState === "simulating" ? "Activating..." : "Simulate Successful Payment"}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setDevState("idle")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
@@ -174,6 +259,12 @@ export function MyPlansPage() {
         fontFamily: "inherit",
       }}
     >
+      {/* Payment success banner */}
+      {paymentSuccess && (
+        <div style={{ background: "#d1fae5", color: "#065f46", padding: "12px 16px", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid #6ee7b7", fontWeight: 600 }}>
+          Payment successful! Your Pro plan is now active.
+        </div>
+      )}
       {/* ─── Header ─── */}
       <motion.div
         initial={{ opacity: 0, y: -12 }}

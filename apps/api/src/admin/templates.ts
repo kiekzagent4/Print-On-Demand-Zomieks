@@ -533,6 +533,29 @@ templatesRouter.put("/admin/sellers/:id/suspend", async (context) => {
   return context.json({ ok: true });
 });
 
+/** DELETE /admin/sellers/:id — permanently delete a seller and their data */
+templatesRouter.delete("/admin/sellers/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const sellerId = context.req.param("id");
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  // Delete in order: orders, payments, products, designs, seller
+  await database.batch([
+    database.prepare("DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId),
+    database.prepare("DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId),
+    database.prepare("DELETE FROM orders WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM products WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM seller_assets WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM ai_generation_log WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM platform_settings WHERE key LIKE '%' || ?1 || '%'").bind(sellerId),
+    database.prepare("DELETE FROM sellers WHERE id = ?1").bind(sellerId),
+  ]);
+
+  return context.json({ ok: true });
+});
+
 /** PUT /admin/sellers/:id/credits — set AI credit balance for a seller */
 templatesRouter.put("/admin/sellers/:id/credits", async (context) => {
   const authError = requireRole(context, ["admin"]);
@@ -657,19 +680,31 @@ function buildFilename(ref: string, size: string, colorName: string, quantity: n
   return `${ref}_${size}_${colorName}_x${quantity}_${side}.${ext}`;
 }
 
+/** Parse a safezone JSON string from the DB, returning undefined if invalid */
+function parseSafezone(json: string | null | undefined): { x: number; y: number; width: number; height: number } | undefined {
+  if (!json) return undefined;
+  try {
+    const sz = JSON.parse(json);
+    if (typeof sz.x === "number" && typeof sz.y === "number" && typeof sz.width === "number" && typeof sz.height === "number") {
+      return sz as { x: number; y: number; width: number; height: number };
+    }
+  } catch { /* invalid JSON */ }
+  return undefined;
+}
+
 /** #10 — Validate design JSON and return warnings */
 interface PrintWarning { type: "low_resolution" | "outside_safezone" | "low_contrast" | "small_text"; message: string }
 
-function validateDesignJson(designJsonStr: string | null, tshirtColor: string, side: "front" | "back"): PrintWarning[] {
+function validateDesignJson(designJsonStr: string | null, tshirtColor: string, side: "front" | "back", customSafezone?: { x: number; y: number; width: number; height: number }): PrintWarning[] {
   if (!designJsonStr) return [];
   const warnings: PrintWarning[] = [];
   try {
     const objects = JSON.parse(designJsonStr);
     if (!Array.isArray(objects) || objects.length === 0) return [];
 
-    const safezone = side === "front"
+    const safezone = customSafezone ?? (side === "front"
       ? { x: 170, y: 110, width: 160, height: 226 }
-      : { x: 170, y: 130, width: 160, height: 226 };
+      : { x: 170, y: 130, width: 160, height: 226 });
 
     for (const obj of objects) {
       if (!obj || obj.visible === false) continue;
@@ -795,6 +830,23 @@ templatesRouter.get("/admin/orders/:orderId/download/:type", async (context) => 
 });
 
 /* ------------------------------------------------------------------ */
+/* Admin: Mark order as print-downloaded (called after ZIP download)  */
+/* ------------------------------------------------------------------ */
+templatesRouter.post("/admin/orders/:orderId/mark-downloaded", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const orderId = context.req.param("orderId");
+  const userCtx = getUserContext(context);
+  await database
+    .prepare(`UPDATE orders SET print_downloaded_at = CURRENT_TIMESTAMP, print_downloaded_by = ?1 WHERE id = ?2`)
+    .bind(userCtx?.id || "admin", orderId)
+    .run();
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
 /* Admin: Batch download info for multiple orders                      */
 /* ------------------------------------------------------------------ */
 templatesRouter.post("/admin/orders/download-batch", async (context) => {
@@ -819,9 +871,13 @@ templatesRouter.post("/admin/orders/download-batch", async (context) => {
               o.buyer_name, o.buyer_email, o.shipping_address, o.subtotal,
               p.name AS product_name, p.design_image_url, p.design_image_url_back,
               p.mockup_image_url_front, p.mockup_image_url_back,
-              p.design_json, p.design_json_back
+              p.design_json, p.design_json_back,
+              pv_front.safezone_json AS front_safezone_json,
+              pv_back.safezone_json AS back_safezone_json
        FROM orders o
        JOIN products p ON p.id = o.product_id
+       LEFT JOIN product_views pv_front ON pv_front.template_id = p.template_id AND pv_front.view_name = 'front'
+       LEFT JOIN product_views pv_back ON pv_back.template_id = p.template_id AND pv_back.view_name = 'back'
        WHERE o.id IN (${placeholders})`
     )
     .bind(...body.orderIds)
@@ -844,9 +900,11 @@ templatesRouter.post("/admin/orders/download-batch", async (context) => {
     const qty = Number(row.quantity) || 1;
     const tshirtColor = String(row.tshirt_color || "#FFFFFF");
 
-    // #10 — Validation warnings
-    const frontWarnings = validateDesignJson(row.design_json as string | null, tshirtColor, "front");
-    const backWarnings = validateDesignJson(row.design_json_back as string | null, tshirtColor, "back");
+    // #10 — Validation warnings (use template safezone if available)
+    const frontSz = parseSafezone(row.front_safezone_json as string | null);
+    const backSz = parseSafezone(row.back_safezone_json as string | null);
+    const frontWarnings = validateDesignJson(row.design_json as string | null, tshirtColor, "front", frontSz);
+    const backWarnings = validateDesignJson(row.design_json_back as string | null, tshirtColor, "back", backSz);
 
     return {
       orderId: String(row.id),
@@ -899,9 +957,13 @@ templatesRouter.get("/admin/orders/:orderId/validate", async (context) => {
   const order = await database
     .prepare(
       `SELECT o.tshirt_color, p.design_json, p.design_json_back,
-              p.design_image_url, p.design_image_url_back
+              p.design_image_url, p.design_image_url_back,
+              pv_front.safezone_json AS front_safezone_json,
+              pv_back.safezone_json AS back_safezone_json
        FROM orders o
        JOIN products p ON p.id = o.product_id
+       LEFT JOIN product_views pv_front ON pv_front.template_id = p.template_id AND pv_front.view_name = 'front'
+       LEFT JOIN product_views pv_back ON pv_back.template_id = p.template_id AND pv_back.view_name = 'back'
        WHERE o.id = ?1`
     )
     .bind(orderId)
@@ -910,8 +972,10 @@ templatesRouter.get("/admin/orders/:orderId/validate", async (context) => {
   if (!order) return context.json({ error: "Order not found." }, 404);
 
   const tshirtColor = String(order.tshirt_color || "#FFFFFF");
-  const frontWarnings = validateDesignJson(order.design_json as string | null, tshirtColor, "front");
-  const backWarnings = validateDesignJson(order.design_json_back as string | null, tshirtColor, "back");
+  const frontSz = parseSafezone(order.front_safezone_json as string | null);
+  const backSz = parseSafezone(order.back_safezone_json as string | null);
+  const frontWarnings = validateDesignJson(order.design_json as string | null, tshirtColor, "front", frontSz);
+  const backWarnings = validateDesignJson(order.design_json_back as string | null, tshirtColor, "back", backSz);
   const hasDesign = !!(order.design_image_url || order.design_image_url_back);
 
   return context.json({

@@ -22,10 +22,10 @@ function getErrorFlair(msg: string): { icon: string; title: string; detail: stri
 }
 
 const SOCIAL_PROOF = [
-  { icon: "👕", text: "1,200+ creators selling" },
+  { icon: "👕", text: "Design & sell custom tees" },
   { icon: "🇿🇦", text: "Built for South Africa" },
-  { icon: "💰", text: "R850k+ earned by creators" },
-  { icon: "🎨", text: "Canva-quality design tools" },
+  { icon: "💰", text: "Zero upfront cost to start" },
+  { icon: "🎨", text: "Pro design tools included" },
 ];
 
 export function LoginPage() {
@@ -142,9 +142,9 @@ export function LoginPage() {
           }}
         >
           <h2 style={{ fontSize: "1.6rem", fontWeight: 800, color: "#0f172a", lineHeight: 1.2, letterSpacing: "-0.02em" }}>
-            Join 1,200+{" "}
+            Start selling{" "}
             <span style={{ background: "linear-gradient(135deg,#7c3aed,#ec4899)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-              SA creators
+              custom tees
             </span>
           </h2>
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>

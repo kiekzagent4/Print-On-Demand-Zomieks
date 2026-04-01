@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { API_BASE as API } from "../../lib/api";
 import { useCart } from "../../context/CartContext";
 import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
@@ -15,7 +15,7 @@ const checkoutSchema = {
   postalCode: field(required("Postal code is required"), postalCodeRule()),
 };
 
-type CheckoutState = "form" | "processing" | "redirecting" | "success" | "error";
+type CheckoutState = "form" | "processing" | "redirecting" | "dev_payment" | "success" | "error";
 
 const SHIPPING_FLAT = 100;
 const VAT_RATE = 15;
@@ -28,6 +28,7 @@ const COLOR_NAMES: Record<string, string> = {
 
 export function CheckoutPage() {
   const { items, subtotal, clearCart, storeSlug } = useCart();
+  const navigate = useNavigate();
   const [state, setState] = useState<CheckoutState>("form");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -39,6 +40,10 @@ export function CheckoutPage() {
   const [orderRefs, setOrderRefs] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | undefined>>({});
+  const [devOzowUrl, setDevOzowUrl] = useState("");
+  const [devOrderRef, setDevOrderRef] = useState("");
+  const [devSimulating, setDevSimulating] = useState(false);
+  const isLocalhost = window.location.hostname === "localhost";
 
   const handleBlur = useCallback((fieldName: string, value: string) => {
     const schema = checkoutSchema[fieldName as keyof typeof checkoutSchema];
@@ -65,7 +70,7 @@ export function CheckoutPage() {
 
   /** Validate that a URL belongs to Ozow's payment domains */
   const isValidOzowUrl = (url: string) =>
-    url.startsWith("https://pay.ozow.com") || url.startsWith("https://paytest.ozow.com");
+    url.startsWith("https://pay.ozow.com") || url.startsWith("https://paytest.ozow.com") || url.startsWith("https://stagingpay.ozow.com");
 
   /** Submit a hidden HTML form to Ozow — the browser does the redirect */
   const submitOzowForm = (action: string, fields: Record<string, string>) => {
@@ -158,6 +163,13 @@ export function CheckoutPage() {
           if (!isValidOzowUrl(data.checkout.redirectUrl)) {
             setError("Invalid payment redirect URL."); return;
           }
+          if (isLocalhost) {
+            setDevOzowUrl(data.checkout.redirectUrl);
+            setDevOrderRef(data.orderRef);
+            clearCart();
+            setState("dev_payment");
+            return;
+          }
           setState("redirecting");
           clearCart();
           window.location.href = data.checkout.redirectUrl;
@@ -168,6 +180,13 @@ export function CheckoutPage() {
           const url = data.checkout.redirectUrl;
           if ((!url.startsWith("/") || url.startsWith("//")) && !isValidOzowUrl(url)) {
             setError("Invalid payment redirect URL."); return;
+          }
+          if (isLocalhost) {
+            setDevOzowUrl(url);
+            setDevOrderRef(data.orderRef);
+            clearCart();
+            setState("dev_payment");
+            return;
           }
           setState("redirecting");
           clearCart();
@@ -218,6 +237,13 @@ export function CheckoutPage() {
           if (!isValidOzowUrl(data.checkout.redirectUrl)) {
             setError("Invalid payment redirect URL."); return;
           }
+          if (isLocalhost) {
+            setDevOzowUrl(data.checkout.redirectUrl);
+            setDevOrderRef(data.orderRefs?.[0] || "");
+            clearCart();
+            setState("dev_payment");
+            return;
+          }
           setState("redirecting");
           clearCart();
           window.location.href = data.checkout.redirectUrl;
@@ -228,6 +254,13 @@ export function CheckoutPage() {
           const url = data.checkout.redirectUrl;
           if ((!url.startsWith("/") || url.startsWith("//")) && !isValidOzowUrl(url)) {
             setError("Invalid payment redirect URL."); return;
+          }
+          if (isLocalhost) {
+            setDevOzowUrl(url);
+            setDevOrderRef(data.orderRefs?.[0] || "");
+            clearCart();
+            setState("dev_payment");
+            return;
           }
           setState("redirecting");
           clearCart();
@@ -287,6 +320,69 @@ export function CheckoutPage() {
               Track Your Order
             </Link>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (state === "dev_payment") {
+    const handleSimulateSuccess = async () => {
+      setDevSimulating(true);
+      try {
+        const res = await fetch(`${API}/payments/ozow/simulate-success`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderRef: devOrderRef }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error((data as { error?: string }).error || "Simulation failed");
+        }
+        const storeParam = storeSlug ? `&store=${encodeURIComponent(storeSlug)}` : "";
+        navigate(`/checkout/success?ref=${encodeURIComponent(devOrderRef)}&Status=Complete${storeParam}`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Simulation failed");
+        setDevSimulating(false);
+      }
+    };
+
+    return (
+      <div className="checkout-page">
+        <div className="checkout-card" style={{ textAlign: "center" }}>
+          <div style={{ background: "#fef3c7", color: "#92400e", padding: "12px 16px", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid #fcd34d", fontSize: "0.85rem" }}>
+            DEV MODE: Ozow sandbox cannot redirect back to localhost. Use the options below to continue.
+          </div>
+          <h2 style={{ marginBottom: "var(--space-2)" }}>Payment Ready</h2>
+          <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
+            Order <strong>{devOrderRef}</strong> has been created.
+          </p>
+
+          {error && (
+            <div style={{ background: "rgba(248, 113, 113, 0.1)", color: "#fca5a5", padding: "0.75rem 1rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
+              {error}
+            </div>
+          )}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+            <a
+              href={devOzowUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn"
+              style={{ textDecoration: "none", display: "block", padding: "var(--space-3)", fontSize: "1rem" }}
+            >
+              Pay via Ozow Sandbox
+            </a>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "var(--space-3)", fontSize: "1rem", background: "#10b981" }}
+              onClick={handleSimulateSuccess}
+              disabled={devSimulating}
+            >
+              {devSimulating ? "Simulating..." : "Simulate Successful Payment"}
+            </button>
+          </div>
         </div>
       </div>
     );

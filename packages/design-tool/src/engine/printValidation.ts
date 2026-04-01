@@ -22,9 +22,10 @@ export function validateDesign(
   objects: DesignObject[],
   side: "front" | "back",
   tshirtColor: string,
+  safezone?: { x: number; y: number; width: number; height: number },
 ): ValidationResult[] {
   const results: ValidationResult[] = [];
-  const safezone = getSafezoneForSide(side);
+  const sz = safezone ?? getSafezoneForSide(side);
 
   // Empty design check
   if (objects.length === 0) {
@@ -47,8 +48,8 @@ export function validateDesign(
     const top = obj.y - hh;
     const bottom = obj.y + hh;
 
-    if (left < safezone.x || right > safezone.x + safezone.width ||
-        top < safezone.y || bottom > safezone.y + safezone.height) {
+    if (left < sz.x || right > sz.x + sz.width ||
+        top < sz.y || bottom > sz.y + sz.height) {
       results.push({
         severity: "warning",
         code: "SAFEZONE_OVERFLOW",

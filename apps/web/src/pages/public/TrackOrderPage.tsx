@@ -19,6 +19,8 @@ interface TrackingSeller {
   name: string | null;
   slug: string | null;
   logoUrl: string | null;
+  primaryColor: string | null;
+  secondaryColor: string | null;
 }
 
 interface TrackingResult {
@@ -111,13 +113,16 @@ export function TrackOrderPage() {
   };
 
   const stepIndex = result ? FULFILLMENT_STEPS.indexOf(result.status) : -1;
-  const accentColor = "#7b2cbf";
+  const sellerSlug = result?.seller?.slug;
+  const accentColor = result?.seller?.primaryColor || "#7b2cbf";
+  const backUrl = sellerSlug ? `/store/${sellerSlug}` : "/";
+  const backLabel = sellerSlug ? `\u2190 Back to ${result?.seller?.name || "Store"}` : "\u2190 Back to Home";
 
   return (
     <div style={{ maxWidth: 640, margin: "0 auto", padding: "var(--space-12) var(--space-4)" }}>
       <div style={{ marginBottom: "var(--space-4)" }}>
         <Link
-          to="/"
+          to={backUrl}
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -128,7 +133,7 @@ export function TrackOrderPage() {
             fontWeight: 500,
           }}
         >
-          &larr; Back to Home
+          {backLabel}
         </Link>
       </div>
       <div style={{ textAlign: "center", marginBottom: "var(--space-8)" }}>

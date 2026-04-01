@@ -665,7 +665,7 @@ export function PublicStorefrontPage() {
               className="storefront-product-grid"
               style={{
                 display: settings.products.layout === "list" ? "flex" : "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 320px))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))",
                 justifyContent: "center",
                 flexDirection: "column",
                 gap: "clamp(1rem, 3vw, 2rem)",
@@ -692,15 +692,16 @@ export function PublicStorefrontPage() {
                         ? "rgba(255,255,255,0.15)"
                         : cardStyle === "minimal" ? "transparent" : "#fff",
                       backdropFilter: isGlass ? "blur(12px)" : undefined,
-                      borderRadius: getCardRadius(cardStyle),
+                      borderRadius: "12px",
                       overflow: "hidden",
                       boxShadow: cardStyle === "minimal" ? "none" : getCardShadowCSS(cardShadow),
                       border: isGlass
                         ? "1px solid rgba(255,255,255,0.2)"
-                        : cardStyle === "minimal" ? "1px solid rgba(0,0,0,0.1)" : "1px solid rgba(0,0,0,0.05)",
+                        : cardStyle === "minimal" ? "1px solid rgba(0,0,0,0.1)" : "1px solid rgba(0,0,0,0.06)",
                       transition: "transform 0.2s, box-shadow 0.2s",
                       cursor: "pointer",
-                      ...(isEditorial && idx === 0 ? { gridColumn: "span 2", gridRow: "span 2" } : {}),
+                      maxWidth: 320,
+                      ...(isEditorial && idx === 0 ? { gridColumn: "span 2", gridRow: "span 2", maxWidth: "none" } : {}),
                     }}
                     onMouseEnter={(e) => {
                       (e.currentTarget as HTMLElement).style.transform = isStreet ? "scale(1.02)" : "translateY(-4px)";
@@ -720,14 +721,14 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "1", background: "#edeff1", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}
+                      style={{ width: "100%", aspectRatio: "1", background: "#f3f4f6", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0" }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
                         if (bestMockup) {
-                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
+                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
                         }
                         if (p.designImageUrl) {
                           return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#FFFFFF"} safezone={p.safezones?.front ?? null} width={300} />;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import JSZip from "jszip";
 
@@ -37,6 +37,8 @@ type AdminOrder = {
   print_downloaded_by: string | null;
   design_json: string | null;
   design_json_back: string | null;
+  front_safezone_json: string | null;
+  back_safezone_json: string | null;
   warnings?: PrintWarning[];
 };
 
@@ -90,12 +92,25 @@ export function AdminOrdersPage() {
   const [refundOrderId, setRefundOrderId] = useState<string | null>(null);
   const [refundReason, setRefundReason] = useState("");
 
+  // Detail modal
+  const [detailOrder, setDetailOrder] = useState<AdminOrder | null>(null);
+  const [detailPaymentStatus, setDetailPaymentStatus] = useState("");
+  const [detailFulfillmentStatus, setDetailFulfillmentStatus] = useState("");
+  const [detailTrackingOpen, setDetailTrackingOpen] = useState(false);
+  const [detailTrackingNumber, setDetailTrackingNumber] = useState("");
+  const [detailCourier, setDetailCourier] = useState("");
+
   // Print improvements state
-  const [previewOrder, setPreviewOrder] = useState<AdminOrder | null>(null); // #5: Print preview modal
-  const [exportDpi, setExportDpi] = useState(300); // #6: Custom DPI selector
-  const [downloadFilter, setDownloadFilter] = useState<"all" | "downloaded" | "not-downloaded">("all"); // #8: Download filter
-  const [showBatchConfirm, setShowBatchConfirm] = useState(false); // #9: Bulk status after download
-  const [downloadingZip, setDownloadingZip] = useState(false); // #1: ZIP bundle progress
+  const [previewOrder, setPreviewOrder] = useState<AdminOrder | null>(null);
+  const [previewSide, setPreviewSide] = useState<"front" | "back">("front");
+  const [exportDpi, setExportDpi] = useState(300);
+  const [downloadFilter, setDownloadFilter] = useState<"all" | "downloaded" | "not-downloaded">("all");
+  const [showBatchConfirm, setShowBatchConfirm] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [zipProgress, setZipProgress] = useState("");
+  const [zipFilesDone, setZipFilesDone] = useState(0);
+  const [zipFilesTotal, setZipFilesTotal] = useState(0);
+  const [copiedDetails, setCopiedDetails] = useState(false);
 
   // Partner assignment
   const [partners, setPartners] = useState<{id: string; name: string; company_name: string | null}[]>([]);
@@ -289,13 +304,21 @@ export function AdminOrdersPage() {
   };
 
   /** #10: Validate design JSON and return warnings */
-  const validateDesign = (designJson: string | null): PrintWarning[] => {
+  const validateDesign = (designJson: string | null, safezoneJson?: string | null): PrintWarning[] => {
     if (!designJson) return [];
     try {
       const data = JSON.parse(designJson);
       const objects = Array.isArray(data) ? data : data.objects || [];
       const warnings: PrintWarning[] = [];
-      const safezone = { x: 170, y: 110, w: 160, h: 226 };
+      let safezone = { x: 170, y: 110, w: 160, h: 226 };
+      if (safezoneJson) {
+        try {
+          const sz = JSON.parse(safezoneJson);
+          if (typeof sz.x === "number" && typeof sz.y === "number" && typeof sz.width === "number" && typeof sz.height === "number") {
+            safezone = { x: sz.x, y: sz.y, w: sz.width, h: sz.height };
+          }
+        } catch { /* use default */ }
+      }
       for (const obj of objects) {
         if (!obj) continue;
         const hw = ((obj.width || 100) * (obj.scaleX || 1)) / 2;
@@ -318,12 +341,409 @@ export function AdminOrdersPage() {
     } catch { return []; }
   };
 
-  /** #2: Generate print instruction sheet as text content */
-  const generateInstructionSheet = (order: AdminOrder): string => {
-    const warnings = validateDesign(order.design_json);
-    const warningsBack = validateDesign(order.design_json_back);
-    const allWarnings = [...warnings, ...warningsBack];
+  // ---- ZIP Helper Utilities ----
+
+  /** Convert hex color to RGB */
+  const hexToRgb = (hex: string): { r: number; g: number; b: number } => {
+    const clean = hex.replace("#", "");
+    const num = parseInt(clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean, 16);
+    return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+  };
+
+  /** Convert RGB to approximate CMYK */
+  const rgbToCmyk = (r: number, g: number, b: number): { c: number; m: number; y: number; k: number } => {
+    const rr = r / 255, gg = g / 255, bb = b / 255;
+    const k = 1 - Math.max(rr, gg, bb);
+    if (k >= 1) return { c: 0, m: 0, y: 0, k: 100 };
+    return {
+      c: Math.round(((1 - rr - k) / (1 - k)) * 100),
+      m: Math.round(((1 - gg - k) / (1 - k)) * 100),
+      y: Math.round(((1 - bb - k) / (1 - k)) * 100),
+      k: Math.round(k * 100),
+    };
+  };
+
+  /** Calculate relative luminance of a hex color */
+  const luminance = (hex: string): number => {
+    const { r, g, b } = hexToRgb(hex);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  };
+
+  /** Parse design JSON and extract all unique hex colors */
+  const extractDesignColors = (designJson: string | null): string[] => {
+    if (!designJson) return [];
+    try {
+      const data = JSON.parse(designJson);
+      const objects = Array.isArray(data) ? data : data.objects || [];
+      const colors = new Set<string>();
+      for (const obj of objects) {
+        if (!obj) continue;
+        if (obj.fill && typeof obj.fill === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.fill)) colors.add(obj.fill.toLowerCase());
+        if (obj.stroke && typeof obj.stroke === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.stroke)) colors.add(obj.stroke.toLowerCase());
+        if (obj.color && typeof obj.color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.color)) colors.add(obj.color.toLowerCase());
+        if (obj.fontColor && typeof obj.fontColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.fontColor)) colors.add(obj.fontColor.toLowerCase());
+        if (obj.backgroundColor && typeof obj.backgroundColor === "string" && /^#[0-9a-fA-F]{3,8}$/.test(obj.backgroundColor)) colors.add(obj.backgroundColor.toLowerCase());
+      }
+      return [...colors];
+    } catch { return []; }
+  };
+
+  /** Generate a print-ready PNG blob at a given DPI (A4 with crop marks & bleed) */
+  const generatePrintReadyBlob = async (imageUrl: string, order: AdminOrder, side: string, dpi: number): Promise<Blob | null> => {
+    try {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to load image"));
+        img.src = imageUrl;
+      });
+
+      const dpiScale = dpi / 72;
+      const a4W = Math.round(210 * (dpi / 25.4));
+      const a4H = Math.round(297 * (dpi / 25.4));
+      const bleed = Math.round(3 * (dpi / 25.4));
+      const cropLen = Math.round(10 * (dpi / 25.4));
+      const totalW = a4W + bleed * 2;
+      const totalH = a4H + bleed * 2;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = totalW;
+      canvas.height = totalH;
+      const ctx = canvas.getContext("2d")!;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, totalW, totalH);
+
+      // #9: Auto-upscale low-res images with high quality smoothing
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      const designArea = { x: bleed, y: bleed, w: a4W, h: a4H };
+      const scale = Math.min(designArea.w / img.width, designArea.h / img.height) * 0.85;
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      const dx = designArea.x + (designArea.w - dw) / 2;
+      const dy = designArea.y + (designArea.h - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+
+      // Draw crop marks
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = Math.max(1, Math.round(0.25 * dpiScale));
+      const corners = [
+        [bleed, bleed],
+        [bleed + a4W, bleed],
+        [bleed, bleed + a4H],
+        [bleed + a4W, bleed + a4H],
+      ];
+      for (const [cx, cy] of corners) {
+        ctx.beginPath();
+        ctx.moveTo(cx === bleed ? 0 : cx, cy);
+        ctx.lineTo(cx === bleed ? bleed - cropLen * 0.3 : cx + cropLen * 0.3, cy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy === bleed ? 0 : cy);
+        ctx.lineTo(cx, cy === bleed ? bleed - cropLen * 0.3 : cy + cropLen * 0.3);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "#999999";
+      ctx.font = `${Math.round(8 * dpiScale)}px sans-serif`;
+      ctx.fillText(`${order.order_ref} | ${side} | ${dpi} DPI | 3mm bleed`, bleed, totalH - bleed / 3);
+
+      return await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), "image/png");
+      });
+    } catch { return null; }
+  };
+
+  /** Generate a simplified SVG from design JSON */
+  const generateDesignSvg = (designJson: string | null, side: string): string | null => {
+    if (!designJson) return null;
+    try {
+      const data = JSON.parse(designJson);
+      const objects = Array.isArray(data) ? data : data.objects || [];
+      if (objects.length === 0) return null;
+
+      const canvasW = data.canvasWidth || 500;
+      const canvasH = data.canvasHeight || 600;
+      const svgParts: string[] = [];
+
+      svgParts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+      svgParts.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${canvasW} ${canvasH}" width="${canvasW}" height="${canvasH}">`);
+      svgParts.push(`  <title>Design - ${side}</title>`);
+
+      for (const obj of objects) {
+        if (!obj) continue;
+        const x = obj.x || 0;
+        const y = obj.y || 0;
+        const w = (obj.width || 100) * (obj.scaleX || 1);
+        const h = (obj.height || 100) * (obj.scaleY || 1);
+        const rotation = obj.rotation || obj.angle || 0;
+        const transform = rotation ? ` transform="rotate(${rotation} ${x} ${y})"` : "";
+        const fill = obj.fill || obj.color || obj.fontColor || "#000000";
+        const opacity = obj.opacity != null ? ` opacity="${obj.opacity}"` : "";
+
+        if (obj.type === "text" || obj.type === "textbox") {
+          const fontSize = (obj.fontSize || 16) * (obj.scaleY || 1);
+          const fontWeight = obj.fontWeight || "normal";
+          const fontStyle = obj.fontStyle || "normal";
+          const textContent = (obj.text || obj.content || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          svgParts.push(`  <text x="${x - w / 2}" y="${y}" fill="${fill}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}"${transform}${opacity}>${textContent}</text>`);
+        } else if (obj.type === "image") {
+          const src = obj.src || obj.url || "";
+          if (src) {
+            svgParts.push(`  <image x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" href="${src.replace(/&/g, "&amp;")}"${transform}${opacity} />`);
+          }
+        } else if (obj.type === "rect" || obj.type === "rectangle") {
+          svgParts.push(`  <rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" fill="${fill}" stroke="${obj.stroke || "none"}" stroke-width="${obj.strokeWidth || 0}"${transform}${opacity} />`);
+        } else if (obj.type === "circle" || obj.type === "ellipse") {
+          const rx = w / 2, ry = h / 2;
+          svgParts.push(`  <ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="${obj.stroke || "none"}" stroke-width="${obj.strokeWidth || 0}"${transform}${opacity} />`);
+        } else {
+          // Generic fallback: render as rect
+          svgParts.push(`  <rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" fill="${fill}" stroke="${obj.stroke || "none"}" stroke-width="${obj.strokeWidth || 0}"${transform}${opacity} />`);
+        }
+      }
+
+      svgParts.push(`</svg>`);
+      return svgParts.join("\n");
+    } catch { return null; }
+  };
+
+  /** Generate color separation sheet as text */
+  const generateColorSheet = (order: AdminOrder): string => {
+    const frontColors = extractDesignColors(order.design_json);
+    const backColors = extractDesignColors(order.design_json_back);
+    const allColors = [...new Set([...frontColors, ...backColors])];
+
+    if (allColors.length === 0) {
+      return `COLOR SEPARATION SHEET\nOrder: ${order.order_ref}\n\nNo colors extracted from design data.`;
+    }
+
+    const lines: string[] = [
+      `==========================================`,
+      `  COLOR SEPARATION SHEET`,
+      `  Order: ${order.order_ref}`,
+      `  Generated: ${new Date().toLocaleDateString("en-ZA")}`,
+      `==========================================`,
+      ``,
+      `Total unique colors: ${allColors.length}`,
+      ``,
+    ];
+
+    for (const hex of allColors) {
+      const rgb = hexToRgb(hex);
+      const cmyk = rgbToCmyk(rgb.r, rgb.g, rgb.b);
+      lines.push(`  ${hex.toUpperCase()}`);
+      lines.push(`    RGB: ${rgb.r}, ${rgb.g}, ${rgb.b}`);
+      lines.push(`    CMYK: C${cmyk.c}% M${cmyk.m}% Y${cmyk.y}% K${cmyk.k}%`);
+      lines.push(``);
+    }
+
+    if (frontColors.length > 0) {
+      lines.push(`--- FRONT DESIGN COLORS ---`);
+      frontColors.forEach(c => lines.push(`  ${c.toUpperCase()}`));
+      lines.push(``);
+    }
+    if (backColors.length > 0) {
+      lines.push(`--- BACK DESIGN COLORS ---`);
+      backColors.forEach(c => lines.push(`  ${c.toUpperCase()}`));
+      lines.push(``);
+    }
+
+    lines.push(`==========================================`);
+    return lines.join("\n");
+  };
+
+  /** Generate a placement guide PNG as a blob */
+  const generatePlacementGuide = async (order: AdminOrder): Promise<Blob | null> => {
+    try {
+      const W = 600, H = 800;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d")!;
+
+      // Background
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, W, H);
+
+      // Title
+      ctx.fillStyle = "#111111";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(`Placement Guide — ${order.order_ref}`, 20, 30);
+      ctx.font = "13px sans-serif";
+      ctx.fillStyle = "#666666";
+      ctx.fillText(`${order.product_name || "T-Shirt"} | Size: ${order.tshirt_size || "N/A"} | Color: ${order.tshirt_color || "N/A"}`, 20, 52);
+
+      // T-shirt outline
+      const shirtX = 100, shirtY = 80, shirtW = 400, shirtH = 520;
+      ctx.strokeStyle = "#cccccc";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 4]);
+      ctx.strokeRect(shirtX, shirtY, shirtW, shirtH);
+      ctx.setLineDash([]);
+
+      // T-shirt label
+      ctx.fillStyle = "#999999";
+      ctx.font = "12px sans-serif";
+      ctx.fillText("T-Shirt Body", shirtX + 4, shirtY - 6);
+
+      // Print area (A4: 210x297mm scaled to fit)
+      const printAreaScale = Math.min((shirtW - 40) / 210, (shirtH - 40) / 297);
+      const printW = Math.round(210 * printAreaScale);
+      const printH = Math.round(297 * printAreaScale);
+      const printX = shirtX + (shirtW - printW) / 2;
+      const printY = shirtY + (shirtH - printH) / 2;
+
+      ctx.strokeStyle = "#3b82f6";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(printX, printY, printW, printH);
+
+      // Print area label
+      ctx.fillStyle = "#3b82f6";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText("Print Area: 210mm x 297mm (A4)", printX, printY - 6);
+
+      // Design position — parse design_json to approximate
+      let designInfo = "Design covers full print area";
+      if (order.design_json) {
+        try {
+          const data = JSON.parse(order.design_json);
+          const objects = Array.isArray(data) ? data : data.objects || [];
+          if (objects.length > 0) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const obj of objects) {
+              if (!obj) continue;
+              const ow = (obj.width || 100) * (obj.scaleX || 1);
+              const oh = (obj.height || 100) * (obj.scaleY || 1);
+              const ox = (obj.x || 0) - ow / 2;
+              const oy = (obj.y || 0) - oh / 2;
+              minX = Math.min(minX, ox);
+              minY = Math.min(minY, oy);
+              maxX = Math.max(maxX, ox + ow);
+              maxY = Math.max(maxY, oy + oh);
+            }
+            const canvasW = data.canvasWidth || 500;
+            const canvasH = data.canvasHeight || 600;
+            // Map design bounds to print area
+            const dsx = printX + (minX / canvasW) * printW;
+            const dsy = printY + (minY / canvasH) * printH;
+            const dsw = ((maxX - minX) / canvasW) * printW;
+            const dsh = ((maxY - minY) / canvasH) * printH;
+
+            ctx.strokeStyle = "#ef4444";
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 3]);
+            ctx.strokeRect(dsx, dsy, dsw, dsh);
+            ctx.setLineDash([]);
+
+            const designWmm = Math.round(((maxX - minX) / canvasW) * 210);
+            const designHmm = Math.round(((maxY - minY) / canvasH) * 297);
+            designInfo = `Design area: ~${designWmm}mm x ${designHmm}mm`;
+
+            ctx.fillStyle = "#ef4444";
+            ctx.font = "11px sans-serif";
+            ctx.fillText(`${designWmm}mm x ${designHmm}mm`, dsx, dsy - 4);
+          }
+        } catch { /* use default */ }
+      }
+
+      // Bottom info
+      ctx.fillStyle = "#333333";
+      ctx.font = "12px sans-serif";
+      const bottomY = shirtY + shirtH + 30;
+      ctx.fillText(`Print Dimensions: 210mm x 297mm (A4 at 300 DPI = 2480 x 3508 px)`, 20, bottomY);
+      ctx.fillText(designInfo, 20, bottomY + 20);
+      ctx.fillText(`Bleed: 3mm | Safe Zone: 5mm from edges`, 20, bottomY + 40);
+      ctx.fillText(`T-Shirt Color: ${order.tshirt_color || "N/A"}`, 20, bottomY + 60);
+
+      return await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), "image/png");
+      });
+    } catch { return null; }
+  };
+
+  /** Generate a packing slip as text */
+  const generatePackingSlip = (order: AdminOrder): string => {
     return [
+      `==========================================`,
+      `  PACKING SLIP`,
+      `==========================================`,
+      ``,
+      `Store: ${order.seller_name || order.store_slug || "Zomieks"}`,
+      `Order Ref: ${order.order_ref}`,
+      `Date: ${new Date(order.created_at).toLocaleDateString("en-ZA")}`,
+      ``,
+      `--- ITEM ---`,
+      `Product: ${order.product_name || "Custom T-Shirt"}`,
+      `Size: ${order.tshirt_size || "N/A"}`,
+      `Color: ${order.tshirt_color || "N/A"}`,
+      `Quantity: ${order.quantity}`,
+      ``,
+      `--- SHIP TO ---`,
+      `Name: ${order.buyer_name || "N/A"}`,
+      `Address: ${order.shipping_address || "N/A"}`,
+      ``,
+      `==========================================`,
+      `  Thank you for your order!`,
+      `  Questions? Contact the store directly.`,
+      `==========================================`,
+    ].join("\n");
+  };
+
+  /** Generate white underbase layer for dark shirts (white silhouette of all non-transparent design areas) */
+  const generateWhiteUnderbase = async (imageUrl: string, order: AdminOrder, side: string): Promise<Blob | null> => {
+    try {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to load image"));
+        img.src = imageUrl;
+      });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d")!;
+
+      // Draw original image to read pixel data
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = imageData.data;
+
+      // Create white underbase: every non-transparent pixel becomes white
+      for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3];
+        if (alpha > 10) { // threshold: > ~4% opacity
+          pixels[i] = 255;     // R
+          pixels[i + 1] = 255; // G
+          pixels[i + 2] = 255; // B
+          // Keep original alpha
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+
+      return await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), "image/png");
+      });
+    } catch { return null; }
+  };
+
+  /** #2: Generate enhanced print instruction sheet with CMYK colors, dimensions, and placement info */
+  const generateInstructionSheet = (order: AdminOrder): string => {
+    const warnings = validateDesign(order.design_json, order.front_safezone_json);
+    const warningsBack = validateDesign(order.design_json_back, order.back_safezone_json);
+    const allWarnings = [...warnings, ...warningsBack];
+    const frontColors = extractDesignColors(order.design_json);
+    const backColors = extractDesignColors(order.design_json_back);
+    const allColors = [...new Set([...frontColors, ...backColors])];
+    const isDarkShirt = order.tshirt_color ? luminance(order.tshirt_color.startsWith("#") ? order.tshirt_color : "#ffffff") < 0.4 : false;
+
+    const lines: string[] = [
       `======================================`,
       `  PRINT INSTRUCTION SHEET`,
       `  Zomieks POD — ${new Date().toLocaleDateString("en-ZA")}`,
@@ -334,14 +754,19 @@ export function AdminOrdersPage() {
       ``,
       `--- PRODUCT ---`,
       `Name: ${order.product_name || "N/A"}`,
-      `Color: ${order.tshirt_color || "N/A"}`,
+      `Color: ${order.tshirt_color || "N/A"}${isDarkShirt ? " (DARK — white underbase recommended)" : ""}`,
       `Size: ${order.tshirt_size || "N/A"}`,
       `Quantity: ${order.quantity}`,
       ``,
-      `--- PRINT FILES ---`,
-      `Front: ${order.design_image_url ? "YES" : "NO"}`,
-      `Back: ${order.design_image_url_back ? "YES" : "NO"}`,
-      `Export DPI: ${exportDpi}`,
+      `--- PRINT SPECIFICATIONS ---`,
+      `Print Area: 210mm x 297mm (A4)`,
+      `Bleed: 3mm all sides`,
+      `Safe Zone: 5mm from trim edge`,
+      `Front Design: ${order.design_image_url ? "YES" : "NO"}`,
+      `Back Design: ${order.design_image_url_back ? "YES" : "NO"}`,
+      `Export DPI Options: 300 DPI (standard), 600 DPI (high quality)`,
+      `Pixel Dimensions at 300 DPI: 2480 x 3508 px`,
+      `Pixel Dimensions at 600 DPI: 4961 x 7016 px`,
       ``,
       `--- CUSTOMER ---`,
       `Name: ${order.buyer_name || "N/A"}`,
@@ -351,51 +776,223 @@ export function AdminOrdersPage() {
       `--- SELLER ---`,
       `Seller: ${order.seller_name || order.store_slug || "N/A"}`,
       ``,
-      allWarnings.length > 0 ? `--- WARNINGS ---` : `--- NO WARNINGS ---`,
-      ...allWarnings.map(w => `[${w.severity.toUpperCase()}] ${w.message}`),
-      ``,
-      `======================================`,
-      `  END OF INSTRUCTION SHEET`,
-      `======================================`,
-    ].join("\n");
+    ];
+
+    // CMYK Color Profile section (#10)
+    if (allColors.length > 0) {
+      lines.push(`--- COLOR PROFILE (CMYK APPROXIMATION) ---`);
+      lines.push(`Note: CMYK values are approximate conversions from RGB.`);
+      lines.push(`For precise color matching, use a calibrated ICC profile.`);
+      lines.push(``);
+      for (const hex of allColors) {
+        const rgb = hexToRgb(hex);
+        const cmyk = rgbToCmyk(rgb.r, rgb.g, rgb.b);
+        lines.push(`  ${hex.toUpperCase()}  |  RGB(${rgb.r}, ${rgb.g}, ${rgb.b})  |  CMYK(${cmyk.c}%, ${cmyk.m}%, ${cmyk.y}%, ${cmyk.k}%)`);
+      }
+      lines.push(``);
+    }
+
+    // Placement info
+    if (order.design_json) {
+      try {
+        const data = JSON.parse(order.design_json);
+        const objects = Array.isArray(data) ? data : data.objects || [];
+        if (objects.length > 0) {
+          const canvasW = data.canvasWidth || 500;
+          const canvasH = data.canvasHeight || 600;
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (const obj of objects) {
+            if (!obj) continue;
+            const ow = (obj.width || 100) * (obj.scaleX || 1);
+            const oh = (obj.height || 100) * (obj.scaleY || 1);
+            const ox = (obj.x || 0) - ow / 2;
+            const oy = (obj.y || 0) - oh / 2;
+            minX = Math.min(minX, ox); minY = Math.min(minY, oy);
+            maxX = Math.max(maxX, ox + ow); maxY = Math.max(maxY, oy + oh);
+          }
+          const designWmm = Math.round(((maxX - minX) / canvasW) * 210);
+          const designHmm = Math.round(((maxY - minY) / canvasH) * 297);
+          const offsetXmm = Math.round((minX / canvasW) * 210);
+          const offsetYmm = Math.round((minY / canvasH) * 297);
+          lines.push(`--- DESIGN PLACEMENT (FRONT) ---`);
+          lines.push(`Design Size: ~${designWmm}mm x ${designHmm}mm`);
+          lines.push(`Offset from Top-Left: ${offsetXmm}mm x ${offsetYmm}mm`);
+          lines.push(`Object Count: ${objects.length}`);
+          lines.push(``);
+        }
+      } catch { /* skip */ }
+    }
+
+    // Dark shirt warning
+    if (isDarkShirt) {
+      lines.push(`--- DARK SHIRT NOTICE ---`);
+      lines.push(`T-shirt color is dark. A white underbase layer has been`);
+      lines.push(`included in the ZIP (white-underbase-*.png).`);
+      lines.push(`Print the underbase FIRST for DTG printing.`);
+      lines.push(``);
+    }
+
+    // Warnings
+    if (allWarnings.length > 0) {
+      lines.push(`--- WARNINGS ---`);
+      for (const w of allWarnings) {
+        lines.push(`[${w.severity.toUpperCase()}] ${w.message}`);
+      }
+    } else {
+      lines.push(`--- NO WARNINGS ---`);
+    }
+
+    lines.push(``);
+    lines.push(`--- ZIP CONTENTS ---`);
+    lines.push(`This ZIP includes:`);
+    lines.push(`  - Print-ready PNGs (300 DPI & 600 DPI, front & back)`);
+    lines.push(`  - Original print files & mockups`);
+    lines.push(`  - SVG vector exports`);
+    lines.push(`  - Color separation sheet`);
+    lines.push(`  - Size/placement guide`);
+    lines.push(`  - Packing slip`);
+    if (isDarkShirt) lines.push(`  - White underbase layer`);
+    lines.push(`  - This instruction sheet`);
+    lines.push(``);
+    lines.push(`======================================`);
+    lines.push(`  END OF INSTRUCTION SHEET`);
+    lines.push(`======================================`);
+    return lines.join("\n");
   };
 
-  /** #4: Download all files for a single order */
+  /** Download all files for a single order — comprehensive ZIP with progress tracking */
   const downloadAllForOrder = async (order: AdminOrder) => {
+    setDownloadingZip(true);
+    setZipFilesDone(0);
+
+    const isDark = order.tshirt_color
+      ? luminance(order.tshirt_color.startsWith("#") ? order.tshirt_color : "#ffffff") < 0.4
+      : false;
+    const hasBack = !!(order.design_image_url_back || order.design_image_url_back);
+    const total =
+      4 + // print-front/back, mockup-front/back (attempted regardless)
+      (order.design_image_url ? 2 : 0) + // 300 + 600 DPI front
+      (order.design_image_url_back ? 2 : 0) + // 300 + 600 DPI back
+      (order.design_json ? 1 : 0) + (order.design_json_back ? 1 : 0) + // SVG
+      1 + // color sheet
+      1 + // placement guide
+      1 + // packing slip
+      (isDark && order.design_image_url ? 1 : 0) +
+      (isDark && order.design_image_url_back ? 1 : 0) +
+      1; // instruction sheet
+    setZipFilesTotal(total);
+
+    let done = 0;
+    const tick = (label: string) => {
+      done++;
+      setZipFilesDone(done);
+      setZipProgress(label);
+    };
+
     const zip = new JSZip();
+    const ref = order.order_ref;
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
 
     const fetchFile = async (url: string): Promise<Blob | null> => {
-      try {
-        const res = await fetch(url);
-        return res.ok ? await res.blob() : null;
-      } catch { return null; }
+      try { const res = await fetch(url); return res.ok ? await res.blob() : null; } catch { return null; }
     };
 
-    // Fetch all available files
+    // 1. Original print & mockup files
     const types = ["print-front", "print-back", "mockup-front", "mockup-back"];
     for (const type of types) {
       try {
         const res = await authFetch(`${API}/admin/orders/${order.id}/download/${type}`);
-        if (!res.ok) continue;
-        const data = await res.json() as { url: string; filename: string };
-        const blob = await fetchFile(data.url);
-        if (blob) zip.file(data.filename, blob);
+        if (res.ok) {
+          const data = await res.json() as { url: string; filename: string };
+          const blob = await fetchFile(data.url);
+          if (blob) zip.file(data.filename, blob);
+        }
       } catch { /* skip */ }
+      tick(`Fetching ${type}...`);
     }
 
-    // Add instruction sheet
-    zip.file(`instruction-${order.order_ref}.txt`, generateInstructionSheet(order));
+    // 2. Print-ready PNGs at 300 DPI
+    if (order.design_image_url) {
+      try { const b = await generatePrintReadyBlob(order.design_image_url, order, "front", 300); if (b) zip.file(`printready-${ref}-front-300dpi.png`, b); } catch { /* skip */ }
+      tick("300 DPI front...");
+    }
+    if (order.design_image_url_back) {
+      try { const b = await generatePrintReadyBlob(order.design_image_url_back, order, "back", 300); if (b) zip.file(`printready-${ref}-back-300dpi.png`, b); } catch { /* skip */ }
+      tick("300 DPI back...");
+    }
 
-    const content = await zip.generateAsync({ type: "blob" });
-    const blobUrl = URL.createObjectURL(content);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = `${order.order_ref}_${slug}_x${order.quantity}_all.zip`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(blobUrl);
+    // 3. Print-ready PNGs at 600 DPI
+    if (order.design_image_url) {
+      try { const b = await generatePrintReadyBlob(order.design_image_url, order, "front", 600); if (b) zip.file(`printready-${ref}-front-600dpi.png`, b); } catch { /* skip */ }
+      tick("600 DPI front...");
+    }
+    if (order.design_image_url_back) {
+      try { const b = await generatePrintReadyBlob(order.design_image_url_back, order, "back", 600); if (b) zip.file(`printready-${ref}-back-600dpi.png`, b); } catch { /* skip */ }
+      tick("600 DPI back...");
+    }
+
+    // 4. SVG Vector Export
+    if (order.design_json) {
+      try { const s = generateDesignSvg(order.design_json, "front"); if (s) zip.file(`vector-${ref}-front.svg`, s); } catch { /* skip */ }
+      tick("SVG front...");
+    }
+    if (order.design_json_back) {
+      try { const s = generateDesignSvg(order.design_json_back, "back"); if (s) zip.file(`vector-${ref}-back.svg`, s); } catch { /* skip */ }
+      tick("SVG back...");
+    }
+
+    // 5. Color sheet
+    try { zip.file(`colors-${ref}.txt`, generateColorSheet(order)); } catch { /* skip */ }
+    tick("Color sheet...");
+
+    // 6. Placement Guide
+    try { const g = await generatePlacementGuide(order); if (g) zip.file(`placement-guide-${ref}.png`, g); } catch { /* skip */ }
+    tick("Placement guide...");
+
+    // 7. Packing Slip
+    try { zip.file(`packing-slip-${ref}.txt`, generatePackingSlip(order)); } catch { /* skip */ }
+    tick("Packing slip...");
+
+    // 8. White underbase for dark shirts
+    if (isDark) {
+      if (order.design_image_url) {
+        try { const b = await generateWhiteUnderbase(order.design_image_url, order, "front"); if (b) zip.file(`white-underbase-${ref}-front.png`, b); } catch { /* skip */ }
+        tick("White underbase front...");
+      }
+      if (order.design_image_url_back) {
+        try { const b = await generateWhiteUnderbase(order.design_image_url_back, order, "back"); if (b) zip.file(`white-underbase-${ref}-back.png`, b); } catch { /* skip */ }
+        tick("White underbase back...");
+      }
+    }
+
+    // 9. Instruction sheet
+    try { zip.file(`instructions-${ref}.txt`, generateInstructionSheet(order)); } catch { /* skip */ }
+    tick("Instruction sheet...");
+
+    // Generate and download
+    setZipProgress("Compressing...");
+    try {
+      const content = await zip.generateAsync({ type: "blob" });
+      const blobUrl = URL.createObjectURL(content);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = `${ref}_${slug}_x${order.quantity}_all.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+      // Mark order as downloaded
+      authFetch(`${API}/admin/orders/${order.id}/mark-downloaded`, { method: "POST" }).catch(() => {});
+      load();
+    } catch {
+      alert("ZIP generation failed.");
+    } finally {
+      setDownloadingZip(false);
+      setZipProgress("");
+      setZipFilesDone(0);
+      setZipFilesTotal(0);
+    }
+    void hasBack; // suppress unused warning
   };
 
   /** #1: ZIP bundle download — batch download all selected orders as a single ZIP */
@@ -529,19 +1126,88 @@ export function AdminOrdersPage() {
     }
   };
 
-  /** #9: Bulk status update after download — set selected orders to "submitted" */
-  const batchMarkSubmitted = async () => {
+  /** Bulk status update after batch download — set selected orders to "printing" */
+  const batchMarkPrinting = async () => {
     if (selectedIds.size === 0) return;
     await authFetch(`${API}/admin/orders/batch-status`, {
       method: "PUT",
       body: JSON.stringify({
         orderIds: [...selectedIds],
-        fulfillmentStatus: "submitted",
+        fulfillmentStatus: "printing",
       }),
     });
     setShowBatchConfirm(false);
     setSelectedIds(new Set());
     load();
+  };
+
+  /** Open a new tab with a browser-printable print sheet for the order (Ctrl+P to print) */
+  const openPrintSheet = (order: AdminOrder) => {
+    const frontSrc = order.mockup_image_url_front || order.design_image_url || "";
+    const backSrc = order.mockup_image_url_back || order.design_image_url_back || "";
+    const swatchStyle = `display:inline-block;width:16px;height:16px;border-radius:50%;background:${order.tshirt_color || "#fff"};border:1px solid #ccc;vertical-align:middle;margin-right:6px`;
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Print Sheet — ${order.order_ref}</title>
+<style>
+  body{font-family:Arial,sans-serif;margin:0;padding:24px;color:#111;font-size:13px}
+  h1{font-size:18px;margin:0 0 4px}
+  .meta{color:#555;margin-bottom:16px;font-size:12px}
+  .sides{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:20px}
+  .side{flex:1;min-width:200px;max-width:340px;text-align:center}
+  .side-label{font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px;color:#374151}
+  .side img{max-width:100%;border:1px solid #e5e7eb;border-radius:6px}
+  .no-img{border:1px dashed #d1d5db;border-radius:6px;height:220px;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px}
+  .info{border:1px solid #e5e7eb;border-radius:6px;padding:12px;font-size:12px;line-height:1.7}
+  .info dt{font-weight:700;float:left;width:110px;color:#6b7280}
+  .info dd{margin-left:116px}
+  @media print{button{display:none}body{padding:8px}.sides img{max-height:280px}}
+</style></head><body>
+<h1>Print Job — ${order.order_ref}</h1>
+<div class="meta">${new Date(order.created_at).toLocaleString("en-ZA")} &middot; ${order.product_name || "Product"}</div>
+<div class="sides">
+  <div class="side">
+    <div class="side-label">&#128444; Front Side</div>
+    ${frontSrc ? `<img src="${frontSrc}" alt="Front" crossorigin="anonymous" />` : `<div class="no-img">No front design</div>`}
+  </div>
+  <div class="side">
+    <div class="side-label">&#128444; Back Side</div>
+    ${backSrc ? `<img src="${backSrc}" alt="Back" crossorigin="anonymous" />` : `<div class="no-img">No back design</div>`}
+  </div>
+</div>
+<dl class="info">
+  <dt>Order Ref</dt><dd>${order.order_ref}</dd>
+  <dt>Product</dt><dd>${order.product_name || "N/A"}</dd>
+  <dt>T-Shirt Color</dt><dd><span style="${swatchStyle}"></span>${order.tshirt_color || "N/A"}</dd>
+  <dt>Size</dt><dd>${order.tshirt_size || "N/A"}</dd>
+  <dt>Quantity</dt><dd>${order.quantity}</dd>
+  <dt>Customer</dt><dd>${order.buyer_name || "N/A"} &lt;${order.buyer_email}&gt;</dd>
+  <dt>Ship To</dt><dd>${(order.shipping_address || "N/A").replace(/\n/g, "<br>")}</dd>
+  <dt>Front Design</dt><dd>${order.design_image_url ? "YES" : "NO"}</dd>
+  <dt>Back Design</dt><dd>${order.design_image_url_back ? "YES" : "NO"}</dd>
+</dl>
+<br><button onclick="window.print()">Print this page</button>
+</body></html>`;
+    const blob = new Blob([html], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+
+  /** Copy order details to clipboard as formatted text */
+  const copyOrderDetails = (order: AdminOrder) => {
+    const text = [
+      `ORDER: ${order.order_ref}`,
+      `Product: ${order.product_name || "N/A"}`,
+      `Color: ${order.tshirt_color || "N/A"}`,
+      `Size: ${order.tshirt_size || "N/A"}  |  Qty: ${order.quantity}`,
+      `Front design: ${order.design_image_url ? "YES" : "NO"}  |  Back design: ${order.design_image_url_back ? "YES" : "NO"}`,
+      `Customer: ${order.buyer_name || "N/A"}`,
+      `Email: ${order.buyer_email}`,
+      `Ship to: ${order.shipping_address || "N/A"}`,
+    ].join("\n");
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedDetails(true);
+      setTimeout(() => setCopiedDetails(false), 1500);
+    }).catch(() => {});
   };
 
   const downloadMockup = (order: AdminOrder, side: "front" | "back") => {
@@ -596,6 +1262,27 @@ export function AdminOrdersPage() {
     }
   };
 
+  const openDetailModal = (order: AdminOrder) => {
+    setDetailOrder(order);
+    setDetailPaymentStatus(order.status);
+    setDetailFulfillmentStatus(order.fulfillment_status);
+    setDetailTrackingOpen(false);
+    setDetailTrackingNumber(order.tracking_number || "");
+    setDetailCourier(order.courier || "");
+  };
+
+  // Keep detail modal in sync when orders reload
+  useEffect(() => {
+    if (detailOrder) {
+      const updated = orders.find(o => o.id === detailOrder.id);
+      if (updated) {
+        setDetailOrder(updated);
+        setDetailPaymentStatus(updated.status);
+        setDetailFulfillmentStatus(updated.fulfillment_status);
+      }
+    }
+  }, [orders]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const statusClass = (status: string) =>
     `badge badge--${({ pending_payment: "pending", paid: "paid", payment_failed: "cancelled", completed: "published", shipped: "shipped", delivered: "delivered", cancelled: "cancelled", refunded: "pending" }[status]) ?? "draft"}`;
 
@@ -647,117 +1334,6 @@ export function AdminOrdersPage() {
       </div>
     </div>
   );
-
-  // ---- Actions dropdown for table rows ----
-  const ActionsDropdown = ({ order }: { order: AdminOrder }) => {
-    const [open, setOpen] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-      if (!open) return;
-      const handler = (e: MouseEvent) => {
-        if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-      };
-      document.addEventListener("mousedown", handler);
-      return () => document.removeEventListener("mousedown", handler);
-    }, [open]);
-
-    const o = order;
-    return (
-      <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
-        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-          {/* Primary action: Print Front */}
-          <button type="button" onClick={() => downloadPrintFile(o, "front")} disabled={!o.design_image_url}
-            style={{ padding: "3px 8px", fontSize: "0.72rem", fontWeight: 600, background: "var(--color-primary, #6366f1)", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", whiteSpace: "nowrap" }}>
-            Print
-          </button>
-          <button type="button" onClick={() => setPreviewOrder(o)}
-            style={{ padding: "3px 8px", fontSize: "0.72rem", background: "transparent", color: "var(--color-text-muted, #6b7280)", border: "1px solid var(--glass-border, #d1d5db)", borderRadius: 4, cursor: "pointer", whiteSpace: "nowrap" }}>
-            Preview
-          </button>
-          <button type="button" onClick={() => setOpen(!open)}
-            style={{ padding: "3px 6px", fontSize: "0.82rem", background: "transparent", color: "var(--color-text-muted, #6b7280)", border: "1px solid var(--glass-border, #d1d5db)", borderRadius: 4, cursor: "pointer", lineHeight: 1 }}>
-            ...
-          </button>
-        </div>
-        {open && (
-          <div style={{
-            position: "absolute", right: 0, top: "100%", marginTop: 4, background: "#fff", border: "1px solid #e5e7eb",
-            borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.12)", minWidth: 200, zIndex: 50, padding: "4px 0",
-            fontSize: "0.8rem",
-          }}>
-            {/* Downloads group */}
-            <div style={{ padding: "4px 12px", fontSize: "0.68rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Downloads</div>
-            <button type="button" onClick={() => { downloadMockup(o, "front"); setOpen(false); }} disabled={!o.mockup_image_url_front}
-              style={menuItemStyle}>Mockup Front</button>
-            {o.mockup_image_url_back && (
-              <button type="button" onClick={() => { downloadMockup(o, "back"); setOpen(false); }} style={menuItemStyle}>Mockup Back</button>
-            )}
-            {o.design_image_url_back && (
-              <button type="button" onClick={() => { downloadPrintFile(o, "back"); setOpen(false); }} style={menuItemStyle}>Print Back</button>
-            )}
-            <button type="button" onClick={() => { downloadAllForOrder(o); setOpen(false); }}
-              style={{ ...menuItemStyle, color: "#10b981", fontWeight: 600 }}>Download All (ZIP)</button>
-
-            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
-
-            {/* Status group */}
-            <div style={{ padding: "4px 12px", fontSize: "0.68rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Status</div>
-            <div style={{ padding: "4px 12px" }}>
-              <select value={o.status} onChange={(e) => { updateStatus(o.id, e.target.value); setOpen(false); }}
-                style={{ width: "100%", padding: "4px 6px", fontSize: "0.78rem", borderRadius: 4, border: "1px solid #e5e7eb", cursor: "pointer" }}>
-                {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
-              </select>
-            </div>
-            <div style={{ padding: "4px 12px" }}>
-              <select value={o.fulfillment_status} onChange={(e) => {
-                if (e.target.value === "shipped") { setTrackingOrderId(o.id); } else { updateStatus(o.id, o.status, e.target.value); }
-                setOpen(false);
-              }}
-                style={{ width: "100%", padding: "4px 6px", fontSize: "0.78rem", borderRadius: 4, border: "1px solid #e5e7eb", cursor: "pointer" }}>
-                {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
-              </select>
-            </div>
-
-            {/* Print queue quick actions */}
-            {activeTab === "print-queue" && o.fulfillment_status === "processing" && (
-              <button type="button" onClick={() => { updateStatus(o.id, o.status, "printing"); setOpen(false); }}
-                style={{ ...menuItemStyle, color: "#8b5cf6", fontWeight: 600 }}>Start Printing</button>
-            )}
-            {activeTab === "print-queue" && o.fulfillment_status === "printing" && (
-              <button type="button" onClick={() => { setTrackingOrderId(o.id); setOpen(false); }}
-                style={{ ...menuItemStyle, color: "#06b6d4", fontWeight: 600 }}>Mark Shipped</button>
-            )}
-
-            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
-
-            {/* Partner assignment */}
-            {assignedPartners[o.id] ? (
-              <div style={{ padding: "6px 12px", fontSize: "0.78rem", color: "#8b5cf6" }}>Partner: {assignedPartners[o.id]}</div>
-            ) : (
-              <button type="button" onClick={() => { setAssigningOrderId(o.id); setOpen(false); }}
-                style={{ ...menuItemStyle, color: "#8b5cf6" }}>Assign Partner</button>
-            )}
-
-            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
-
-            {/* Other actions */}
-            <button type="button" onClick={() => { loadNotes(o.id); setOpen(false); }} style={menuItemStyle}>Notes</button>
-            <button type="button" onClick={() => { loadTimeline(o.id); setOpen(false); }} style={menuItemStyle}>Timeline</button>
-            {["paid", "completed", "shipped", "delivered"].includes(o.status) && o.status !== "refunded" && (
-              <button type="button" onClick={() => { setRefundOrderId(o.id); setRefundReason(""); setOpen(false); }}
-                style={{ ...menuItemStyle, color: "#ef4444" }}>Refund</button>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const menuItemStyle: React.CSSProperties = {
-    display: "block", width: "100%", textAlign: "left", padding: "6px 12px", background: "none",
-    border: "none", cursor: "pointer", fontSize: "0.8rem", color: "#374151",
-  };
 
   const displayedOrders = activeTab === "print-queue" ? printQueue : filtered;
 
@@ -950,88 +1526,66 @@ export function AdminOrdersPage() {
           </h3>
         </div>
       ) : (
-        <div className="card" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", whiteSpace: "nowrap" }}>
+        <div className="card" style={{ overflowX: "auto", WebkitOverflowScrolling: "touch", maxWidth: "100%" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
             <thead>
               <tr style={{ borderBottom: "2px solid #e5e7eb" }}>
-                <th style={{ width: 32, padding: "8px 4px", textAlign: "center" }}>
+                <th style={{ width: 36, padding: "10px 6px", textAlign: "center" }}>
                   <input type="checkbox" checked={selectedIds.size === displayedOrders.length && displayedOrders.length > 0} onChange={toggleSelectAll} />
                 </th>
-                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Ref</th>
-                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Seller</th>
-                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Product</th>
-                <th style={{ padding: "8px 8px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em", width: 40 }}>Color</th>
-                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Customer</th>
-                <th style={{ padding: "8px 8px", textAlign: "right", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total</th>
-                <th style={{ padding: "8px 8px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Status</th>
-                <th style={{ padding: "8px 8px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Fulfillment</th>
-                <th style={{ padding: "8px 8px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Date</th>
-                <th style={{ padding: "8px 8px", textAlign: "right", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Actions</th>
+                <th style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Order</th>
+                <th style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total</th>
+                <th style={{ padding: "10px 12px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Status</th>
+                <th style={{ padding: "10px 12px", textAlign: "center", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Fulfillment</th>
+                <th style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Date</th>
+                <th style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, fontSize: "0.75rem", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.04em" }}>Quick Actions</th>
               </tr>
             </thead>
             <tbody>
               {displayedOrders.map((o) => (
-                <tr key={o.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
-                  <td style={{ padding: "6px 4px", textAlign: "center" }}>
+                <tr key={o.id} style={{ borderBottom: "1px solid #f3f4f6", cursor: "pointer", transition: "background 0.15s" }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(99,102,241,0.04)"; }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = ""; }}
+                  onClick={(e) => {
+                    const tag = (e.target as HTMLElement).tagName.toLowerCase();
+                    if (tag === "input" || tag === "button" || (e.target as HTMLElement).closest("button")) return;
+                    openDetailModal(o);
+                  }}
+                >
+                  <td style={{ padding: "10px 6px", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selectedIds.has(o.id)} onChange={() => toggleSelect(o.id)} />
                   </td>
-                  <td style={{ padding: "6px 8px", fontWeight: 600, fontFamily: "var(--font-mono, monospace)", fontSize: "0.75rem", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis" }} title={o.order_ref}>
-                    {o.order_ref}
+                  <td style={{ padding: "10px 12px" }}>
+                    <div style={{ fontWeight: 700, fontFamily: "var(--font-mono, monospace)", fontSize: "0.82rem", color: "#111" }}>{o.order_ref}</div>
+                    <div style={{ fontSize: "0.78rem", color: "#9ca3af", marginTop: 2, display: "flex", alignItems: "center", gap: 5, maxWidth: 220 }}>
+                      {o.tshirt_color && (
+                        <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: "50%", background: o.tshirt_color, border: "1px solid #d1d5db", flexShrink: 0 }} title={o.tshirt_color} />
+                      )}
+                      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{o.product_name || "\u2014"}</span>
+                      {o.design_image_url_back && <span style={{ fontSize: "0.68rem", background: "#ede9fe", color: "#7c3aed", borderRadius: 3, padding: "1px 4px", flexShrink: 0 }}>F+B</span>}
+                    </div>
                   </td>
-                  <td style={{ padding: "6px 8px", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis" }} title={o.seller_name || o.store_slug || ""}>
-                    {o.seller_name || o.store_slug || "\u2014"}
+                  <td style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right", fontSize: "0.88rem" }}>R{(o.subtotal || 0).toFixed(2)}</td>
+                  <td style={{ padding: "10px 12px", textAlign: "center" }}>
+                    <span className={statusClass(o.status)} style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}>{o.status.replace(/_/g, " ")}</span>
                   </td>
-                  <td style={{ padding: "6px 8px", maxWidth: 130, overflow: "hidden", textOverflow: "ellipsis" }} title={o.product_name || ""}>
-                    {o.product_name || "\u2014"}
+                  <td style={{ padding: "10px 12px", textAlign: "center" }}>
+                    <span className={fulfillmentClass(o.fulfillment_status)} style={{ fontSize: "0.75rem", whiteSpace: "nowrap" }}>{o.fulfillment_status.replace(/_/g, " ")}</span>
                   </td>
-                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
-                    <span style={{
-                      display: "inline-block", width: 18, height: 18, borderRadius: 3,
-                      background: o.tshirt_color || "#fff",
-                      border: "1px solid #ccc", verticalAlign: "middle",
-                    }} title={o.tshirt_color} />
-                  </td>
-                  <td style={{ padding: "6px 8px", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }} title={o.buyer_email}>
-                    {o.buyer_email}
-                  </td>
-                  <td style={{ padding: "6px 8px", fontWeight: 600, textAlign: "right" }}>R{(o.subtotal || 0).toFixed(2)}</td>
-                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
-                    <span className={statusClass(o.status)} style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>{o.status.replace(/_/g, " ")}</span>
-                  </td>
-                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
-                    <span className={fulfillmentClass(o.fulfillment_status)} style={{ fontSize: "0.72rem", whiteSpace: "nowrap" }}>{o.fulfillment_status.replace(/_/g, " ")}</span>
-                  </td>
-                  <td style={{ padding: "6px 8px", fontSize: "0.75rem", color: "#6b7280" }}>
+                  <td style={{ padding: "10px 12px", fontSize: "0.8rem", color: "#6b7280" }}>
                     {new Date(o.created_at).toLocaleDateString("en-ZA")}
-                    {o.print_downloaded_at && (
-                      <div style={{ fontSize: "0.65rem", color: "#10b981", fontWeight: 600, marginTop: 1 }}>Downloaded</div>
-                    )}
-                    {(() => {
-                      const w = validateDesign(o.design_json);
-                      const wb = validateDesign(o.design_json_back);
-                      const all = [...w, ...wb];
-                      if (all.length === 0) return null;
-                      const hasError = all.some(x => x.severity === "error");
-                      return (
-                        <div style={{ fontSize: "0.65rem", color: hasError ? "#ef4444" : "#f59e0b", fontWeight: 600, marginTop: 1, cursor: "pointer" }}
-                          title={all.map(x => x.message).join("\n")}>
-                          {all.length} warning{all.length > 1 ? "s" : ""}
-                        </div>
-                      );
-                    })()}
                   </td>
-                  <td style={{ padding: "6px 8px", textAlign: "right" }}>
-                    <ActionsDropdown order={o} />
-                    {/* Tracking info inline badge */}
-                    {o.tracking_number && (
-                      <div style={{ fontSize: "0.65rem", color: "#6b7280", marginTop: 2 }} title={`${o.courier || ""} ${o.tracking_number}`}>
-                        {o.courier ? `${o.courier}: ` : ""}{o.tracking_number.slice(0, 12)}{o.tracking_number.length > 12 ? "..." : ""}
-                      </div>
-                    )}
-                    {/* Partner badge */}
-                    {assignedPartners[o.id] && (
-                      <div style={{ fontSize: "0.65rem", color: "#8b5cf6", fontWeight: 600, marginTop: 1 }}>{assignedPartners[o.id]}</div>
-                    )}
+                  <td style={{ padding: "10px 12px", textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+                      <button type="button" onClick={() => downloadAllForOrder(o)} disabled={downloadingZip || !o.design_image_url}
+                        style={{ padding: "4px 10px", fontSize: "0.75rem", fontWeight: 600, background: "var(--color-primary, #6366f1)", color: "#fff", border: "none", borderRadius: 5, cursor: (downloadingZip || !o.design_image_url) ? "not-allowed" : "pointer", whiteSpace: "nowrap", opacity: (downloadingZip || !o.design_image_url) ? 0.4 : 1 }}>
+                        {downloadingZip ? "..." : "Print"}
+                      </button>
+                      <button type="button" onClick={() => { setPreviewOrder(o); setPreviewSide("front"); }}
+                        style={{ padding: "4px 10px", fontSize: "0.75rem", background: "transparent", color: "var(--color-text-muted, #6b7280)", border: "1px solid var(--glass-border, #d1d5db)", borderRadius: 5, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        Preview
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1040,6 +1594,252 @@ export function AdminOrdersPage() {
         </div>
 
       ))}
+
+      {/* Order Detail Modal */}
+      {detailOrder && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 200 }} onClick={() => setDetailOrder(null)} />
+          <div style={{
+            position: "relative", background: "#ffffff", borderRadius: 14, padding: 0,
+            maxWidth: 800, width: "95%", maxHeight: "90vh", overflow: "auto",
+            boxShadow: "0 20px 60px rgba(0,0,0,0.25)", zIndex: 300,
+          }}>
+            {/* Header */}
+            <div style={{ padding: "20px 28px", borderBottom: "1px solid #e5e7eb", display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, background: "#fff", zIndex: 10, borderRadius: "14px 14px 0 0" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <h2 style={{ margin: 0, fontSize: "1.25rem", fontWeight: 700, fontFamily: "var(--font-mono, monospace)", color: "#111" }}>{detailOrder.order_ref}</h2>
+                <span className={statusClass(detailOrder.status)} style={{ fontSize: "0.78rem" }}>{detailOrder.status.replace(/_/g, " ")}</span>
+                <span className={fulfillmentClass(detailOrder.fulfillment_status)} style={{ fontSize: "0.78rem" }}>{detailOrder.fulfillment_status.replace(/_/g, " ")}</span>
+              </div>
+              <button type="button" onClick={() => setDetailOrder(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.4rem", color: "#888", padding: "4px 8px", lineHeight: 1 }}>X</button>
+            </div>
+
+            <div style={{ padding: "24px 28px", display: "flex", flexDirection: "column", gap: 24 }}>
+              {/* Two-column grid: Order Info + Financial */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
+                {/* Left: Order Info */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <h4 style={{ margin: 0, fontSize: "0.82rem", fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em" }}>Order Info</h4>
+                  <div style={{ fontSize: "0.88rem", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Customer</div>
+                      <div style={{ fontWeight: 600 }}>{detailOrder.buyer_name || "N/A"}</div>
+                      <div style={{ fontSize: "0.82rem", color: "#6b7280" }}>{detailOrder.buyer_email}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Shipping Address</div>
+                      <div style={{ fontSize: "0.85rem" }}>{detailOrder.shipping_address || "N/A"}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Product</div>
+                      <div style={{ fontWeight: 600 }}>{detailOrder.product_name || "N/A"}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 16 }}>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Color</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ display: "inline-block", width: 16, height: 16, borderRadius: 3, background: detailOrder.tshirt_color || "#fff", border: "1px solid #d1d5db" }} />
+                          <span style={{ fontSize: "0.85rem" }}>{detailOrder.tshirt_color || "N/A"}</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Size</div>
+                        <div style={{ fontWeight: 600 }}>{detailOrder.tshirt_size || "N/A"}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Quantity</div>
+                        <div style={{ fontWeight: 600 }}>{detailOrder.quantity}</div>
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 2 }}>Seller</div>
+                      <div style={{ fontSize: "0.85rem" }}>{detailOrder.seller_name || detailOrder.store_slug || "N/A"}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Financial */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <h4 style={{ margin: 0, fontSize: "0.82rem", fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em" }}>Financial</h4>
+                  <div style={{ background: "#f9fafb", borderRadius: 8, padding: 16, display: "flex", flexDirection: "column", gap: 10, fontSize: "0.88rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "#6b7280" }}>Product Price</span>
+                      <span>R{((detailOrder.subtotal || 0) - (detailOrder.platform_fee || 0) - (detailOrder.seller_amount || 0) > 0 ? (detailOrder.subtotal - detailOrder.platform_fee - detailOrder.seller_amount) : 0).toFixed(2)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "#6b7280" }}>Platform Fee</span>
+                      <span>R{(detailOrder.platform_fee || 0).toFixed(2)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "#6b7280" }}>Seller Earnings</span>
+                      <span>R{(detailOrder.seller_amount || 0).toFixed(2)}</span>
+                    </div>
+                    <div style={{ height: 1, background: "#e5e7eb" }} />
+                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "1rem" }}>
+                      <span>Total Paid</span>
+                      <span>R{(detailOrder.subtotal || 0).toFixed(2)}</span>
+                    </div>
+                  </div>
+                  {/* Tracking info */}
+                  {detailOrder.tracking_number && (
+                    <div style={{ background: "#f0fdf4", borderRadius: 8, padding: 12 }}>
+                      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 4 }}>Tracking</div>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{detailOrder.courier || "Courier"}: {detailOrder.tracking_number}</div>
+                    </div>
+                  )}
+                  {/* Partner info */}
+                  {assignedPartners[detailOrder.id] && (
+                    <div style={{ background: "#f5f3ff", borderRadius: 8, padding: 12 }}>
+                      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 4 }}>Print Partner</div>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#8b5cf6" }}>{assignedPartners[detailOrder.id]}</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Product Preview */}
+              <div>
+                <h4 style={{ margin: "0 0 12px", fontSize: "0.82rem", fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em" }}>Product Preview</h4>
+                <div style={{ display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
+                  {(detailOrder.mockup_image_url_front || detailOrder.design_image_url) && (
+                    <div style={{ textAlign: "center", flex: "0 1 260px" }}>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Front</div>
+                      <div style={{ background: "#f9fafb", borderRadius: 8, border: "1px solid #e5e7eb", padding: 12, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 180 }}>
+                        <img src={detailOrder.mockup_image_url_front || detailOrder.design_image_url || ""} alt="Front"
+                          style={{ maxWidth: "100%", maxHeight: 200, objectFit: "contain", borderRadius: 4 }}
+                          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      </div>
+                    </div>
+                  )}
+                  {(detailOrder.mockup_image_url_back || detailOrder.design_image_url_back) && (
+                    <div style={{ textAlign: "center", flex: "0 1 260px" }}>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Back</div>
+                      <div style={{ background: "#f9fafb", borderRadius: 8, border: "1px solid #e5e7eb", padding: 12, display: "flex", alignItems: "center", justifyContent: "center", minHeight: 180 }}>
+                        <img src={detailOrder.mockup_image_url_back || detailOrder.design_image_url_back || ""} alt="Back"
+                          style={{ maxWidth: "100%", maxHeight: 200, objectFit: "contain", borderRadius: 4 }}
+                          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      </div>
+                    </div>
+                  )}
+                  {!detailOrder.mockup_image_url_front && !detailOrder.design_image_url && !detailOrder.mockup_image_url_back && !detailOrder.design_image_url_back && (
+                    <div style={{ color: "#9ca3af", fontSize: "0.85rem", padding: "24px 0" }}>No preview images available</div>
+                  )}
+                </div>
+              </div>
+
+              {/* Actions Section */}
+              <div>
+                <h4 style={{ margin: "0 0 16px", fontSize: "0.82rem", fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em" }}>Actions</h4>
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  {/* Status dropdowns row */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Payment Status</label>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <select value={detailPaymentStatus} onChange={(e) => setDetailPaymentStatus(e.target.value)}
+                          style={{ flex: 1, padding: "8px 12px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.85rem", cursor: "pointer" }}>
+                          {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+                        </select>
+                        <button type="button" onClick={() => { updateStatus(detailOrder.id, detailPaymentStatus, detailOrder.fulfillment_status); }}
+                          disabled={detailPaymentStatus === detailOrder.status}
+                          style={{ padding: "8px 16px", borderRadius: 6, border: "none", background: detailPaymentStatus !== detailOrder.status ? "var(--color-primary, #6366f1)" : "#e5e7eb", color: detailPaymentStatus !== detailOrder.status ? "#fff" : "#9ca3af", fontWeight: 600, fontSize: "0.82rem", cursor: detailPaymentStatus !== detailOrder.status ? "pointer" : "default" }}>
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Production Status</label>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <select value={detailFulfillmentStatus} onChange={(e) => setDetailFulfillmentStatus(e.target.value)}
+                          style={{ flex: 1, padding: "8px 12px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.85rem", cursor: "pointer" }}>
+                          {FULFILLMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+                        </select>
+                        <button type="button" onClick={() => {
+                          if (detailFulfillmentStatus === "shipped") {
+                            setDetailTrackingOpen(true);
+                          } else {
+                            updateStatus(detailOrder.id, detailOrder.status, detailFulfillmentStatus);
+                          }
+                        }}
+                          disabled={detailFulfillmentStatus === detailOrder.fulfillment_status}
+                          style={{ padding: "8px 16px", borderRadius: 6, border: "none", background: detailFulfillmentStatus !== detailOrder.fulfillment_status ? "var(--color-primary, #6366f1)" : "#e5e7eb", color: detailFulfillmentStatus !== detailOrder.fulfillment_status ? "#fff" : "#9ca3af", fontWeight: 600, fontSize: "0.82rem", cursor: detailFulfillmentStatus !== detailOrder.fulfillment_status ? "pointer" : "default" }}>
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Inline tracking form (shown when needed) */}
+                  {detailTrackingOpen && (
+                    <div style={{ padding: 16, background: "#f9fafb", borderRadius: 8, border: "1px solid #e5e7eb", display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Add Tracking Details</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                        <input type="text" value={detailCourier} onChange={(e) => setDetailCourier(e.target.value)} placeholder="Courier (e.g. The Courier Guy)"
+                          style={{ padding: "8px 12px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.85rem" }} />
+                        <input type="text" value={detailTrackingNumber} onChange={(e) => setDetailTrackingNumber(e.target.value)} placeholder="Tracking number"
+                          style={{ padding: "8px 12px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.85rem" }} />
+                      </div>
+                      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                        <button type="button" onClick={() => setDetailTrackingOpen(false)}
+                          style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", fontSize: "0.82rem", cursor: "pointer" }}>Cancel</button>
+                        <button type="button" onClick={() => {
+                          updateStatus(detailOrder.id, detailOrder.status, "shipped", {
+                            trackingNumber: detailTrackingNumber || undefined,
+                            courier: detailCourier || undefined,
+                          });
+                          setDetailTrackingOpen(false);
+                        }}
+                          style={{ padding: "6px 14px", borderRadius: 6, border: "none", background: "var(--color-primary, #6366f1)", color: "#fff", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+                          Save Tracking
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action buttons grid */}
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    {!assignedPartners[detailOrder.id] ? (
+                      <button type="button" onClick={() => setAssigningOrderId(detailOrder.id)}
+                        style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #c4b5fd", background: "#f5f3ff", color: "#7c3aed", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+                        Assign Print Partner
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => setAssigningOrderId(detailOrder.id)}
+                        style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #c4b5fd", background: "#f5f3ff", color: "#7c3aed", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+                        Reassign Partner
+                      </button>
+                    )}
+                    {!detailTrackingOpen && (
+                      <button type="button" onClick={() => setDetailTrackingOpen(true)}
+                        style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", color: "#374151", fontSize: "0.82rem", cursor: "pointer" }}>
+                        Add Tracking
+                      </button>
+                    )}
+                    <button type="button" onClick={() => loadNotes(detailOrder.id)}
+                      style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", color: "#374151", fontSize: "0.82rem", cursor: "pointer" }}>
+                      Add Note
+                    </button>
+                    <button type="button" onClick={() => loadTimeline(detailOrder.id)}
+                      style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", color: "#374151", fontSize: "0.82rem", cursor: "pointer" }}>
+                      View Timeline
+                    </button>
+                    <button type="button" onClick={() => setPreviewOrder(detailOrder)}
+                      style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #10b981", background: "#ecfdf5", color: "#059669", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+                      Download Print Files
+                    </button>
+                    {["paid", "completed", "shipped", "delivered"].includes(detailOrder.status) && detailOrder.status !== "refunded" && (
+                      <button type="button" onClick={() => { setRefundOrderId(detailOrder.id); setRefundReason(""); }}
+                        style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #fca5a5", background: "#fef2f2", color: "#dc2626", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+                        Refund
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Partner assignment modal (shown when assigning from dropdown) */}
       {assigningOrderId && (
@@ -1242,159 +2042,177 @@ export function AdminOrdersPage() {
         </Modal>
       )}
 
-      {/* #5: Print Preview Modal */}
-      {previewOrder && (
-        <Modal title={`Print Preview \u2014 ${previewOrder.order_ref}`} onClose={() => setPreviewOrder(null)} wide>
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {/* Order details summary */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: "0.82rem", padding: "10px 14px", background: "#f9fafb", borderRadius: 8 }}>
-              <div><span style={{ color: "#6b7280" }}>Product:</span> <strong>{previewOrder.product_name}</strong></div>
-              <div><span style={{ color: "#6b7280" }}>Qty:</span> <strong>{previewOrder.quantity}</strong></div>
-              <div><span style={{ color: "#6b7280" }}>Size:</span> {previewOrder.tshirt_size || "N/A"}</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ color: "#6b7280" }}>Color:</span>
-                <span style={{ display: "inline-block", width: 14, height: 14, borderRadius: 3, background: previewOrder.tshirt_color || "#fff", border: "1px solid #d1d5db" }} />
-                <span>{previewOrder.tshirt_color || "N/A"}</span>
-              </div>
-              <div><span style={{ color: "#6b7280" }}>Customer:</span> {previewOrder.buyer_name || previewOrder.buyer_email}</div>
-              <div><span style={{ color: "#6b7280" }}>Shipping:</span> {previewOrder.shipping_address || "N/A"}</div>
-            </div>
+      {/* Print Preview Modal */}
+      {previewOrder && (() => {
+        const hasBackDesign = !!(previewOrder.design_image_url_back || previewOrder.mockup_image_url_back);
+        const warnings = [...validateDesign(previewOrder.design_json, previewOrder.front_safezone_json), ...validateDesign(previewOrder.design_json_back, previewOrder.back_safezone_json)];
+        const activeMockup = previewSide === "front" ? previewOrder.mockup_image_url_front : previewOrder.mockup_image_url_back;
+        const activeDesign = previewSide === "front" ? previewOrder.design_image_url : previewOrder.design_image_url_back;
+        const pct = zipFilesTotal > 0 ? Math.round((zipFilesDone / zipFilesTotal) * 100) : 0;
 
-            {/* Main preview area: show mockup if available, otherwise show print design on white bg */}
-            <div style={{ display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap" }}>
-              {/* Front side */}
-              <div style={{ textAlign: "center", flex: "0 1 300px" }}>
-                <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Front</div>
-                <div style={{
-                  background: "#ffffff", borderRadius: 8, border: "1px solid #e5e7eb",
-                  padding: 12, display: "flex", alignItems: "center", justifyContent: "center",
-                  minHeight: 220,
-                }}>
-                  {previewOrder.mockup_image_url_front ? (
-                    <img src={previewOrder.mockup_image_url_front} alt="Front Mockup"
-                      style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }}
-                      onError={(e) => {
-                        // Fallback to design image if mockup fails
-                        if (previewOrder.design_image_url) (e.target as HTMLImageElement).src = previewOrder.design_image_url;
-                      }}
-                    />
-                  ) : previewOrder.design_image_url ? (
-                    <img src={previewOrder.design_image_url} alt="Front Design"
-                      style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }} />
-                  ) : (
-                    <div style={{ color: "#9ca3af", fontSize: "0.82rem" }}>No front image</div>
-                  )}
-                </div>
+        return (
+          <Modal title={`Print Preview — ${previewOrder.order_ref}`} onClose={() => setPreviewOrder(null)} wide>
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+
+              {/* Pre-flight checklist */}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "10px 14px", background: "#f9fafb", borderRadius: 8, fontSize: "0.8rem" }}>
+                <span style={{ fontWeight: 700, color: "#374151", marginRight: 4 }}>Pre-flight:</span>
+                <span style={{ color: previewOrder.design_image_url ? "#10b981" : "#ef4444" }}>
+                  {previewOrder.design_image_url ? "✓" : "✗"} Front design
+                </span>
+                <span style={{ color: hasBackDesign ? "#10b981" : "#9ca3af" }}>
+                  {hasBackDesign ? "✓" : "—"} Back design
+                </span>
+                <span style={{ color: warnings.length === 0 ? "#10b981" : "#f59e0b" }}>
+                  {warnings.length === 0 ? "✓ No warnings" : `⚠ ${warnings.length} warning${warnings.length > 1 ? "s" : ""}`}
+                </span>
+                <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
+                  <span style={{ display: "inline-block", width: 16, height: 16, borderRadius: "50%", background: previewOrder.tshirt_color || "#fff", border: "1px solid #d1d5db" }} />
+                  <span style={{ color: "#6b7280" }}>{previewOrder.tshirt_size || "?"} &middot; Qty {previewOrder.quantity}</span>
+                </span>
               </div>
 
-              {/* Back side (only if there is a back design) */}
-              {(previewOrder.design_image_url_back || previewOrder.mockup_image_url_back) && (
-                <div style={{ textAlign: "center", flex: "0 1 300px" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>Back</div>
-                  <div style={{
-                    background: "#ffffff", borderRadius: 8, border: "1px solid #e5e7eb",
-                    padding: 12, display: "flex", alignItems: "center", justifyContent: "center",
-                    minHeight: 220,
-                  }}>
-                    {previewOrder.mockup_image_url_back ? (
-                      <img src={previewOrder.mockup_image_url_back} alt="Back Mockup"
-                        style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }}
-                        onError={(e) => {
-                          if (previewOrder.design_image_url_back) (e.target as HTMLImageElement).src = previewOrder.design_image_url_back;
-                        }}
-                      />
-                    ) : previewOrder.design_image_url_back ? (
-                      <img src={previewOrder.design_image_url_back} alt="Back Design"
-                        style={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", borderRadius: 4 }} />
-                    ) : null}
+              {/* Front / Back tab switcher */}
+              <div style={{ display: "flex", gap: 0, borderRadius: 8, border: "1px solid #e5e7eb", overflow: "hidden", alignSelf: "center" }}>
+                {(["front", "back"] as const).map((side) => {
+                  const hasThisSide = side === "front" ? !!previewOrder.design_image_url : hasBackDesign;
+                  const isActive = previewSide === side;
+                  return (
+                    <button key={side} type="button"
+                      disabled={!hasThisSide}
+                      onClick={() => setPreviewSide(side)}
+                      style={{
+                        padding: "8px 28px", fontSize: "0.82rem", fontWeight: 700, border: "none",
+                        background: isActive ? "#6366f1" : "#fff",
+                        color: isActive ? "#fff" : (hasThisSide ? "#374151" : "#d1d5db"),
+                        cursor: hasThisSide ? "pointer" : "not-allowed",
+                        textTransform: "uppercase", letterSpacing: "0.05em",
+                      }}>
+                      {side === "front" ? "▶ Front" : "◀ Back"} {hasThisSide ? "✓" : "✗"}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Large single image view */}
+              <div style={{ display: "flex", justifyContent: "center", background: "#f9fafb", borderRadius: 10, border: "1px solid #e5e7eb", padding: 16, minHeight: 300 }}>
+                {activeMockup ? (
+                  <img src={activeMockup} alt={`${previewSide} mockup`}
+                    style={{ maxWidth: "100%", maxHeight: 420, objectFit: "contain", borderRadius: 6 }}
+                    onError={(e) => {
+                      const el = e.target as HTMLImageElement;
+                      if (activeDesign && el.src !== activeDesign) { el.src = activeDesign; }
+                    }}
+                  />
+                ) : activeDesign ? (
+                  <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: previewOrder.tshirt_color || "#f3f4f6", borderRadius: 8, padding: 32, width: "100%", maxWidth: 400 }}>
+                    <img src={activeDesign} alt={`${previewSide} design`}
+                      style={{ maxWidth: "75%", maxHeight: 340, objectFit: "contain", borderRadius: 4 }} />
+                    <div style={{ position: "absolute", bottom: 6, right: 10, fontSize: "0.65rem", color: "rgba(255,255,255,0.8)", background: "rgba(0,0,0,0.35)", borderRadius: 3, padding: "2px 6px" }}>Design only — no mockup</div>
                   </div>
-                </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, color: "#9ca3af", minHeight: 200 }}>
+                    <svg width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14"/></svg>
+                    <span style={{ fontSize: "0.85rem" }}>No {previewSide} design</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Validation warnings (collapsible) */}
+              {warnings.length > 0 && (
+                <details open>
+                  <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.82rem", color: "#f59e0b", marginBottom: 4 }}>⚠ {warnings.length} print warning{warnings.length > 1 ? "s" : ""}</summary>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
+                    {warnings.map((w, i) => (
+                      <div key={i} style={{ padding: "5px 10px", borderRadius: 4, fontSize: "0.78rem", background: w.severity === "error" ? "#fef2f2" : "#fffbeb", color: w.severity === "error" ? "#ef4444" : "#f59e0b" }}>
+                        [{w.severity.toUpperCase()}] {w.message}
+                      </div>
+                    ))}
+                  </div>
+                </details>
               )}
-            </div>
 
-            {/* #10: Validation warnings */}
-            {(() => {
-              const w = [...validateDesign(previewOrder.design_json), ...validateDesign(previewOrder.design_json_back)];
-              if (w.length === 0) return (
-                <div style={{ padding: "8px 12px", background: "#ecfdf5", borderRadius: 6, fontSize: "0.82rem", color: "#10b981", fontWeight: 600 }}>
-                  No print warnings \u2014 design looks good
+              {/* Individual file downloads */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 0", borderTop: "1px solid #f3f4f6" }}>
+                <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em" }}>Individual Files</div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button type="button" disabled={!previewOrder.mockup_image_url_front} onClick={() => downloadMockup(previewOrder, "front")}
+                    style={{ padding: "5px 12px", fontSize: "0.78rem", borderRadius: 5, border: "1px solid #d1d5db", background: "#fff", cursor: previewOrder.mockup_image_url_front ? "pointer" : "not-allowed", opacity: previewOrder.mockup_image_url_front ? 1 : 0.4 }}>
+                    ⬇ Front Mockup
+                  </button>
+                  <button type="button" disabled={!previewOrder.mockup_image_url_back} onClick={() => downloadMockup(previewOrder, "back")}
+                    style={{ padding: "5px 12px", fontSize: "0.78rem", borderRadius: 5, border: "1px solid #d1d5db", background: "#fff", cursor: previewOrder.mockup_image_url_back ? "pointer" : "not-allowed", opacity: previewOrder.mockup_image_url_back ? 1 : 0.4 }}>
+                    ⬇ Back Mockup
+                  </button>
+                  <button type="button" disabled={!previewOrder.design_image_url} onClick={() => downloadPrintFile(previewOrder, "front")}
+                    style={{ padding: "5px 12px", fontSize: "0.78rem", borderRadius: 5, border: "1px solid #8b5cf6", background: "#fff", color: "#7c3aed", cursor: previewOrder.design_image_url ? "pointer" : "not-allowed", opacity: previewOrder.design_image_url ? 1 : 0.4 }}>
+                    ⬇ Front Print File
+                  </button>
+                  <button type="button" disabled={!previewOrder.design_image_url_back} onClick={() => downloadPrintFile(previewOrder, "back")}
+                    style={{ padding: "5px 12px", fontSize: "0.78rem", borderRadius: 5, border: "1px solid #8b5cf6", background: "#fff", color: "#7c3aed", cursor: previewOrder.design_image_url_back ? "pointer" : "not-allowed", opacity: previewOrder.design_image_url_back ? 1 : 0.4 }}>
+                    ⬇ Back Print File
+                  </button>
                 </div>
-              );
-              return (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#f59e0b" }}>Print Warnings:</div>
-                  {w.map((warning, i) => (
-                    <div key={i} style={{
-                      padding: "5px 10px", borderRadius: 4, fontSize: "0.78rem",
-                      background: warning.severity === "error" ? "#fef2f2" : "#fffbeb",
-                      color: warning.severity === "error" ? "#ef4444" : "#f59e0b",
-                    }}>
-                      [{warning.severity.toUpperCase()}] {warning.message}
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
+              </div>
 
-            {/* #6: DPI selector + download buttons */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid #f3f4f6" }}>
-              <select value={exportDpi} onChange={(e) => setExportDpi(Number(e.target.value))}
-                style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.82rem" }}>
-                <option value={150}>150 DPI (draft)</option>
-                <option value={300}>300 DPI (standard)</option>
-                <option value={600}>600 DPI (high quality)</option>
-              </select>
-              <button type="button" onClick={() => { downloadAllForOrder(previewOrder); setPreviewOrder(null); }}
-                style={{ padding: "6px 14px", borderRadius: 6, border: "none", background: "#10b981", color: "white", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
-                Download All (ZIP)
-              </button>
-              <button type="button" onClick={() => downloadPrintFile(previewOrder, "front")}
-                style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", fontSize: "0.82rem", cursor: "pointer" }}>
-                Print Front
-              </button>
-              {previewOrder.design_image_url_back && (
-                <button type="button" onClick={() => downloadPrintFile(previewOrder, "back")}
+              {/* Primary actions */}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid #f3f4f6" }}>
+                <select value={exportDpi} onChange={(e) => setExportDpi(Number(e.target.value))}
+                  style={{ padding: "6px 10px", borderRadius: 6, border: "1px solid #d1d5db", fontSize: "0.82rem" }}>
+                  <option value={150}>150 DPI (draft)</option>
+                  <option value={300}>300 DPI (standard)</option>
+                  <option value={600}>600 DPI (high quality)</option>
+                </select>
+
+                <button type="button" disabled={downloadingZip} onClick={() => downloadAllForOrder(previewOrder)}
+                  style={{ padding: "6px 16px", borderRadius: 6, border: "none", background: downloadingZip ? "#9ca3af" : "#10b981", color: "white", fontWeight: 700, fontSize: "0.82rem", cursor: downloadingZip ? "wait" : "pointer", minWidth: 180 }}>
+                  {downloadingZip ? `${zipProgress} (${zipFilesDone}/${zipFilesTotal})` : "⬇ Download All (ZIP)"}
+                </button>
+
+                {/* ZIP progress bar */}
+                {downloadingZip && zipFilesTotal > 0 && (
+                  <div style={{ flex: 1, minWidth: 120, height: 6, background: "#e5e7eb", borderRadius: 3, overflow: "hidden" }}>
+                    <div style={{ height: "100%", width: `${pct}%`, background: "#10b981", borderRadius: 3, transition: "width 0.3s ease" }} />
+                  </div>
+                )}
+
+                <button type="button" onClick={() => openPrintSheet(previewOrder)}
                   style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", fontSize: "0.82rem", cursor: "pointer" }}>
-                  Print Back
+                  🖨 Print Sheet
                 </button>
-              )}
-              <button type="button" onClick={() => downloadPrintReady(previewOrder, "front")}
-                style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #8b5cf6", background: "#fff", color: "#8b5cf6", fontSize: "0.82rem", cursor: "pointer" }}>
-                Print-Ready Front
-              </button>
-              {previewOrder.design_image_url_back && (
-                <button type="button" onClick={() => downloadPrintReady(previewOrder, "back")}
-                  style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #8b5cf6", background: "#fff", color: "#8b5cf6", fontSize: "0.82rem", cursor: "pointer" }}>
-                  Print-Ready Back
+
+                <button type="button" onClick={() => copyOrderDetails(previewOrder)}
+                  style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: copiedDetails ? "#ecfdf5" : "#fff", color: copiedDetails ? "#10b981" : "#374151", fontSize: "0.82rem", cursor: "pointer", transition: "all 0.2s" }}>
+                  {copiedDetails ? "✓ Copied!" : "📋 Copy Details"}
                 </button>
-              )}
+              </div>
+
+              {/* Instruction sheet preview */}
+              <details style={{ fontSize: "0.8rem" }}>
+                <summary style={{ cursor: "pointer", fontWeight: 600, color: "#6b7280" }}>View Instruction Sheet</summary>
+                <pre style={{ marginTop: 8, padding: 12, background: "#f9fafb", borderRadius: 6, fontSize: "0.72rem", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
+                  {generateInstructionSheet(previewOrder)}
+                </pre>
+              </details>
             </div>
+          </Modal>
+        );
+      })()}
 
-            {/* Instruction sheet preview */}
-            <details style={{ fontSize: "0.8rem" }}>
-              <summary style={{ cursor: "pointer", fontWeight: 600, color: "#6b7280" }}>View Instruction Sheet</summary>
-              <pre style={{ marginTop: 8, padding: 12, background: "#f9fafb", borderRadius: 6, fontSize: "0.72rem", whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
-                {generateInstructionSheet(previewOrder)}
-              </pre>
-            </details>
-          </div>
-        </Modal>
-      )}
-
-      {/* #9: Batch confirm modal — prompt to mark as submitted after download */}
+      {/* Batch confirm modal — prompt to mark as printing after download */}
       {showBatchConfirm && (
-        <Modal title="Update Order Status?" onClose={() => setShowBatchConfirm(false)}>
+        <Modal title="Mark Orders as Printing?" onClose={() => setShowBatchConfirm(false)}>
           <p style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginBottom: 16 }}>
             You just downloaded print files for <strong>{selectedIds.size}</strong> order{selectedIds.size > 1 ? "s" : ""}.
-            Would you like to mark them as <strong>"submitted"</strong> for printing?
+            Would you like to mark them as <strong>"printing"</strong>?
           </p>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <button type="button" className="btn-outline btn-sm" onClick={() => setShowBatchConfirm(false)}>
               No, keep current status
             </button>
-            <button type="button" className="btn btn-sm" onClick={batchMarkSubmitted}
+            <button type="button" className="btn btn-sm" onClick={batchMarkPrinting}
               style={{ background: "#8b5cf6", color: "white" }}>
-              Yes, mark as submitted
+              Yes, mark as printing
             </button>
           </div>
         </Modal>

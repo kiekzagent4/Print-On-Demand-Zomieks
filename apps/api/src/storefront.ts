@@ -443,6 +443,23 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     };
   });
 
+  // For products without a template, auto-assign the first available template (admin default)
+  // so they get proper mockup images instead of the hardcoded polygon fallback.
+  const productsWithoutTemplate = products.filter((p) => !p.templateId);
+  if (productsWithoutTemplate.length > 0) {
+    try {
+      const defaultTemplate = await database
+        .prepare("SELECT id FROM product_templates ORDER BY created_at ASC LIMIT 1")
+        .first<Record<string, unknown>>();
+      if (defaultTemplate) {
+        const defaultId = String(defaultTemplate.id);
+        for (const p of productsWithoutTemplate) {
+          p.templateId = defaultId;
+        }
+      }
+    } catch { /* non-critical */ }
+  }
+
   // Fetch per-color mockup images from template_mockups for products with a template
   const templateIds = [...new Set(products.map((p) => p.templateId).filter(Boolean))] as string[];
   if (templateIds.length > 0) {
@@ -458,7 +475,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
           .bind(...templateIds)
           .all(),
         database
-          .prepare(`SELECT template_id, view_name, safezone_json FROM product_views WHERE template_id IN (${placeholders})`)
+          .prepare(`SELECT template_id, view_name, safezone_json, mockup_url FROM product_views WHERE template_id IN (${placeholders})`)
           .bind(...templateIds)
           .all(),
       ]);
@@ -486,8 +503,9 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
         if (view === "back") templateColorMockups[tid][hex].back = url;
       }
 
-      // Build template → view → safezone lookup
+      // Build template → view → safezone lookup AND default mockup URLs from product_views
       const templateSafezones: Record<string, Record<string, { x: number; y: number; width: number; height: number }>> = {};
+      const templateDefaultMockups: Record<string, { front: string | null; back: string | null }> = {};
       for (const row of (viewsResult.results || []) as Record<string, unknown>[]) {
         const tid = String(row.template_id);
         const viewName = String(row.view_name);
@@ -498,12 +516,40 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
             templateSafezones[tid][viewName] = { x: Number(sz.x), y: Number(sz.y), width: Number(sz.width), height: Number(sz.height) };
           } catch { /* skip invalid */ }
         }
+        // Use product_views.mockup_url as the default (non-color-specific) mockup image
+        if (row.mockup_url) {
+          if (!templateDefaultMockups[tid]) templateDefaultMockups[tid] = { front: null, back: null };
+          const rawUrl = String(row.mockup_url);
+          const url = rawUrl.startsWith("http") ? new URL(rawUrl).pathname : rawUrl;
+          if (viewName === "front") templateDefaultMockups[tid].front = url;
+          if (viewName === "back") templateDefaultMockups[tid].back = url;
+        }
       }
 
-      // Attach to products
+      // Attach to products — use per-color mockups when available, fallback to default template mockups
       for (const p of products) {
-        if (p.templateId && templateColorMockups[p.templateId]) {
-          p.colorMockups = templateColorMockups[p.templateId];
+        if (p.templateId) {
+          const perColor = templateColorMockups[p.templateId] || {};
+          const defaults = templateDefaultMockups[p.templateId];
+
+          // For every sellable color, ensure there's at least the default mockup
+          if (defaults) {
+            const allColors = p.sellableColors as string[] || [];
+            for (const hex of allColors) {
+              const upper = hex.toUpperCase();
+              if (!perColor[upper]) {
+                perColor[upper] = { front: defaults.front, back: defaults.back };
+              } else {
+                // Fill in missing views from defaults
+                if (!perColor[upper].front && defaults.front) perColor[upper].front = defaults.front;
+                if (!perColor[upper].back && defaults.back) perColor[upper].back = defaults.back;
+              }
+            }
+            // Also add a "__default" key so the frontend can always find a fallback
+            perColor["__default"] = { front: defaults.front, back: defaults.back };
+          }
+
+          p.colorMockups = perColor;
         }
         if (p.templateId && templateSafezones[p.templateId]) {
           p.safezones = templateSafezones[p.templateId];
