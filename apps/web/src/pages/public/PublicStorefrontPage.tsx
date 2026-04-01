@@ -852,7 +852,7 @@ export function PublicStorefrontPage() {
           <h3 style={{ fontSize: "1.5rem", marginBottom: "1rem", color: "#1a1a1a", fontWeight: 800 }}>📦 Track Your Order</h3>
           <p style={{ color: "#6b7280", marginBottom: "1.5rem" }}>Check the status of your recent purchases.</p>
           <a
-            href="/track-order"
+            href={store.storeSlug ? `/track-order?store=${encodeURIComponent(store.storeSlug)}` : "/track-order"}
             style={{
               display: "inline-block", padding: "0.75rem 2rem",
               background: theme.primaryColor, borderRadius: 30, color: "#fff",

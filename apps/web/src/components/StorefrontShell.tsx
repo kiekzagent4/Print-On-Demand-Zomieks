@@ -110,7 +110,7 @@ export function StorefrontShell({
     } else if (lower === "products") {
       document.getElementById("products-section")?.scrollIntoView({ behavior: "smooth" });
     } else if (lower.includes("track")) {
-      navigate("/track-order");
+      navigate(storeSlug ? `/track-order?store=${encodeURIComponent(storeSlug)}` : "/track-order");
     }
   }, [storeSlug, navigate]);
 
@@ -128,7 +128,7 @@ export function StorefrontShell({
 
   /* Legal links always shown in footer */
   const legalLinks = [
-    { label: "Track Order", to: "/track-order" },
+    { label: "Track Order", to: storeSlug ? `/track-order?store=${encodeURIComponent(storeSlug)}` : "/track-order" },
     { label: "Request Refund", to: "/refund" },
     { label: "Privacy Policy", to: "/policies/privacy" },
     { label: "Terms", to: "/policies/terms" },

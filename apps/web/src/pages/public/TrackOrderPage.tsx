@@ -113,7 +113,9 @@ export function TrackOrderPage() {
   };
 
   const stepIndex = result ? FULFILLMENT_STEPS.indexOf(result.status) : -1;
-  const sellerSlug = result?.seller?.slug;
+  // Use seller slug from tracking result, or fall back to ?store= query param
+  const storeParam = params.get("store");
+  const sellerSlug = result?.seller?.slug || storeParam;
   const accentColor = result?.seller?.primaryColor || "#7b2cbf";
   const backUrl = sellerSlug ? `/store/${sellerSlug}` : "/";
   const backLabel = sellerSlug ? `\u2190 Back to ${result?.seller?.name || "Store"}` : "\u2190 Back to Home";
