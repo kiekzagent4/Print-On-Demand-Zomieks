@@ -284,8 +284,11 @@ export function MockupPreview({
   // The shimmer overlay covers the canvas while loading, so no blank silhouette is needed.
   // (Previous behaviour drew the t-shirt silhouette immediately, causing a jarring pop-in.)
 
-  // Repaint whenever images change, then cache result
+  // Only repaint once ALL images are loaded — prevents the "blank shirt flash"
+  // where the mockup background appears before the design overlay is ready.
+  // The shimmer loading overlay covers the canvas until loading is false.
   useEffect(() => {
+    if (loading) return; // Still waiting for images — don't paint yet
     paint(img, mockupImg);
     // Save to IndexedDB cache after painting
     const canvas = canvasRef.current;
@@ -294,7 +297,7 @@ export function MockupPreview({
         if (blob) setCachedMockup(cacheKey, blob);
       }, "image/png", 0.92);
     }
-  }, [img, mockupImg, paint, cacheKey]);
+  }, [img, mockupImg, loading, paint, cacheKey]);
 
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
