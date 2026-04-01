@@ -47,7 +47,7 @@ export async function sendEmail(
     // Retry once on 5xx errors
     if (!res.ok && res.status >= 500) {
       console.error("[email] retry after transient failure...");
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, 500));
       res = await doFetch();
     }
 
@@ -61,7 +61,7 @@ export async function sendEmail(
     // Retry once on network errors
     console.error("[email] retry after transient failure...");
     try {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, 500));
       const res = await doFetch();
       if (!res.ok) {
         const errText = await res.text();
@@ -227,25 +227,25 @@ export function emailVerificationEmail(name: string, verifyUrl: string): EmailPa
   };
 }
 
+/**
+ * Lightweight verification code email — minimal HTML for fastest possible delivery.
+ * Uses a simple inline layout instead of the full branded template to reduce
+ * payload size and Resend processing time.
+ */
 export function emailVerificationCodeEmail(name: string, code: string): EmailPayload {
   return {
     to: "",
-    subject: `Your Zomieks verification code: ${code}`,
-    html: baseTemplate(`
-      <div style="text-align:center;margin-bottom:32px;">
-        <div style="font-size:52px;line-height:1;margin-bottom:16px;">&#9993;</div>
-        <h1 style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0e1318;letter-spacing:-0.5px;">Verify Your Email</h1>
-        <p style="margin:0;font-size:15px;color:#6b7581;">Enter this code to activate your account.</p>
-      </div>
-
-      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 24px;text-align:center;">Hi <strong style="color:#0e1318;">${escHtml(name)}</strong>, use the code below to verify your email address:</p>
-
-      <div style="text-align:center;margin:0 0 32px;">
-        <div style="display:inline-block;background:linear-gradient(135deg,rgba(123,44,191,0.08),rgba(99,102,241,0.08));border:2px solid rgba(123,44,191,0.2);border-radius:16px;padding:20px 40px;letter-spacing:12px;font-size:36px;font-weight:900;color:#7b2cbf;font-family:monospace;">${code}</div>
-      </div>
-
-      <p style="color:#9ca3af;font-size:13px;text-align:center;margin:0;">This code expires in 24 hours. If you didn't create a Zomieks account, you can safely ignore this email.</p>
-    `),
+    subject: `${code} is your Zomieks verification code`,
+    html: `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
+<body style="margin:0;padding:40px 20px;font-family:system-ui,sans-serif;background:#f5f5f5;">
+<div style="max-width:400px;margin:0 auto;background:#fff;border-radius:12px;padding:32px;text-align:center;">
+<div style="font-size:32px;font-weight:900;color:#7b2cbf;margin-bottom:8px;">Zomieks</div>
+<p style="color:#374151;font-size:15px;margin:0 0 24px;">Hi ${escHtml(name)}, here's your verification code:</p>
+<div style="background:#f3f0ff;border:2px solid #ddd6fe;border-radius:12px;padding:16px 24px;margin:0 auto 24px;display:inline-block;">
+<span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#7b2cbf;font-family:monospace;">${code}</span>
+</div>
+<p style="color:#9ca3af;font-size:12px;margin:0;">Expires in 24 hours. Didn't sign up? Ignore this.</p>
+</div></body></html>`,
   };
 }
 

@@ -141,18 +141,20 @@ registerRouter.post("/auth/register", async (context) => {
   const token = await createJWT({ sub: id, role: "seller", email, name, storeSlug: slug }, jwtSecret);
   const refreshToken = await createRefreshToken({ sub: id, role: "seller" }, jwtSecret);
 
-  // Send welcome email (kept alive via waitUntil so Workers doesn't kill the promise)
-  const welcome = welcomeEmail(name);
-  welcome.to = email;
-  context.executionCtx.waitUntil(
-    sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err))
-  );
-
-  // Send verification code email
+  // Send verification code FIRST (lightweight email, fastest delivery)
   const verifyEmail = emailVerificationCodeEmail(name, emailVerificationToken);
   verifyEmail.to = email;
   context.executionCtx.waitUntil(
     sendEmail(verifyEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] verify email failed:", err?.message || err))
+  );
+
+  // Send welcome email AFTER a short delay so it doesn't compete with verification
+  const welcome = welcomeEmail(name);
+  welcome.to = email;
+  context.executionCtx.waitUntil(
+    new Promise((r) => setTimeout(r, 3000)).then(() =>
+      sendEmail(welcome, context.env.RESEND_API_KEY).catch((err) => console.error("[auth:register] welcome email failed:", err?.message || err))
+    )
   );
 
   return context.json({

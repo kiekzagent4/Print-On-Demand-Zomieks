@@ -317,25 +317,21 @@ export function CreditsPage() {
       {/* Current balance banner */}
       <div style={{
         background: "linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #a855f7 100%)",
-        borderRadius: 20, padding: "24px 28px", color: "#fff",
+        borderRadius: 20, padding: "20px 20px", color: "#fff",
         marginBottom: 32, position: "relative", overflow: "hidden",
         animation: "fadeUp 0.5s ease-out",
       }}>
         <div style={{
-          position: "absolute", top: -40, right: -40, width: 160, height: 160,
-          borderRadius: "50%", background: "rgba(255,255,255,0.08)",
-        }} />
-        <div style={{
-          position: "absolute", bottom: -20, left: "30%", width: 100, height: 100,
-          borderRadius: "50%", background: "rgba(255,255,255,0.05)",
+          position: "absolute", top: -40, right: -40, width: 120, height: 120,
+          borderRadius: "50%", background: "rgba(255,255,255,0.08)", pointerEvents: "none",
         }} />
         <div style={{ position: "relative" }}>
           <div style={{ fontSize: "0.7rem", opacity: 0.8, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 }}>
             Your Balance
           </div>
-          <div style={{ fontSize: "2.5rem", fontWeight: 900, lineHeight: 1 }}>
+          <div style={{ fontSize: "clamp(1.8rem, 6vw, 2.5rem)", fontWeight: 900, lineHeight: 1 }}>
             {totalCredits}
-            <span style={{ fontSize: "1rem", fontWeight: 500, opacity: 0.7, marginLeft: 8 }}>credits</span>
+            <span style={{ fontSize: "clamp(0.8rem, 2.5vw, 1rem)", fontWeight: 500, opacity: 0.7, marginLeft: 8 }}>credits</span>
           </div>
           {credits.free > 0 && (
             <div style={{ fontSize: "0.75rem", opacity: 0.8, marginTop: 4 }}>
