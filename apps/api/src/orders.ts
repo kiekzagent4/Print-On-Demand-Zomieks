@@ -125,15 +125,16 @@ ordersRouter.post("/checkout", async (context) => {
   const checkoutTotal = subtotal + shippingAmount;
 
   // Platform fee: 15% of seller's MARKUP only (not total sale price)
+  // Round to 2 decimals to prevent floating-point discrepancies between JS and SQLite
   const feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
-  const platformFee = (markupPerUnit * quantity) * (feePercent / 100);
-  const sellerAmount = (markupPerUnit * quantity) - platformFee;
+  const platformFee = Math.round((markupPerUnit * quantity) * (feePercent / 100) * 100) / 100;
+  const sellerAmount = Math.round(((markupPerUnit * quantity) - platformFee) * 100) / 100;
 
   // VAT: extract VAT-inclusive amount (SA uses VAT-inclusive pricing).
   // Both product prices and shipping are VAT-inclusive in South Africa,
   // so we extract VAT from the full checkout total (subtotal + shipping).
   // Formula: total * (15/115) extracts the VAT portion from a 15% VAT-inclusive amount.
-  const vatAmount = checkoutTotal * (vatRatePercent / (100 + vatRatePercent));
+  const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
 
   const orderId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();

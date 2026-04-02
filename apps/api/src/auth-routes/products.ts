@@ -77,6 +77,14 @@ productsRouter.post("/products", async (context) => {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
   }
 
+  // Size limits on design data to prevent abuse
+  if (payload.designJson && payload.designJson.length > 5_000_000) {
+    return context.json({ error: "Design data too large (max 5MB)." }, 400);
+  }
+  if (payload.sellableColors) {
+    try { const c = JSON.parse(payload.sellableColors); if (Array.isArray(c) && c.length > 20) return context.json({ error: "Max 20 sellable colors." }, 400); } catch { /* ok */ }
+  }
+
   // Validate image URLs: only allow https or relative paths
   const urlFields = [payload.designImageUrl, payload.designImageUrlBack, payload.mockupImageUrlFront, payload.mockupImageUrlBack];
   for (const url of urlFields) {

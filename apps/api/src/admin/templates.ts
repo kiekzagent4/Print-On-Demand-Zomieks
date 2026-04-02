@@ -592,10 +592,11 @@ templatesRouter.put("/admin/sellers/:id/verify-email", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const sellerId = context.req.param("id");
-  await database
+  const result = await database
     .prepare("UPDATE sellers SET is_email_verified = 1, email_verification_token = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
     .bind(sellerId)
     .run();
+  if (!result.meta.changes) return context.json({ error: "Seller not found." }, 404);
 
   return context.json({ ok: true });
 });
