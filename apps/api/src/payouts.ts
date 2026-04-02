@@ -545,6 +545,11 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
     return context.json({ error: "Withdrawal request not found." }, 404);
   }
 
+  // Idempotency: prevent double-processing of already-completed withdrawals
+  if (String(withdrawal.status) !== "requested") {
+    return context.json({ error: `Withdrawal already ${withdrawal.status}. Cannot process again.` }, 409);
+  }
+
   await database
     .prepare(
       `
@@ -552,7 +557,7 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
       SET status = ?1,
           notes = ?2,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?3
+      WHERE id = ?3 AND status = 'requested'
       `
     )
     .bind(payload.status, payload.notes || null, id)
@@ -626,8 +631,8 @@ payoutsRouter.post("/payout_requests", async (context) => {
     .bind(user.id)
     .first<Record<string, unknown>>();
 
-  if (!seller || seller.kyc_status !== "approved") {
-    return context.json({ error: "KYC must be approved to request payout." }, 403);
+  if (!seller || (seller.kyc_status !== "verified" && seller.kyc_status !== "approved")) {
+    return context.json({ error: "KYC must be verified to request payout." }, 403);
   }
 
   if (!seller.bank_details) {

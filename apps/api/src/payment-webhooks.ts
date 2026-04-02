@@ -159,6 +159,12 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
 
       // Only credit seller pending balance for physical product orders (not design marketplace)
       if (!isDesignMarketplace) {
+        // Ensure seller_balances row exists (safety net if checkout didn't create it)
+        batchOps.push(
+          database
+            .prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)")
+            .bind(sellerId),
+        );
         batchOps.push(
           database
             .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
@@ -312,15 +318,17 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
       const orderId = String(refund.order_id);
       const refundAmount = Number(refund.amount);
 
-      await database
-        .prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
-        .bind(orderId)
-        .run();
-
+      // Read order BEFORE updating status — we need the pre-refund state to determine
+      // which balance bucket (available vs pending) to reverse the seller's earnings from.
       const order = await database
         .prepare("SELECT seller_id, order_ref, buyer_email, buyer_name, status, fulfillment_status FROM orders WHERE id = ?1")
         .bind(orderId)
         .first<Record<string, unknown>>();
+
+      await database
+        .prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?1")
+        .bind(orderId)
+        .run();
 
       if (order) {
         // Reverse the seller earning from the correct balance bucket:

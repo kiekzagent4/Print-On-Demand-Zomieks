@@ -1,6 +1,7 @@
 import { getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { sendEmail, emailVerificationCodeEmail } from "../email";
+import { checkRateLimit } from "../security";
 import { createRouter } from "./types";
 
 export const emailVerificationRouter = createRouter();
@@ -13,6 +14,11 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
   const user = getUserContext(context);
   if (!user || user.role !== "seller") {
     return context.json({ error: "Unauthorized" }, 401);
+  }
+
+  // Rate limit: 1 resend per 60 seconds per user
+  if (!(await checkRateLimit(`resend-verify:${user.id}`, 1))) {
+    return context.json({ error: "Please wait 60 seconds before requesting another code." }, 429);
   }
 
   const database = requireDatabase(context);
