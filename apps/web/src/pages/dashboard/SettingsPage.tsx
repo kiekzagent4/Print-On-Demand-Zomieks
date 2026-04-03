@@ -424,7 +424,6 @@ export function SettingsPage() {
                     "Remove Zomieks branding",
                     "Advanced analytics & growth tools",
                     "200 AI credits/month",
-                    "Custom domain (R199)",
                     "SEO & OG image tools",
                     "Campaign tracker & ROI tools",
                   ].map((f) => (

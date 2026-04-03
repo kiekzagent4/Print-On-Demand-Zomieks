@@ -14,11 +14,10 @@ const FREE_FEATURES = [
   { text: "Basic design tool", included: true },
   { text: "Basic analytics", included: true },
   { text: "Zomieks subdomain store", included: true },
+  { text: "10 free AI credits/month", included: true },
   { text: "Premium themes", included: false },
   { text: "Remove Zomieks branding", included: false },
   { text: "Advanced analytics & growth tools", included: false },
-  { text: "200 AI credits/month", included: false, note: "only 10 free" },
-  { text: "Custom domain", included: false },
   { text: "SEO & OG tools", included: false },
   { text: "Campaign tracker & ROI tools", included: false },
   { text: "AI growth advisor", included: false },
@@ -30,7 +29,6 @@ const PRO_FEATURES = [
   "Advanced analytics & growth tools",
   "Premium theme library",
   "Remove Zomieks branding",
-  "Custom domain support (R199 add-on)",
   "SEO & OG image tools",
   "Campaign tracker & ROI calculators",
   "AI-powered growth advisor",
@@ -46,7 +44,7 @@ const WHY_PRO = [
   {
     icon: "\uD83C\uDFA8",
     title: "Professional Brand",
-    desc: "Custom domain, remove branding, and access premium storefront themes.",
+    desc: "Remove Zomieks branding and access premium storefront themes.",
   },
   {
     icon: "\u2728",
@@ -474,7 +472,7 @@ export function MyPlansPage() {
                 </span>
                 <span>
                   {f.text}
-                  {f.note && (
+                  {"note" in f && (f as { note?: string }).note && (
                     <span
                       style={{
                         fontSize: 12,
@@ -482,7 +480,7 @@ export function MyPlansPage() {
                         marginLeft: 4,
                       }}
                     >
-                      ({f.note})
+                      ({(f as { note?: string }).note})
                     </span>
                   )}
                 </span>

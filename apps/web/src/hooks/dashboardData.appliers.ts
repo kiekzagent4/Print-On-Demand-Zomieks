@@ -62,7 +62,7 @@ export function applySubscriptionPayload(
   setPlanCode(payload.planCode);
   setListingLimit(payload.listingLimit);
   setCurrentPeriodEnd(payload.currentPeriodEnd);
-  setSubscriptionStatus(payload.subscriptionStatus);
+  setSubscriptionStatus(payload.status || "active");
 }
 
 export function applyAnalyticsPayload(payload: AnalyticsSummary, setAnalytics: Dispatch<SetStateAction<AnalyticsSummary>>) {

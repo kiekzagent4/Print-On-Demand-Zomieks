@@ -18,7 +18,8 @@ export type SubscriptionResponse = {
   planCode: string;
   listingLimit: number;
   currentPeriodEnd: string | null;
-  subscriptionStatus: string;
+  /** API returns "status"; aliased to subscriptionStatus in applier */
+  status: string;
 };
 
 export type GrowthResponse = {
