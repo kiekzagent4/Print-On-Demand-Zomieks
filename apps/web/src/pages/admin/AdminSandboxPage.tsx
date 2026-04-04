@@ -258,18 +258,6 @@ export function AdminSandboxPage() {
                         <button type="button" className="btn-outline" style={{ fontSize: "0.72rem", padding: "3px 10px" }} onClick={() => startEditing(s.id)}>
                           Configure
                         </button>
-                        <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #7c3aed", background: "#7c3aed", color: "#fff", cursor: "pointer" }}
-                          onClick={async () => {
-                            try {
-                              const res = await fetch(`${API}/admin/sandbox/${s.id}/impersonate`, { method: "POST", headers });
-                              if (!res.ok) { const d = await res.json().catch(() => ({})); setMessage((d as { error?: string }).error || "Impersonate failed"); return; }
-                              const data = await res.json() as { token: string; refreshToken: string; user: Record<string, unknown> };
-                              const params = new URLSearchParams({ impersonate: data.token, refresh: data.refreshToken, user: JSON.stringify(data.user) });
-                              window.open(`/login?${params.toString()}`, "_blank");
-                            } catch { setMessage("Failed to impersonate seller."); }
-                          }}>
-                          Quick Login
-                        </button>
                         <a href={`/store/${s.store_slug}`} target="_blank" rel="noopener noreferrer"
                           style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
                           View Store
