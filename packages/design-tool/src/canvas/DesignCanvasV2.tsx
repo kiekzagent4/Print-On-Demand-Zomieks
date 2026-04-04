@@ -436,7 +436,9 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
             borderRadius: 0,
             display: "block",
             userSelect: "none",
-          }}
+            WebkitUserDrag: "none",
+            pointerEvents: "none",
+          } as React.CSSProperties}
         />
 
         {/* User objects layer (top) — receives all pointer events */}
@@ -444,6 +446,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
           ref={userRef}
           draggable={false}
           onDragStart={(e) => e.preventDefault()}
+          onContextMenu={(e) => e.preventDefault()}
           style={{
             position: "absolute",
             top: 0,
@@ -454,7 +457,8 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
             touchAction: "none",
             cursor: "default",
             userSelect: "none",
-          }}
+            WebkitUserDrag: "none",
+          } as React.CSSProperties}
         />
 
         {/* Inline text editor overlay */}

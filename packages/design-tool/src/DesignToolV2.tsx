@@ -1049,13 +1049,17 @@ export function DesignTool({
         />
 
         {/* CANVAS — fills available space */}
-        <div className="dt-canvas-area" role="application" aria-label="Design canvas" style={{
+        <div className="dt-canvas-area" role="application" aria-label="Design canvas"
+          draggable={false}
+          onDragStart={(e) => e.preventDefault()}
+          style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
           padding: isMobile ? "0" : "8px 4px 0",
           overflow: "hidden",
           touchAction: isMobile ? "none" : undefined,
           filter: cmykPreview ? "saturate(0.82) contrast(0.93) brightness(0.96) hue-rotate(-3deg)" : undefined,
           transition: "filter 0.3s ease",
+          userSelect: "none",
         }}
           onClick={(e) => {
             // Click on canvas background → close sidebar panel + close FAB
