@@ -54,6 +54,16 @@ export function ShareButtons({ url, title, description = "", price, style }: Sha
       ),
     },
     {
+      name: "TikTok",
+      color: "#000000",
+      url: `https://www.tiktok.com/share?url=${encodedUrl}&title=${encodedTitle}`,
+      icon: (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 00-.79-.05A6.34 6.34 0 003.15 15.2a6.34 6.34 0 0010.86 4.43V13.2a8.16 8.16 0 004.77 1.52v-3.4a4.85 4.85 0 01-.81-.07 4.81 4.81 0 01-.38-4.56z"/>
+        </svg>
+      ),
+    },
+    {
       name: "X / Twitter",
       color: "#000000",
       url: `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}`,

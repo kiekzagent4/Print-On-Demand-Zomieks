@@ -170,6 +170,7 @@ export function ProductDetailPage() {
   const [product, setProduct] = useState<StoreProduct | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [recentlyViewed, setRecentlyViewed] = useState<StoreProduct[]>([]);
   const [selectedColor, setSelectedColor] = useState<string>("#1A1A1A");
   const [selectedSize, setSelectedSize] = useState<string>("M");
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
@@ -186,6 +187,14 @@ export function ProductDetailPage() {
         const found = data.products.find((p) => p.id === productId);
         if (found) {
           setProduct(found);
+          // Track recently viewed
+          try {
+            const key = "zomieks_recently_viewed";
+            const existing: StoreProduct[] = JSON.parse(localStorage.getItem(key) || "[]");
+            const filtered = existing.filter((p) => p.id !== found.id).slice(0, 7);
+            localStorage.setItem(key, JSON.stringify([found, ...filtered]));
+            setRecentlyViewed(filtered.slice(0, 4));
+          } catch { /* ignore */ }
           // Initialize to the sellable color that matches the tshirtColor (the color
           // the HD mockup was rendered on), so the swatch highlights correctly
           const heroHex = found.tshirtColor || found.previewColor || "#1A1A1A";
@@ -661,6 +670,32 @@ export function ProductDetailPage() {
           </motion.div>
         )}
       </div>
+
+      {/* ---- Recently Viewed ---- */}
+      {recentlyViewed.length > 0 && (
+        <div style={{ marginTop: "2rem", paddingTop: "2rem", borderTop: "1px solid #f3f4f6" }}>
+          <h3 style={{ fontSize: "1.1rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "1rem" }}>Recently Viewed</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "1rem" }}>
+            {recentlyViewed.map((rp) => (
+              <Link key={rp.id} to={`/store/${storeSlug}/product/${rp.id}`} style={{ textDecoration: "none" }}>
+                <div style={{ background: "#f9fafb", borderRadius: 12, overflow: "hidden", transition: "transform 0.15s" }}
+                  onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; }}>
+                  <div style={{ height: 140, display: "flex", alignItems: "center", justifyContent: "center", background: "#f3f4f6" }}>
+                    {rp.mockupImageUrlFront ? (
+                      <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                    ) : <span style={{ fontSize: "2rem" }}>👕</span>}
+                  </div>
+                  <div style={{ padding: "0.5rem 0.75rem" }}>
+                    <div style={{ fontWeight: 600, fontSize: "0.82rem", color: "#1a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rp.name}</div>
+                    <div style={{ color: primary, fontWeight: 700, fontSize: "0.88rem" }}>R{rp.salePrice.toFixed(2)}</div>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ---- Size Guide Modal ---- */}
       <AnimatePresence>
