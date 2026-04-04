@@ -1,15 +1,22 @@
 import { memo } from "react";
 import { motion } from "framer-motion";
 import { getCardRadius, getCardShadowCSS } from "./constants";
+import type { PreviewProduct } from "./PreviewFrame";
 
 export const PreviewProductCard = memo(function PreviewProductCard({
-  n, i, cardStyle, cardShadow, primaryColor,
+  n, i, cardStyle, cardShadow, primaryColor, realProduct,
 }: {
   n: number; i: number; cardStyle: string; cardShadow: string; primaryColor: string;
+  realProduct?: PreviewProduct;
 }) {
   const radius = getCardRadius(cardStyle);
   const shadow = getCardShadowCSS(cardShadow);
-  const isNew = i < 2;
+  const isNew = realProduct?.isNew ?? (i < 2);
+  const productName = realProduct?.name || `Premium Product ${n}`;
+  const productPrice = realProduct ? `R${realProduct.price.toFixed(2)}` : "R299.00";
+  const colors = realProduct?.sellableColors?.slice(0, 3) || ["#1A1A1A", "#FFFFFF", "#C0392B"];
+  const hasImage = realProduct?.imageUrl;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -30,11 +37,11 @@ export const PreviewProductCard = memo(function PreviewProductCard({
     >
       <div style={{
         width: "100%", aspectRatio: "1",
-        background: "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
+        background: hasImage ? `url(${hasImage}) center/cover no-repeat` : "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
         display: "flex", alignItems: "center", justifyContent: "center",
         fontSize: "4rem", position: "relative",
       }}>
-        {n % 2 === 0 ? "\uD83D\uDC55" : "\uD83D\uDC5A"}
+        {!hasImage && (n % 2 === 0 ? "\uD83D\uDC55" : "\uD83D\uDC5A")}
         {isNew && (
           <div style={{ position: "absolute", top: "12px", left: "12px", background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
             NEW
@@ -54,14 +61,14 @@ export const PreviewProductCard = memo(function PreviewProductCard({
         </div>
       </div>
       <div style={{ padding: "1.25rem" }}>
-        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.25rem" }}>Premium Product {n}</div>
+        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.25rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{productName}</div>
         <div style={{ display: "flex", gap: 4, marginTop: "0.3rem", marginBottom: "0.75rem" }}>
-          {["#1A1A1A", "#FFFFFF", "#C0392B", "#1B2A4A"].slice(0, 3).map((hex) => (
+          {colors.map((hex) => (
             <div key={hex} style={{ width: 12, height: 12, borderRadius: "50%", background: hex, border: `1px solid ${hex === "#FFFFFF" ? "#d1d5db" : "rgba(0,0,0,0.1)"}` }} />
           ))}
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontSize: "1.25rem", color: primaryColor, fontWeight: 800 }}>R299.00</div>
+          <div style={{ fontSize: "1.25rem", color: primaryColor, fontWeight: 800 }}>{productPrice}</div>
           <div style={{ background: primaryColor, color: "#fff", width: "32px", height: "32px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold" }}>+</div>
         </div>
       </div>

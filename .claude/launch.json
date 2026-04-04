@@ -1,13 +1,17 @@
 {
   "version": "0.0.1",
-  "autoVerify": true,
   "configurations": [
     {
+      "name": "api",
+      "runtimeExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
+      "runtimeArgs": ["run", "dev:api"],
+      "port": 8787
+    },
+    {
       "name": "web",
-      "runtimeExecutable": "npm",
+      "runtimeExecutable": "C:\\Program Files\\nodejs\\npm.cmd",
       "runtimeArgs": ["run", "dev:web"],
-      "port": 5173,
-      "autoPort": true
+      "port": 5173
     }
   ]
 }

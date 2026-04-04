@@ -217,6 +217,16 @@ export async function verifyRefreshToken(
   }
 }
 
+/**
+ * SHA-256 hash a token string for server-side storage.
+ * Used to store refresh token hashes without keeping the actual token.
+ */
+export async function hashToken(token: string): Promise<string> {
+  const data = new TextEncoder().encode(token);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return buf2hex(hash);
+}
+
 /* ------------------------------------------------------------------ */
 /* Rate Limiting (KV-backed with in-memory fallback)                   */
 /* ------------------------------------------------------------------ */
@@ -358,12 +368,12 @@ export function securityHeaders() {
     // Build CSP directives with per-request nonce
     const cspDirectives = [
       "default-src 'self'",
-      `script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com https://static.cloudflareinsights.com`,
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "img-src 'self' data: blob: https://*.r2.dev https://*.cloudflare.com",
-      "connect-src 'self' https://*.cloudflare.com https://cloudflareinsights.com",
+      `script-src 'self' 'nonce-${nonce}' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://accounts.google.com https://apis.google.com`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com",
+      "img-src 'self' data: blob: https://*.r2.dev https://*.cloudflare.com https://*.googleusercontent.com",
+      "connect-src 'self' https://*.cloudflare.com https://cloudflareinsights.com https://accounts.google.com https://oauth2.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      `frame-src https://challenges.cloudflare.com`,
+      `frame-src https://challenges.cloudflare.com https://accounts.google.com`,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self' https://pay.ozow.com",

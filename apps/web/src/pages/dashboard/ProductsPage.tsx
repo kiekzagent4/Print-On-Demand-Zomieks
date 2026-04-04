@@ -47,13 +47,20 @@ export function ProductsPage() {
     });
   }, []);
 
+  // Filter-aware product list for selection and display
+  const filteredProducts = vm.products.filter((p: any) => {
+    if (sourceFilter === "all") return true;
+    if (sourceFilter === "original") return (p.source || "original") === "original";
+    return p.source === "marketplace";
+  });
+
   const selectAll = useCallback(() => {
-    if (selected.size === vm.products.length) {
+    if (selected.size === filteredProducts.length) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(vm.products.map((p) => p.id)));
+      setSelected(new Set(filteredProducts.map((p) => p.id)));
     }
-  }, [vm.products, selected.size]);
+  }, [filteredProducts, selected.size]);
 
   const clearSelection = useCallback(() => setSelected(new Set()), []);
 

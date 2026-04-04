@@ -17,6 +17,7 @@ const checkoutSchema = {
 
 type CheckoutState = "form" | "processing" | "redirecting" | "dev_payment" | "success" | "error";
 
+const PENDING_CHECKOUT_KEY = "zomieks_pending_checkout";
 const SHIPPING_FLAT = 100;
 const VAT_RATE = 15;
 
@@ -44,6 +45,18 @@ export function CheckoutPage() {
   const [devOrderRef, setDevOrderRef] = useState("");
   const [devSimulating, setDevSimulating] = useState(false);
   const isLocalhost = window.location.hostname === "localhost";
+
+  // Save cart snapshot before redirecting to payment — restore on cancel/error
+  const savePendingCheckout = useCallback(() => {
+    try {
+      sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({
+        items,
+        storeSlug,
+        formValues: { email, name, phone, address, city, province, postalCode },
+        savedAt: Date.now(),
+      }));
+    } catch { /* non-critical */ }
+  }, [items, storeSlug, email, name, phone, address, city, province, postalCode]);
 
   const handleBlur = useCallback((fieldName: string, value: string) => {
     const schema = checkoutSchema[fieldName as keyof typeof checkoutSchema];
@@ -154,7 +167,7 @@ export function CheckoutPage() {
         if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
           setState("redirecting");
           submitOzowForm(data.checkout.action, data.checkout.fields);
-          clearCart();
+          savePendingCheckout();
           return;
         }
 
@@ -166,12 +179,12 @@ export function CheckoutPage() {
           if (isLocalhost) {
             setDevOzowUrl(data.checkout.redirectUrl);
             setDevOrderRef(data.orderRef);
-            clearCart();
+            savePendingCheckout();
             setState("dev_payment");
             return;
           }
           setState("redirecting");
-          clearCart();
+          savePendingCheckout();
           window.location.href = data.checkout.redirectUrl;
           return;
         }
@@ -184,12 +197,12 @@ export function CheckoutPage() {
           if (isLocalhost) {
             setDevOzowUrl(url);
             setDevOrderRef(data.orderRef);
-            clearCart();
+            savePendingCheckout();
             setState("dev_payment");
             return;
           }
           setState("redirecting");
-          clearCart();
+          savePendingCheckout();
           window.location.href = url;
           return;
         }
@@ -228,7 +241,7 @@ export function CheckoutPage() {
         if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
           setState("redirecting");
           submitOzowForm(data.checkout.action, data.checkout.fields);
-          clearCart();
+          savePendingCheckout();
           return;
         }
 
@@ -240,12 +253,12 @@ export function CheckoutPage() {
           if (isLocalhost) {
             setDevOzowUrl(data.checkout.redirectUrl);
             setDevOrderRef(data.orderRefs?.[0] || "");
-            clearCart();
+            savePendingCheckout();
             setState("dev_payment");
             return;
           }
           setState("redirecting");
-          clearCart();
+          savePendingCheckout();
           window.location.href = data.checkout.redirectUrl;
           return;
         }
@@ -258,19 +271,20 @@ export function CheckoutPage() {
           if (isLocalhost) {
             setDevOzowUrl(url);
             setDevOrderRef(data.orderRefs?.[0] || "");
-            clearCart();
+            savePendingCheckout();
             setState("dev_payment");
             return;
           }
           setState("redirecting");
-          clearCart();
+          savePendingCheckout();
           window.location.href = url;
           return;
         }
       }
 
-      // Dev / simulated payment — show success immediately
+      // Dev / simulated payment — confirmed immediately, safe to clear
       clearCart();
+      sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
       setState("success");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed");

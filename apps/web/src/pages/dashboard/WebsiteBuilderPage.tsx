@@ -105,6 +105,26 @@ export function WebsiteBuilderPage() {
     setPreviewingPaidThemeForSave(currentPreviewingTheme);
   }, [currentPreviewingTheme]);
 
+  /* ---- Load real seller products for preview ---- */
+  const [previewProducts, setPreviewProducts] = useState<Array<{ id: string; name: string; price: number; imageUrl?: string | null; sellableColors?: string[]; isNew?: boolean }>>([]);
+  useEffect(() => {
+    authFetch(`${API_BASE}/seller/products`)
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        const products = (data.products || []).slice(0, 8).map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          price: p.salePrice ?? p.basePrice ?? 0,
+          imageUrl: p.mockupImageUrlFront || p.designImageUrl || null,
+          sellableColors: p.sellableColors,
+          isNew: p.createdAt && Date.now() - new Date(p.createdAt).getTime() < 7 * 86400000,
+        }));
+        setPreviewProducts(products);
+      })
+      .catch(() => { /* non-critical — fall back to placeholder cards */ });
+  }, []);
+
   /* ---- Undo / Redo ---- */
   const { historyIndex, historyLength, undo, redo } = useUndoRedo(theme, sections, setTheme, setSections, loading);
 
@@ -402,6 +422,7 @@ export function WebsiteBuilderPage() {
           viewport={viewport}
           planCode={planCode}
           paidThemeConfig={paidThemeConfig}
+          sellerProducts={previewProducts}
         />
       </div>
 

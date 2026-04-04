@@ -295,8 +295,8 @@ export function OverviewPage() {
               <span style={{ fontSize: "1.2rem" }}>🎉</span> Your Plan
             </h3>
             <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)", fontSize: "0.9rem" }}>
-              Plan: <strong style={{ color: "var(--color-success)" }}>FREE — Unlimited Products</strong><br/>
-              Products: <strong>{vm.products.length}</strong>
+              Plan: <strong style={{ color: "var(--color-success)" }}>{vm.planCode === "pro" ? "PRO" : "FREE"} — {vm.listingLimit} Product Listings</strong><br/>
+              Products: <strong>{vm.products.length}/{vm.listingLimit}</strong>
             </p>
             <div style={{
               padding: "0.85rem 1rem",
@@ -306,7 +306,9 @@ export function OverviewPage() {
               fontSize: "0.85rem",
               border: "1px solid rgba(16, 185, 129, 0.12)",
             }}>
-              Unlimited product listings. We only charge a 15% platform fee on seller markup.
+              {vm.planCode === "pro"
+                ? "Pro plan with extended listings. 15% platform fee on seller markup."
+                : `Free plan with ${vm.listingLimit} product listings. 15% platform fee on seller markup. Upgrade to Pro for more.`}
             </div>
           </motion.div>
 

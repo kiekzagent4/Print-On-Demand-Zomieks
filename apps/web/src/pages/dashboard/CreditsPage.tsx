@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE, authFetch } from "../../lib/api";
+import { useAuth } from "../../context/AuthContext";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                               */
@@ -121,7 +122,7 @@ const PACK_EXTRAS: Record<string, { icon: string; tagline: string; color: string
 export function CreditsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const getToken = () => localStorage.getItem("zomieks_token") || "";
+  const { user } = useAuth();
   const [packs, setPacks] = useState<CreditPack[]>(DEFAULT_PACKS);
   const [models, setModels] = useState<AiModel[]>([]);
   const [credits, setCredits] = useState({ balance: 0, free: 0 });
@@ -136,8 +137,7 @@ export function CreditsPage() {
 
   /* ---------- Load data ---------- */
   const loadData = useCallback(async () => {
-    const t = getToken();
-    if (!t) {
+    if (!user) {
       setError("Not logged in. Please sign in to view your credits.");
       setLoaded(true);
       return;

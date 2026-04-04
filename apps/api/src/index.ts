@@ -223,9 +223,10 @@ app.use("*", async (context, next) => {
   const tier = getRateLimitTier(context.req.path, context.req.method);
   if (tier) {
     const user = getUserContext(context);
-    const identifier = user?.id || context.req.header("cf-connecting-ip") || "unknown";
+    const isRealUser = !!user?.id && user.id !== "guest-user";
+    const identifier = isRealUser ? user.id : (context.req.header("cf-connecting-ip") || "unknown");
     // Authenticated users: in-memory only (no KV). Unauthenticated: KV-backed.
-    const kvStore = user?.id ? undefined : context.env.CONFIG_CACHE;
+    const kvStore = isRealUser ? undefined : context.env.CONFIG_CACHE;
     if (!(await checkRateLimit(`${tier.key}:${identifier}`, tier.max, 60_000, kvStore))) {
       return context.json(
         { error: "Too many requests. Please try again later." },
@@ -236,7 +237,8 @@ app.use("*", async (context, next) => {
   }
 
   // Tighter rate limit for unauthenticated public GET requests (30/min).
-  const isAuthenticated = !!getUserContext(context)?.id;
+  const user = getUserContext(context);
+  const isAuthenticated = !!user?.id && user.id !== "guest-user";
   if (!isAuthenticated && context.req.method === "GET") {
     const ip = context.req.header("cf-connecting-ip") || "unknown";
     if (!(await checkRateLimit(`pubread:${ip}`, 30, 60_000, context.env.CONFIG_CACHE))) {

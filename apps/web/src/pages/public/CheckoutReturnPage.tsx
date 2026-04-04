@@ -1,8 +1,10 @@
 import { useEffect, useState, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useCart } from "../../context/CartContext";
 
 const API_BASE = "/api";
 const IS_LOCAL_DEV = typeof window !== "undefined" && window.location.hostname === "localhost";
+const PENDING_CHECKOUT_KEY = "zomieks_pending_checkout";
 
 type ReturnState = "success" | "cancelled" | "error";
 type PaymentVerification = "verifying" | "confirmed" | "pending" | "failed";
@@ -14,25 +16,37 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
   const storeUrl = store ? `/store/${store}` : "/";
   const [verification, setVerification] = useState<PaymentVerification>("verifying");
   const simulated = useRef(false);
+  const { clearCart, restoreItems } = useCart();
+
+  // On confirmed payment, clear cart and pending checkout.
+  // On cancel/error, restore cart from pending checkout snapshot.
+  useEffect(() => {
+    if (state === "cancelled" || state === "error") {
+      try {
+        const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+        if (raw) {
+          const pending = JSON.parse(raw);
+          // Only restore if < 1 hour old
+          if (pending.items?.length && Date.now() - pending.savedAt < 3600000) {
+            restoreItems(pending.items, pending.storeSlug);
+          }
+          sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+        }
+      } catch { /* non-critical */ }
+    }
+  }, [state, restoreItems]);
 
   useEffect(() => {
     if (state !== "success" || !ref) return;
 
-    // Check if the user actually returned from Ozow with payment confirmation.
-    // Ozow appends Status, TransactionReference, etc. to the return URL.
-    // Only simulate the webhook (in local dev) if Ozow returned the user with
-    // a completed status — otherwise the order was navigated to directly
-    // without actual payment.
     const ozowStatus = params.get("Status") || params.get("status");
     const ozowTxRef = params.get("TransactionReference") || params.get("transactionReference");
     const hasOzowReturn = !!(ozowStatus || ozowTxRef);
 
     let cancelled = false;
     let attempts = 0;
-    const maxAttempts = 10; // 30 seconds (3s intervals)
+    const maxAttempts = 10;
 
-    // In local dev, simulate the webhook since Ozow can't reach localhost
-    // BUT only when the user genuinely returned from Ozow (has Ozow URL params)
     async function simulateWebhook() {
       if (simulated.current) return;
       simulated.current = true;
@@ -41,38 +55,37 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ orderRef: ref }),
+          credentials: "include",
         });
-      } catch {
-        // Ignore — polling will pick up the status
-      }
+      } catch { /* Ignore */ }
     }
 
     async function pollStatus() {
       if (cancelled) return;
       try {
-        const res = await fetch(`${API_BASE}/orders/track/${encodeURIComponent(ref)}`);
+        const res = await fetch(`${API_BASE}/orders/track/${encodeURIComponent(ref)}`, { credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           if (data.status === "paid" || data.fulfillmentStatus === "processing" || data.fulfillmentStatus === "shipped" || data.fulfillmentStatus === "delivered") {
-            if (!cancelled) setVerification("confirmed");
-            return; // Stop polling
+            if (!cancelled) {
+              setVerification("confirmed");
+              // Payment confirmed — now safe to clear cart
+              clearCart();
+              sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+            }
+            return;
           }
         }
-      } catch {
-        // Network error — keep polling
-      }
+      } catch { /* keep polling */ }
 
       attempts++;
       if (attempts >= maxAttempts) {
         if (!cancelled) setVerification("pending");
         return;
       }
-
       setTimeout(pollStatus, 3000);
     }
 
-    // Start: in dev, simulate first then poll; in prod, just poll
-    // Only simulate if user actually came back from Ozow (has return params)
     if (IS_LOCAL_DEV && hasOzowReturn) {
       simulateWebhook().then(() => setTimeout(pollStatus, 1000));
     } else {
@@ -80,7 +93,7 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
     }
 
     return () => { cancelled = true; };
-  }, [state, ref, params]);
+  }, [state, ref, params, clearCart]);
 
   if (state === "success") {
     return (
@@ -146,6 +159,7 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
           <h2>Payment Cancelled</h2>
           <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
             Your payment was cancelled. No charges have been made.
+            {" "}Your cart has been restored.
           </p>
           <div style={{ display: "flex", gap: "var(--space-3)", justifyContent: "center", flexWrap: "wrap" }}>
             <Link to="/checkout" className="btn" style={{ textDecoration: "none" }}>
@@ -167,7 +181,7 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
         <div style={{ fontSize: "3rem", marginBottom: "var(--space-4)" }}>&#9888;</div>
         <h2>Payment Error</h2>
         <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
-          Something went wrong with your payment. Please try again or contact support.
+          Something went wrong with your payment. Your cart has been restored. Please try again or contact support.
         </p>
         <div style={{ display: "flex", gap: "var(--space-3)", justifyContent: "center", flexWrap: "wrap" }}>
           <Link to="/checkout" className="btn" style={{ textDecoration: "none" }}>

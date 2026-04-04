@@ -12,11 +12,22 @@ export interface ValidationResult {
   code: string;
   message: string;
   objectId?: string;
+  suggestion?: string;
+}
+
+/**
+ * Compute a preflight readiness score (0-100) from validation results.
+ */
+export function computePreflightScore(results: ValidationResult[]): number {
+  if (results.some((r) => r.severity === "error")) return 0;
+  const warnings = results.filter((r) => r.severity === "warning").length;
+  const infos = results.filter((r) => r.severity === "info").length;
+  return Math.max(0, 100 - warnings * 15 - infos * 5);
 }
 
 /**
  * Validate a design for print readiness.
- * Returns an array of validation issues.
+ * Returns an array of validation issues grouped by severity.
  */
 export function validateDesign(
   objects: DesignObject[],
@@ -37,23 +48,55 @@ export function validateDesign(
     return results;
   }
 
+  // Track design coverage for impact check
+  let totalDesignArea = 0;
+  const safezoneArea = sz.width * sz.height;
+  const textFonts = new Set<string>();
+
   for (const obj of objects) {
     if (!obj.visible) continue;
 
-    // Safezone overflow check
-    const hw = (obj.width * obj.scaleX) / 2;
-    const hh = (obj.height * obj.scaleY) / 2;
+    // Compute object bounds
+    const objW = obj.width * obj.scaleX;
+    const objH = obj.height * obj.scaleY;
+    const hw = objW / 2;
+    const hh = objH / 2;
     const left = obj.x - hw;
     const right = obj.x + hw;
     const top = obj.y - hh;
     const bottom = obj.y + hh;
 
+    totalDesignArea += objW * objH;
+
+    // Safezone overflow check
     if (left < sz.x || right > sz.x + sz.width ||
         top < sz.y || bottom > sz.y + sz.height) {
       results.push({
         severity: "warning",
         code: "SAFEZONE_OVERFLOW",
-        message: `Object extends outside the print safe zone`,
+        message: "Object extends outside the print safe zone",
+        objectId: obj.id,
+        suggestion: "Move or resize the object to fit within the dashed print area",
+      });
+    }
+
+    // Neckline proximity (top of safezone) — within 15px of top edge
+    if (top >= sz.y && top < sz.y + 15 && side === "front") {
+      results.push({
+        severity: "warning",
+        code: "NECKLINE_PROXIMITY",
+        message: "Design element is very close to the neckline — it may be cut off during printing",
+        objectId: obj.id,
+        suggestion: "Move the element at least 15px lower",
+      });
+    }
+
+    // Hem/bottom proximity — within 15px of safezone bottom
+    if (bottom <= sz.y + sz.height && bottom > sz.y + sz.height - 15) {
+      results.push({
+        severity: "info",
+        code: "HEM_PROXIMITY",
+        message: "Design element is close to the hem — check placement on final garment",
         objectId: obj.id,
       });
     }
@@ -62,8 +105,7 @@ export function validateDesign(
     if (obj.type === "image") {
       const img = obj as ImageObject;
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        // Calculate effective DPI at print size (300 DPI target)
-        const printWidth = (obj.width * obj.scaleX) / CANVAS_W * 2480; // A4 at 300 DPI
+        const printWidth = (objW) / CANVAS_W * 2480;
         const effectiveDpi = (img.naturalWidth / printWidth) * 300;
         if (effectiveDpi < 150) {
           results.push({
@@ -71,42 +113,46 @@ export function validateDesign(
             code: "LOW_DPI",
             message: `Image resolution is low (~${Math.round(effectiveDpi)} DPI). Recommended: 150+ DPI for quality prints`,
             objectId: obj.id,
+            suggestion: "Use a higher resolution image or make the element smaller",
           });
         }
       }
     }
 
-    // Text contrast check
+    // Text checks
     if (obj.type === "text") {
       const text = obj as TextObject;
       const textColor = text.fill.toLowerCase();
       const bgColor = tshirtColor.toLowerCase();
+
+      // Track font for clashing check
+      if (text.fontFamily) textFonts.add(text.fontFamily);
+
+      // Low contrast check
       if (textColor === bgColor || (isLight(textColor) && isLight(bgColor)) || (isDark(textColor) && isDark(bgColor))) {
         results.push({
           severity: "warning",
           code: "LOW_CONTRAST",
-          message: `Text may have poor contrast against the t-shirt color`,
+          message: "Text may have poor contrast against the t-shirt color",
           objectId: obj.id,
+          suggestion: isDark(bgColor)
+            ? "Use a lighter text color for dark garments"
+            : "Use a darker text color for light garments",
         });
       }
-    }
 
-    // Minimum stroke width check
-    if (obj.type === "text") {
-      const text = obj as TextObject;
+      // Thin stroke check
       if (text.outline && text.outline.width < 0.5) {
         results.push({
           severity: "info",
           code: "THIN_STROKE",
-          message: `Text outline is very thin and may not print well`,
+          message: "Text outline is very thin and may not print well",
           objectId: obj.id,
+          suggestion: "Increase outline width to at least 0.5px",
         });
       }
-    }
 
-    // Very small text check
-    if (obj.type === "text") {
-      const text = obj as TextObject;
+      // Very small text check
       const effectiveSize = text.fontSize * obj.scaleY;
       if (effectiveSize < 8) {
         results.push({
@@ -114,9 +160,31 @@ export function validateDesign(
           code: "SMALL_TEXT",
           message: `Text is very small (${Math.round(effectiveSize)}px) and may be illegible when printed`,
           objectId: obj.id,
+          suggestion: `Increase text size to at least ${Math.ceil(8 / obj.scaleY)}pt`,
         });
       }
     }
+  }
+
+  // Design too small for visual impact
+  const coverageRatio = totalDesignArea / safezoneArea;
+  if (objects.length > 0 && coverageRatio < 0.05) {
+    results.push({
+      severity: "warning",
+      code: "LOW_IMPACT",
+      message: `Design covers only ${Math.round(coverageRatio * 100)}% of the print area — it may look very small on the garment`,
+      suggestion: "Scale up your design or add more elements for visual impact",
+    });
+  }
+
+  // Too many different fonts
+  if (textFonts.size > 3) {
+    results.push({
+      severity: "info",
+      code: "TOO_MANY_FONTS",
+      message: `Design uses ${textFonts.size} different fonts — this can look cluttered`,
+      suggestion: "Limit to 2-3 fonts for a more cohesive look",
+    });
   }
 
   return results;

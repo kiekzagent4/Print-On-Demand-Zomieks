@@ -1,5 +1,6 @@
 import type { Context, Next } from "hono";
 import { verifyJWT, type JWTPayload } from "./security";
+import { getAccessTokenFromCookie } from "./cookies";
 
 export type UserRole = "buyer" | "seller" | "admin";
 
@@ -26,11 +27,14 @@ export async function attachUserContext(context: Context, next: Next) {
     return context.json({ error: "Server misconfiguration: JWT_SECRET is not set." }, 500);
   }
 
-  // Check for JWT Bearer token
+  // Check for JWT: Authorization header first, then HttpOnly cookie fallback
   const authHeader = context.req.header("authorization");
-  if (authHeader?.startsWith("Bearer ")) {
-    const token = authHeader.slice(7);
-    const payload: JWTPayload | null = await verifyJWT(token, jwtSecret);
+  const rawToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : getAccessTokenFromCookie(context);
+
+  if (rawToken) {
+    const payload: JWTPayload | null = await verifyJWT(rawToken, jwtSecret);
     if (payload && roles.includes(payload.role as UserRole)) {
       context.set("user", {
         id: payload.sub,

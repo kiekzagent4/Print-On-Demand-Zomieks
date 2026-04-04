@@ -32,97 +32,50 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const STORAGE_KEY = "zomieks_auth";
-const TOKEN_KEY = "zomieks_token";
-const REFRESH_TOKEN_KEY = "zomieks_refresh_token";
-const ADMIN_TOKEN_KEY = "zomieks_admin_token";
-const ADMIN_STORAGE_KEY = "zomieks_admin_auth";
-
-function loadStoredUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as AuthUser;
-  } catch {
-    return null;
-  }
-}
-
-function storeUser(user: AuthUser | null) {
-  if (user) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-  } else {
-    localStorage.removeItem(STORAGE_KEY);
-  }
-}
-
-function storeToken(token: string | null) {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
-  }
-}
-
-function storeRefreshToken(refreshToken: string | null) {
-  if (refreshToken) {
-    localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-  } else {
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-  }
-}
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
+/**
+ * Auth is now cookie-based (HttpOnly). Tokens are managed by the API via
+ * Set-Cookie headers. The frontend only stores non-secret user display info
+ * in React state, hydrated from /auth/me on mount.
+ */
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Hydrate from localStorage on mount, validate session, and auto-refresh JWT
+  // Hydrate user from cookie-authenticated /auth/me on mount
   useEffect(() => {
-    const stored = loadStoredUser();
-    if (stored) {
-      setUser(stored);
-      const token = getToken();
-      if (token) {
-        // Try to refresh the token immediately on mount (handles expired tokens)
-        refreshAccessToken()
-          .then((newToken) => {
-            if (!newToken) {
-              // Refresh failed — validate session to check if we should log out
-              return fetch(`${API_BASE}/auth/session`, {
-                headers: { Authorization: `Bearer ${token}` },
-              }).then((res) => {
-                if (!res.ok) {
-                  console.warn("Session invalid. Logging out.");
-                  setUser(null);
-                  storeUser(null);
-                  storeToken(null);
-                  storeRefreshToken(null);
-                }
-              });
-            }
-            // Token refreshed successfully
-          })
-          .catch(() => {
-            // Network error — keep the stored session for now
-          })
-          .finally(() => setLoading(false));
-        return;
-      }
-    }
-    setLoading(false);
+    fetch(`${API_BASE}/auth/me`, { credentials: "include" })
+      .then(async (res) => {
+        if (res.ok) {
+          const data = (await res.json()) as { user?: AuthUser | null };
+          if (data.user) {
+            setUser(data.user);
+          }
+        }
+      })
+      .catch(() => {
+        // Network error — no session
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   // Auto-refresh JWT every 45 minutes (JWT expires after 1 hour)
   useEffect(() => {
     if (!user) return;
     const interval = setInterval(async () => {
-      const newToken = await refreshAccessToken();
-      if (!newToken) {
-        console.warn("Auto-refresh failed. Session may have expired.");
+      try {
+        const res = await fetch(`${API_BASE}/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+          credentials: "include",
+        });
+        if (!res.ok) {
+          console.warn("Auto-refresh failed. Session may have expired.");
+          setUser(null);
+        }
+      } catch {
+        // Network error — keep session for now
       }
     }, 45 * 60 * 1000);
     return () => clearInterval(interval);
@@ -135,11 +88,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, turnstileToken }),
+        credentials: "include",
       });
     } catch {
       throw new Error("Unable to reach the server. Please check your connection and try again.");
     }
-    let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    let data: { user?: AuthUser; error?: string };
     try {
       data = await res.json();
     } catch {
@@ -152,9 +106,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(data.error || "Login failed");
     }
     setUser(data.user);
-    storeUser(data.user);
-    storeToken(data.token || null);
-    storeRefreshToken(data.refreshToken || null);
   }, []);
 
   const register = useCallback(
@@ -163,8 +114,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password, storeSlug, turnstileToken }),
+        credentials: "include",
       });
-      let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+      let data: { user?: AuthUser; error?: string };
       try {
         data = await res.json();
       } catch {
@@ -174,9 +126,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(data.error || "Registration failed");
       }
       setUser(data.user);
-      storeUser(data.user);
-      storeToken(data.token || null);
-      storeRefreshToken(data.refreshToken || null);
     },
     [],
   );
@@ -188,15 +137,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, passphrase }),
+        credentials: "include",
       });
     } catch {
       throw new Error("Unable to reach the server. Please check your connection and try again.");
     }
-    let data: { user?: AuthUser; token?: string; refreshToken?: string; error?: string };
+    let data: { user?: AuthUser; error?: string };
     try {
       data = await res.json();
     } catch {
-      // Response was not JSON (e.g. bot-protection plain text or Cloudflare error page)
       const status = res.status;
       if (status === 403) throw new Error("Request blocked. Please refresh the page and try again.");
       if (status >= 500) throw new Error("Server error. Please try again later.");
@@ -205,29 +154,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!res.ok || !data.user) {
       throw new Error(data.error || "Admin login failed");
     }
-    // Store admin token separately so seller pages can still access the seller token.
-    if (data.token) localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-    if (data.user) localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(data.user));
-    // Also set the main token so admin pages work (they use getToken())
     setUser(data.user);
-    storeUser(data.user);
-    storeToken(data.token || null);
-    storeRefreshToken(data.refreshToken || null);
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // Best-effort — clear local state regardless
+    }
     setUser(null);
-    storeUser(null);
-    storeToken(null);
-    storeRefreshToken(null);
+    // Clear any legacy localStorage keys from previous versions
+    localStorage.removeItem("zomieks_auth");
+    localStorage.removeItem("zomieks_token");
+    localStorage.removeItem("zomieks_refresh_token");
+    localStorage.removeItem("zomieks_admin_token");
+    localStorage.removeItem("zomieks_admin_auth");
   }, []);
 
   const markEmailVerified = useCallback(() => {
     setUser(prev => {
       if (!prev) return prev;
-      const updated = { ...prev, isEmailVerified: true };
-      storeUser(updated);
-      return updated;
+      return { ...prev, isEmailVerified: true };
     });
   }, []);
 
@@ -246,37 +197,35 @@ export function useAuth(): AuthContextValue {
 }
 
 /**
- * Helper: returns headers to authenticate API requests for the current user.
- * Uses JWT Bearer token if available, falls back to legacy headers.
+ * Returns empty headers — auth is now cookie-based.
+ * Kept for backward compatibility. Credentials are handled by the global fetch interceptor.
  */
 export function getAuthHeaders(_user?: AuthUser | null): Record<string, string> {
-  const token = getToken();
-  if (token) {
-    return { Authorization: `Bearer ${token}` };
-  }
   return {};
 }
 
 /**
- * Try to refresh the access token using the stored refresh token.
- * Returns the new access token on success, or null on failure.
+ * @deprecated — Token is now in HttpOnly cookie. Use authFetch with credentials: "include".
+ */
+export function getToken(): string | null {
+  return null;
+}
+
+/**
+ * Try to refresh the access token using the HttpOnly refresh cookie.
+ * Returns the new access token string on success (from response body), or null.
  */
 export async function refreshAccessToken(): Promise<string | null> {
-  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-  if (!refreshToken) return null;
   try {
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify({}),
+      credentials: "include",
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { token?: string };
-    if (data.token) {
-      localStorage.setItem(TOKEN_KEY, data.token);
-      return data.token;
-    }
-    return null;
+    return data.token || null;
   } catch {
     return null;
   }

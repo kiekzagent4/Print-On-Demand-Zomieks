@@ -86,5 +86,11 @@ passwordResetRouter.post("/auth/reset-password", async (context) => {
     .bind(passwordHash, seller.id)
     .run();
 
+  // Revoke all refresh tokens on password change
+  await database
+    .prepare("UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ?1 AND revoked_at IS NULL")
+    .bind(String(seller.id))
+    .run();
+
   return context.json({ ok: true, message: "Password has been reset successfully." });
 });

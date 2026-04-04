@@ -111,6 +111,8 @@ export function DesignPage() {
   /* ---- Product name/description (declared before auto-save useEffect) ---- */
   const [productName, setProductName] = useState(editProduct?.name ?? "");
   const [productDescription, setProductDescription] = useState(editProduct?.description ?? "");
+  // Holds restored design canvas state from autosave (set by handleRestoreAutoSave)
+  const [restoredDesignState, setRestoredDesignState] = useState<any>(undefined);
 
   /* ---- Auto-save to localStorage ---------------------------------- */
   const AUTO_SAVE_KEY = `zomieks_autosave_${editProductId || "new"}`;
@@ -162,6 +164,10 @@ export function DesignPage() {
         if (data.productName) setProductName(data.productName);
         if (data.productDescription) setProductDescription(data.productDescription);
         if (data.markup) setDesignMarkup(data.markup);
+        // Restore the actual design canvas state (front/back objects, colors)
+        if (data.state) {
+          setRestoredDesignState(data.state);
+        }
         setAutoSaveStatus("restored");
       }
     } catch { /* ignore */ }
@@ -271,6 +277,10 @@ export function DesignPage() {
   }, [selectedTemplate]);
 
   const initialState = useMemo(() => {
+    // If autosave was restored, use that state for the canvas
+    if (restoredDesignState) {
+      return restoredDesignState;
+    }
     if (!editProduct) return undefined;
     const base: DesignState & { canvasJson?: string } = {
       objects: [],
@@ -292,7 +302,7 @@ export function DesignPage() {
       } catch { /* ignore */ }
     }
     return base;
-  }, [editProduct]);
+  }, [editProduct, restoredDesignState]);
 
   /* ---- Template selection ----------------------------------------- */
   const handleSelectTemplate = (template: ProductTemplate) => {

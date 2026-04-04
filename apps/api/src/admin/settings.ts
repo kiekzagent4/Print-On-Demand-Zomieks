@@ -251,20 +251,19 @@ settingsRouter.get("/admin/settings/email", async (context) => {
     .prepare(`SELECT value FROM sys_settings WHERE key = 'resend_config'`)
     .first();
 
-  let settings = { from_email: "Zomieks <info@zomieks.com>", api_key: "" };
+  let settings: Record<string, string> = { from_email: "Zomieks <info@zomieks.com>" };
   if (row && row.value) {
     try {
       settings = JSON.parse(row.value as string);
     } catch { /* ignore */ }
   }
 
-  // Check if RESEND_API_KEY env is set (either from DB push or wrangler secret)
+  // Only report whether the env secret is set — never return the key itself
   const envKeySet = !!(context.env as Record<string, unknown>).RESEND_API_KEY;
 
   return context.json({
     from_email: settings.from_email || "Zomieks <info@zomieks.com>",
-    api_key_set: !!(settings.api_key) || envKeySet,
-    api_key_masked: settings.api_key ? "••••••••" : "",
+    api_key_set: envKeySet,
   });
 });
 
@@ -285,20 +284,9 @@ settingsRouter.post("/admin/settings/email", async (context) => {
     api_key?: string;
   }>();
 
-  // Preserve existing API key if masked placeholder sent
-  let existingKey = "";
-  if (body.api_key === "••••••••") {
-    const existing = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'resend_config'`).first();
-    if (existing?.value) {
-      try { existingKey = JSON.parse(existing.value as string).api_key || ""; } catch { /* ignore */ }
-    }
-  }
-
-  const apiKey = body.api_key === "••••••••" ? existingKey : (body.api_key || "");
-
+  // Store ONLY non-secret config in D1 — no API keys
   const value = JSON.stringify({
     from_email: body.from_email || "Zomieks <info@zomieks.com>",
-    api_key: apiKey,
   });
 
   await database
@@ -309,11 +297,16 @@ settingsRouter.post("/admin/settings/email", async (context) => {
     .bind(value)
     .run();
 
-  // Also push to Cloudflare ENV if a real key was provided
-  if (apiKey && body.api_key !== "••••••••") {
+  // Push API key to Cloudflare Worker secrets (never stored in D1)
+  if (body.api_key && body.api_key !== "••••••••") {
     const env = context.env as Record<string, unknown>;
     if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID) {
-      await pushCloudflareSecret(env, "RESEND_API_KEY", apiKey);
+      const result = await pushCloudflareSecret(env, "RESEND_API_KEY", body.api_key);
+      if (!result.ok) {
+        return context.json({ ok: false, error: `Failed to save API key: ${result.error}` }, 500);
+      }
+    } else {
+      console.warn("[admin:email] CF_API_TOKEN not set — cannot push RESEND_API_KEY to Cloudflare secrets");
     }
   }
 
@@ -336,15 +329,7 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
   const defaults = {
     ozow_is_test: true,
     ozow_test_site_code: "",
-    ozow_test_private_key: "",
-    ozow_test_api_key: "",
     ozow_live_site_code: "",
-    ozow_live_private_key: "",
-    ozow_live_api_key: "",
-    // Legacy single-key fields (for migration)
-    ozow_site_code: "",
-    ozow_private_key: "",
-    ozow_api_key: "",
   };
 
   let settings = { ...defaults };
@@ -356,15 +341,16 @@ settingsRouter.get("/admin/settings/ozow", async (context) => {
     }
   }
 
-  // Mask secrets — never return plaintext keys in API responses
+  // Report whether secrets are configured via env — never return actual keys
+  const env = context.env as Record<string, unknown>;
   return context.json({
     ozow_is_test: settings.ozow_is_test,
     ozow_test_site_code: settings.ozow_test_site_code,
-    ozow_test_private_key: settings.ozow_test_private_key ? "••••••••" : "",
-    ozow_test_api_key: settings.ozow_test_api_key ? "••••••••" : "",
     ozow_live_site_code: settings.ozow_live_site_code,
-    ozow_live_private_key: settings.ozow_live_private_key ? "••••••••" : "",
-    ozow_live_api_key: settings.ozow_live_api_key ? "••••••••" : "",
+    // Boolean indicators for whether secrets are configured in Cloudflare
+    ozow_private_key_set: !!env.OZOW_PRIVATE_KEY,
+    ozow_api_key_set: !!env.OZOW_API_KEY,
+    ozow_site_code_set: !!env.OZOW_SITE_CODE,
   });
 });
 
@@ -384,41 +370,17 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
   const body = await context.req.json<{
     ozow_is_test?: boolean;
     ozow_test_site_code?: string;
-    ozow_test_private_key?: string;
-    ozow_test_api_key?: string;
     ozow_live_site_code?: string;
-    ozow_live_private_key?: string;
-    ozow_live_api_key?: string;
+    ozow_site_code?: string;
+    ozow_private_key?: string;
+    ozow_api_key?: string;
   }>();
 
-  // If keys are the mask placeholder, preserve existing values from DB
-  const isMasked = (v?: string) => v === "••••••••";
-  const maskedFields = [
-    body.ozow_test_private_key, body.ozow_test_api_key,
-    body.ozow_live_private_key, body.ozow_live_api_key,
-  ];
-
-  let existing: Record<string, string> = {};
-  if (maskedFields.some(isMasked)) {
-    const row = await database.prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`).first();
-    if (row?.value) {
-      try {
-        existing = JSON.parse(row.value as string);
-      } catch { /* ignore */ }
-    }
-  }
-
-  const resolve = (newVal: string | undefined, existingKey: string) =>
-    isMasked(newVal) ? (existing[existingKey] || "") : (newVal || "");
-
+  // Store ONLY non-secret config in D1 — no private keys or API keys
   const value = JSON.stringify({
     ozow_is_test: body.ozow_is_test ?? true,
     ozow_test_site_code: body.ozow_test_site_code || "",
-    ozow_test_private_key: resolve(body.ozow_test_private_key, "ozow_test_private_key"),
-    ozow_test_api_key: resolve(body.ozow_test_api_key, "ozow_test_api_key"),
     ozow_live_site_code: body.ozow_live_site_code || "",
-    ozow_live_private_key: resolve(body.ozow_live_private_key, "ozow_live_private_key"),
-    ozow_live_api_key: resolve(body.ozow_live_api_key, "ozow_live_api_key"),
   });
 
   await database
@@ -429,9 +391,31 @@ settingsRouter.post("/admin/settings/ozow", async (context) => {
     .bind(value)
     .run();
 
+  // Push secrets to Cloudflare Worker secrets (never stored in D1)
+  const env = context.env as Record<string, unknown>;
+  const errors: string[] = [];
+  if (env.CF_API_TOKEN && env.CF_ACCOUNT_ID) {
+    const secretsToPush: [string, string | undefined][] = [
+      ["OZOW_SITE_CODE", body.ozow_site_code],
+      ["OZOW_PRIVATE_KEY", body.ozow_private_key],
+      ["OZOW_API_KEY", body.ozow_api_key],
+    ];
+    for (const [name, val] of secretsToPush) {
+      if (val && val !== "••••••••") {
+        const result = await pushCloudflareSecret(env, name, val);
+        if (!result.ok) errors.push(`${name}: ${result.error}`);
+      }
+    }
+  } else if (body.ozow_private_key || body.ozow_api_key || body.ozow_site_code) {
+    console.warn("[admin:ozow] CF_API_TOKEN not set — cannot push Ozow secrets to Cloudflare");
+  }
+
   // Force the Ozow config middleware to reload credentials on the next request
   resetOzowConfigCache();
 
+  if (errors.length) {
+    return context.json({ ok: false, error: `Some secrets failed to save: ${errors.join("; ")}` }, 500);
+  }
   return context.json({ ok: true });
 });
 

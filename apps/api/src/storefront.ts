@@ -1122,9 +1122,16 @@ storefrontRouter.post("/payments/ozow/domain-webhook", async (context) => {
     rawPayload = await context.req.json() as Record<string, unknown>;
   }
 
-  // Verify Ozow SHA-512 hash signature
+  // Verify Ozow SHA-512 hash signature — fail closed in production
   const privateKey = (context.env as Record<string, unknown>).OZOW_PRIVATE_KEY as string | undefined;
-  if (privateKey) {
+  if (!privateKey) {
+    const siteUrl = String((context.env as Record<string, unknown>).SITE_BASE_URL || "");
+    if (siteUrl.includes("zomieks.com")) {
+      console.error("[storefront:domain-webhook] OZOW_PRIVATE_KEY missing in production — rejecting");
+      return context.json({ error: "Server misconfiguration." }, 503);
+    }
+    console.warn("[storefront:domain-webhook] OZOW_PRIVATE_KEY not set — skipping verification (dev only)");
+  } else {
     const hashValid = await verifyPaymentWebhookHash(rawPayload, privateKey);
     if (!hashValid) {
       console.error("[storefront:domain-webhook] Invalid hash — possible tampering");

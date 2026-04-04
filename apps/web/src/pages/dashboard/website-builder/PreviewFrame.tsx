@@ -16,15 +16,27 @@ function previewHasFeature(templateId: string, feature: string): boolean {
   return (tmpl?.features || []).includes(feature);
 }
 
+export interface PreviewProduct {
+  id: string;
+  name: string;
+  price: number;
+  imageUrl?: string | null;
+  tshirtColor?: string;
+  sellableColors?: string[];
+  isNew?: boolean;
+}
+
 interface PreviewFrameProps {
   theme: ThemeData;
   sections: SectionSettings;
   viewport: ViewportSize;
   planCode: string;
   paidThemeConfig?: PaidThemeConfig;
+  /** Real seller products to display in preview. Falls back to placeholders when empty. */
+  sellerProducts?: PreviewProduct[];
 }
 
-export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeConfig }: PreviewFrameProps) {
+export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeConfig, sellerProducts }: PreviewFrameProps) {
   const config = paidThemeConfig || {};
   // Defensive: ensure sub-objects always exist to prevent runtime crashes
   const banner = sections.banner || { heading: "Welcome!", imageUrl: null };
@@ -193,11 +205,24 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
           maxWidth: '1200px',
           margin: '0 auto'
         }}>
-          {[1, 2, 3, 4].map((n, i) => {
+          {(sellerProducts && sellerProducts.length > 0
+            ? sellerProducts.slice(0, 8)
+            : [1, 2, 3, 4] as const
+          ).map((item, i) => {
             const useAnim = previewHasFeature(theme.templateId, "scroll-animations");
-            const card = <PreviewProductCard key={n} n={n} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />;
+            const isReal = typeof item === "object";
+            const card = isReal ? (
+              <PreviewProductCard
+                key={(item as PreviewProduct).id}
+                n={i + 1} i={i}
+                cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor}
+                realProduct={item as PreviewProduct}
+              />
+            ) : (
+              <PreviewProductCard key={item as number} n={item as number} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />
+            );
             return useAnim ? (
-              <ScrollAnimationWrapper key={n} animation={(config.animationStyle || "fadeUp") as "fadeUp" | "scaleIn" | "slideIn"} delay={i * 0.1}>{card}</ScrollAnimationWrapper>
+              <ScrollAnimationWrapper key={isReal ? (item as PreviewProduct).id : (item as number)} animation={(config.animationStyle || "fadeUp") as "fadeUp" | "scaleIn" | "slideIn"} delay={i * 0.1}>{card}</ScrollAnimationWrapper>
             ) : card;
           })}
         </div>

@@ -21,6 +21,7 @@ interface CartContextType {
   removeItem: (productId: string, tshirtColor: string) => void;
   updateQuantity: (productId: string, tshirtColor: string, quantity: number) => void;
   clearCart: () => void;
+  restoreItems: (items: CartItem[], storeSlug?: string | null) => void;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
 }
@@ -162,11 +163,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setIsOpen(false);
   }, []);
 
+  /** Restore cart items from a pending checkout snapshot (e.g. after cancelled payment) */
+  const restoreItems = useCallback((restoredItems: CartItem[], restoredSlug?: string | null) => {
+    if (!restoredItems?.length) return;
+    setItems(restoredItems);
+    if (restoredSlug) setStoreSlug(restoredSlug);
+  }, []);
+
   const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
   return (
-    <CartContext.Provider value={{ items, itemCount, subtotal, storeSlug, addItem, removeItem, updateQuantity, clearCart, isOpen, setIsOpen }}>
+    <CartContext.Provider value={{ items, itemCount, subtotal, storeSlug, addItem, removeItem, updateQuantity, clearCart, restoreItems, isOpen, setIsOpen }}>
       {children}
     </CartContext.Provider>
   );

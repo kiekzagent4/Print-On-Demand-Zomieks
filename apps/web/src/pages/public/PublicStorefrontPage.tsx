@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, resolveAssetUrl } from "../../lib/api";
 import { StorefrontShell } from "../../components/StorefrontShell";
 import { MockupPreview } from "@zomieks/design-tool";
 import { SearchBar } from "../../components/SearchBar";
@@ -58,11 +58,7 @@ type StoreProduct = {
 
 /** Find the best mockup URL for a product's display color */
 // Resolve asset URLs: prepend API_BASE for relative /assets/ paths
-function resolveAssetUrl(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith("http") || url.startsWith("/api")) return url;
-  return `${API_BASE}${url}`;
-}
+// resolveAssetUrl is now imported from lib/api.ts
 
 function getBestMockupUrl(p: StoreProduct): string | null {
   // 1. Direct mockup URL (seller's exported HD mockup)
@@ -235,20 +231,51 @@ function hasFeature(templateId: string, feature: string): boolean {
 export function PublicStorefrontPage() {
   const { storeSlug } = useParams<{ storeSlug: string }>();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const referralCode = searchParams.get("ref") || "";
   const [store, setStore] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<string>("newest");
-  const [activeCollection, setActiveCollection] = useState<string | null>(null);
+  // Hydrate search/sort/filter from URL params
+  const [searchQuery, setSearchQueryLocal] = useState(searchParams.get("search") || "");
+  const [sortBy, setSortByLocal] = useState<string>(searchParams.get("sort") || "newest");
+  const [activeCollection, setActiveCollectionLocal] = useState<string | null>(searchParams.get("collection") || null);
   const [collectionProductIds, setCollectionProductIds] = useState<Set<string> | null>(null);
+  // Sync search/sort/filter state back to URL params
+  const setSearchQuery = useCallback((q: string) => {
+    setSearchQueryLocal(q);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (q) next.set("search", q); else next.delete("search");
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const setSortBy = useCallback((s: string) => {
+    setSortByLocal(s);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (s && s !== "newest") next.set("sort", s); else next.delete("sort");
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const setActiveCollection = useCallback((c: string | null) => {
+    setActiveCollectionLocal(c);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (c) next.set("collection", c); else next.delete("collection");
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [quickViewProduct, setQuickViewProduct] = useState<StoreProduct | null>(null);
   const [quickViewColor, setQuickViewColor] = useState<string>("");
   const [quickViewSize, setQuickViewSize] = useState<string>("M");
+  const [quickViewQty, setQuickViewQty] = useState(1);
+  const [quickViewSide, setQuickViewSide] = useState<"front" | "back">("front");
   const [hasCompBadge, setHasCompBadge] = useState(false);
   const { addItem } = useCart();
 
@@ -809,6 +836,8 @@ export function PublicStorefrontPage() {
                             setQuickViewProduct(p);
                             setQuickViewColor(p.previewColor || (p.sellableColors?.[0]) || "#1A1A1A");
                             setQuickViewSize("M");
+                            setQuickViewQty(1);
+                            setQuickViewSide("front");
                           }}
                           style={{
                             background: theme.primaryColor, color: "#fff", border: "none",
@@ -947,6 +976,23 @@ export function PublicStorefrontPage() {
                 </button>
               </div>
 
+              {/* Front/Back toggle */}
+              {quickViewProduct.designImageUrlBack && (
+                <div style={{ display: "flex", justifyContent: "center", gap: 6, padding: "8px 0 0" }}>
+                  {(["front", "back"] as const).map((side) => (
+                    <button key={side} type="button" onClick={() => setQuickViewSide(side)}
+                      style={{
+                        padding: "4px 16px", borderRadius: 6, fontSize: "0.75rem", fontWeight: 600,
+                        border: quickViewSide === side ? `2px solid ${theme.primaryColor}` : "1px solid #e5e7eb",
+                        background: quickViewSide === side ? `${theme.primaryColor}10` : "#fff",
+                        color: quickViewSide === side ? theme.primaryColor : "#6b7280",
+                        cursor: "pointer", textTransform: "capitalize",
+                      }}
+                    >{side}</button>
+                  ))}
+                </div>
+              )}
+
               {/* Product image */}
               <div style={{
                 width: "100%", aspectRatio: "1", background: "#edeff1",
@@ -955,21 +1001,25 @@ export function PublicStorefrontPage() {
               }}>
                 {(() => {
                   const heroColor = quickViewProduct.previewColor || quickViewProduct.tshirtColor;
-                  const isHero = !quickViewColor || quickViewColor === heroColor;
+                  const c = (quickViewColor || heroColor || "").toUpperCase();
                   const qvMockup = (() => {
-                    if (isHero && quickViewProduct.mockupImageUrlFront) return quickViewProduct.mockupImageUrlFront;
                     if (quickViewProduct.colorMockups) {
-                      const c = (quickViewColor || heroColor || "").toUpperCase();
                       for (const [hex, m] of Object.entries(quickViewProduct.colorMockups)) {
-                        if (hex.toUpperCase() === c && m.front) return m.front;
+                        if (hex.toUpperCase() === c) {
+                          return quickViewSide === "back" ? m.back : m.front;
+                        }
                       }
                     }
+                    if (quickViewSide === "front" && quickViewProduct.mockupImageUrlFront) return quickViewProduct.mockupImageUrlFront;
                     return null;
                   })();
-                  if (qvMockup) {
-                    return <img src={qvMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
-                  } else if (quickViewProduct.designImageUrl) {
-                    return <MockupPreview designImageUrl={quickViewProduct.designImageUrl} tshirtColor={quickViewColor || quickViewProduct.previewColor || quickViewProduct.tshirtColor || "#FFFFFF"} safezone={quickViewProduct.safezones?.front ?? null} width={360} />;
+                  const resolvedMockup = qvMockup ? resolveAssetUrl(qvMockup) : null;
+                  if (resolvedMockup) {
+                    return <img src={resolvedMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
+                  }
+                  const designUrl = quickViewSide === "back" ? quickViewProduct.designImageUrlBack : quickViewProduct.designImageUrl;
+                  if (designUrl) {
+                    return <MockupPreview designImageUrl={designUrl} tshirtColor={quickViewColor || quickViewProduct.previewColor || quickViewProduct.tshirtColor || "#FFFFFF"} safezone={quickViewProduct.safezones?.[quickViewSide] ?? null} width={360} />;
                   }
                   return <span style={{ fontSize: "5rem" }}>👕</span>;
                 })()}
@@ -1031,30 +1081,78 @@ export function PublicStorefrontPage() {
                   </div>
                 </div>
 
+                {/* Quantity selector */}
+                <div style={{ marginBottom: "1rem" }}>
+                  <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6b7280", marginBottom: "0.4rem" }}>Quantity</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button type="button" onClick={() => setQuickViewQty((q) => Math.max(1, q - 1))}
+                      style={{ width: 32, height: 32, borderRadius: 8, border: "1px solid #e5e7eb", background: "#f9fafb", cursor: "pointer", fontSize: "1rem", fontWeight: 700 }}>-</button>
+                    <span style={{ minWidth: 24, textAlign: "center", fontWeight: 600 }}>{quickViewQty}</span>
+                    <button type="button" onClick={() => setQuickViewQty((q) => Math.min(10, q + 1))}
+                      style={{ width: 32, height: 32, borderRadius: 8, border: "1px solid #e5e7eb", background: "#f9fafb", cursor: "pointer", fontSize: "1rem", fontWeight: 700 }}>+</button>
+                  </div>
+                </div>
+
+                {/* Trust / shipping note */}
+                <div style={{ display: "flex", gap: 12, marginBottom: "1rem", fontSize: "0.72rem", color: "#6b7280" }}>
+                  <span>🚚 3-5 day delivery</span>
+                  <span>🔒 Secure payment</span>
+                  <span>📦 Made to order</span>
+                </div>
+
+                {/* Buy Now */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ckParams = new URLSearchParams({
+                      productId: quickViewProduct.id, productName: quickViewProduct.name,
+                      price: quickViewProduct.salePrice.toString(), sellerId: store.sellerId,
+                      color: quickViewColor, size: quickViewSize, quantity: String(quickViewQty),
+                      imageUrl: getBestMockupUrl(quickViewProduct) || quickViewProduct.designImageUrl || "",
+                    });
+                    setQuickViewProduct(null);
+                    navigate(`/checkout?${ckParams.toString()}`);
+                  }}
+                  style={{
+                    width: "100%", padding: "12px 0", borderRadius: 12,
+                    background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.secondaryColor || theme.primaryColor})`,
+                    color: "#fff", border: "none",
+                    fontWeight: 700, fontSize: "1rem", cursor: "pointer",
+                    transition: "opacity 0.2s", marginBottom: "0.5rem",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.9")}
+                  onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
+                >
+                  Buy Now — R{(quickViewProduct.salePrice * quickViewQty).toFixed(2)}
+                </button>
+
                 {/* Add to Cart */}
                 <button
                   type="button"
                   onClick={() => {
-                    addItem({
-                      productId: quickViewProduct.id,
-                      productName: quickViewProduct.name,
-                      price: quickViewProduct.salePrice,
-                      sellerId: store.sellerId,
-                      storeSlug: storeSlug || "",
-                      imageUrl: getBestMockupUrl(quickViewProduct) || quickViewProduct.designImageUrl || undefined,
-                      tshirtColor: quickViewColor,
-                      size: quickViewSize,
-                    });
+                    for (let i = 0; i < quickViewQty; i++) {
+                      addItem({
+                        productId: quickViewProduct.id,
+                        productName: quickViewProduct.name,
+                        price: quickViewProduct.salePrice,
+                        sellerId: store.sellerId,
+                        storeSlug: storeSlug || "",
+                        imageUrl: getBestMockupUrl(quickViewProduct) || quickViewProduct.designImageUrl || undefined,
+                        tshirtColor: quickViewColor,
+                        size: quickViewSize,
+                      });
+                    }
                     setQuickViewProduct(null);
                   }}
                   style={{
-                    width: "100%", padding: "12px 0", borderRadius: 12,
-                    background: theme.primaryColor, color: "#fff", border: "none",
-                    fontWeight: 700, fontSize: "1rem", cursor: "pointer",
-                    transition: "opacity 0.2s", marginBottom: "0.75rem",
+                    width: "100%", padding: "10px 0", borderRadius: 12,
+                    background: "transparent", color: theme.primaryColor,
+                    border: `2px solid ${theme.primaryColor}`,
+                    fontWeight: 700, fontSize: "0.9rem", cursor: "pointer",
+                    transition: "background 0.2s", marginBottom: "0.75rem",
                   }}
-                  onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.9")}
-                  onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = `${theme.primaryColor}08`)}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                 >
                   Add to Cart
                 </button>

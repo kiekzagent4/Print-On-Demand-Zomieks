@@ -30,6 +30,33 @@ sessionRouter.get("/auth/session", async (context) => {
   });
 });
 
+/** Cookie-based session hydration — returns user info if cookie auth is valid */
+sessionRouter.get("/auth/me", async (context) => {
+  const user = getUserContext(context);
+  if (!user?.id || user.id === "guest-user") {
+    return context.json({ user: null }, 200);
+  }
+
+  let isEmailVerified = false;
+  if (user.role === "seller") {
+    const database = requireDatabase(context);
+    if (database) {
+      const sellerRow = await database
+        .prepare("SELECT id, is_email_verified FROM sellers WHERE id = ?1")
+        .bind(user.id)
+        .first<Record<string, unknown>>();
+      if (!sellerRow) {
+        return context.json({ user: null }, 200);
+      }
+      isEmailVerified = !!sellerRow.is_email_verified;
+    }
+  }
+
+  return context.json({
+    user: { ...user, isEmailVerified },
+  });
+});
+
 sessionRouter.get("/auth/check-slug/:slug", async (context) => {
   const database = requireDatabase(context);
   if (!database) {

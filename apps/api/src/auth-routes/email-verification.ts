@@ -47,6 +47,12 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     .bind(code, user.id)
     .run();
 
+  // Log verification code to console in dev for easy testing
+  const siteUrl = String(context.env.SITE_BASE_URL || "");
+  if (!siteUrl.includes("zomieks.com")) {
+    console.log(`[DEV] Verification code for ${seller.email}: ${code}`);
+  }
+
   const emailPayload = emailVerificationCodeEmail(seller.name || "there", code);
   emailPayload.to = seller.email;
   context.executionCtx.waitUntil(
@@ -128,5 +134,32 @@ emailVerificationRouter.get("/auth/verify-email", async (context) => {
     .bind(seller.id)
     .run();
 
+  return context.json({ ok: true, emailVerified: "success" });
+});
+
+/**
+ * POST /auth/dev-verify — Dev-only: auto-verify the current user's email.
+ * Blocked in production.
+ */
+emailVerificationRouter.post("/auth/dev-verify", async (context) => {
+  const siteUrl = String(context.env.SITE_BASE_URL || "");
+  if (siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Not available in production." }, 403);
+  }
+
+  const user = getUserContext(context);
+  if (!user || user.role !== "seller") {
+    return context.json({ error: "Unauthorized" }, 401);
+  }
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  await database
+    .prepare("UPDATE sellers SET is_email_verified = 1, email_verification_token = NULL WHERE id = ?1")
+    .bind(user.id)
+    .run();
+
+  console.log(`[DEV] Auto-verified email for user ${user.id}`);
   return context.json({ ok: true, emailVerified: "success" });
 });

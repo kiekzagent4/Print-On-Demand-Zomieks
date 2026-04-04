@@ -38,17 +38,29 @@ interface TrackingResult {
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
+  // Payment statuses
   pending_payment: { label: "Awaiting Payment", color: "#f59e0b", bg: "#fef3c7", icon: "⏳" },
   paid: { label: "Payment Confirmed", color: "#3b82f6", bg: "#dbeafe", icon: "💳" },
-  printing: { label: "Being Printed", color: "#8b5cf6", bg: "#ede9fe", icon: "🖨" },
+  payment_failed: { label: "Payment Failed", color: "#ef4444", bg: "#fee2e2", icon: "✕" },
+  // Fulfillment statuses (canonical progression)
+  awaiting_payment: { label: "Awaiting Payment", color: "#f59e0b", bg: "#fef3c7", icon: "⏳" },
+  processing: { label: "Processing", color: "#3b82f6", bg: "#dbeafe", icon: "⚙" },
+  submitted: { label: "Printing", color: "#8b5cf6", bg: "#ede9fe", icon: "🖨" },
   shipped: { label: "Shipped", color: "#06b6d4", bg: "#cffafe", icon: "🚚" },
   delivered: { label: "Delivered", color: "#22c55e", bg: "#dcfce7", icon: "✅" },
   refunded: { label: "Refunded", color: "#ef4444", bg: "#fee2e2", icon: "↩" },
   cancelled: { label: "Cancelled", color: "#6b7280", bg: "#f3f4f6", icon: "✕" },
 };
 
-const STEP_ICONS = ["📋", "💳", "🖨", "🚚", "📦"];
-const FULFILLMENT_STEPS = ["pending_payment", "paid", "printing", "shipped", "delivered"];
+const STEP_ICONS = ["💳", "⚙", "🖨", "🚚", "📦"];
+const FULFILLMENT_STEPS = ["awaiting_payment", "processing", "submitted", "shipped", "delivered"];
+const STEP_LABELS: Record<string, string> = {
+  awaiting_payment: "Awaiting Payment",
+  processing: "Processing",
+  submitted: "Printing",
+  shipped: "Shipped",
+  delivered: "Delivered",
+};
 
 function getStatusConfig(status: string) {
   return STATUS_CONFIG[status] || { label: status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), color: "#6b7280", bg: "#f3f4f6", icon: "•" };
@@ -112,7 +124,7 @@ export function TrackOrderPage() {
     fetchTracking(orderRef);
   };
 
-  const stepIndex = result ? FULFILLMENT_STEPS.indexOf(result.status) : -1;
+  const stepIndex = result ? FULFILLMENT_STEPS.indexOf(result.fulfillmentStatus || result.status) : -1;
   // Use seller slug from tracking result, or fall back to ?store= query param
   const storeParam = params.get("store");
   const sellerSlug = result?.seller?.slug || storeParam;

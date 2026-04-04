@@ -77,6 +77,8 @@ const createStatements: string[] = [
   // 0032 - Competitions
   `CREATE TABLE IF NOT EXISTS competitions (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), title TEXT NOT NULL, description TEXT, prize_1st REAL NOT NULL, prize_2nd REAL DEFAULT 0, prize_3rd REAL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'ZAR', start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', winner_1st_id TEXT, winner_2nd_id TEXT, winner_3rd_id TEXT, winner_1st_quote TEXT, winner_2nd_quote TEXT, winner_3rd_quote TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS competition_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, task_signup INTEGER NOT NULL DEFAULT 1, task_design INTEGER NOT NULL DEFAULT 0, task_website INTEGER NOT NULL DEFAULT 0, task_share_store INTEGER NOT NULL DEFAULT 0, task_referrals INTEGER NOT NULL DEFAULT 0, task_list_product INTEGER NOT NULL DEFAULT 0, bonus_social_share INTEGER NOT NULL DEFAULT 0, bonus_sale INTEGER NOT NULL DEFAULT 0, bonus_kyc INTEGER NOT NULL DEFAULT 0, total_referrals INTEGER NOT NULL DEFAULT 0, is_qualified INTEGER NOT NULL DEFAULT 0, entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(competition_id, seller_id), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  // 0052 - Refresh tokens (server-side rotation & revocation)
+  `CREATE TABLE IF NOT EXISTS refresh_tokens (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL CHECK(user_type IN ('seller','admin')), token_hash TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
 const alterStatements: string[] = [
@@ -270,6 +272,9 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)",
   "CREATE INDEX IF NOT EXISTS idx_orders_seller_updated ON orders(seller_id, updated_at)",
   "CREATE INDEX IF NOT EXISTS idx_products_seller_updated ON products(seller_id, updated_at)",
+  // Refresh token indexes
+  "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id, user_type)",
+  "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash)",
 ];
 
 const seedInserts: string[] = [
@@ -369,18 +374,22 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
     console.log("[auto-migrate] admin hash:", (e as Error).message.slice(0, 80));
   }
 
-  // Ensure primary admin user exists with correct credentials
+  // Seed primary admin user ONLY when explicit env vars are provided — never use fallback credentials
   try {
-    const adminEmail = env?.ADMIN_INIT_EMAIL || "maintainer@example.com";
-    const adminPass = env?.ADMIN_INIT_PASSPHRASE || "Zomieks2024!";
-    const hashed = await hashPassword(adminPass);
-    // Upsert: create if missing, update email/password if admin-root exists
-    await db.prepare(
-      `INSERT INTO admin_users (id, email, passphrase, passphrase_hash, name)
-       VALUES ('admin-root', ?1, '', ?2, 'Ceegan')
-       ON CONFLICT(id) DO UPDATE SET email = excluded.email, passphrase_hash = excluded.passphrase_hash, passphrase = ''`
-    ).bind(adminEmail, hashed).run();
-    console.log("[auto-migrate] admin user configured:", adminEmail);
+    const adminEmail = env?.ADMIN_INIT_EMAIL;
+    const adminPass = env?.ADMIN_INIT_PASSPHRASE;
+    if (!adminEmail || !adminPass) {
+      console.warn("[auto-migrate] ADMIN_INIT_EMAIL / ADMIN_INIT_PASSPHRASE not set — skipping admin bootstrap");
+    } else {
+      const hashed = await hashPassword(adminPass);
+      // Insert once; DO NOTHING if admin-root already exists (never overwrite a manually-changed password)
+      await db.prepare(
+        `INSERT INTO admin_users (id, email, passphrase, passphrase_hash, name)
+         VALUES ('admin-root', ?1, '', ?2, 'Admin')
+         ON CONFLICT(id) DO NOTHING`
+      ).bind(adminEmail, hashed).run();
+      console.log("[auto-migrate] admin user seeded:", adminEmail);
+    }
   } catch (e) {
     console.log("[auto-migrate] admin seed:", (e as Error).message.slice(0, 80));
   }

@@ -4,10 +4,12 @@ import {
   verifyPassword,
   createJWT,
   createRefreshToken,
+  hashToken,
   checkRateLimit,
   auditLog,
   verifyTurnstile,
 } from "../security";
+import { setAuthCookies } from "../cookies";
 import { createRouter } from "./types";
 
 export const loginRouter = createRouter();
@@ -50,7 +52,7 @@ loginRouter.post("/auth/login", async (context) => {
 
   if (!seller) {
     // Timing-safe: run a dummy hash to equalize response time with valid-user path
-    await verifyPassword(body.password || "", "$pbkdf2-sha256$i=100000$ZHVtbXlzYWx0$dummyhashtoequalizetiming000000000000000000000=");
+    await verifyPassword(body.password || "", "pbkdf2:100000:00000000000000000000000000000000:0000000000000000000000000000000000000000000000000000000000000000");
     return context.json({ error: "Invalid email or password." }, 401);
   }
 
@@ -95,6 +97,16 @@ loginRouter.post("/auth/login", async (context) => {
   );
   const refreshToken = await createRefreshToken({ sub: userData.id, role: "seller" }, jwtSecret);
 
+  // Store refresh token hash for rotation/revocation
+  const tokenHash = await hashToken(refreshToken);
+  const tokenId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await database
+    .prepare("INSERT INTO refresh_tokens (id, user_id, user_type, token_hash, expires_at) VALUES (?1, ?2, 'seller', ?3, ?4)")
+    .bind(tokenId, userData.id, tokenHash, expiresAt)
+    .run();
+
+  setAuthCookies(context, token, refreshToken);
   return context.json({ user: userData, token, refreshToken });
 });
 
@@ -126,7 +138,7 @@ loginRouter.post("/admin/auth/login", async (context) => {
 
   if (!admin) {
     // Timing-safe: run a dummy verify to equalize response time with valid-user path
-    await verifyPassword(body.passphrase || "", "$pbkdf2-sha256$i=100000$ZHVtbXlzYWx0$dummyhashtoequalizetiming000000000000000000000=");
+    await verifyPassword(body.passphrase || "", "pbkdf2:100000:00000000000000000000000000000000:0000000000000000000000000000000000000000000000000000000000000000");
     return context.json({ error: "Invalid admin credentials." }, 401);
   }
 
@@ -165,6 +177,17 @@ loginRouter.post("/admin/auth/login", async (context) => {
     jwtSecret,
   );
   const refreshToken = await createRefreshToken({ sub: String(admin.id), role: "admin" }, jwtSecret);
+
+  // Store refresh token hash for rotation/revocation
+  const adminTokenHash = await hashToken(refreshToken);
+  const adminTokenId = crypto.randomUUID();
+  const adminExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await database
+    .prepare("INSERT INTO refresh_tokens (id, user_id, user_type, token_hash, expires_at) VALUES (?1, ?2, 'admin', ?3, ?4)")
+    .bind(adminTokenId, String(admin.id), adminTokenHash, adminExpiresAt)
+    .run();
+
+  setAuthCookies(context, token, refreshToken);
 
   // Audit log
   await auditLog(database, String(admin.id), "admin_login", "admin", String(admin.id));

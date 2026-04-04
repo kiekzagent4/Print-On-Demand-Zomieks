@@ -1,7 +1,6 @@
 import { useState, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../lib/api";
-import { getToken } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 
 export function VerifyEmailRequiredPage() {
@@ -78,20 +77,21 @@ export function VerifyEmailRequiredPage() {
     setSending(true);
     setError("");
     try {
-      const token = getToken();
       const res = await fetch(`${API_BASE}/auth/resend-verification`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: { "Content-Type": "application/json" },
       });
       if (res.ok) {
         setSent(true);
         setTimeout(() => setSent(false), 30000);
       } else {
-        const data = await res.json().catch(() => ({ error: "Failed to send" }));
-        setError((data as { error?: string }).error || "Failed to send verification email");
+        const data = await res.json().catch(() => ({ error: "Session expired" }));
+        const msg = (data as { error?: string }).error || "Failed to send verification email";
+        if (res.status === 401) {
+          setError("Session expired. Please sign out and log in again.");
+        } else {
+          setError(msg);
+        }
       }
     } catch {
       setError("Network error. Please try again.");
@@ -225,6 +225,31 @@ export function VerifyEmailRequiredPage() {
         >
           Sign out and use a different email
         </button>
+
+        {/* Dev-only: skip verification */}
+        {import.meta.env.DEV && (
+          <button
+            onClick={async () => {
+              try {
+                const res = await fetch(`${API_BASE}/auth/dev-verify`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                });
+                if (res.ok) {
+                  setSuccess(true);
+                  markEmailVerified();
+                  setTimeout(() => navigate("/dashboard"), 1000);
+                }
+              } catch { /* ignore */ }
+            }}
+            style={{
+              background: "none", border: "1px dashed #d1d5db", color: "#9ca3af", cursor: "pointer",
+              fontSize: "12px", padding: "6px 12px", borderRadius: "6px", marginTop: "8px",
+            }}
+          >
+            [Dev] Skip verification
+          </button>
+        )}
       </div>
     </div>
   );

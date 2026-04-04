@@ -10,6 +10,7 @@ import { TSHIRT_COLORS, FRONT_SAFEZONE, type Rect } from "./templates/tshirt";
 import { DesignCanvas, type CanvasHandle } from "./canvas/DesignCanvasV2";
 import type { DesignObject, TextObject, ImageObject, ShapeObject, ShapeType, ImageFilters, DesignState, DesignExportPayload } from "./engine/types";
 import { isGradientFill } from "./engine/types";
+import { validateDesign, computePreflightScore } from "./engine/printValidation";
 import { GradientPicker } from "./controls/GradientPicker";
 import { FilterPanel } from "./controls/FilterPanel";
 import { TextControls } from "./controls/TextControlsV2";
@@ -558,42 +559,38 @@ export function DesignTool({
   const handleExport = useCallback(async () => {
     if (!canvasHandle.current) return;
 
-    // Print validation warnings
+    // Preflight validation — check both sides
     const engineForValidation = canvasHandle.current?.getEngine();
     if (engineForValidation) {
-      const objs = engineForValidation.getObjects();
-      const warnings: string[] = [];
+      const frontJson = viewsRef.current["front"] || canvasHandle.current.toJSON();
+      const backJson = viewsRef.current["back"];
+      const frontObjs = (JSON.parse(frontJson).objects ?? []) as import("./engine/types").DesignObject[];
+      const backObjs = backJson ? ((JSON.parse(backJson).objects ?? []) as import("./engine/types").DesignObject[]) : [];
       const sz = engineForValidation.getSafezone();
 
-      if (objs.length === 0) {
-        warnings.push("Design is empty — add some content first.");
+      const frontResults = validateDesign(frontObjs, "front", tshirtColor, sz);
+      const backResults = backObjs.length > 0 ? validateDesign(backObjs, "back", tshirtColor, sz) : [];
+      const allResults = [...frontResults, ...backResults];
+
+      const errors = allResults.filter((r) => r.severity === "error");
+      const warnings = allResults.filter((r) => r.severity === "warning");
+      const infos = allResults.filter((r) => r.severity === "info");
+      const score = computePreflightScore(allResults);
+
+      if (errors.length > 0) {
+        window.alert("Cannot publish:\n\n" + errors.map((e) => e.message).join("\n"));
+        return;
       }
 
-      // Check for objects partially outside safezone
-      for (const obj of objs) {
-        if (!obj.visible) continue;
-        const hw = (obj.width * Math.abs(obj.scaleX)) / 2;
-        const hh = (obj.height * Math.abs(obj.scaleY)) / 2;
-        if (obj.x - hw < sz.x || obj.x + hw > sz.x + sz.width ||
-            obj.y - hh < sz.y || obj.y + hh > sz.y + sz.height) {
-          warnings.push(`"${obj.type}" object extends outside the print area and may be clipped.`);
-          break; // Only warn once
-        }
-      }
-
-      // Check for small text
-      for (const obj of objs) {
-        if (obj.type === "text" && (obj as any).fontSize < 10) {
-          warnings.push("Some text is very small (< 10px) and may not print clearly.");
-          break;
-        }
-      }
-
-      if (warnings.length > 0) {
+      if (warnings.length > 0 || infos.length > 0) {
+        const lines = [
+          `Preflight Score: ${score}/100`,
+          "",
+          ...warnings.map((w) => `[!] ${w.message}${w.suggestion ? `\n    Tip: ${w.suggestion}` : ""}`),
+          ...infos.map((i) => `[i] ${i.message}${i.suggestion ? `\n    Tip: ${i.suggestion}` : ""}`),
+        ];
         const proceed = window.confirm(
-          "Print Validation Warnings:\n\n" +
-          warnings.map((w, i) => `${i + 1}. ${w}`).join("\n") +
-          "\n\nContinue with export?"
+          "Print Preflight Report:\n\n" + lines.join("\n") + "\n\nContinue with export?"
         );
         if (!proceed) return;
       }

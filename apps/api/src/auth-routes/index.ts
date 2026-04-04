@@ -9,6 +9,8 @@ import { productsRouter } from "./products";
 import { sellerProfileRouter } from "./seller-profile";
 import { adminLedgerRouter } from "./admin-ledger";
 import { emailVerificationRouter } from "./email-verification";
+import { logoutRouter } from "./logout";
+import { googleAuthRouter } from "./google";
 
 export const authRoutesRouter = new Hono<AppEnv>();
 
@@ -21,3 +23,5 @@ authRoutesRouter.route("/", productsRouter);
 authRoutesRouter.route("/", sellerProfileRouter);
 authRoutesRouter.route("/", adminLedgerRouter);
 authRoutesRouter.route("/", emailVerificationRouter);
+authRoutesRouter.route("/", logoutRouter);
+authRoutesRouter.route("/", googleAuthRouter);

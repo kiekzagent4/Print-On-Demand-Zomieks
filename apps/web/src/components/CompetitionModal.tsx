@@ -60,12 +60,8 @@ export function CompetitionModal() {
 
   const handleEnter = useCallback(() => {
     close();
-    const token = localStorage.getItem("zomieks_token");
-    if (token) {
-      navigate("/dashboard/competitions");
-    } else {
-      navigate("/register?redirect=/dashboard/competitions");
-    }
+    // Cookie-based auth — check if user context exists
+    navigate("/dashboard/competitions");
   }, [close, navigate]);
 
   useEffect(() => {

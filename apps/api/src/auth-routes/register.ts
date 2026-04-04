@@ -4,11 +4,13 @@ import {
   hashPassword,
   createJWT,
   createRefreshToken,
+  hashToken,
   checkRateLimit,
   isValidEmail,
   sanitizeText,
   verifyTurnstile,
 } from "../security";
+import { setAuthCookies } from "../cookies";
 import { createRouter } from "./types";
 
 /** Slugs reserved for platform routes — reject during registration */
@@ -107,6 +109,12 @@ registerRouter.post("/auth/register", async (context) => {
   // 6-digit verification code (easier UX than click-link)
   const emailVerificationToken = String(Math.floor(100000 + Math.random() * 900000));
 
+  // Log verification code in dev for easy testing
+  const siteUrl = String(context.env.SITE_BASE_URL || "");
+  if (!siteUrl.includes("zomieks.com")) {
+    console.log(`[DEV] Verification code for ${email}: ${emailVerificationToken}`);
+  }
+
   // Batch all registration inserts atomically — prevents orphaned records if any fails
   await database.batch([
     database
@@ -141,6 +149,15 @@ registerRouter.post("/auth/register", async (context) => {
   const token = await createJWT({ sub: id, role: "seller", email, name, storeSlug: slug }, jwtSecret);
   const refreshToken = await createRefreshToken({ sub: id, role: "seller" }, jwtSecret);
 
+  // Store refresh token hash for rotation/revocation
+  const tokenHash = await hashToken(refreshToken);
+  const tokenId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await database
+    .prepare("INSERT INTO refresh_tokens (id, user_id, user_type, token_hash, expires_at) VALUES (?1, ?2, 'seller', ?3, ?4)")
+    .bind(tokenId, id, tokenHash, expiresAt)
+    .run();
+
   // Send verification code FIRST (lightweight email, fastest delivery)
   const verifyEmail = emailVerificationCodeEmail(name, emailVerificationToken);
   verifyEmail.to = email;
@@ -157,6 +174,7 @@ registerRouter.post("/auth/register", async (context) => {
     )
   );
 
+  setAuthCookies(context, token, refreshToken);
   return context.json({
     user: { id, email, role: "seller", name, storeSlug: slug, isEmailVerified: false },
     token,

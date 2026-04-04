@@ -15,6 +15,7 @@ export type Env = {
   RESEND_API_KEY?: string;
   ENABLE_DEV_HTTP_ROUTES?: string;
   TURNSTILE_SECRET_KEY?: string;
+  GOOGLE_CLIENT_ID?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
   CONFIG_CACHE?: KVNamespace;

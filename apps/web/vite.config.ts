@@ -1,9 +1,9 @@
-// @ts-nocheck — node types unavailable in web tsconfig
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -14,20 +14,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * the selection payload to <repo-root>/.claude-selection.json so Claude can
  * read exactly which component / element the user clicked in the live preview.
  */
-function claudeInspectorPlugin() {
+function claudeInspectorPlugin(): Plugin {
   const selectionFile = path.resolve(__dirname, "../../.claude-selection.json");
   return {
     name: "claude-inspector",
     apply: "serve",
     configureServer(server) {
-      server.middlewares.use("/__claude__/select", (req, res) => {
+      server.middlewares.use("/__claude__/select", (req: IncomingMessage, res: ServerResponse) => {
         if (req.method !== "POST") {
           res.writeHead(405);
           res.end();
           return;
         }
         let body = "";
-        req.on("data", (chunk) => (body += chunk));
+        req.on("data", (chunk: string) => (body += chunk));
         req.on("end", () => {
           try {
             const data = JSON.parse(body);
@@ -53,7 +53,14 @@ export default defineConfig({
   },
   server: {
     host: true, // listen on 0.0.0.0 so port-forwarding works in Codespaces
-    allowedHosts: true, // allow Cloudflare/ngrok/Codespace tunnel hostnames
+    allowedHosts: [
+      "localhost",
+      ".github.dev",
+      ".gitpod.io",
+      ".zomieks.com",
+      ".pages.dev",
+      ".workers.dev",
+    ],
     proxy: {
       // Fallback proxy — if API_BASE auto-detection fails, same-origin /api/* still works
       "/api": {

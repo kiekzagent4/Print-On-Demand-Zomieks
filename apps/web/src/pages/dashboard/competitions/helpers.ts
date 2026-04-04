@@ -84,13 +84,9 @@ export function formatDate(dateStr: string): string {
   });
 }
 
-/** Build auth + JSON headers, reactive to current token */
-export function buildHeaders(user: AuthUser | null): Record<string, string> {
-  const token = localStorage.getItem("zomieks_token");
-  const h: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) h["Authorization"] = `Bearer ${token}`;
-  if (user) { /* keep reactivity to user changes */ }
-  return h;
+/** Build JSON headers — auth is handled by HttpOnly cookies via credentials: include */
+export function buildHeaders(_user: AuthUser | null): Record<string, string> {
+  return { "Content-Type": "application/json" };
 }
 
 /* ------------------------------------------------------------------ */

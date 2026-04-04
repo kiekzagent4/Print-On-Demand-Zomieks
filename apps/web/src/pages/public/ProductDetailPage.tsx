@@ -5,7 +5,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { API_BASE } from "../../lib/api";
+import { API_BASE, resolveAssetUrl } from "../../lib/api";
 import { MockupPreview } from "@zomieks/design-tool";
 import { StorefrontShell } from "../../components/StorefrontShell";
 import { useCart } from "../../context/CartContext";
@@ -285,14 +285,8 @@ export function ProductDetailPage() {
        ?? product.colorMockups["__default"]
        ?? null)
     : null;
-  // Prepend API_BASE for relative paths so they route through the Vite proxy
-  const resolveUrl = (url: string | null) => {
-    if (!url) return null;
-    if (url.startsWith("http")) return url;
-    return url.startsWith("/api") ? url : `${API_BASE}${url}`;
-  };
-  const currentMockupFront = resolveUrl(colorMockupEntry?.front || null);
-  const currentMockupBack = resolveUrl(colorMockupEntry?.back || null);
+  const currentMockupFront = resolveAssetUrl(colorMockupEntry?.front || null);
+  const currentMockupBack = resolveAssetUrl(colorMockupEntry?.back || null);
 
   return (
     <StorefrontShell
@@ -546,7 +540,7 @@ export function ProductDetailPage() {
                   productId: product.id, productName: product.name,
                   price: product.salePrice.toString(), sellerId: store.sellerId,
                   color: selectedColor, size: selectedSize,
-                  ...(product.designImageUrl ? { imageUrl: product.designImageUrl } : {}),
+                  imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || "",
                 });
                 navigate(`/checkout?${ckParams.toString()}`);
               }}
@@ -572,7 +566,7 @@ export function ProductDetailPage() {
                 price: product.salePrice,
                 sellerId: store.sellerId,
                 storeSlug: storeSlug || "",
-                imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
+                imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || undefined,
                 tshirtColor: selectedColor,
                 size: selectedSize,
               })}

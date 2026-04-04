@@ -86,8 +86,16 @@ export function StorefrontShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  /* Announcement bar state */
-  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  /* Announcement bar state — persist dismiss per store + announcement text */
+  const announcementText = settings.announcement?.text || "";
+  const dismissKey = `zomieks_ann_dismissed_${storeSlug}_${announcementText.slice(0, 20)}`;
+  const [announcementDismissed, setAnnouncementDismissedLocal] = useState(() => {
+    try { return localStorage.getItem(dismissKey) === "1"; } catch { return false; }
+  });
+  const setAnnouncementDismissed = (v: boolean) => {
+    setAnnouncementDismissedLocal(v);
+    try { if (v) localStorage.setItem(dismissKey, "1"); } catch { /* non-critical */ }
+  };
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10);

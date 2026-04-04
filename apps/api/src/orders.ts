@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
+import { requireRole } from "./auth";
 import { checkRateLimit, isValidEmail } from "./security";
 import { sendEmail, orderConfirmationEmail } from "./email";
 import {
@@ -80,7 +81,7 @@ ordersRouter.post("/checkout", async (context) => {
       `
       SELECT id, seller_id, name, base_price, markup
       FROM products
-      WHERE id = ?1
+      WHERE id = ?1 AND status = 'published'
       `
     )
     .bind(payload.productId)
@@ -744,6 +745,8 @@ ordersRouter.post("/refund-requests", async (context) => {
 
 /** Admin: List all refund requests */
 ordersRouter.get("/admin/refund-requests", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
@@ -765,6 +768,8 @@ ordersRouter.get("/admin/refund-requests", async (context) => {
 
 /** Admin: Update refund request status */
 ordersRouter.put("/admin/refund-requests/:id", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 

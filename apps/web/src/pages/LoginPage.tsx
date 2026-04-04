@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation, useSearchParams } from "react-router-do
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { useTurnstile } from "../hooks/useTurnstile";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
 
 function getErrorFlair(msg: string): { icon: string; title: string; detail: string; color: string; bg: string; border: string } {
   const m = msg.toLowerCase();
@@ -40,21 +41,8 @@ export function LoginPage() {
   const { containerRef: turnstileRef, token: turnstileToken, reset: resetTurnstile } = useTurnstile();
   const [searchParams] = useSearchParams();
 
-  // Handle admin impersonate login — auto-login and redirect
-  useEffect(() => {
-    const impersonateToken = searchParams.get("impersonate");
-    const refreshToken = searchParams.get("refresh");
-    const userJson = searchParams.get("user");
-    if (!impersonateToken || !refreshToken || !userJson) return;
-    try {
-      const userData = JSON.parse(userJson);
-      localStorage.setItem("zomieks_token", impersonateToken);
-      localStorage.setItem("zomieks_refresh_token", refreshToken);
-      localStorage.setItem("zomieks_auth", JSON.stringify(userData));
-      // Clean URL and redirect to dashboard
-      window.location.href = "/dashboard";
-    } catch { /* ignore malformed params */ }
-  }, [searchParams]);
+  // URL-based impersonation removed — tokens are now in HttpOnly cookies.
+  // Admin impersonation should use a server-side endpoint that sets cookies directly.
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -309,6 +297,16 @@ export function LoginPage() {
             >
               {loading ? "Signing in…" : "Sign In"}
             </motion.button>
+
+            {/* Divider */}
+            <div style={{ display: "flex", alignItems: "center", gap: "1rem", margin: "0.25rem 0" }}>
+              <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+              <span style={{ color: "#94a3b8", fontSize: "0.8rem", fontWeight: 500 }}>or</span>
+              <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+            </div>
+
+            {/* Google Sign-In */}
+            <GoogleSignInButton text="signin_with" onError={(msg) => setError(msg)} />
 
             <p style={{ textAlign: "center", color: "#64748b", fontSize: "0.9rem", margin: 0 }}>
               Don't have an account?{" "}

@@ -25,61 +25,75 @@ function detectApiBase(): string {
 export const API_BASE: string = detectApiBase();
 
 /**
- * Authenticated fetch wrapper that auto-refreshes JWT on 403.
+ * Global fetch interceptor: auto-adds credentials: "include" to all requests
+ * targeting the API, so HttpOnly auth cookies are always sent.
+ */
+const _originalFetch = globalThis.fetch;
+globalThis.fetch = function patchedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const isApiRequest = url.startsWith(API_BASE) || url.startsWith("/api");
+  if (isApiRequest && !init?.credentials) {
+    return _originalFetch(input, { ...init, credentials: "include" });
+  }
+  return _originalFetch(input, init);
+};
+
+/**
+ * Resolve a relative asset URL to an absolute one using the API base.
+ * Use this everywhere product/media images are rendered.
+ */
+export function resolveAssetUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith("http") || url.startsWith("data:") || url.startsWith("blob:")) return url;
+  if (url.startsWith("/api")) return url;
+  return `${API_BASE}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
+/**
+ * Authenticated fetch wrapper using HttpOnly cookies.
  *
  * Use this for ALL authenticated API calls. It:
- * 1. Reads the current token from localStorage
- * 2. Makes the request
- * 3. On 403 "Forbidden for current role", refreshes the token and retries once
- * 4. Returns the final response (or redirects to login if fully expired)
+ * 1. Sends cookies automatically via credentials: "include"
+ * 2. On 403 "Forbidden for current role", refreshes the token and retries once
+ * 3. Returns the final response (or redirects to login if fully expired)
  */
-let _refreshPromise: Promise<string | null> | null = null;
+let _refreshPromise: Promise<boolean> | null = null;
 
 export async function authFetch(
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
-  const token = localStorage.getItem("zomieks_token");
   const headers = new Headers(init?.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (!headers.has("Content-Type") && init?.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
 
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(url, { ...init, headers, credentials: "include" });
 
   if (res.status !== 403) return res;
 
-  // 403 — try to refresh the token (deduplicate concurrent refreshes)
+  // 403 — try to refresh the token via cookie (deduplicate concurrent refreshes)
   if (!_refreshPromise) {
     _refreshPromise = (async () => {
-      const refreshToken = localStorage.getItem("zomieks_refresh_token");
-      if (!refreshToken) return null;
       try {
         const r = await fetch(`${API_BASE}/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refreshToken }),
+          body: JSON.stringify({}),
+          credentials: "include",
         });
-        if (!r.ok) return null;
-        const data = (await r.json()) as { token?: string };
-        if (data.token) {
-          localStorage.setItem("zomieks_token", data.token);
-          return data.token;
-        }
-        return null;
+        return r.ok;
       } catch {
-        return null;
+        return false;
       }
     })();
   }
 
-  const newToken = await _refreshPromise;
+  const refreshed = await _refreshPromise;
   _refreshPromise = null;
 
-  if (!newToken) return res; // refresh failed, return original 403
+  if (!refreshed) return res; // refresh failed, return original 403
 
-  // Retry with fresh token
+  // Retry with fresh cookie (set by the refresh response)
   const retryHeaders = new Headers(init?.headers);
-  retryHeaders.set("Authorization", `Bearer ${newToken}`);
   if (!retryHeaders.has("Content-Type") && init?.body) retryHeaders.set("Content-Type", "application/json");
-  return fetch(url, { ...init, headers: retryHeaders });
+  return fetch(url, { ...init, headers: retryHeaders, credentials: "include" });
 }
