@@ -112,8 +112,15 @@ export function AdminSandboxPage() {
     try {
       const res = await fetch(`${API}/admin/sandbox/${seller.id}`, { headers });
       const data = await res.json() as { analytics?: SandboxAnalytics; finances?: SandboxFinances };
-      setPreviewAnalytics(data.analytics || DEFAULT_ANALYTICS);
-      setPreviewFinances(data.finances || DEFAULT_FINANCES);
+      const a = (data.analytics || {}) as Partial<SandboxAnalytics>;
+      setPreviewAnalytics({
+        ...DEFAULT_ANALYTICS,
+        ...a,
+        topProducts: Array.isArray(a.topProducts) ? a.topProducts : DEFAULT_ANALYTICS.topProducts,
+        revenueOverTime: Array.isArray(a.revenueOverTime) ? a.revenueOverTime : DEFAULT_ANALYTICS.revenueOverTime,
+        ordersByStatus: Array.isArray(a.ordersByStatus) ? a.ordersByStatus : DEFAULT_ANALYTICS.ordersByStatus,
+      } as SandboxAnalytics);
+      setPreviewFinances({ ...DEFAULT_FINANCES, ...(data.finances || {}) });
       setPreviewSeller(seller);
     } catch {
       setMessage("Failed to load dashboard data.");
