@@ -359,6 +359,23 @@ analyticsRouter.get("/seller/analytics/advanced", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
+  // Sandbox: return fake advanced data
+  const sandbox = await getSandboxOverrides(db, user.id);
+  if (sandbox) {
+    const a = sandbox.analytics;
+    const totalOrders = Number(a.totalOrders || 47);
+    return c.json({
+      hourlyOrders: Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: h >= 8 && h <= 21 ? Math.round(totalOrders * 0.07 * (1 + Math.sin(h / 3))) : 0, revenue: 0 })),
+      topPages: [{ path: "/", views: Math.round(totalOrders * 40) }, { path: "/products", views: Math.round(totalOrders * 15) }],
+      referrers: [{ source: "Direct", views: Math.round(totalOrders * 20) }, { source: "Instagram", views: Math.round(totalOrders * 12) }, { source: "TikTok", views: Math.round(totalOrders * 8) }],
+      customers: { unique: Math.round(totalOrders * 0.85), repeat: Math.round(totalOrders * 0.15), newCustomers: Math.round(totalOrders * 0.85), repeatRate: 15 },
+      periodComparison: {
+        current: { revenue: Number(a.totalRevenue || 0), orders: totalOrders, views: Math.round(totalOrders * 40) },
+        previous: { revenue: Math.round(Number(a.totalRevenue || 0) * 0.7), orders: Math.round(totalOrders * 0.7), views: Math.round(totalOrders * 28) },
+      },
+    });
+  }
+
   const period = c.req.query("period") || "30d";
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
   const timeMod = `-${days} days`;
@@ -702,4 +719,34 @@ analyticsRouter.get("/admin/analytics/kpis", async (c) => {
   });
   kpiRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
   return kpiRes;
+});
+
+/* ------------------------------------------------------------------ */
+/*  SANDBOX: Inline edit — update a single analytics/finances field    */
+/* ------------------------------------------------------------------ */
+analyticsRouter.patch("/seller/sandbox-override", async (c) => {
+  const authError = requireRole(c, ["seller"]);
+  if (authError) return authError;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(c);
+
+  // Only sandbox sellers can use this
+  const seller = await db.prepare("SELECT is_sandbox FROM sellers WHERE id = ?1").bind(user.id).first<Record<string, unknown>>();
+  if (!seller?.is_sandbox) return c.json({ error: "Not a sandbox account." }, 403);
+
+  const body = await c.req.json<{ section: "analytics" | "finances"; key: string; value: unknown }>().catch(() => ({} as { section?: string; key?: string; value?: unknown }));
+  if (!body.section || !body.key) return c.json({ error: "section and key are required." }, 400);
+
+  const col = body.section === "finances" ? "finances_json" : "analytics_json";
+  const row = await db.prepare(`SELECT ${col} FROM sandbox_overrides WHERE seller_id = ?1`).bind(user.id).first<Record<string, unknown>>();
+  const existing = row?.[col] ? JSON.parse(String(row[col])) : {};
+  existing[body.key] = body.value;
+
+  await db.prepare(
+    `INSERT INTO sandbox_overrides (seller_id, ${col}) VALUES (?1, ?2)
+     ON CONFLICT(seller_id) DO UPDATE SET ${col} = ?2, updated_at = CURRENT_TIMESTAMP`
+  ).bind(user.id, JSON.stringify(existing)).run();
+
+  return c.json({ ok: true });
 });
