@@ -428,17 +428,22 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
         {/* Scaffold layer (bottom) */}
         <canvas
           ref={scaffoldRef}
+          draggable={false}
+          onDragStart={(e) => e.preventDefault()}
           style={{
             width: "100%",
             height: "auto",
             borderRadius: 0,
             display: "block",
+            userSelect: "none",
           }}
         />
 
         {/* User objects layer (top) — receives all pointer events */}
         <canvas
           ref={userRef}
+          draggable={false}
+          onDragStart={(e) => e.preventDefault()}
           style={{
             position: "absolute",
             top: 0,
@@ -448,6 +453,7 @@ export const DesignCanvas = forwardRef<CanvasHandle, DesignCanvasProps>(
             borderRadius: 0,
             touchAction: "none",
             cursor: "default",
+            userSelect: "none",
           }}
         />
 
