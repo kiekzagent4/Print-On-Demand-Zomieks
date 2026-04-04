@@ -383,6 +383,64 @@ export function AdminSandboxPage() {
               </div>
             </div>
 
+            {/* Smart Presets */}
+            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#6366f1" }}>
+              Quick Presets
+            </h3>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
+              {[
+                { label: "Starter (10 sales)", orders: 10 },
+                { label: "Growing (30 sales)", orders: 30 },
+                { label: "Popular (50 sales)", orders: 50 },
+                { label: "Top Seller (150 sales)", orders: 150 },
+                { label: "Star (500 sales)", orders: 500 },
+              ].map((p) => {
+                const avgPrice = 310;
+                const markup = 85;
+                const fee = markup * 0.15;
+                const rev = p.orders * avgPrice;
+                const earn = p.orders * (markup - fee);
+                const views = Math.round(p.orders * 42);
+                const days = 7;
+                const perDay = Math.max(1, Math.round(p.orders / days));
+                const rot = Array.from({ length: days }, (_, i) => {
+                  const d = new Date(); d.setDate(d.getDate() - (days - 1 - i));
+                  const jitter = 0.7 + Math.random() * 0.6;
+                  return { date: d.toISOString().slice(0, 10), revenue: Math.round(perDay * avgPrice * jitter), orders: Math.round(perDay * jitter) };
+                });
+                return (
+                  <button key={p.label} type="button" onClick={() => {
+                    setAnalytics({
+                      ...analytics,
+                      totalRevenue: rev, totalEarnings: earn, totalOrders: p.orders,
+                      totalProducts: Math.min(p.orders, 12), averageOrderValue: avgPrice,
+                      conversionRate: Math.round((p.orders / views) * 10000) / 100,
+                      revenueOverTime: rot,
+                      topProducts: [
+                        { name: "Badass Bikers Tee", sales: Math.round(p.orders * 0.35), revenue: Math.round(rev * 0.35) },
+                        { name: "Forex Robot Tee", sales: Math.round(p.orders * 0.25), revenue: Math.round(rev * 0.25) },
+                        { name: "Sunset Vibes", sales: Math.round(p.orders * 0.2), revenue: Math.round(rev * 0.2) },
+                      ],
+                      ordersByStatus: [
+                        { status: "delivered", count: Math.round(p.orders * 0.5) },
+                        { status: "shipped", count: Math.round(p.orders * 0.2) },
+                        { status: "paid", count: Math.round(p.orders * 0.15) },
+                        { status: "processing", count: Math.round(p.orders * 0.1) },
+                        { status: "cancelled", count: Math.round(p.orders * 0.05) },
+                      ],
+                    });
+                    setFinances({ availableBalance: Math.round(earn * 0.45), pendingBalance: Math.round(earn * 0.2), totalWithdrawn: Math.round(earn * 0.35), lifetimeEarnings: earn });
+                  }}
+                    style={{ padding: "6px 14px", borderRadius: 8, border: "1px solid #e5e7eb", background: "#fff", fontSize: "0.75rem", fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "#f5f3ff"; e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Analytics section */}
             <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "var(--color-primary)" }}>
               Analytics

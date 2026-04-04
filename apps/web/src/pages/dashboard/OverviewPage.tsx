@@ -213,7 +213,7 @@ export function OverviewPage() {
 
       <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
-        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Page Views & Revenue Chart Data" onSaved={() => window.location.reload()}>
+        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Page Views & Revenue Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
         <motion.div
           className="card card-interactive"
           initial={{ opacity: 0, y: 20 }}
@@ -246,7 +246,7 @@ export function OverviewPage() {
         </SandboxChartEditor>
 
         {/* Revenue/Orders Chart */}
-        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Revenue & Orders Chart Data" onSaved={() => window.location.reload()}>
+        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Revenue & Orders Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
         <motion.div
           className="card card-interactive"
           initial={{ opacity: 0, y: 20 }}
