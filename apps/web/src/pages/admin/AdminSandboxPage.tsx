@@ -283,8 +283,16 @@ export function AdminSandboxPage() {
                           Configure
                         </button>
                         <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #7c3aed", background: "#7c3aed", color: "#fff", cursor: "pointer" }}
-                          onClick={() => openDashboardPreview(s)}>
-                          View Dashboard
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`${API}/admin/sandbox/${s.id}/impersonate`, { method: "POST", headers });
+                              if (!res.ok) { setMessage("Failed to open dashboard."); return; }
+                              const data = await res.json() as { token: string; refreshToken: string; user: Record<string, unknown> };
+                              const params = new URLSearchParams({ impersonate: data.token, refresh: data.refreshToken, user: JSON.stringify(data.user) });
+                              window.open(`/login?${params.toString()}`, "_blank");
+                            } catch { setMessage("Failed to open dashboard."); }
+                          }}>
+                          Open Dashboard
                         </button>
                         <a href={`/store/${s.store_slug}`} target="_blank" rel="noopener noreferrer"
                           style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
