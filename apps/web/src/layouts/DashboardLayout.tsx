@@ -834,12 +834,7 @@ export function DashboardLayout() {
         onTouchEnd={handleTouchEnd}
         style={isDesignToolPage ? { background: "#edeff1", display: "flex", flexDirection: "column" as const, height: "100vh", overflow: "hidden" } : undefined}
       >
-        {/* Sandbox mode banner — shown when logged in via admin impersonate */}
-        {(() => { try { const u = JSON.parse(localStorage.getItem("zomieks_auth") || "{}"); return u.isSandbox; } catch { return false; } })() && (
-          <div style={{ background: "linear-gradient(90deg, #f59e0b, #f97316)", color: "#fff", textAlign: "center", padding: "4px 12px", fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
-            Sandbox Demo Mode — Analytics &amp; finances are simulated
-          </div>
-        )}
+        {/* Sandbox mode banner removed — sandbox should look like a real dashboard */}
         <header className="dashboard-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
             <button
