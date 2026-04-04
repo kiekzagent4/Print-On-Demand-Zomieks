@@ -383,7 +383,83 @@ export function AdminSandboxPage() {
               </div>
             </div>
 
-            {/* Smart Presets */}
+            {/* Smart Sales Dragger */}
+            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#6366f1" }}>
+              Sales Simulator
+            </h3>
+            <div style={{ marginBottom: "var(--space-5)", background: "#f8f7ff", borderRadius: 12, padding: "16px 20px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#6b7280" }}>Drag to simulate sales</span>
+                <span style={{ fontSize: "1.3rem", fontWeight: 900, color: "#7c3aed" }}>{analytics.totalOrders} sales</span>
+              </div>
+              <input type="range" min={0} max={500} step={1} value={analytics.totalOrders}
+                onChange={(e) => {
+                  const orders = Number(e.target.value);
+                  const avgPrice = 310;
+                  const markup = 85;
+                  const fee = markup * 0.15;
+                  const rev = orders * avgPrice;
+                  const earn = Math.round(orders * (markup - fee));
+                  const views = Math.round(orders * 42);
+                  const days = 30;
+                  const perDay = Math.max(0.5, orders / days);
+                  const rot = Array.from({ length: days }, (_, i) => {
+                    const d = new Date(); d.setDate(d.getDate() - (days - 1 - i));
+                    const trend = 0.5 + (i / days) * 1.0; // upward trend
+                    const jitter = 0.6 + Math.sin(i * 0.8) * 0.3 + Math.random() * 0.2;
+                    return { date: d.toISOString().slice(0, 10), revenue: Math.round(perDay * avgPrice * jitter * trend), orders: Math.max(0, Math.round(perDay * jitter * trend)) };
+                  });
+                  setAnalytics({
+                    ...analytics,
+                    totalRevenue: rev, totalEarnings: earn, totalOrders: orders,
+                    totalProducts: Math.min(Math.max(Math.round(orders / 4), 1), 50),
+                    averageOrderValue: avgPrice,
+                    conversionRate: views > 0 ? Math.round((orders / views) * 10000) / 100 : 0,
+                    revenueOverTime: rot,
+                    topProducts: orders > 0 ? [
+                      { name: "Badass Bikers Tee", sales: Math.round(orders * 0.35), revenue: Math.round(rev * 0.35) },
+                      { name: "Forex Robot Tee", sales: Math.round(orders * 0.25), revenue: Math.round(rev * 0.25) },
+                      { name: "Sunset Vibes", sales: Math.round(orders * 0.2), revenue: Math.round(rev * 0.2) },
+                      { name: "SA Heritage", sales: Math.round(orders * 0.12), revenue: Math.round(rev * 0.12) },
+                      { name: "Streetwear Logo", sales: Math.round(orders * 0.08), revenue: Math.round(rev * 0.08) },
+                    ] : [],
+                    ordersByStatus: orders > 0 ? [
+                      { status: "delivered", count: Math.round(orders * 0.45) },
+                      { status: "shipped", count: Math.round(orders * 0.2) },
+                      { status: "paid", count: Math.round(orders * 0.15) },
+                      { status: "processing", count: Math.round(orders * 0.12) },
+                      { status: "cancelled", count: Math.round(orders * 0.08) },
+                    ] : [],
+                  });
+                  setFinances({
+                    availableBalance: Math.round(earn * 0.45),
+                    pendingBalance: Math.round(earn * 0.2),
+                    totalWithdrawn: Math.round(earn * 0.35),
+                    lifetimeEarnings: earn,
+                  });
+                }}
+                style={{ width: "100%", accentColor: "#7c3aed", height: 8, cursor: "pointer" }}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", color: "#9ca3af", marginTop: 4 }}>
+                <span>0</span><span>50</span><span>100</span><span>200</span><span>500</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 12 }}>
+                <div style={{ textAlign: "center", padding: "6px 0" }}>
+                  <div style={{ fontSize: "0.65rem", color: "#6b7280" }}>Revenue</div>
+                  <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "#7c3aed" }}>R{analytics.totalRevenue.toLocaleString()}</div>
+                </div>
+                <div style={{ textAlign: "center", padding: "6px 0" }}>
+                  <div style={{ fontSize: "0.65rem", color: "#6b7280" }}>Earnings</div>
+                  <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "#22c55e" }}>R{analytics.totalEarnings.toLocaleString()}</div>
+                </div>
+                <div style={{ textAlign: "center", padding: "6px 0" }}>
+                  <div style={{ fontSize: "0.65rem", color: "#6b7280" }}>Page Views</div>
+                  <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "#f59e0b" }}>{Math.round(analytics.totalOrders * 42).toLocaleString()}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Presets */}
             <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#6366f1" }}>
               Quick Presets
             </h3>

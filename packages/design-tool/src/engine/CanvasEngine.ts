@@ -123,6 +123,9 @@ export class CanvasEngine {
   private _panX = 0;
   private _panY = 0;
 
+  /* ---- CMYK Preview Mode ----------------------------------------- */
+  private _cmykPreview = false;
+
   /* ---- Grid (C14) ------------------------------------------------ */
   private _showGrid = false;
 
@@ -1752,6 +1755,23 @@ export class CanvasEngine {
     this._showGrid = show;
     this._scaffoldCache = null; // invalidate cache
     this.scaffoldDirty = true;
+  }
+
+  getCmykPreview(): boolean { return this._cmykPreview; }
+
+  setCmykPreview(enabled: boolean): void {
+    this._cmykPreview = enabled;
+    // Apply CMYK simulation filter to the user canvas
+    if (this.userCanvas) {
+      this.userCanvas.style.filter = enabled
+        ? "saturate(0.85) contrast(0.95) brightness(0.97) hue-rotate(-2deg)"
+        : "none";
+    }
+    if (this.scaffoldCanvas) {
+      this.scaffoldCanvas.style.filter = enabled
+        ? "saturate(0.85) contrast(0.95) brightness(0.97) hue-rotate(-2deg)"
+        : "none";
+    }
   }
 
   /** Snap a position to the nearest grid point (10px intervals within safezone). */

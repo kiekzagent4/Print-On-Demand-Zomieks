@@ -76,6 +76,8 @@ export type DesignToolbarProps = {
   onDuplicate: () => void;
   showGrid: boolean;
   onToggleGrid: () => void;
+  cmykPreview: boolean;
+  onToggleCmyk: () => void;
   zoom: number;
   onResetZoom: () => void;
 
@@ -107,6 +109,8 @@ export function DesignToolbar({
   onDuplicate,
   showGrid,
   onToggleGrid,
+  cmykPreview,
+  onToggleCmyk,
   zoom,
   onResetZoom,
   designObjects,
@@ -299,6 +303,24 @@ export function DesignToolbar({
           </div>
         )}
       </div>
+
+      {/* CMYK Preview Toggle */}
+      <div style={{ width: 1, height: 18, background: "rgba(0,0,0,0.08)" }} />
+      <button
+        type="button"
+        onClick={onToggleCmyk}
+        title={cmykPreview ? "Switch back to RGB preview" : "Preview CMYK print colors"}
+        style={{
+          padding: "4px 10px", borderRadius: 6, border: "none",
+          background: cmykPreview ? "#fef3c7" : "rgba(0,0,0,0.04)",
+          color: cmykPreview ? "#92400e" : "#94a3b8",
+          cursor: "pointer", fontSize: "0.68rem", fontWeight: 700,
+          whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 4,
+          transition: "all 0.15s",
+        }}
+      >
+        🎨 {cmykPreview ? "CMYK" : "RGB"}
+      </button>
     </div>
   );
 }

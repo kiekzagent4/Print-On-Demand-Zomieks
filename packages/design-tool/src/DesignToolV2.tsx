@@ -109,6 +109,7 @@ export function DesignTool({
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
+  const [cmykPreview, setCmykPreview] = useState(false);
   const [zoom, setZoomStateRaw] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
 
@@ -1024,6 +1025,8 @@ export function DesignTool({
           onDuplicate={onDuplicate}
           showGrid={showGrid}
           onToggleGrid={onToggleGrid}
+          cmykPreview={cmykPreview}
+          onToggleCmyk={() => setCmykPreview((v) => !v)}
           zoom={zoom}
           onResetZoom={onResetZoom}
           designObjects={layerObjects}
@@ -1051,6 +1054,8 @@ export function DesignTool({
           padding: isMobile ? "0" : "8px 4px 0",
           overflow: "hidden",
           touchAction: isMobile ? "none" : undefined,
+          filter: cmykPreview ? "saturate(0.82) contrast(0.93) brightness(0.96) hue-rotate(-3deg)" : undefined,
+          transition: "filter 0.3s ease",
         }}
           onClick={(e) => {
             // Click on canvas background → close sidebar panel + close FAB

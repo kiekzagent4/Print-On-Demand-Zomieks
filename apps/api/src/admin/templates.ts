@@ -435,7 +435,7 @@ templatesRouter.get("/admin/sellers", async (context) => {
                LEFT JOIN seller_balances sb ON sb.seller_id = s.id
                LEFT JOIN seller_ai_credits ac ON ac.seller_id = s.id`;
 
-  const conditions: string[] = [];
+  const conditions: string[] = ["(s.is_sandbox IS NULL OR s.is_sandbox = 0)"];
   const binds: unknown[] = [];
   let bindIdx = 1;
 
