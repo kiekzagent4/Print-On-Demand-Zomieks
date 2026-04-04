@@ -132,11 +132,11 @@ function buildDateRange(days: number): string[] {
 
 /* ---------- Platform icons for campaigns ---------- */
 const PLATFORM_ICONS: Record<string, string> = {
-  instagram: "\uD83D\uDCF7",
-  facebook: "\uD83D\uDC4D",
+  instagram: "📷",
+  facebook: "👍",
   tiktok: "\uD83C\uDFB5",
-  "google ads": "\uD83D\uDD0D",
-  other: "\uD83D\uDCE2",
+  "google ads": "🔍",
+  other: "📢",
 };
 
 /* ---------- Inline style helpers ---------- */
@@ -977,7 +977,7 @@ export function AnalyticsPage() {
         /* ---- FREE USER: Advanced Analytics gate ---- */
         <div style={proSectionStyle}>
           <ProFeatureGate
-            icon="\uD83D\uDCC8"
+            icon="📈"
             title="Advanced Analytics"
             description="Unlock peak sales hours, traffic sources, top pages, customer insights, and period-over-period comparisons to supercharge your growth."
             benefits={[
@@ -1042,7 +1042,7 @@ export function AnalyticsPage() {
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
-                        <span style={{ fontSize: "1.2rem" }}>{PLATFORM_ICONS[c.platform.toLowerCase()] || "\uD83D\uDCE2"}</span>
+                        <span style={{ fontSize: "1.2rem" }}>{PLATFORM_ICONS[c.platform.toLowerCase()] || "📢"}</span>
                         <span style={{ fontWeight: 700, fontSize: "0.95rem", color: "var(--color-text)" }}>{c.name}</span>
                       </div>
                       <div style={{ display: "flex", gap: "1rem", fontSize: "0.8rem", color: "var(--color-text-muted)" }}>
@@ -1171,7 +1171,7 @@ export function AnalyticsPage() {
         <div style={{ marginTop: "1.5rem" }}>
           {isPro ? (
             <div style={proCardStyle}>
-              <h3 style={proHeadingStyle}>{"\uD83D\uDCB0"} ROI Calculator</h3>
+              <h3 style={proHeadingStyle}>{"💰"} ROI Calculator</h3>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem" }}>
                 {/* Read-only platform settings */}
                 <div>
@@ -1242,7 +1242,7 @@ export function AnalyticsPage() {
             </div>
           ) : (
             <ProFeatureGate
-              icon="\uD83D\uDCB0"
+              icon="💰"
               title="ROI Calculator"
               description="Calculate your return on investment with auto-populated platform costs. See exactly how many orders you need to break even."
               benefits={[
@@ -1260,7 +1260,7 @@ export function AnalyticsPage() {
         <div style={{ marginTop: "1.5rem" }}>
           {isPro ? (
             <div style={proCardStyle}>
-              <h3 style={proHeadingStyle}>{"\uD83D\uDCC9"} Profit Margin Calculator</h3>
+              <h3 style={proHeadingStyle}>{"📉"} Profit Margin Calculator</h3>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
                 <div>
                   <label style={labelStyle}>Base Price</label>
@@ -1341,7 +1341,7 @@ export function AnalyticsPage() {
             </div>
           ) : (
             <ProFeatureGate
-              icon="\uD83D\uDCC9"
+              icon="📉"
               title="Profit Margin Calculator"
               description="Visualise your profit margins with an interactive slider. See exactly how markup, base costs, and platform fees affect your bottom line."
               benefits={[
@@ -1359,12 +1359,12 @@ export function AnalyticsPage() {
         <div style={{ marginTop: "1.5rem" }}>
           {isPro ? (
             <div style={proCardStyle}>
-              <h3 style={proHeadingStyle}>{"\uD83D\uDCA1"} AI Growth Advisor</h3>
+              <h3 style={proHeadingStyle}>{"💡"} AI Growth Advisor</h3>
               {growthTools?.tips && growthTools.tips.length > 0 ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
                   {growthTools.tips.map((tip, i) => (
                     <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem", padding: "0.75rem 1rem", background: "rgba(123,44,191,0.03)", borderRadius: 10, border: "1px solid rgba(123,44,191,0.06)" }}>
-                      <span style={{ fontSize: "1.1rem", lineHeight: 1, flexShrink: 0 }}>{"\uD83D\uDCA1"}</span>
+                      <span style={{ fontSize: "1.1rem", lineHeight: 1, flexShrink: 0 }}>{"💡"}</span>
                       <span style={{ fontSize: "0.88rem", color: "var(--color-text)", lineHeight: 1.6 }}>{tip}</span>
                     </div>
                   ))}
@@ -1392,7 +1392,7 @@ export function AnalyticsPage() {
             </div>
           ) : (
             <ProFeatureGate
-              icon="\uD83D\uDCA1"
+              icon="💡"
               title="AI Growth Advisor"
               description="Get personalised AI-powered tips to grow your store based on your sales data, trends, and top-performing products."
               benefits={[

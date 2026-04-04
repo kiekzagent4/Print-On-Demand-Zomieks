@@ -286,11 +286,11 @@ export function AdminSandboxPage() {
                           onClick={async () => {
                             try {
                               const res = await fetch(`${API}/admin/sandbox/${s.id}/impersonate`, { method: "POST", headers });
-                              if (!res.ok) { setMessage("Failed to open dashboard."); return; }
-                              const data = await res.json() as { token: string; refreshToken: string; user: Record<string, unknown> };
-                              const params = new URLSearchParams({ impersonate: data.token, refresh: data.refreshToken, user: JSON.stringify(data.user) });
+                              const data = await res.json() as { token?: string; refreshToken?: string; user?: Record<string, unknown>; error?: string };
+                              if (!res.ok || !data.token) { setMessage(data.error || `Failed (${res.status})`); return; }
+                              const params = new URLSearchParams({ impersonate: data.token, refresh: data.refreshToken || "", user: JSON.stringify(data.user) });
                               window.open(`/login?${params.toString()}`, "_blank");
-                            } catch { setMessage("Failed to open dashboard."); }
+                            } catch (err) { setMessage(`Failed: ${err instanceof Error ? err.message : "network error"}`); }
                           }}>
                           Open Dashboard
                         </button>

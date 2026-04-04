@@ -52,11 +52,11 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
       .bind(id, body.email.toLowerCase().trim(), body.name, body.storeSlug.toLowerCase().trim(), passwordHash, now)
       .run();
 
-    // Create subscription (free plan)
+    // Create subscription (Pro plan for demo)
     await database
       .prepare(
-        `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, listing_limit)
-         VALUES (?1, 'free', 'active', 5)`
+        `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end)
+         VALUES (?1, 'pro', 'active', 'monthly', 299, 500, datetime('now', '+1 year'))`
       )
       .bind(id)
       .run();
