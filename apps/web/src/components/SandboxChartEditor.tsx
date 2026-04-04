@@ -30,8 +30,9 @@ export function SandboxChartEditor({ children, data, onSaved, label = "Chart Dat
   const [saving, setSaving] = useState(false);
   const sandbox = isSandboxUser();
 
-  useEffect(() => { if (editing) setRows(data.length > 0 ? [...data] : generateDefaultDays()); }, [editing, data]);
+  useEffect(() => { if (editing) setRows(data && data.length > 0 ? [...data] : generateDefaultDays()); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Non-sandbox: render children directly with NO wrapper div
   if (!sandbox) return <>{children}</>;
 
   const updateRow = (i: number, key: keyof DataPoint, val: string) => {
