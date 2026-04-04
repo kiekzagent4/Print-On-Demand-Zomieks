@@ -3,6 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { ProFeatureGate } from "../../components/ProFeatureGate";
 import { EditableValue } from "../../components/EditableValue";
+import { SandboxChartEditor } from "../../components/SandboxChartEditor";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
@@ -572,6 +573,7 @@ export function AnalyticsPage() {
       </div>
 
       {/* ---- Revenue + Orders Combo Chart (always rendered) ---- */}
+      <SandboxChartEditor data={revenueData.map((d) => ({ date: String(d.date || ""), orders: Number(d.orders || 0), revenue: Number(d.revenue || 0) }))} label="Revenue & Orders Chart" onSaved={() => window.location.reload()}>
       <div className="ana-card ana-card--full">
         <div className="ana-card__head">
           <h3 className="ana-card__title">Revenue &amp; Orders</h3>
@@ -596,10 +598,12 @@ export function AnalyticsPage() {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      </SandboxChartEditor>
 
       {/* ---- Row: Page Views chart + Conversion Funnel ---- */}
       <div className="ana-row">
         {/* Page Views & Conversions (always rendered) */}
+        <SandboxChartEditor data={mergedDaily.map((m) => ({ date: m.day, views: m.views, orders: m.orders }))} label="Page Views & Conversions" onSaved={() => window.location.reload()}>
         <div className="ana-card ana-card--half">
           <div className="ana-card__head">
             <h3 className="ana-card__title">Page Views &amp; Conversions</h3>
@@ -616,6 +620,7 @@ export function AnalyticsPage() {
             </LineChart>
           </ResponsiveContainer>
         </div>
+        </SandboxChartEditor>
 
         {/* Conversion Funnel (always rendered) */}
         <div className="ana-card ana-card--half">

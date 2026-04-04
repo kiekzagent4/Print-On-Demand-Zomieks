@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, memo, useRef, useCallback } from "react";
 import { EditableValue } from "../../components/EditableValue";
+import { SandboxChartEditor } from "../../components/SandboxChartEditor";
 import {
   AreaChart, Area, BarChart, Bar,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -212,6 +213,7 @@ export function OverviewPage() {
 
       <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
+        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Page Views & Revenue Chart Data" onSaved={() => window.location.reload()}>
         <motion.div
           className="card card-interactive"
           initial={{ opacity: 0, y: 20 }}
@@ -241,8 +243,10 @@ export function OverviewPage() {
             </AreaChart>
           </ResponsiveContainer>
         </motion.div>
+        </SandboxChartEditor>
 
         {/* Revenue/Orders Chart */}
+        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Revenue & Orders Chart Data" onSaved={() => window.location.reload()}>
         <motion.div
           className="card card-interactive"
           initial={{ opacity: 0, y: 20 }}
@@ -274,6 +278,7 @@ export function OverviewPage() {
             </ComposedChart>
           </ResponsiveContainer>
         </motion.div>
+        </SandboxChartEditor>
       </div>
 
       <div className="overview-charts-grid overview-charts-grid--sidebar" style={{ display: "grid", gap: "var(--space-6)" }}>
