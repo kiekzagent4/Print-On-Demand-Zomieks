@@ -38,10 +38,11 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
 
   try {
     // Create seller with is_sandbox = true
+    // kyc_status CHECK constraint only allows: pending, approved, rejected
     await database
       .prepare(
         `INSERT INTO sellers (id, email, name, store_slug, password_hash, role, is_sandbox, kyc_status, is_email_verified, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'seller', TRUE, 'verified', TRUE, ?6)`
+         VALUES (?1, ?2, ?3, ?4, ?5, 'seller', TRUE, 'approved', TRUE, ?6)`
       )
       .bind(id, body.email.toLowerCase().trim(), body.name, body.storeSlug.toLowerCase().trim(), passwordHash, now)
       .run();
