@@ -78,18 +78,35 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
       .bind(id, defaultMenu, defaultBanner, defaultProducts, defaultFooter)
       .run();
 
-    // Create sandbox overrides with default fake data
+    // Create sandbox overrides with default fake data matching /seller/analytics response
     const defaultAnalytics = {
+      totalRevenue: 18650,
+      totalEarnings: 8715,
       totalOrders: 47,
-      grossSales: 12450,
-      sellerEarnings: 8715,
       totalProducts: 12,
-      avgOrdersPerProduct: 3.9,
-      totalViews: 2840,
-      conversionRate: 1.65,
-      averageOrderValue: 264.89,
-      revenueOverTime: [],
-      topProducts: [],
+      averageOrderValue: 396.81,
+      conversionRate: 2.4,
+      topProducts: [
+        { name: "Badass Bikers Tee", sales: 18, revenue: 5580 },
+        { name: "Forex Robot Tee", sales: 12, revenue: 4440 },
+        { name: "Sunset Vibes", sales: 9, revenue: 2790 },
+      ],
+      revenueOverTime: [
+        { date: "2026-03-28", revenue: 1240, orders: 4 },
+        { date: "2026-03-29", revenue: 2100, orders: 6 },
+        { date: "2026-03-30", revenue: 1860, orders: 5 },
+        { date: "2026-03-31", revenue: 3200, orders: 9 },
+        { date: "2026-04-01", revenue: 2450, orders: 7 },
+        { date: "2026-04-02", revenue: 4100, orders: 10 },
+        { date: "2026-04-03", revenue: 3700, orders: 6 },
+      ],
+      ordersByStatus: [
+        { status: "paid", count: 12 },
+        { status: "processing", count: 8 },
+        { status: "shipped", count: 15 },
+        { status: "delivered", count: 10 },
+        { status: "cancelled", count: 2 },
+      ],
     };
 
     const defaultFinances = {

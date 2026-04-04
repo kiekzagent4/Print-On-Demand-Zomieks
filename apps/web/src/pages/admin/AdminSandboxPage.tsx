@@ -13,15 +13,17 @@ interface SandboxSeller {
   finances_json: string | null;
 }
 
+/** Matches the real /seller/analytics API response shape exactly */
 interface SandboxAnalytics {
+  totalRevenue: number;
+  totalEarnings: number;
   totalOrders: number;
-  grossSales: number;
-  sellerEarnings: number;
   totalProducts: number;
-  avgOrdersPerProduct: number;
-  totalViews: number;
-  conversionRate: number;
   averageOrderValue: number;
+  conversionRate: number;
+  topProducts: { name: string; sales: number; revenue: number }[];
+  revenueOverTime: { date: string; revenue: number; orders: number }[];
+  ordersByStatus: { status: string; count: number }[];
 }
 
 interface SandboxFinances {
@@ -32,14 +34,33 @@ interface SandboxFinances {
 }
 
 const DEFAULT_ANALYTICS: SandboxAnalytics = {
+  totalRevenue: 18650,
+  totalEarnings: 8715,
   totalOrders: 47,
-  grossSales: 12450,
-  sellerEarnings: 8715,
   totalProducts: 12,
-  avgOrdersPerProduct: 3.9,
-  totalViews: 2840,
-  conversionRate: 1.65,
-  averageOrderValue: 264.89,
+  averageOrderValue: 396.81,
+  conversionRate: 2.4,
+  topProducts: [
+    { name: "Badass Bikers Tee", sales: 18, revenue: 5580 },
+    { name: "Forex Robot Tee", sales: 12, revenue: 4440 },
+    { name: "Sunset Vibes", sales: 9, revenue: 2790 },
+  ],
+  revenueOverTime: [
+    { date: "2026-03-28", revenue: 1240, orders: 4 },
+    { date: "2026-03-29", revenue: 2100, orders: 6 },
+    { date: "2026-03-30", revenue: 1860, orders: 5 },
+    { date: "2026-03-31", revenue: 3200, orders: 9 },
+    { date: "2026-04-01", revenue: 2450, orders: 7 },
+    { date: "2026-04-02", revenue: 4100, orders: 10 },
+    { date: "2026-04-03", revenue: 3700, orders: 6 },
+  ],
+  ordersByStatus: [
+    { status: "paid", count: 12 },
+    { status: "processing", count: 8 },
+    { status: "shipped", count: 15 },
+    { status: "delivered", count: 10 },
+    { status: "cancelled", count: 2 },
+  ],
 };
 
 const DEFAULT_FINANCES: SandboxFinances = {
@@ -280,14 +301,12 @@ export function AdminSandboxPage() {
               Analytics
             </h3>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-5)" }}>
+              <NumField label="Total Sales / Revenue (R)" value={analytics.totalRevenue} onChange={(v) => setAnalytics({ ...analytics, totalRevenue: v })} />
+              <NumField label="Total Profit / Earnings (R)" value={analytics.totalEarnings} onChange={(v) => setAnalytics({ ...analytics, totalEarnings: v })} />
               <NumField label="Total Orders" value={analytics.totalOrders} onChange={(v) => setAnalytics({ ...analytics, totalOrders: v })} />
-              <NumField label="Gross Sales (R)" value={analytics.grossSales} onChange={(v) => setAnalytics({ ...analytics, grossSales: v })} />
-              <NumField label="Seller Earnings (R)" value={analytics.sellerEarnings} onChange={(v) => setAnalytics({ ...analytics, sellerEarnings: v })} />
-              <NumField label="Total Products" value={analytics.totalProducts} onChange={(v) => setAnalytics({ ...analytics, totalProducts: v })} />
-              <NumField label="Total Views" value={analytics.totalViews} onChange={(v) => setAnalytics({ ...analytics, totalViews: v })} />
-              <NumField label="Conversion Rate (%)" value={analytics.conversionRate} onChange={(v) => setAnalytics({ ...analytics, conversionRate: v })} step={0.01} />
+              <NumField label="Products Listed" value={analytics.totalProducts} onChange={(v) => setAnalytics({ ...analytics, totalProducts: v })} />
               <NumField label="Avg Order Value (R)" value={analytics.averageOrderValue} onChange={(v) => setAnalytics({ ...analytics, averageOrderValue: v })} step={0.01} />
-              <NumField label="Avg Orders/Product" value={analytics.avgOrdersPerProduct} onChange={(v) => setAnalytics({ ...analytics, avgOrdersPerProduct: v })} step={0.1} />
+              <NumField label="Conversion Rate (%)" value={analytics.conversionRate} onChange={(v) => setAnalytics({ ...analytics, conversionRate: v })} step={0.01} />
             </div>
 
             {/* Finances section */}
