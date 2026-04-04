@@ -314,3 +314,73 @@ sandboxRouter.post("/admin/sandbox/:sellerId/impersonate", async (context) => {
     },
   });
 });
+
+/* ------------------------------------------------------------------ */
+/*  DELETE /admin/sandbox/:sellerId — Delete sandbox seller            */
+/* ------------------------------------------------------------------ */
+sandboxRouter.delete("/admin/sandbox/:sellerId", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const seller = await database.prepare("SELECT is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  if (!seller?.is_sandbox) return context.json({ error: "Can only delete sandbox sellers." }, 403);
+
+  await database.batch([
+    database.prepare("DELETE FROM sandbox_overrides WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM seller_subscriptions WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM seller_balances WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM storefront_settings WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM products WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM sellers WHERE id = ?1").bind(sellerId),
+  ]);
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  POST /admin/sandbox/:sellerId/duplicate — Clone sandbox seller     */
+/* ------------------------------------------------------------------ */
+sandboxRouter.post("/admin/sandbox/:sellerId/duplicate", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const seller = await database.prepare("SELECT name, email, store_slug, password_hash, is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  if (!seller?.is_sandbox) return context.json({ error: "Can only duplicate sandbox sellers." }, 403);
+
+  const newId = crypto.randomUUID();
+  const suffix = Date.now().toString(36).slice(-4);
+  const newSlug = `${String(seller.store_slug)}-${suffix}`;
+  const newEmail = String(seller.email).replace("@", `+${suffix}@`);
+
+  const defaultMenu = JSON.stringify({ items: [{ label: "Home", url: "/" }, { label: "Products", url: "/products" }, { label: "Track Order", url: "/track" }] });
+  const defaultBanner = JSON.stringify({ headline: String(seller.name), subheadline: "Welcome to our store" });
+  const defaultProducts = JSON.stringify({ title: "Our Products", columns: 3 });
+  const defaultFooter = JSON.stringify({ text: `\u00A9 ${new Date().getFullYear()} ${String(seller.name)}` });
+
+  // Copy overrides
+  const overrides = await database.prepare("SELECT analytics_json, finances_json FROM sandbox_overrides WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
+
+  await database.batch([
+    database.prepare(
+      `INSERT INTO sellers (id, email, name, store_slug, password_hash, role, is_sandbox, kyc_status, is_email_verified, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, 'seller', TRUE, 'approved', TRUE, datetime('now'))`
+    ).bind(newId, newEmail, String(seller.name), newSlug, String(seller.password_hash)),
+    database.prepare(
+      `INSERT OR IGNORE INTO seller_subscriptions (seller_id, plan_code, status, billing_cycle, amount_zar, listing_limit, current_period_end)
+       VALUES (?1, 'pro', 'active', 'monthly', 299, 500, datetime('now', '+1 year'))`
+    ).bind(newId),
+    database.prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)").bind(newId),
+    database.prepare("INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(newId, defaultMenu, defaultBanner, defaultProducts, defaultFooter),
+    database.prepare("INSERT OR IGNORE INTO sandbox_overrides (seller_id, analytics_json, finances_json) VALUES (?1, ?2, ?3)")
+      .bind(newId, overrides?.analytics_json ? String(overrides.analytics_json) : "{}", overrides?.finances_json ? String(overrides.finances_json) : "{}"),
+  ]);
+
+  return context.json({ ok: true, seller: { id: newId, name: String(seller.name), email: newEmail, storeSlug: newSlug } }, 201);
+});

@@ -298,6 +298,25 @@ export function AdminSandboxPage() {
                           style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
                           View Store
                         </a>
+                        <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#6366f1", cursor: "pointer" }}
+                          onClick={async () => {
+                            try {
+                              const res = await fetch(`${API}/admin/sandbox/${s.id}/duplicate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" } });
+                              if (res.ok) { setMessage("Seller duplicated!"); fetchSellers(); } else { const d = await res.json().catch(() => ({})); setMessage((d as {error?:string}).error || "Failed"); }
+                            } catch { setMessage("Failed to duplicate."); }
+                          }}>
+                          Duplicate
+                        </button>
+                        <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #fecaca", background: "#fff", color: "#dc2626", cursor: "pointer" }}
+                          onClick={async () => {
+                            if (!window.confirm(`Delete sandbox seller "${s.name}"? This cannot be undone.`)) return;
+                            try {
+                              await fetch(`${API}/admin/sandbox/${s.id}`, { method: "DELETE", headers });
+                              setMessage("Seller deleted."); fetchSellers();
+                            } catch { setMessage("Failed to delete."); }
+                          }}>
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
