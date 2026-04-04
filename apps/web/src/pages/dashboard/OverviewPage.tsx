@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo, memo, useRef } from "react";
+import { useEffect, useState, useMemo, memo, useRef, useCallback } from "react";
+import { EditableValue } from "../../components/EditableValue";
 import {
   AreaChart, Area, BarChart, Bar,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -75,12 +76,13 @@ function useCountUp(target: number, duration = 800): number {
 }
 
 /* ---------- Enhanced Stat Card ---------- */
-const StatCard = memo(function StatCard({ label, value, numericValue, accentColor, delay = 0 }: {
+const StatCard = memo(function StatCard({ label, value, numericValue, accentColor, delay = 0, editableNode }: {
   label: string;
   value: string;
   numericValue: number;
   accentColor: string;
   delay?: number;
+  editableNode?: React.ReactNode;
 }) {
   const count = useCountUp(numericValue);
   const isRand = value.startsWith("R");
@@ -95,7 +97,7 @@ const StatCard = memo(function StatCard({ label, value, numericValue, accentColo
       transition={{ duration: 0.4, delay, ease: [0.22, 1, 0.36, 1] }}
     >
       <div className="stat-card-enhanced__label">{label}</div>
-      <div className="stat-card-enhanced__value">{displayValue}</div>
+      <div className="stat-card-enhanced__value">{editableNode || displayValue}</div>
     </motion.div>
   );
 });
@@ -198,14 +200,14 @@ export function OverviewPage() {
         <QuickAction icon="💰" label="Finances" to="/dashboard/finances" delay={0.18} />
       </motion.div>
 
-      {/* KPI Cards */}
+      {/* KPI Cards — sandbox sellers can double-click to edit values */}
       <div className="stats-grid" style={{ marginBottom: "var(--space-6)" }}>
-        <StatCard label="Page Views (30d)" value={String(summary.views_30d ?? 0)} numericValue={summary.views_30d ?? 0} accentColor={PINK} delay={0.05} />
-        <StatCard label="Orders (30d)" value={String(summary.orders_30d ?? 0)} numericValue={summary.orders_30d ?? 0} accentColor={TEAL} delay={0.1} />
-        <StatCard label="Revenue (30d)" value={`R${Number(summary.revenue_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.revenue_30d ?? 0)} accentColor={ACCENT} delay={0.15} />
-        <StatCard label="Earnings (30d)" value={`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.earnings_30d ?? 0)} accentColor="#f59e0b" delay={0.2} />
-        <StatCard label="Total Orders" value={String(summary.total_orders ?? vm.analytics.totalOrders)} numericValue={summary.total_orders ?? vm.analytics.totalOrders} accentColor="#3b82f6" delay={0.25} />
-        <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} />
+        <StatCard label="Page Views (30d)" value={String(summary.views_30d ?? 0)} numericValue={summary.views_30d ?? 0} accentColor={PINK} delay={0.05} editableNode={<EditableValue section="analytics" field="views30d" value={summary.views_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, views_30d: v }))}>{summary.views_30d ?? 0}</EditableValue>} />
+        <StatCard label="Orders (30d)" value={String(summary.orders_30d ?? 0)} numericValue={summary.orders_30d ?? 0} accentColor={TEAL} delay={0.1} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.orders_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, orders_30d: v }))}>{summary.orders_30d ?? 0}</EditableValue>} />
+        <StatCard label="Revenue (30d)" value={`R${Number(summary.revenue_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.revenue_30d ?? 0)} accentColor={ACCENT} delay={0.15} editableNode={<EditableValue section="analytics" field="totalRevenue" value={Number(summary.revenue_30d ?? 0)} onSaved={(v) => setSummary((s) => ({ ...s, revenue_30d: v }))}>{`R${Number(summary.revenue_30d ?? 0).toFixed(2)}`}</EditableValue>} />
+        <StatCard label="Earnings (30d)" value={`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.earnings_30d ?? 0)} accentColor="#f59e0b" delay={0.2} editableNode={<EditableValue section="analytics" field="totalEarnings" value={Number(summary.earnings_30d ?? 0)} onSaved={(v) => setSummary((s) => ({ ...s, earnings_30d: v }))}>{`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`}</EditableValue>} />
+        <StatCard label="Total Orders" value={String(summary.total_orders ?? 0)} numericValue={summary.total_orders ?? 0} accentColor="#3b82f6" delay={0.25} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.total_orders ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, total_orders: v }))}>{summary.total_orders ?? 0}</EditableValue>} />
+        <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} editableNode={<EditableValue section="analytics" field="totalProducts" value={summary.product_count ?? vm.products.length} onSaved={(v) => setSummary((s) => ({ ...s, product_count: v }))}>{summary.product_count ?? vm.products.length}</EditableValue>} />
       </div>
 
       <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>

@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { ProFeatureGate } from "../../components/ProFeatureGate";
+import { EditableValue } from "../../components/EditableValue";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
@@ -486,15 +487,16 @@ export function AnalyticsPage() {
     ? a.topProducts
     : [{ name: "No sales yet", sales: 0, revenue: 0 }];
 
-  /* ---- KPI cards definition ---- */
+  /* ---- KPI cards definition — sandbox sellers can double-click values ---- */
+  const totalPageViews = d.views.reduce((s, v) => s + v.views, 0);
   const kpis = [
-    { label: "Total Sales", value: fmtMoney(a.totalRevenue), icon: Icons.revenue, color: ACCENT },
-    { label: "Total Profit", value: fmtMoney(a.totalEarnings), icon: Icons.profit, color: "#22c55e" },
-    { label: "Total Orders", value: fmtNum(a.totalOrders), icon: Icons.orders, color: "#6366f1" },
-    { label: "Products Listed", value: fmtNum(a.totalProducts), icon: Icons.products, color: TEAL },
-    { label: "Avg Order Value", value: fmtMoney(a.averageOrderValue), icon: Icons.avgOrder, color: ORANGE },
-    { label: "Page Views", value: fmtNum(d.views.reduce((s, v) => s + v.views, 0)), icon: Icons.views, color: PINK },
-    { label: "Conversion Rate", value: fmtPct(a.conversionRate), icon: Icons.conversion, color: "#22c55e" },
+    { label: "Total Sales", value: fmtMoney(a.totalRevenue), icon: Icons.revenue, color: ACCENT, field: "totalRevenue", raw: a.totalRevenue },
+    { label: "Total Profit", value: fmtMoney(a.totalEarnings), icon: Icons.profit, color: "#22c55e", field: "totalEarnings", raw: a.totalEarnings },
+    { label: "Total Orders", value: fmtNum(a.totalOrders), icon: Icons.orders, color: "#6366f1", field: "totalOrders", raw: a.totalOrders },
+    { label: "Products Listed", value: fmtNum(a.totalProducts), icon: Icons.products, color: TEAL, field: "totalProducts", raw: a.totalProducts },
+    { label: "Avg Order Value", value: fmtMoney(a.averageOrderValue), icon: Icons.avgOrder, color: ORANGE, field: "averageOrderValue", raw: a.averageOrderValue },
+    { label: "Page Views", value: fmtNum(totalPageViews), icon: Icons.views, color: PINK, field: "totalViews", raw: totalPageViews },
+    { label: "Conversion Rate", value: fmtPct(a.conversionRate), icon: Icons.conversion, color: "#22c55e", field: "conversionRate", raw: a.conversionRate },
   ];
 
   /* ---- Periods ---- */
@@ -559,7 +561,11 @@ export function AnalyticsPage() {
             </div>
             <div className="ana-kpi__body">
               <span className="ana-kpi__label">{k.label}</span>
-              <span className="ana-kpi__value">{k.value}</span>
+              <span className="ana-kpi__value">
+                <EditableValue section="analytics" field={k.field} value={k.raw} onSaved={() => { /* reload on next period change */ }}>
+                  {k.value}
+                </EditableValue>
+              </span>
             </div>
           </div>
         ))}

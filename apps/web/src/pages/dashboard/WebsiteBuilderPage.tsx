@@ -24,6 +24,10 @@ export function WebsiteBuilderPage() {
   const { planCode: rawPlanCode, subscriptionStatus } = useDashboard();
   const planCode = rawPlanCode === "pro" && subscriptionStatus === "expired" ? "free" : rawPlanCode;
 
+  /* ---- Mobile warning ---- */
+  const [mobileWarningDismissed, setMobileWarningDismissed] = useState(false);
+  const isMobileInit = typeof window !== "undefined" && window.innerWidth <= 768;
+
   /* ---- Core state ---- */
   const [theme, setTheme] = useState<ThemeData>({
     storeName: "",
@@ -219,6 +223,22 @@ export function WebsiteBuilderPage() {
 
   return (
     <div className="website-builder">
+      {/* Mobile warning popup */}
+      {isMobileInit && !mobileWarningDismissed && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ background: "#fff", borderRadius: 16, padding: "28px 24px", maxWidth: 340, textAlign: "center", boxShadow: "0 20px 60px rgba(0,0,0,0.3)" }}>
+            <div style={{ fontSize: "2.5rem", marginBottom: 12 }}>💻</div>
+            <h3 style={{ margin: "0 0 8px", fontSize: "1.1rem", fontWeight: 800, color: "#111827" }}>Use Desktop for Best Experience</h3>
+            <p style={{ margin: "0 0 20px", fontSize: "0.85rem", color: "#6b7280", lineHeight: 1.5 }}>
+              The website builder works best on desktop. Mobile may have limited functionality and some features might be buggy.
+            </p>
+            <button type="button" onClick={() => setMobileWarningDismissed(true)}
+              style={{ width: "100%", padding: "12px", borderRadius: 10, border: "none", background: "linear-gradient(135deg, #7c3aed, #6366f1)", color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+              Continue Anyway
+            </button>
+          </div>
+        </div>
+      )}
       {/* ====== Mobile: draggable bottom sheet for settings ====== */}
       {isMobile && mobileSidebarOpen && (
         <>
