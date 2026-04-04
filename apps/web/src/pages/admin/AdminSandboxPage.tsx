@@ -401,7 +401,7 @@ export function AdminSandboxPage() {
                 const rev = p.orders * avgPrice;
                 const earn = p.orders * (markup - fee);
                 const views = Math.round(p.orders * 42);
-                const days = 7;
+                const days = 30;
                 const perDay = Math.max(1, Math.round(p.orders / days));
                 const rot = Array.from({ length: days }, (_, i) => {
                   const d = new Date(); d.setDate(d.getDate() - (days - 1 - i));

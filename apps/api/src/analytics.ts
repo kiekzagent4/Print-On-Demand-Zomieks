@@ -141,6 +141,9 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   if (sandbox) {
     const a = sandbox.analytics;
     const rot = Array.isArray(a.revenueOverTime) ? a.revenueOverTime : [];
+    const totalOrders = Number(a.totalOrders || 0);
+    const totalViews = Math.round(totalOrders * 42);
+
     // Build views and orders arrays from revenueOverTime
     const fakeViews = rot.map((d: Record<string, unknown>) => ({
       day: String(d.date || ""), views: Math.round(Number(d.orders || 0) * 35 + Math.random() * 20),
@@ -148,7 +151,13 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
     const fakeOrders = rot.map((d: Record<string, unknown>) => ({
       day: String(d.date || ""), orders: Number(d.orders || 0), revenue: Number(d.revenue || 0), earnings: Math.round(Number(d.revenue || 0) * 0.47),
     }));
-    return c.json({ views: fakeViews, orders: fakeOrders, checkouts: [] });
+    // Generate conversion funnel checkout events
+    const fakeCheckouts = [
+      ...rot.map((d: Record<string, unknown>) => ({ day: String(d.date || ""), event_type: "add_to_cart", cnt: Math.round(Number(d.orders || 0) * 2.5) })),
+      ...rot.map((d: Record<string, unknown>) => ({ day: String(d.date || ""), event_type: "checkout_start", cnt: Math.round(Number(d.orders || 0) * 1.3) })),
+      ...rot.map((d: Record<string, unknown>) => ({ day: String(d.date || ""), event_type: "purchase", cnt: Number(d.orders || 0) })),
+    ];
+    return c.json({ views: fakeViews, orders: fakeOrders, checkouts: fakeCheckouts });
   }
 
   const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
