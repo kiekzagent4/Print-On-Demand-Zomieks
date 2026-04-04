@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
-import { hashPassword } from "../security";
+import { hashPassword, createJWT, createRefreshToken } from "../security";
 
 type Variables = {
   user: {
@@ -266,4 +266,45 @@ sandboxRouter.put("/admin/sandbox/:sellerId/toggle", async (context) => {
     .run();
 
   return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  POST /admin/sandbox/:sellerId/impersonate — Quick login as seller  */
+/* ------------------------------------------------------------------ */
+sandboxRouter.post("/admin/sandbox/:sellerId/impersonate", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const seller = await database
+    .prepare("SELECT id, email, name, store_slug, is_sandbox FROM sellers WHERE id = ?1")
+    .bind(sellerId)
+    .first<Record<string, unknown>>();
+
+  if (!seller) return context.json({ error: "Seller not found." }, 404);
+  if (!seller.is_sandbox) return context.json({ error: "Can only impersonate sandbox sellers." }, 403);
+
+  const jwtSecret = (context.env as Record<string, string>).JWT_SECRET;
+  if (!jwtSecret) return context.json({ error: "Server misconfiguration." }, 500);
+
+  const token = await createJWT(
+    { sub: String(seller.id), role: "seller", email: String(seller.email), name: String(seller.name || ""), storeSlug: String(seller.store_slug || "") },
+    jwtSecret,
+  );
+  const refreshToken = await createRefreshToken({ sub: String(seller.id), role: "seller" }, jwtSecret);
+
+  return context.json({
+    token,
+    refreshToken,
+    user: {
+      id: String(seller.id),
+      email: String(seller.email),
+      role: "seller",
+      name: String(seller.name || ""),
+      storeSlug: String(seller.store_slug || ""),
+      isEmailVerified: true,
+    },
+  });
 });

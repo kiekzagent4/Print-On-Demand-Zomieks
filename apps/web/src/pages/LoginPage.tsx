@@ -1,5 +1,5 @@
-import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { type FormEvent, useState, useEffect } from "react";
+import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { useTurnstile } from "../hooks/useTurnstile";
@@ -38,6 +38,23 @@ export function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { containerRef: turnstileRef, token: turnstileToken, reset: resetTurnstile } = useTurnstile();
+  const [searchParams] = useSearchParams();
+
+  // Handle admin impersonate login — auto-login and redirect
+  useEffect(() => {
+    const impersonateToken = searchParams.get("impersonate");
+    const refreshToken = searchParams.get("refresh");
+    const userJson = searchParams.get("user");
+    if (!impersonateToken || !refreshToken || !userJson) return;
+    try {
+      const userData = JSON.parse(userJson);
+      localStorage.setItem("zomieks_token", impersonateToken);
+      localStorage.setItem("zomieks_refresh_token", refreshToken);
+      localStorage.setItem("zomieks_auth", JSON.stringify(userData));
+      // Clean URL and redirect to dashboard
+      window.location.href = "/dashboard";
+    } catch { /* ignore malformed params */ }
+  }, [searchParams]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

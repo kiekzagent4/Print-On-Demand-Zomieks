@@ -161,6 +161,23 @@ analyticsRouter.get("/seller/analytics/summary", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
+  // Sandbox: return fake summary derived from sandbox overrides
+  const sandbox = await getSandboxOverrides(db, user.id);
+  if (sandbox) {
+    const a = sandbox.analytics;
+    return c.json({
+      summary: {
+        views_30d: Number(a.totalViews ?? Math.round(Number(a.totalOrders || 0) * 40)),
+        orders_30d: Number(a.totalOrders || 0),
+        revenue_30d: Number(a.totalRevenue || 0),
+        earnings_30d: Number(a.totalEarnings || 0),
+        total_orders: Number(a.totalOrders || 0),
+        total_earnings: Number(a.totalEarnings || 0),
+        product_count: Number(a.totalProducts || 0),
+      },
+    });
+  }
+
   const kpis = await db
     .prepare(
       `SELECT
