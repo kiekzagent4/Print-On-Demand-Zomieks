@@ -90,6 +90,11 @@ export function AdminSandboxPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
+  // Dashboard preview
+  const [previewSeller, setPreviewSeller] = useState<SandboxSeller | null>(null);
+  const [previewAnalytics, setPreviewAnalytics] = useState<SandboxAnalytics | null>(null);
+  const [previewFinances, setPreviewFinances] = useState<SandboxFinances | null>(null);
+
   const headers = getAuthHeaders(user);
 
   const fetchSellers = useCallback(async () => {
@@ -102,6 +107,18 @@ export function AdminSandboxPage() {
   }, [user]);
 
   useEffect(() => { fetchSellers(); }, [fetchSellers]);
+
+  const openDashboardPreview = async (seller: SandboxSeller) => {
+    try {
+      const res = await fetch(`${API}/admin/sandbox/${seller.id}`, { headers });
+      const data = await res.json() as { analytics?: SandboxAnalytics; finances?: SandboxFinances };
+      setPreviewAnalytics(data.analytics || DEFAULT_ANALYTICS);
+      setPreviewFinances(data.finances || DEFAULT_FINANCES);
+      setPreviewSeller(seller);
+    } catch {
+      setMessage("Failed to load dashboard data.");
+    }
+  };
 
   const handleCreate = async () => {
     if (!createName || !createEmail || !createPassword || !createSlug) return;
@@ -258,6 +275,10 @@ export function AdminSandboxPage() {
                         <button type="button" className="btn-outline" style={{ fontSize: "0.72rem", padding: "3px 10px" }} onClick={() => startEditing(s.id)}>
                           Configure
                         </button>
+                        <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #7c3aed", background: "#7c3aed", color: "#fff", cursor: "pointer" }}
+                          onClick={() => openDashboardPreview(s)}>
+                          View Dashboard
+                        </button>
                         <a href={`/store/${s.store_slug}`} target="_blank" rel="noopener noreferrer"
                           style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
                           View Store
@@ -328,6 +349,107 @@ export function AdminSandboxPage() {
               <button type="button" className="btn-outline" onClick={() => setEditingSeller(null)} style={{ flex: 0 }}>
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====== Dashboard Preview ====== */}
+      {previewSeller && previewAnalytics && previewFinances && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", backdropFilter: "blur(4px)" }}
+          onClick={() => setPreviewSeller(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: "#f8f9fb", borderRadius: 20, width: "95vw", maxWidth: 900, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 80px rgba(0,0,0,0.25)" }}>
+            {/* Header bar */}
+            <div style={{ background: "linear-gradient(135deg, #7c3aed, #6366f1)", borderRadius: "20px 20px 0 0", padding: "20px 28px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <div style={{ color: "#fff", fontSize: "1.2rem", fontWeight: 800 }}>{previewSeller.name}</div>
+                <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.78rem" }}>/store/{previewSeller.store_slug} &middot; Sandbox Dashboard Preview</div>
+              </div>
+              <button type="button" onClick={() => setPreviewSeller(null)} style={{ background: "rgba(255,255,255,0.2)", border: "none", borderRadius: 8, color: "#fff", padding: "6px 16px", cursor: "pointer", fontWeight: 600, fontSize: "0.82rem" }}>Close</button>
+            </div>
+
+            <div style={{ padding: "24px 28px" }}>
+              {/* KPI Cards */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 24 }}>
+                {[
+                  { label: "Total Sales", value: `R${previewAnalytics.totalRevenue.toLocaleString()}`, color: "#7c3aed" },
+                  { label: "Total Profit", value: `R${previewAnalytics.totalEarnings.toLocaleString()}`, color: "#22c55e" },
+                  { label: "Total Orders", value: String(previewAnalytics.totalOrders), color: "#6366f1" },
+                  { label: "Products", value: String(previewAnalytics.totalProducts), color: "#06b6d4" },
+                  { label: "Avg Order Value", value: `R${previewAnalytics.averageOrderValue.toFixed(2)}`, color: "#f59e0b" },
+                  { label: "Conversion", value: `${previewAnalytics.conversionRate.toFixed(1)}%`, color: "#22c55e" },
+                ].map((k) => (
+                  <div key={k.label} style={{ background: "#fff", borderRadius: 14, padding: "16px 18px", boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                    <div style={{ fontSize: "0.68rem", color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>{k.label}</div>
+                    <div style={{ fontSize: "1.3rem", fontWeight: 800, color: k.color }}>{k.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Revenue chart placeholder */}
+              {previewAnalytics.revenueOverTime.length > 0 && (
+                <div style={{ background: "#fff", borderRadius: 14, padding: "20px 24px", marginBottom: 20, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#111827", marginBottom: 12 }}>Revenue Over Time</div>
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 120 }}>
+                    {(() => {
+                      const maxRev = Math.max(...previewAnalytics.revenueOverTime.map((d) => d.revenue), 1);
+                      return previewAnalytics.revenueOverTime.map((d) => (
+                        <div key={d.date} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+                          <div style={{ fontSize: "0.6rem", color: "#6b7280", fontWeight: 600 }}>R{d.revenue}</div>
+                          <div style={{ width: "100%", background: "linear-gradient(to top, #7c3aed, #a78bfa)", borderRadius: "6px 6px 2px 2px", height: `${(d.revenue / maxRev) * 90}px`, minHeight: 4 }} />
+                          <div style={{ fontSize: "0.55rem", color: "#9ca3af" }}>{d.date.slice(5)}</div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                </div>
+              )}
+
+              {/* Top Products + Finances side by side */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                {/* Top Products */}
+                {previewAnalytics.topProducts.length > 0 && (
+                  <div style={{ background: "#fff", borderRadius: 14, padding: "20px 24px", boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                    <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#111827", marginBottom: 12 }}>Top Products</div>
+                    {previewAnalytics.topProducts.map((p, i) => (
+                      <div key={p.name} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: i < previewAnalytics.topProducts.length - 1 ? "1px solid #f3f4f6" : "none" }}>
+                        <span style={{ fontSize: "0.82rem", fontWeight: 500 }}>{p.name}</span>
+                        <span style={{ fontSize: "0.78rem", color: "#7c3aed", fontWeight: 700 }}>R{p.revenue.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Finances */}
+                <div style={{ background: "#fff", borderRadius: 14, padding: "20px 24px", boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#111827", marginBottom: 12 }}>Finances</div>
+                  {[
+                    { label: "Available Balance", value: `R${previewFinances.availableBalance.toLocaleString()}`, color: "#22c55e" },
+                    { label: "Pending Balance", value: `R${previewFinances.pendingBalance.toLocaleString()}`, color: "#f59e0b" },
+                    { label: "Total Withdrawn", value: `R${previewFinances.totalWithdrawn.toLocaleString()}`, color: "#6366f1" },
+                    { label: "Lifetime Earnings", value: `R${previewFinances.lifetimeEarnings.toLocaleString()}`, color: "#7c3aed" },
+                  ].map((f) => (
+                    <div key={f.label} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #f3f4f6" }}>
+                      <span style={{ fontSize: "0.82rem", color: "#6b7280" }}>{f.label}</span>
+                      <span style={{ fontSize: "0.88rem", fontWeight: 700, color: f.color }}>{f.value}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Order Status */}
+              {previewAnalytics.ordersByStatus.length > 0 && (
+                <div style={{ background: "#fff", borderRadius: 14, padding: "20px 24px", marginTop: 16, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#111827", marginBottom: 12 }}>Orders by Status</div>
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    {previewAnalytics.ordersByStatus.map((s) => (
+                      <div key={s.status} style={{ padding: "6px 14px", borderRadius: 20, background: s.status === "delivered" ? "#dcfce7" : s.status === "shipped" ? "#cffafe" : s.status === "cancelled" ? "#fee2e2" : "#ede9fe", fontSize: "0.78rem", fontWeight: 600, color: s.status === "delivered" ? "#166534" : s.status === "shipped" ? "#0e7490" : s.status === "cancelled" ? "#991b1b" : "#5b21b6" }}>
+                        {s.status}: {s.count}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
