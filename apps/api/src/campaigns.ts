@@ -227,62 +227,55 @@ campaignsRouter.get("/seller/growth-tools", async (c) => {
     .bind(user.id)
     .first<Record<string, unknown>>();
 
-  // 30-day analytics summary
-  const summary30d = await db
-    .prepare(
-      `SELECT
-        COALESCE(SUM(CASE WHEN event = 'page_view' THEN 1 ELSE 0 END), 0) as views,
-        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
-        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
-       FROM analytics_events
-       WHERE seller_id = ?1 AND created_at >= datetime('now', '-30 days')`,
-    )
-    .bind(user.id)
-    .first<Record<string, unknown>>();
-
-  // Previous 30-day period for comparison
-  const summaryPrev = await db
-    .prepare(
-      `SELECT
-        COALESCE(SUM(CASE WHEN event = 'page_view' THEN 1 ELSE 0 END), 0) as views,
-        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
-        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
-       FROM analytics_events
-       WHERE seller_id = ?1 AND created_at >= datetime('now', '-60 days') AND created_at < datetime('now', '-30 days')`,
-    )
-    .bind(user.id)
-    .first<Record<string, unknown>>();
+  // 30-day analytics summary — use page_views + orders tables (not analytics_events)
+  let summary30d: Record<string, unknown> = { views: 0, orders: 0, revenue: 0 };
+  let summaryPrev: Record<string, unknown> = { views: 0, orders: 0, revenue: 0 };
+  let goal: Record<string, unknown> | null = null;
+  let mtdStats: Record<string, unknown> = { orders: 0, revenue: 0 };
+  try {
+    const [s30, sPrev] = await Promise.all([
+      db.prepare(
+        `SELECT
+          (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= datetime('now', '-30 days')) as views,
+          (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= datetime('now', '-30 days')) as orders,
+          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND created_at >= datetime('now', '-30 days')) as revenue`
+      ).bind(user.id).first<Record<string, unknown>>(),
+      db.prepare(
+        `SELECT
+          (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= datetime('now', '-60 days') AND viewed_at < datetime('now', '-30 days')) as views,
+          (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= datetime('now', '-60 days') AND created_at < datetime('now', '-30 days')) as orders,
+          (SELECT COALESCE(SUM(subtotal), 0) FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND created_at >= datetime('now', '-60 days') AND created_at < datetime('now', '-30 days')) as revenue`
+      ).bind(user.id).first<Record<string, unknown>>(),
+    ]);
+    if (s30) summary30d = s30;
+    if (sPrev) summaryPrev = sPrev;
+  } catch { /* tables might not exist */ }
 
   // Current month goal
   const currentMonth = new Date().toISOString().slice(0, 7);
-  const goal = await db
-    .prepare("SELECT * FROM seller_goals WHERE seller_id = ?1 AND month = ?2")
-    .bind(user.id, currentMonth)
-    .first<Record<string, unknown>>();
+  try {
+    goal = await db.prepare("SELECT * FROM seller_goals WHERE seller_id = ?1 AND month = ?2").bind(user.id, currentMonth).first<Record<string, unknown>>();
+  } catch { /* seller_goals table might not exist */ }
 
   // Month-to-date stats
   const monthStart = currentMonth + "-01";
-  const mtdStats = await db
-    .prepare(
-      `SELECT
-        COALESCE(SUM(CASE WHEN event = 'purchase' THEN 1 ELSE 0 END), 0) as orders,
-        COALESCE(SUM(CASE WHEN event = 'purchase' THEN CAST(value AS REAL) ELSE 0 END), 0) as revenue
-       FROM analytics_events
-       WHERE seller_id = ?1 AND date(created_at) >= date(?2)`,
-    )
-    .bind(user.id, monthStart)
-    .first<Record<string, unknown>>();
+  try {
+    mtdStats = await db.prepare(
+      `SELECT COUNT(*) as orders, COALESCE(SUM(subtotal), 0) as revenue
+       FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed') AND date(created_at) >= date(?2)`
+    ).bind(user.id, monthStart).first<Record<string, unknown>>() || { orders: 0, revenue: 0 };
+  } catch { /* ignore */ }
 
   // Top products for tips
-  const topProducts = await db
-    .prepare(
-      `SELECT p.title, p.markup,
-        COALESCE((SELECT COUNT(*) FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE oi.product_id = p.id AND o.status != 'cancelled'), 0) as orderCount
+  let topProducts: { results: Record<string, unknown>[] } = { results: [] };
+  try {
+    topProducts = await db.prepare(
+      `SELECT p.name AS title, p.markup,
+        (SELECT COUNT(*) FROM orders o WHERE o.product_id = p.id AND o.status NOT IN ('pending_payment','payment_failed','cancelled')) as orderCount
        FROM products p WHERE p.seller_id = ?1 AND p.status = 'published'
-       ORDER BY orderCount DESC LIMIT 5`,
-    )
-    .bind(user.id)
-    .all();
+       ORDER BY orderCount DESC LIMIT 5`
+    ).bind(user.id).all();
+  } catch { /* ignore */ }
 
   const views30d = Number(summary30d?.views || 0);
   const orders30d = Number(summary30d?.orders || 0);
