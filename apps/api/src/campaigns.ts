@@ -56,6 +56,7 @@ campaignsRouter.post("/seller/campaigns", async (c) => {
 
   const body = await c.req.json() as {
     name?: string;
+    budget?: number;
     budgetZar?: number;
     platform?: string;
     startDate?: string;
@@ -63,9 +64,23 @@ campaignsRouter.post("/seller/campaigns", async (c) => {
     notes?: string;
   };
 
-  if (!body.name || !body.startDate) {
-    return c.json({ error: "name and startDate are required" }, 400);
+  if (!body.name) {
+    return c.json({ error: "Campaign name is required." }, 400);
   }
+
+  const budgetVal = body.budget || body.budgetZar || 0;
+  const startDate = body.startDate || new Date().toISOString().slice(0, 10);
+
+  // Ensure table exists
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS seller_campaigns (
+        id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL,
+        budget_zar REAL DEFAULT 0, platform TEXT DEFAULT 'other',
+        start_date TEXT, end_date TEXT, notes TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`
+    ).run();
+  } catch { /* table likely exists */ }
 
   const id = crypto.randomUUID();
   await db
@@ -73,10 +88,10 @@ campaignsRouter.post("/seller/campaigns", async (c) => {
       `INSERT INTO seller_campaigns (id, seller_id, name, budget_zar, platform, start_date, end_date, notes)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
     )
-    .bind(id, user.id, body.name, body.budgetZar || 0, body.platform || "other", body.startDate, body.endDate || null, body.notes || null)
+    .bind(id, user.id, body.name, budgetVal, body.platform || "other", startDate, body.endDate || null, body.notes || null)
     .run();
 
-  return c.json({ ok: true, id }, 201);
+  return c.json({ ok: true, id, name: body.name, platform: body.platform || "other", budgetZar: budgetVal, startDate, endDate: body.endDate || null, notes: body.notes || null }, 201);
 });
 
 // ── Update campaign ─────────────────────────────────────────────────────

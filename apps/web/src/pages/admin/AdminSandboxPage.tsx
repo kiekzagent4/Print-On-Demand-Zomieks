@@ -352,6 +352,37 @@ export function AdminSandboxPage() {
               Set fake analytics and finance data. This will be shown when the sandbox seller logs in.
             </p>
 
+            {/* Seller Settings */}
+            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#374151" }}>
+              Seller Settings
+            </h3>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-5)" }}>
+              <div>
+                <label className="form-label" style={{ fontSize: "0.78rem" }}>Plan</label>
+                <select className="form-input" style={{ fontSize: "0.88rem" }}
+                  defaultValue="pro"
+                  onChange={async (e) => {
+                    if (!editingSel) return;
+                    await fetch(`${API}/admin/sandbox/${editingSel.id}`, { method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ analytics: { ...analytics, _plan: e.target.value } }) });
+                  }}>
+                  <option value="free">Free</option>
+                  <option value="pro">Pro</option>
+                </select>
+              </div>
+              <div>
+                <label className="form-label" style={{ fontSize: "0.78rem" }}>AI Credits</label>
+                <input className="form-input" type="number" defaultValue={100} style={{ fontSize: "0.88rem" }} />
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input type="checkbox" defaultChecked id="sb-email-verified" />
+                <label htmlFor="sb-email-verified" style={{ fontSize: "0.82rem" }}>Email Verified</label>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input type="checkbox" defaultChecked id="sb-kyc-verified" />
+                <label htmlFor="sb-kyc-verified" style={{ fontSize: "0.82rem" }}>KYC Approved</label>
+              </div>
+            </div>
+
             {/* Analytics section */}
             <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "var(--color-primary)" }}>
               Analytics

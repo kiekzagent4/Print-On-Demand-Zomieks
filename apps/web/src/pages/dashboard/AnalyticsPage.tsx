@@ -520,14 +520,16 @@ export function AnalyticsPage() {
   const adSpendVal = parseFloat(adSpend) || 0;
 
   const roiSalePrice = basePrice + markupVal;
-  const roiFeeAmt = roiSalePrice * (platformFeePercent / 100);
+  // Platform fee is charged on MARKUP only (not full sale price)
+  const roiFeeAmt = markupVal * (platformFeePercent / 100);
   const roiProfitPerSale = markupVal - roiFeeAmt;
   const roiBreakEven = roiProfitPerSale > 0 ? Math.ceil(adSpendVal / roiProfitPerSale) : 0;
   const convRate = a.conversionRate > 0 ? a.conversionRate / 100 : 0.02;
   const roiMonthlyProfit = roiProfitPerSale > 0 ? (roiProfitPerSale * Math.round(30 * convRate * 100)) - adSpendVal : -adSpendVal;
 
   const marginSalePrice = basePrice + marginSlider;
-  const marginFee = marginSalePrice * (platformFeePercent / 100);
+  // Platform fee is on MARKUP only
+  const marginFee = marginSlider * (platformFeePercent / 100);
   const marginProfit = marginSlider - marginFee;
   const marginPct = marginSalePrice > 0 ? (marginProfit / marginSalePrice) * 100 : 0;
   const marginBaseWidth = marginSalePrice > 0 ? (basePrice / marginSalePrice) * 100 : 0;
