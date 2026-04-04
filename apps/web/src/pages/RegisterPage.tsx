@@ -429,21 +429,21 @@ export function RegisterPage() {
               {loading ? "Creating…" : "Create My Store"}
             </motion.button>
 
-            {/* Divider */}
-            <div style={{ display: "flex", alignItems: "center", gap: "1rem", margin: "0.25rem 0" }}>
-              <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
-              <span style={{ color: "#94a3b8", fontSize: "0.8rem", fontWeight: 500 }}>or</span>
-              <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
-            </div>
-
-            {/* Google Sign-Up */}
-            <GoogleSignInButton text="signup_with" onError={(msg) => setError(msg)} />
-
             <p style={{ textAlign: "center", color: "#64748b", fontSize: "0.9rem", margin: 0 }}>
               Already have an account?{" "}
               <Link to="/login" style={{ color: "#7c3aed", fontWeight: 600, textDecoration: "none" }}>Sign in</Link>
             </p>
           </form>
+
+          {/* Google Sign-Up — outside form to prevent form submission */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem", marginTop: "0.5rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+              <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+              <span style={{ color: "#94a3b8", fontSize: "0.8rem", fontWeight: 500 }}>or</span>
+              <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+            </div>
+            <GoogleSignInButton text="signup_with" onError={(msg) => setError(msg)} />
+          </div>
         </motion.div>
       </div>
 
