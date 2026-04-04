@@ -305,7 +305,10 @@ export function AnalyticsPage() {
           authFetch(`${API_BASE}/seller/growth-tools`),
         ]);
         if (active) {
-          if (campRes.ok) setCampaigns(await campRes.json() as Campaign[]);
+          if (campRes.ok) {
+            const campData = await campRes.json() as { campaigns?: Campaign[] } | Campaign[];
+            setCampaigns(Array.isArray(campData) ? campData : (campData.campaigns || []));
+          }
           if (gtRes.ok) {
             const gt = await gtRes.json() as GrowthToolsData;
             setGrowthTools(gt);
