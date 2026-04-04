@@ -71,6 +71,21 @@ designMarketplaceRouter.post("/seller/marketplace/list", async (context) => {
     ? payload.category as MarketplaceCategory
     : "general";
 
+  // Enforce Design Hub listing limit (separate from product publish limit)
+  const [subRow, hubCount] = await Promise.all([
+    database.prepare("SELECT plan_code FROM seller_subscriptions WHERE seller_id = ?1").bind(user.id).first<Record<string, unknown>>(),
+    database.prepare("SELECT COUNT(*) as cnt FROM design_marketplace WHERE seller_id = ?1").bind(user.id).first<Record<string, unknown>>(),
+  ]);
+  const planCode = String(subRow?.plan_code || "free");
+  const hubLimit = planCode === "pro" ? 500 : 5;
+  const currentHubCount = Number(hubCount?.cnt || 0);
+  if (currentHubCount >= hubLimit) {
+    return context.json({
+      error: `Design Hub listing limit reached (${hubLimit}). ${planCode === "free" ? "Upgrade to Pro for up to 500 listings." : "Remove an existing listing first."}`,
+      code: "HUB_LISTING_LIMIT_REACHED",
+    }, 400);
+  }
+
   const validTags = ["new", "sale", "limited", "featured", "bestseller"];
   const tags = (payload.tags || "").split(",").map(t => t.trim().toLowerCase()).filter(t => validTags.includes(t)).join(",");
   const listingStatus = payload.status === "draft" ? "draft" : "active";

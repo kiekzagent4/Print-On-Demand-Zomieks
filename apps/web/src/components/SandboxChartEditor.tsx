@@ -15,7 +15,8 @@ function isSandboxUser(): boolean {
 type DataPoint = { date: string; views?: number; orders?: number; revenue?: number; earnings?: number };
 
 type Props = {
-  children: React.ReactNode;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  children: any;
   /** Current chart data points */
   data: DataPoint[];
   /** Called after save with updated data */
@@ -33,7 +34,7 @@ export function SandboxChartEditor({ children, data, onSaved, label = "Chart Dat
   useEffect(() => { if (editing) setRows(data && data.length > 0 ? [...data] : generateDefaultDays()); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Non-sandbox: render children directly with NO wrapper div
-  if (!sandbox) return <>{children}</>;
+  if (!sandbox) return <>{children as React.ReactNode}</>;
 
   const updateRow = (i: number, key: keyof DataPoint, val: string) => {
     setRows((prev) => prev.map((r, idx) => idx === i ? { ...r, [key]: key === "date" ? val : parseFloat(val.replace(",", ".")) || 0 } : r));

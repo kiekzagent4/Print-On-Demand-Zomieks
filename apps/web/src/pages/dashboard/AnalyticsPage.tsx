@@ -136,7 +136,7 @@ function buildDateRange(days: number): string[] {
 const PLATFORM_ICONS: Record<string, string> = {
   instagram: "📷",
   facebook: "👍",
-  tiktok: "\uD83C\uDFB5",
+  tiktok: "🎵",
   "google ads": "🔍",
   other: "📢",
 };
@@ -402,6 +402,7 @@ export function AnalyticsPage() {
     topProducts: [], revenueOverTime: [], ordersByStatus: [],
   };
   const d: DailyData = daily || { views: [], orders: [], checkouts: [] };
+  const marketplaceStats = data ? (data as Record<string, unknown>).marketplace as { totalListings?: number; totalSales?: number; totalRevenue?: number; totalViews?: number } | undefined : undefined;
 
   /* ---- Revenue over time: fill entire date range with zeros, overlay real data ---- */
   const revenueData = (() => {
@@ -759,6 +760,29 @@ export function AnalyticsPage() {
         </div>
       </div>
 
+      {/* ---- Design Hub Analytics ---- */}
+      {marketplaceStats && (
+        <div className="ana-card ana-card--full">
+          <div className="ana-card__head">
+            <h3 className="ana-card__title">Design Hub</h3>
+            <span className="ana-card__badge">Marketplace</span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, padding: "4px 0" }}>
+            {[
+              { label: "Listings", value: String(marketplaceStats.totalListings || 0), color: "#6366f1" },
+              { label: "Total Sales", value: String(marketplaceStats.totalSales || 0), color: "#22c55e" },
+              { label: "Revenue", value: fmtMoney(marketplaceStats.totalRevenue || 0), color: "#7c3aed" },
+              { label: "Views", value: fmtNum(marketplaceStats.totalViews || 0), color: "#f59e0b" },
+            ].map((s) => (
+              <div key={s.label} style={{ background: "#f9fafb", borderRadius: 12, padding: "14px 16px" }}>
+                <div style={{ fontSize: "0.68rem", color: "#6b7280", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>{s.label}</div>
+                <div style={{ fontSize: "1.2rem", fontWeight: 800, color: s.color }}>{s.value}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ---- Daily Revenue Table (always rendered) ---- */}
       <div className="ana-card ana-card--full">
         <div className="ana-card__head">
@@ -1022,7 +1046,7 @@ export function AnalyticsPage() {
           <div style={proCardStyle}>
             <div style={{ ...proHeadingStyle, justifyContent: "space-between" }}>
               <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                {"\uD83C\uDFAF"} Campaign Tracker
+                {"🎯"} Campaign Tracker
               </span>
               <button
                 type="button"
@@ -1168,7 +1192,7 @@ export function AnalyticsPage() {
           </div>
         ) : (
           <ProFeatureGate
-            icon="\uD83C\uDFAF"
+            icon="🎯"
             title="Campaign Tracker"
             description="Track your marketing campaigns, measure ROI, and see exactly which ads are driving sales to your store."
             benefits={[
@@ -1424,7 +1448,7 @@ export function AnalyticsPage() {
         <div style={{ marginTop: "1.5rem" }}>
           {isPro ? (
             <div style={proCardStyle}>
-              <h3 style={proHeadingStyle}>{"\uD83C\uDFAF"} Goal Tracker</h3>
+              <h3 style={proHeadingStyle}>{"🎯"} Goal Tracker</h3>
               {growthTools?.goal ? (
                 <>
                   {/* Revenue goal progress */}
@@ -1522,7 +1546,7 @@ export function AnalyticsPage() {
             </div>
           ) : (
             <ProFeatureGate
-              icon="\uD83C\uDFAF"
+              icon="🎯"
               title="Goal Tracker"
               description="Set monthly revenue and order goals, track your progress with visual bars, and see projected month-end estimates."
               benefits={[

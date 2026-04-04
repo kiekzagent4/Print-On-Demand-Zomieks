@@ -92,6 +92,26 @@ analyticsRouter.get("/seller/analytics", async (c) => {
   const averageOrderValue = totalOrders > 0 ? (totalRevenue / totalOrders) : 0;
   const conversionRate = totalViews > 0 ? (totalOrders / totalViews) * 100 : 0;
 
+  // Design Hub / Marketplace stats
+  let marketplace = { totalListings: 0, totalSales: 0, totalRevenue: 0, totalViews: 0 };
+  try {
+    const mStats = await db.prepare(
+      `SELECT COUNT(*) as listings,
+              COALESCE(SUM(sales_count), 0) as sales,
+              COALESCE(SUM(total_revenue), 0) as revenue,
+              COALESCE(SUM(view_count), 0) as views
+       FROM design_marketplace WHERE seller_id = ?1`
+    ).bind(user.id).first<Record<string, unknown>>();
+    if (mStats) {
+      marketplace = {
+        totalListings: Number(mStats.listings || 0),
+        totalSales: Number(mStats.sales || 0),
+        totalRevenue: Number(mStats.revenue || 0) / 100, // stored in cents
+        totalViews: Number(mStats.views || 0),
+      };
+    }
+  } catch { /* design_marketplace table might not exist */ }
+
   return c.json({
     totalRevenue,
     totalEarnings,
@@ -102,6 +122,7 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     topProducts: topProds.results || [],
     revenueOverTime: revTime.results || [],
     ordersByStatus: statusCounts.results || [],
+    marketplace,
   });
 });
 

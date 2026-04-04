@@ -27,7 +27,7 @@ export function ProFeatureGate({
   description,
   benefits,
   priceText = "R299/mo",
-  ctaLink = "/dashboard/settings",
+  ctaLink = "/dashboard/plans",
   ctaLabel = "Upgrade to Pro",
   secondaryCta,
   delay = 0.1,
