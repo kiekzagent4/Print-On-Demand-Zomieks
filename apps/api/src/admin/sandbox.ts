@@ -64,13 +64,17 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
       .bind(id)
       .run();
 
-    // Create storefront settings
+    // Create storefront settings with proper defaults
+    const defaultMenu = JSON.stringify({ items: [{ label: "Home", url: "/" }, { label: "Products", url: "/products" }, { label: "Track Order", url: "/track" }] });
+    const defaultBanner = JSON.stringify({ headline: body.name, subheadline: "Welcome to our store" });
+    const defaultProducts = JSON.stringify({ title: "Our Products", columns: 3 });
+    const defaultFooter = JSON.stringify({ text: `\u00A9 ${new Date().getFullYear()} ${body.name}` });
     await database
       .prepare(
         `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json)
-         VALUES (?1, '[]', '{}', '{}', '{}')`
+         VALUES (?1, ?2, ?3, ?4, ?5)`
       )
-      .bind(id)
+      .bind(id, defaultMenu, defaultBanner, defaultProducts, defaultFooter)
       .run();
 
     // Create sandbox overrides with default fake data

@@ -28,23 +28,36 @@ apps/api/
 │   ├── billing.ts         # Subscriptions, enhanced analytics
 │   ├── storefront.ts      # Store settings, templates, themes, public store
 │   ├── admin.ts           # Admin: settings, KYC, templates, sellers
+│   ├── admin/templates.ts # Admin: product templates, seller management
+│   ├── admin/sandbox.ts   # Admin: sandbox demo accounts
+│   ├── admin/kyc.ts       # Admin: KYC review & approval
+│   ├── admin-orders.ts    # Admin: order management, batch updates
 │   ├── analytics.ts       # Pageviews, checkout events, dashboards
+│   ├── ai-generation.ts   # AI-powered design generation
 │   ├── assets.ts          # R2 file upload/download
+│   ├── billing.ts         # Subscriptions, Pro plan, renewal
+│   ├── campaigns.ts       # Marketing campaigns
+│   ├── collections.ts     # Product collections
+│   ├── competitions.ts    # Design competitions
+│   ├── design-marketplace.ts # Design template marketplace
 │   ├── themes.ts          # Theme marketplace, purchases
 │   ├── notifications.ts   # SSE real-time events, in-app notifications
 │   ├── fulfillment.ts     # Print fulfillment triggers
 │   ├── insights.ts        # Product performance insights
-│   ├── email.ts           # 12 email templates
+│   ├── stock-photos.ts    # Stock photo integration
+│   ├── email.ts           # Transactional email templates (Resend)
 │   ├── ledger.ts          # Financial ledger
 │   ├── pagination.ts      # Cursor-based pagination
 │   ├── cache.ts           # Edge cache middleware
 │   ├── kv-cache.ts        # KV cache helpers
-│   ├── scheduled.ts       # Cron: subscription expiry checks
+│   ├── scheduled.ts       # Cron: subscription expiry, cleanup
 │   ├── auto-migrate.ts    # Auto-migration on first request
 │   ├── partner-auth.ts    # Partner authentication
 │   ├── partner-admin.ts   # Admin partner management
 │   └── partner-api.ts     # Partner portal API
-├── migrations/            # 30 D1 SQL migrations
+│   ├── auth-routes/       # Auth endpoints (login, register, verify, products)
+│   └── __tests__/         # Vitest unit tests
+├── migrations/            # 51 D1 SQL migrations
 ├── wrangler.toml
 └── package.json
 ```
