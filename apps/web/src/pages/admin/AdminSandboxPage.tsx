@@ -357,11 +357,26 @@ export function AdminSandboxPage() {
               <NumField label="Lifetime Earnings (R)" value={finances.lifetimeEarnings} onChange={(v) => setFinances({ ...finances, lifetimeEarnings: v })} />
             </div>
 
-            <div style={{ display: "flex", gap: "var(--space-3)" }}>
+            <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={saveOverrides} disabled={saving} style={{ flex: 1 }}>
                 {saving ? "Saving..." : "Save Demo Data"}
               </button>
-              <button type="button" className="btn-outline" onClick={() => setEditingSeller(null)} style={{ flex: 0 }}>
+              <button type="button" className="btn-outline" onClick={() => {
+                setAnalytics({ ...DEFAULT_ANALYTICS });
+                setFinances({ ...DEFAULT_FINANCES });
+                setMessage("Reset to defaults — click Save to apply.");
+              }} style={{ fontSize: "0.78rem" }}>
+                Reset Defaults
+              </button>
+              <button type="button" className="btn-outline" onClick={() => {
+                const blob = new Blob([JSON.stringify({ analytics, finances }, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a"); a.href = url; a.download = `sandbox-${editingSel?.store_slug || "config"}.json`; a.click();
+                URL.revokeObjectURL(url);
+              }} style={{ fontSize: "0.78rem" }}>
+                Export JSON
+              </button>
+              <button type="button" className="btn-outline" onClick={() => setEditingSeller(null)}>
                 Close
               </button>
             </div>

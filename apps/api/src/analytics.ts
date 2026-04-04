@@ -114,6 +114,22 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
+
+  // Sandbox: generate fake daily data from overrides
+  const sandbox = await getSandboxOverrides(db, user.id);
+  if (sandbox) {
+    const a = sandbox.analytics;
+    const rot = Array.isArray(a.revenueOverTime) ? a.revenueOverTime : [];
+    // Build views and orders arrays from revenueOverTime
+    const fakeViews = rot.map((d: Record<string, unknown>) => ({
+      day: String(d.date || ""), views: Math.round(Number(d.orders || 0) * 35 + Math.random() * 20),
+    }));
+    const fakeOrders = rot.map((d: Record<string, unknown>) => ({
+      day: String(d.date || ""), orders: Number(d.orders || 0), revenue: Number(d.revenue || 0), earnings: Math.round(Number(d.revenue || 0) * 0.47),
+    }));
+    return c.json({ views: fakeViews, orders: fakeOrders, checkouts: [] });
+  }
+
   const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   const timeMod = `-${days} days`;
 

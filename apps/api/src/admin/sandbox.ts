@@ -3,6 +3,11 @@ import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { hashPassword, createJWT, createRefreshToken } from "../security";
 
+type SandboxEnv = {
+  JWT_SECRET?: string;
+  DB?: D1Database;
+};
+
 type Variables = {
   user: {
     id: string;
@@ -10,7 +15,7 @@ type Variables = {
   };
 };
 
-export const sandboxRouter = new Hono<{ Variables: Variables }>();
+export const sandboxRouter = new Hono<{ Bindings: SandboxEnv; Variables: Variables }>();
 
 /* ------------------------------------------------------------------ */
 /*  POST /admin/sandbox — Create a sandbox seller account              */
@@ -286,7 +291,7 @@ sandboxRouter.post("/admin/sandbox/:sellerId/impersonate", async (context) => {
   if (!seller) return context.json({ error: "Seller not found." }, 404);
   if (!seller.is_sandbox) return context.json({ error: "Can only impersonate sandbox sellers." }, 403);
 
-  const jwtSecret = (context.env as Record<string, string>).JWT_SECRET;
+  const jwtSecret = context.env.JWT_SECRET;
   if (!jwtSecret) return context.json({ error: "Server misconfiguration." }, 500);
 
   const token = await createJWT(
@@ -305,6 +310,7 @@ sandboxRouter.post("/admin/sandbox/:sellerId/impersonate", async (context) => {
       name: String(seller.name || ""),
       storeSlug: String(seller.store_slug || ""),
       isEmailVerified: true,
+      isSandbox: true,
     },
   });
 });
