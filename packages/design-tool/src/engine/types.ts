@@ -225,6 +225,8 @@ export interface SerializedTextObject {
   warpIntensity?: number;
   autoFit?: boolean;
   groupId?: string;
+  visible?: boolean;
+  locked?: boolean;
 }
 
 export interface SerializedImageObject {
@@ -239,6 +241,8 @@ export interface SerializedImageObject {
   naturalWidth: number; naturalHeight: number;
   filters?: ImageFilters;
   groupId?: string;
+  visible?: boolean;
+  locked?: boolean;
 }
 
 export interface SerializedShapeObject {
@@ -261,6 +265,8 @@ export interface SerializedShapeObject {
   shadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   svgPath?: string;
   groupId?: string;
+  visible?: boolean;
+  locked?: boolean;
 }
 
 export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;

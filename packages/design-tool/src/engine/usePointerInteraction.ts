@@ -256,6 +256,12 @@ export function usePointerInteraction(
   const handlePointerUp = useCallback((e: PointerEvent) => {
     if (!engine) return;
 
+    // Flush any pending RAF move so the final position is applied
+    if (rafPending.current) {
+      rafPending.current = false;
+      processMove();
+    }
+
     // Commit marquee selection
     if (marqueeMode.current) {
       engine.commitMarquee();

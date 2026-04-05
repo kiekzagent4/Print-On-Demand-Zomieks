@@ -53,6 +53,10 @@ export function serializeObjects(objects: DesignObject[]): string {
         warpType: t.warpType,
         warpIntensity: t.warpIntensity,
         autoFit: t.autoFit,
+        textDecoration: t.textDecoration,
+        groupId: t.groupId,
+        visible: t.visible,
+        locked: t.locked,
       } satisfies SerializedTextObject;
     } else if (obj.type === "image") {
       const img = obj as ImageObject;
@@ -67,6 +71,9 @@ export function serializeObjects(objects: DesignObject[]): string {
         src: img.src,
         naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight,
         filters: img.filters,
+        groupId: img.groupId,
+        visible: img.visible,
+        locked: img.locked,
       } satisfies SerializedImageObject;
     } else {
       const shape = obj as ShapeObject;
@@ -87,6 +94,9 @@ export function serializeObjects(objects: DesignObject[]): string {
         points: shape.points,
         arrowHead: shape.arrowHead,
         svgPath: shape.svgPath,
+        groupId: shape.groupId,
+        visible: shape.visible,
+        locked: shape.locked,
       } satisfies SerializedShapeObject;
     }
   });
@@ -125,13 +135,15 @@ export async function deserializeObjects(
       const t = s as SerializedTextObject;
       const obj: TextObject = {
         ...t,
-        visible: true,
-        locked: false,
+        visible: t.visible ?? true,
+        locked: t.locked ?? false,
         opacity: t.opacity ?? 1,
         arcRadius: t.arcRadius ?? 0,
         warpType: t.warpType,
         warpIntensity: t.warpIntensity,
         autoFit: t.autoFit,
+        textDecoration: t.textDecoration,
+        groupId: t.groupId,
       };
       measureTextFn(obj);
       textObjects.push(obj);
@@ -141,10 +153,11 @@ export async function deserializeObjects(
       const sh = s as SerializedShapeObject;
       shapeObjects.push({
         ...sh,
-        visible: true,
-        locked: false,
+        visible: sh.visible ?? true,
+        locked: sh.locked ?? false,
         opacity: sh.opacity ?? 1,
         blendMode: sh.blendMode,
+        groupId: sh.groupId,
       });
     }
   }
@@ -171,12 +184,13 @@ export async function deserializeObjects(
       const { s, bitmap, imageElement } = result.value;
       imageObjects.push({
         ...s,
-        visible: true,
-        locked: false,
+        visible: s.visible ?? true,
+        locked: s.locked ?? false,
         opacity: s.opacity ?? 1,
         bitmap,
         imageElement,
         filters: s.filters,
+        groupId: s.groupId,
       });
     } else {
       console.warn("Failed to reload image during parallel load");
@@ -452,7 +466,8 @@ function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: numbe
   const numTags = 12;
   const ifdSize = 2 + numTags * 12 + 4; // tag count + tags + next IFD pointer
   const dpiOffset = headerSize + ifdSize;
-  const stripOffset = dpiOffset + 16; // 2x rational (8 bytes each)
+  const bpsOffset = dpiOffset + 16; // BitsPerSample: 3 x SHORT (6 bytes, padded to 8)
+  const stripOffset = bpsOffset + 6; // after BitsPerSample data
   const totalSize = stripOffset + rgbSize;
 
   const buf = new ArrayBuffer(totalSize);
@@ -477,7 +492,7 @@ function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: numbe
 
   writeTag(256, 3, 1, w);                    // ImageWidth
   writeTag(257, 3, 1, h);                    // ImageLength
-  writeTag(258, 3, 3, 0x00080008);           // BitsPerSample: 8,8,8 packed in value (hack for 3 shorts)
+  writeTag(258, 3, 3, bpsOffset);             // BitsPerSample: offset to 3 SHORT values (8,8,8)
   writeTag(259, 3, 1, 1);                    // Compression: none
   writeTag(262, 3, 1, 2);                    // PhotometricInterpretation: RGB
   writeTag(273, 4, 1, stripOffset);          // StripOffsets
@@ -495,6 +510,11 @@ function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: numbe
   view.setUint32(dpiOffset + 4, 1, true);
   view.setUint32(dpiOffset + 8, dpi, true);
   view.setUint32(dpiOffset + 12, 1, true);
+
+  // BitsPerSample: 3 SHORT values (8, 8, 8) at bpsOffset
+  view.setUint16(bpsOffset, 8, true);
+  view.setUint16(bpsOffset + 2, 8, true);
+  view.setUint16(bpsOffset + 4, 8, true);
 
   // Strip data — convert RGBA to RGB
   let si = 0;

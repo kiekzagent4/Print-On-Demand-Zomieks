@@ -180,8 +180,11 @@ export class CanvasEngine {
   ) {
     this.scaffoldCanvas = scaffoldCanvas;
     this.userCanvas = userCanvas;
-    this.scaffoldCtx = scaffoldCanvas.getContext("2d", { alpha: false })!;
-    this.userCtx = userCanvas.getContext("2d", { alpha: true })!;
+    const sCtx = scaffoldCanvas.getContext("2d", { alpha: false });
+    const uCtx = userCanvas.getContext("2d", { alpha: true });
+    if (!sCtx || !uCtx) throw new Error("Failed to get 2D canvas context — browser may have too many active canvases");
+    this.scaffoldCtx = sCtx;
+    this.userCtx = uCtx;
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this._fullDpr = this.dpr;
 
@@ -1931,7 +1934,14 @@ export class CanvasEngine {
     this._textMeasureCache.clear();
     this._objectHashes.clear();
     this._scaledBitmapCache.clear();
-    // Release ImageBitmaps
+    // Release mockup ImageBitmaps and maps
+    for (const entry of this._loadedMockups.values()) {
+      if ("close" in entry) try { (entry as ImageBitmap).close(); } catch { /* already closed */ }
+    }
+    this._loadedMockups.clear();
+    this._loadingMockups.clear();
+    this._mockupImages = null;
+    // Release object ImageBitmaps
     for (const obj of this.objects) {
       if (obj.type === "image" && (obj as ImageObject).bitmap) {
         (obj as ImageObject).bitmap!.close();

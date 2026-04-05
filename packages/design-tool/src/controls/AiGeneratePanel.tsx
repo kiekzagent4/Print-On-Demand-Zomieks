@@ -16,6 +16,18 @@ type AiModel = {
   requiresPro?: boolean;
 };
 
+type AiTemplate = {
+  name: string;
+  prompt: string;
+  style?: string;
+  model?: string;
+};
+
+type AiTemplateCategory = {
+  category: string;
+  templates: AiTemplate[];
+};
+
 type CreditPack = {
   id: string;
   name: string;
@@ -91,6 +103,9 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState("");
   const [transparentBg, setTransparentBg] = useState(true);
+  const [creditValueZar, setCreditValueZar] = useState(0);
+  const [templateCategories, setTemplateCategories] = useState<AiTemplateCategory[]>([]);
+  const [activeTemplateTab, setActiveTemplateTab] = useState(0);
   const galleryRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
@@ -135,10 +150,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     }
     const hdrs = { Authorization: `Bearer ${currentToken}`, "Content-Type": "application/json" };
     try {
-      const [modelsRes, creditsRes, historyRes] = await Promise.all([
+      const [modelsRes, creditsRes, historyRes, templatesRes] = await Promise.all([
         fetch(`${apiBase}/seller/ai/models`, { headers: hdrs }),
         fetch(`${apiBase}/seller/ai/credits`, { headers: hdrs }),
         fetch(`${apiBase}/seller/ai/history`, { headers: hdrs }),
+        fetch(`${apiBase}/seller/ai/templates`, { headers: hdrs }).catch(() => null),
       ]);
 
       // If 403 and we have a refresh callback, try to refresh token and retry once
@@ -169,6 +185,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
             priceZar: (p.priceZar as number) || (p.price_zar as number) || 0,
           })));
         }
+        if (mData.creditValueZar !== undefined) setCreditValueZar(Number(mData.creditValueZar) || 0);
         if (mData.isPro !== undefined) setIsPro(mData.isPro);
       } else {
         console.error("[AI] models fetch status:", modelsRes.status);
@@ -195,6 +212,14 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           }));
         setHistoryItems(items);
         setHistoryLoaded(true);
+      }
+      // Load prompt templates
+      if (templatesRes && templatesRes.ok) {
+        try {
+          const tData = await templatesRes.json();
+          const cats: AiTemplateCategory[] = (tData.templates || []);
+          if (cats.length > 0) setTemplateCategories(cats);
+        } catch { /* ignore malformed templates */ }
       }
     } catch (err) {
       console.error("[AI] loadData failed:", err);
@@ -639,6 +664,69 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           <span style={{ color: "#94a3b8", fontSize: "0.6rem" }}>(recommended for t-shirts)</span>
         </label>
 
+        {/* ============ PROMPT TEMPLATES ============ */}
+        {templateCategories.length > 0 && (
+          <div style={{ marginBottom: 10 }}>
+            <div style={{
+              fontSize: "0.66rem", fontWeight: 700, color: "#64748b",
+              textTransform: "uppercase", letterSpacing: "0.05em",
+              marginBottom: 6, padding: "0 2px",
+            }}>
+              Templates
+            </div>
+            {/* Category tabs */}
+            <div style={{ display: "flex", gap: 4, marginBottom: 6, overflowX: "auto" }}>
+              {templateCategories.map((cat, idx) => (
+                <button
+                  key={cat.category}
+                  type="button"
+                  onClick={() => setActiveTemplateTab(idx)}
+                  style={{
+                    padding: "3px 10px", borderRadius: 12,
+                    border: activeTemplateTab === idx ? "1.5px solid #7c3aed" : "1px solid #e5e7eb",
+                    background: activeTemplateTab === idx ? "#f5f3ff" : "#fff",
+                    fontSize: "0.64rem", fontWeight: activeTemplateTab === idx ? 700 : 500,
+                    color: activeTemplateTab === idx ? "#7c3aed" : "#64748b",
+                    cursor: "pointer", transition: "all 0.12s", whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                >
+                  {cat.category}
+                </button>
+              ))}
+            </div>
+            {/* Template pills — horizontal scroll */}
+            <div style={{ display: "flex", gap: 4, overflowX: "auto", paddingBottom: 4 }}>
+              {(templateCategories[activeTemplateTab]?.templates || []).map((tmpl) => (
+                <button
+                  key={tmpl.name}
+                  type="button"
+                  onClick={() => {
+                    setPrompt(tmpl.prompt);
+                    if (tmpl.style) setSelectedStyle(tmpl.style);
+                    if (tmpl.model) {
+                      const matchingModel = models.find((m) => m.id === tmpl.model);
+                      if (matchingModel) setSelectedModelId(matchingModel.id);
+                    }
+                  }}
+                  style={{
+                    padding: "4px 10px", borderRadius: 10,
+                    border: "1px solid #e5e7eb", background: "#fafafe",
+                    fontSize: "0.62rem", fontWeight: 600, color: "#374151",
+                    cursor: "pointer", transition: "all 0.12s", whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "#c4b5fd"; e.currentTarget.style.background = "#f5f3ff"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "#e5e7eb"; e.currentTarget.style.background = "#fafafe"; }}
+                  title={tmpl.prompt}
+                >
+                  {tmpl.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* ============ PROMPT INPUT ============ */}
         <div style={{ display: "flex", gap: 6, alignItems: "flex-end", marginBottom: 4 }}>
           <textarea
@@ -685,7 +773,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
           </span>
           {selectedModel && (
             <span style={{ fontSize: "0.6rem", color: "#7c3aed", fontWeight: 600 }}>
-              Cost: {selectedModel.credits} credits
+              Cost: {selectedModel.credits} credits{creditValueZar > 0 ? ` (~R${(selectedModel.credits * creditValueZar).toFixed(2)})` : ""}
             </span>
           )}
         </div>
