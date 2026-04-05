@@ -84,5 +84,7 @@ export function mapProductToSavePayload(product: Product) {
     previewColor: product.previewColor,
     availableSizes: JSON.stringify(product.availableSizes),
     templateId: product.templateId,
+    tags: product.tags,
+    collectionIds: product.collectionIds,
   };
 }

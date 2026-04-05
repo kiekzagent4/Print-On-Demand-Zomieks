@@ -51,6 +51,7 @@ type StoreProduct = {
   sellableColors: string[];
   previewColor: string;
   templateId?: string | null;
+  orderCount?: number;
   colorMockups?: Record<string, { front: string | null; back: string | null }>;
   safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
   createdAt?: string;
@@ -669,6 +670,7 @@ export function PublicStorefrontPage() {
                 }}
               >
                 <option value="newest">Newest</option>
+                <option value="popular">Most Popular</option>
                 <option value="price-low">Price: Low to High</option>
                 <option value="price-high">Price: High to Low</option>
                 <option value="name">Name A-Z</option>
@@ -703,6 +705,7 @@ export function PublicStorefrontPage() {
                 .slice()
                 .sort((a, b) => {
                   switch (sortBy) {
+                    case "popular": return (b.orderCount || 0) - (a.orderCount || 0);
                     case "price-low": return a.salePrice - b.salePrice;
                     case "price-high": return b.salePrice - a.salePrice;
                     case "name": return a.name.localeCompare(b.name);
@@ -762,8 +765,14 @@ export function PublicStorefrontPage() {
                         }
                         return <span style={{ fontSize: "4rem" }}>👕</span>;
                       })()}
-                      {/* "New" badge — top-left */}
-                      {(
+                      {/* "New" or "Popular" badge — top-left */}
+                      {(p.orderCount || 0) >= 5 ? (
+                        <div style={{ position: "absolute", top: "12px", left: "12px", zIndex: 3 }}>
+                          <div style={{ background: "#f59e0b", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700, display: "flex", alignItems: "center", gap: 4 }}>
+                            <span style={{ fontSize: "0.75rem" }}>&#9733;</span> Popular
+                          </div>
+                        </div>
+                      ) : (
                         (p.createdAt && (Date.now() - new Date(p.createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000)
                         || (!p.createdAt && idx < 2)
                       ) && (
@@ -782,7 +791,7 @@ export function PublicStorefrontPage() {
                         }}
                         style={{
                           position: "absolute", top: "12px", right: "12px", zIndex: 4,
-                          width: 36, height: 36, borderRadius: "50%",
+                          width: 44, height: 44, borderRadius: "50%",
                           background: "rgba(255,255,255,0.85)", backdropFilter: "blur(4px)",
                           border: "none", cursor: "pointer",
                           display: "flex", alignItems: "center", justifyContent: "center",
@@ -813,6 +822,11 @@ export function PublicStorefrontPage() {
                     </div>
                     <div style={{ padding: "1.25rem" }}>
                       <div style={{ fontWeight: 700, fontSize: isEditorial && idx === 0 ? "1.4rem" : "1.1rem", color: "#1a1a1a", marginBottom: "0.25rem" }}>{p.name}</div>
+                      {(p.orderCount || 0) > 0 && (
+                        <div style={{ fontSize: "0.75rem", color: "#6b7280", marginBottom: "0.25rem" }}>
+                          {p.orderCount} sold
+                        </div>
+                      )}
                       {/* Color dots */}
                       {(p.sellableColors?.length ?? 0) > 1 && (
                         <div style={{ display: "flex", gap: 4, marginTop: "0.4rem", flexWrap: "wrap" }}>

@@ -183,6 +183,20 @@ export function DesignPage() {
   const pendingPayload = useRef<DesignExportPayload | null>(null);
   const [showListingDialog, setShowListingDialog] = useState(false);
   const [listingStatus, setListingStatus] = useState<"draft" | "published">(editProduct?.status ?? "draft");
+  const [listingTags, setListingTags] = useState("");
+  const [listingCollections, setListingCollections] = useState<string[]>([]);
+  const [availableCollections, setAvailableCollections] = useState<{id: string; name: string}[]>([]);
+
+  // Fetch seller collections when the listing dialog opens
+  useEffect(() => {
+    if (!showListingDialog) return;
+    fetch(`${API}/seller/collections`, { credentials: "include" })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (data?.collections) setAvailableCollections(data.collections);
+      })
+      .catch(() => { /* ignore */ });
+  }, [showListingDialog]);
 
   // Design Hub state
   const [showDesignHubDialog, setShowDesignHubDialog] = useState(false);
@@ -403,6 +417,8 @@ export function DesignPage() {
           availableSizes,
           templateId: selectedTemplate?.id ?? null,
           status: listingStatus,
+          tags: listingTags.split(",").map((t) => t.trim()).filter(Boolean),
+          collectionIds: listingCollections,
         });
 
         // Clear auto-save on successful save
@@ -416,7 +432,7 @@ export function DesignPage() {
         pendingPayload.current = null;
       }
     },
-    [vm, designMarkup, navigate, resolvedEditId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate],
+    [vm, designMarkup, navigate, resolvedEditId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate, listingTags, listingCollections],
   );
 
   // Profit calculations for listing dialog
@@ -665,6 +681,58 @@ export function DesignPage() {
               />
               <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>{productDescription.length}/500</span>
             </label>
+
+            {/* Tags input */}
+            <label style={{ display: "block", marginBottom: "0.75rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                Tags <span style={{ fontWeight: 400, textTransform: "none" }}>(comma-separated)</span>
+              </span>
+              <input
+                type="text" value={listingTags} onChange={(e) => setListingTags(e.target.value)}
+                placeholder="streetwear, vintage, summer"
+                style={{
+                  display: "block", width: "100%", marginTop: 6, padding: "10px 14px",
+                  border: "2px solid #e2e8f0", borderRadius: 12, fontSize: "0.9rem",
+                  outline: "none", transition: "border-color 0.2s",
+                }}
+                onFocus={(e) => { e.currentTarget.style.borderColor = "#7b2cbf"; }}
+                onBlur={(e) => { e.currentTarget.style.borderColor = "#e2e8f0"; }}
+              />
+            </label>
+
+            {/* Collection picker */}
+            {availableCollections.length > 0 && (
+              <div style={{ marginBottom: "0.75rem" }}>
+                <span style={{ display: "block", fontSize: "0.8rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
+                  Collections
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {availableCollections.map((col) => {
+                    const selected = listingCollections.includes(col.id);
+                    return (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() =>
+                          setListingCollections((prev) =>
+                            selected ? prev.filter((id) => id !== col.id) : [...prev, col.id]
+                          )
+                        }
+                        style={{
+                          padding: "6px 14px", borderRadius: 20, fontSize: "0.82rem", fontWeight: 600,
+                          cursor: "pointer", transition: "all 0.2s",
+                          border: selected ? "2px solid #7b2cbf" : "2px solid #e2e8f0",
+                          background: selected ? "rgba(123,44,191,0.08)" : "#fff",
+                          color: selected ? "#7b2cbf" : "#64748b",
+                        }}
+                      >
+                        {col.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Profit calculator */}
             <div style={{

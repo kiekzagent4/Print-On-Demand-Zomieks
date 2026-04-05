@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { requireRole, getUserContext } from "./auth";
-import { checkRateLimit, isValidEmail } from "./security";
+import { checkRateLimit, isValidEmail, verifyTurnstile } from "./security";
 import { sendEmail, orderConfirmationEmail } from "./email";
 import {
   buildOzowPaymentForm,
@@ -897,7 +897,18 @@ ordersRouter.post("/refund-requests", async (context) => {
     accountNumber?: string;
     branchCode?: string;
     imageUrls?: string[];
+    turnstileToken?: string;
   }>();
+
+  // Verify Turnstile captcha to prevent automated abuse
+  const turnstileValid = await verifyTurnstile(
+    body.turnstileToken,
+    (context.env as unknown as Record<string, string>).TURNSTILE_SECRET_KEY,
+    context.req.header("cf-connecting-ip") || undefined,
+  );
+  if (!turnstileValid) {
+    return context.json({ error: "Bot verification failed. Please try again." }, 403);
+  }
 
   const orderRef = body.orderRef?.trim();
   const buyerEmail = body.buyerEmail?.trim().toLowerCase();
@@ -910,6 +921,11 @@ ordersRouter.post("/refund-requests", async (context) => {
   }
   if (!body.reason?.trim()) {
     return context.json({ error: "Please provide a reason for your refund request." }, 400);
+  }
+
+  // Per-order rate limit: max 3 refund attempts per order reference per hour
+  if (!(await checkRateLimit(`refund-order:${orderRef}`, 3))) {
+    return context.json({ error: "Too many refund requests for this order. Please try again later." }, 429);
   }
 
   // Verify order exists and email matches

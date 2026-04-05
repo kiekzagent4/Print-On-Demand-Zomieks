@@ -525,6 +525,13 @@ export function CheckoutPage() {
 
   return (
     <div className="checkout-page">
+      <style>{`
+        @media (max-width: 480px) {
+          .checkout-form-grid { grid-template-columns: 1fr !important; }
+          .checkout-bank-buttons { flex-wrap: wrap; }
+          .checkout-bank-buttons button { flex: 1 1 100%; min-width: 0; }
+        }
+      `}</style>
       <div className="checkout-layout">
         {/* Order summary */}
         <div className="checkout-summary">
@@ -626,7 +633,7 @@ export function CheckoutPage() {
           <FormField label="Street Address *" htmlFor="checkout-address" error={fieldErrors.address}>
             <input type="text" className="form-input" id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} onBlur={() => handleBlur("address", address)} placeholder="123 Main Street" />
           </FormField>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+          <div className="checkout-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
             <FormField label="City *" htmlFor="checkout-city" error={fieldErrors.city}>
               <input type="text" className="form-input" id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} onBlur={() => handleBlur("city", city)} />
             </FormField>
@@ -660,7 +667,7 @@ export function CheckoutPage() {
           </button>
 
           {/* Bank pullout buttons — direct Capitec Pay & ABSA Pay */}
-          <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-3)" }}>
+          <div className="checkout-bank-buttons" style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-3)" }}>
             <button
               type="button"
               onClick={() => handleCheckout("capitec")}

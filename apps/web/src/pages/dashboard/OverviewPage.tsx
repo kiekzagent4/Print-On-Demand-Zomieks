@@ -124,12 +124,206 @@ const stagger = {
   visible: { opacity: 1, transition: { staggerChildren: 0.08 } },
 };
 
+/* ---------- localStorage helpers for dismissals ---------- */
+const ONBOARDING_DISMISSED_KEY = "zomieks_onboarding_dismissed";
+const ALERT_DISMISSED_PREFIX = "zomieks_alert_dismissed_";
+
+function isDismissed(key: string): boolean {
+  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+}
+function setDismissed(key: string) {
+  try { localStorage.setItem(key, "1"); } catch { /* ignore */ }
+}
+
+/* ---------- Onboarding Checklist ---------- */
+const OnboardingChecklist = memo(function OnboardingChecklist({
+  steps,
+  onDismiss,
+}: {
+  steps: { label: string; done: boolean; link: string }[];
+  onDismiss: () => void;
+}) {
+  const completed = steps.filter((s) => s.done).length;
+  const total = steps.length;
+  const pct = Math.round((completed / total) * 100);
+
+  if (completed === total) return null;
+
+  return (
+    <motion.div
+      className="card"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -10 }}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      style={{
+        marginBottom: "var(--space-6)",
+        position: "relative",
+        boxShadow: "0 2px 12px rgba(0,0,0,0.06)",
+        borderRadius: "var(--radius-lg, 16px)",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-4)" }}>
+        <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: "1.1rem" }}>🚀</span> Get Started — {completed}/{total} complete
+        </h3>
+        <button
+          onClick={onDismiss}
+          style={{
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: "var(--color-text-muted)",
+            fontSize: "1.2rem",
+            padding: "4px 8px",
+            borderRadius: "var(--radius-sm, 6px)",
+          }}
+          title="Dismiss"
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* Progress bar */}
+      <div style={{
+        height: 6,
+        borderRadius: 3,
+        background: "var(--color-border, #e5e7eb)",
+        marginBottom: "var(--space-4)",
+        overflow: "hidden",
+      }}>
+        <div style={{
+          height: "100%",
+          width: `${pct}%`,
+          borderRadius: 3,
+          background: `linear-gradient(90deg, ${ACCENT}, ${TEAL})`,
+          transition: "width 0.5s ease",
+        }} />
+      </div>
+
+      {/* Steps */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {steps.map((step) => (
+          <Link
+            key={step.label}
+            to={step.link}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "8px 12px",
+              borderRadius: "var(--radius-md, 10px)",
+              background: step.done
+                ? "linear-gradient(135deg, rgba(16,185,129,0.06), rgba(20,184,166,0.04))"
+                : "var(--color-surface-secondary, rgba(0,0,0,0.02))",
+              textDecoration: "none",
+              color: step.done ? "var(--color-text-muted)" : "var(--color-text)",
+              fontSize: "0.9rem",
+              transition: "background 0.2s",
+            }}
+          >
+            <span style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              border: step.done ? "none" : "2px solid var(--color-border, #d1d5db)",
+              background: step.done ? "var(--color-success, #10b981)" : "transparent",
+              color: "#fff",
+              fontSize: "0.7rem",
+              flexShrink: 0,
+            }}>
+              {step.done ? "✓" : ""}
+            </span>
+            <span style={{ textDecoration: step.done ? "line-through" : "none" }}>{step.label}</span>
+          </Link>
+        ))}
+      </div>
+    </motion.div>
+  );
+});
+
+/* ---------- Engagement Alert ---------- */
+const EngagementAlert = memo(function EngagementAlert({
+  message,
+  storageKey,
+  action,
+}: {
+  message: string;
+  storageKey: string;
+  action?: { label: string; onClick: () => void };
+}) {
+  const [dismissed, setDismissedState] = useState(() => isDismissed(storageKey));
+  if (dismissed) return null;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        padding: "12px 16px",
+        marginBottom: "var(--space-3)",
+        borderRadius: "var(--radius-md, 10px)",
+        background: "linear-gradient(135deg, rgba(123,44,191,0.06), rgba(99,102,241,0.05))",
+        border: "1px solid rgba(123,44,191,0.12)",
+        fontSize: "0.88rem",
+        color: "var(--color-text)",
+      }}
+    >
+      <span style={{ flex: 1 }}>{message}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        {action && (
+          <button
+            onClick={action.onClick}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "var(--radius-sm, 6px)",
+              border: "none",
+              background: ACCENT,
+              color: "#fff",
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {action.label}
+          </button>
+        )}
+        <button
+          onClick={() => { setDismissed(storageKey); setDismissedState(true); }}
+          style={{
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: "var(--color-text-muted)",
+            fontSize: "1rem",
+            padding: "2px 6px",
+          }}
+          title="Dismiss"
+        >
+          ✕
+        </button>
+      </div>
+    </motion.div>
+  );
+});
+
 export function OverviewPage() {
   const vm = useDashboard();
   const { user } = useAuth();
   const [dailyRaw, setDailyRaw] = useState<{ views: { day: string; views: number }[]; orders: { day: string; orders: number; revenue: number; earnings: number }[] }>({ views: [], orders: [] });
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(ONBOARDING_DISMISSED_KEY));
 
   useEffect(() => {
     Promise.all([
@@ -179,10 +373,65 @@ export function OverviewPage() {
     return [...map.values()].sort((a, b) => a.day.localeCompare(b.day));
   }, [dateRange, dailyRaw]);
 
+  /* ---- Onboarding checklist state ---- */
+  const hasProducts = vm.products.length > 0;
+  const hasPublished = vm.products.some((p) => p.status === "published");
+  const hasCustomStore = vm.storefrontTemplates.length > 0 || (vm.bannerTitle !== "" && vm.bannerTitle !== "Welcome to My Store");
+  const hasBankDetails = vm.withdrawAccount !== "";
+  const hasKyc = vm.kycStatus === "verified";
+
+  const onboardingSteps = useMemo(() => [
+    { label: "Create your first design", done: hasProducts, link: "/dashboard/products/design" },
+    { label: "Publish a product", done: hasPublished, link: "/dashboard/products" },
+    { label: "Customize your store", done: hasCustomStore, link: "/dashboard/storefront" },
+    { label: "Add bank details for payouts", done: hasBankDetails, link: "/dashboard/finances" },
+    { label: "Complete KYC verification", done: hasKyc, link: "/dashboard/finances" },
+  ], [hasProducts, hasPublished, hasCustomStore, hasBankDetails, hasKyc]);
+
+  const publishedCount = vm.products.filter((p) => p.status === "published").length;
+  const monthlyOrders = summary.orders_30d ?? 0;
+
+  const handleCopyStoreLink = useCallback(() => {
+    const link = `${window.location.origin}/store/${vm.session.id}`;
+    navigator.clipboard.writeText(link).catch(() => { /* ignore */ });
+  }, [vm.session.id]);
+
   if (loading) return <SkeletonDashboard />;
 
   return (
     <>
+      {/* Onboarding Checklist */}
+      {!onboardingDismissed && (
+        <OnboardingChecklist
+          steps={onboardingSteps}
+          onDismiss={() => {
+            setDismissed(ONBOARDING_DISMISSED_KEY);
+            setOnboardingDismissed(true);
+          }}
+        />
+      )}
+
+      {/* Engagement Alerts */}
+      {publishedCount > 0 && monthlyOrders === 0 && (
+        <EngagementAlert
+          message={`You have ${publishedCount} published product${publishedCount > 1 ? "s" : ""} but 0 sales this month — share your store link!`}
+          storageKey={`${ALERT_DISMISSED_PREFIX}no_sales`}
+          action={{ label: "Copy Store Link", onClick: handleCopyStoreLink }}
+        />
+      )}
+      {!hasCustomStore && (
+        <EngagementAlert
+          message="Complete your store setup to start selling"
+          storageKey={`${ALERT_DISMISSED_PREFIX}no_store`}
+        />
+      )}
+      {!hasBankDetails && (
+        <EngagementAlert
+          message="Add bank details to receive payouts"
+          storageKey={`${ALERT_DISMISSED_PREFIX}no_bank`}
+        />
+      )}
+
       {/* Quick Actions */}
       <motion.div
         initial="hidden"

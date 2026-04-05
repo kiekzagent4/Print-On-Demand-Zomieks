@@ -309,6 +309,13 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
   const paginationParams = parsePaginationParams(url);
   const productCursorValue = paginationParams.cursor ? decodeCursor(paginationParams.cursor) : null;
 
+  // Feature 1: Price filtering & sort
+  const minPriceParam = context.req.query("minPrice");
+  const maxPriceParam = context.req.query("maxPrice");
+  const sortParam = context.req.query("sort"); // "newest" | "price_asc" | "price_desc" | "popular"
+  const minPrice = minPriceParam ? parseFloat(minPriceParam) : null;
+  const maxPrice = maxPriceParam ? parseFloat(maxPriceParam) : null;
+
   // P4: Parallelize the independent queries instead of sequential
   const collectionSlug = context.req.query("collection")?.trim();
 
@@ -333,52 +340,60 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
     (async () => {
       const searchQuery = context.req.query("q")?.trim();
       const fetchLimit = paginationParams.limit + 1;
+
+      // Feature 9: Include order_count for social proof badges
+      const selectCols = `p.id, p.name, p.base_price, p.markup, p.design_image_url, p.design_image_url_back, p.mockup_image_url_front, p.mockup_image_url_back, p.tshirt_color, p.sellable_colors, p.preview_color, p.template_id, p.updated_at, COALESCE(oc.order_count, 0) as order_count`;
+      const orderCountJoin = `LEFT JOIN (SELECT product_id, COUNT(*) as order_count FROM orders WHERE status IN ('paid','processing','shipped','delivered') GROUP BY product_id) oc ON oc.product_id = p.id`;
+
+      // Feature 1: Price filter conditions
+      let priceFilter = "";
+      const priceBinds: number[] = [];
+      if (minPrice !== null && isFinite(minPrice)) {
+        priceFilter += ` AND (p.base_price + p.markup) >= ?MINPRICE`;
+        priceBinds.push(minPrice);
+      }
+      if (maxPrice !== null && isFinite(maxPrice)) {
+        priceFilter += ` AND (p.base_price + p.markup) <= ?MAXPRICE`;
+        priceBinds.push(maxPrice);
+      }
+
+      // Feature 1: Sort order
+      let orderBy = "p.updated_at DESC";
+      if (sortParam === "price_asc") orderBy = "(p.base_price + p.markup) ASC, p.updated_at DESC";
+      else if (sortParam === "price_desc") orderBy = "(p.base_price + p.markup) DESC, p.updated_at DESC";
+      else if (sortParam === "popular") orderBy = "order_count DESC, p.updated_at DESC";
+
+      // Build dynamic query with proper bind numbering
+      const buildQuery = (extraConditions: string, baseBinds: (string | number)[]) => {
+        let paramIdx = baseBinds.length;
+        let sql = `SELECT ${selectCols} FROM products p ${orderCountJoin} WHERE p.seller_id = ?1 AND p.status = 'published'${extraConditions}`;
+        if (minPrice !== null && isFinite(minPrice)) {
+          paramIdx++;
+          sql = sql.replace("?MINPRICE", `?${paramIdx}`);
+        }
+        if (maxPrice !== null && isFinite(maxPrice)) {
+          paramIdx++;
+          sql = sql.replace("?MAXPRICE", `?${paramIdx}`);
+        }
+        paramIdx++;
+        sql += ` ORDER BY ${orderBy} LIMIT ?${paramIdx}`;
+        return { sql, binds: [...baseBinds, ...priceBinds, fetchLimit] };
+      };
+
       if (searchQuery && productCursorValue) {
-        return database
-          .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
-             FROM products
-             WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2 AND updated_at < ?3
-             ORDER BY updated_at DESC
-             LIMIT ?4`
-          )
-          .bind(resolvedSellerId, `%${searchQuery}%`, productCursorValue, fetchLimit)
-          .all();
+        const { sql, binds } = buildQuery(` AND p.name LIKE ?2 AND p.updated_at < ?3${priceFilter}`, [resolvedSellerId, `%${searchQuery}%`, productCursorValue]);
+        return database.prepare(sql).bind(...binds).all();
       }
       if (searchQuery) {
-        return database
-          .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
-             FROM products
-             WHERE seller_id = ?1 AND status = 'published' AND name LIKE ?2
-             ORDER BY updated_at DESC
-             LIMIT ?3`
-          )
-          .bind(resolvedSellerId, `%${searchQuery}%`, fetchLimit)
-          .all();
+        const { sql, binds } = buildQuery(` AND p.name LIKE ?2${priceFilter}`, [resolvedSellerId, `%${searchQuery}%`]);
+        return database.prepare(sql).bind(...binds).all();
       }
       if (productCursorValue) {
-        return database
-          .prepare(
-            `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
-             FROM products
-             WHERE seller_id = ?1 AND status = 'published' AND updated_at < ?2
-             ORDER BY updated_at DESC
-             LIMIT ?3`
-          )
-          .bind(resolvedSellerId, productCursorValue, fetchLimit)
-          .all();
+        const { sql, binds } = buildQuery(` AND p.updated_at < ?2${priceFilter}`, [resolvedSellerId, productCursorValue]);
+        return database.prepare(sql).bind(...binds).all();
       }
-      return database
-        .prepare(
-          `SELECT id, name, base_price, markup, design_image_url, design_image_url_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, template_id, updated_at
-           FROM products
-           WHERE seller_id = ?1 AND status = 'published'
-           ORDER BY updated_at DESC
-           LIMIT ?2`
-        )
-        .bind(resolvedSellerId, fetchLimit)
-        .all();
+      const { sql, binds } = buildQuery(`${priceFilter}`, [resolvedSellerId]);
+      return database.prepare(sql).bind(...binds).all();
     })(),
     // Fetch collections for this store
     database
@@ -438,6 +453,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       sellableColors: (() => { try { return JSON.parse(String(value.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
       previewColor: String(value.preview_color || "#1A1A1A"),
       templateId: value.template_id ? String(value.template_id) : null,
+      orderCount: Number(value.order_count || 0),
       colorMockups: {} as Record<string, { front: string | null; back: string | null }>,
       safezones: null as Record<string, { x: number; y: number; width: number; height: number }> | null,
     };

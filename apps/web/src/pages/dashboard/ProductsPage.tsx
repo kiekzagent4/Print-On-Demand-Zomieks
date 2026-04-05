@@ -40,7 +40,7 @@ export function ProductsPage() {
         if (data?.shippingFlat !== undefined) setShippingFlat(Number(data.shippingFlat) || 100);
         if (data?.vatRatePercent !== undefined) setVatRatePercent(Number(data.vatRatePercent) || 15);
       })
-      .catch(() => {});
+      .catch((err) => { console.warn("Failed to load pricing settings", err); });
   }, []);
 
   const toggleSelect = useCallback((id: string) => {
@@ -72,13 +72,21 @@ export function ProductsPage() {
   const handleBulkPublish = useCallback(async (publish: boolean) => {
     const products = vm.products.filter((p) => selected.has(p.id));
     let count = 0;
+    let failures = 0;
     for (const product of products) {
       try {
         await vm.publishProduct(product, publish);
         count++;
-      } catch { /* continue */ }
+      } catch (err) {
+        failures++;
+        console.warn(`Failed to ${publish ? "publish" : "unpublish"} product ${product.id}`, err);
+      }
     }
-    addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}`, "success");
+    if (failures > 0) {
+      addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}, ${failures} failed`, "error");
+    } else {
+      addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}`, "success");
+    }
     clearSelection();
   }, [vm, selected, addToast, clearSelection]);
 
@@ -89,13 +97,21 @@ export function ProductsPage() {
     }
     const ids = [...selected];
     let count = 0;
+    let failures = 0;
     for (const id of ids) {
       try {
         await vm.removeProduct(id);
         count++;
-      } catch { /* continue */ }
+      } catch (err) {
+        failures++;
+        console.warn(`Failed to delete product ${id}`, err);
+      }
     }
-    addToast(`${count} product${count !== 1 ? "s" : ""} deleted`, "success");
+    if (failures > 0) {
+      addToast(`${count} product${count !== 1 ? "s" : ""} deleted, ${failures} failed`, "error");
+    } else {
+      addToast(`${count} product${count !== 1 ? "s" : ""} deleted`, "success");
+    }
     clearSelection();
     setBulkAction(null);
   }, [vm, selected, addToast, clearSelection, bulkAction]);
