@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { API_BASE, authFetch } from "../../lib/api";
+import { BundleManager } from "../../components/admin/BundleManager";
 
 /* ------------------------------------------------------------------ *
  *  Types                                                              *
@@ -1791,6 +1792,14 @@ export function AdminProductTemplatesPage() {
                     sizes={tpl.sizes || []}
                     onRefresh={fetchTemplates}
                   />
+
+                  {/* Mockup Bundle */}
+                  <div style={{ marginTop: "var(--space-5)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--color-border)" }}>
+                    <BundleManager
+                      templateId={tpl.id}
+                      colors={(tpl.colors || []).map((c: any) => ({ id: c.id, colorName: c.color_name, hexCode: c.hex_code }))}
+                    />
+                  </div>
 
                   {/* Base Price */}
                   <BasePriceSection
