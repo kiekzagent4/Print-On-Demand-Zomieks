@@ -79,6 +79,13 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS competition_entries (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, task_signup INTEGER NOT NULL DEFAULT 1, task_design INTEGER NOT NULL DEFAULT 0, task_website INTEGER NOT NULL DEFAULT 0, task_share_store INTEGER NOT NULL DEFAULT 0, task_referrals INTEGER NOT NULL DEFAULT 0, task_list_product INTEGER NOT NULL DEFAULT 0, bonus_social_share INTEGER NOT NULL DEFAULT 0, bonus_sale INTEGER NOT NULL DEFAULT 0, bonus_kyc INTEGER NOT NULL DEFAULT 0, total_referrals INTEGER NOT NULL DEFAULT 0, is_qualified INTEGER NOT NULL DEFAULT 0, entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(competition_id, seller_id), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
   // 0052 - Refresh tokens (server-side rotation & revocation)
   `CREATE TABLE IF NOT EXISTS refresh_tokens (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL CHECK(user_type IN ('seller','admin')), token_hash TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // 0056 - Mockup Bundle System
+  `CREATE TABLE IF NOT EXISTS template_versions (id TEXT PRIMARY KEY, template_id TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'published', snapshot_json TEXT NOT NULL, notes TEXT, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), published_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE, UNIQUE(template_id, version))`,
+  `CREATE TABLE IF NOT EXISTS product_surfaces (id TEXT PRIMARY KEY, template_id TEXT NOT NULL, template_version_id TEXT, surface_key TEXT NOT NULL, display_name TEXT NOT NULL DEFAULT '', canvas_width INTEGER NOT NULL DEFAULT 500, canvas_height INTEGER NOT NULL DEFAULT 600, garment_bounds_json TEXT, print_area_json TEXT, safezone_json TEXT, anchor_json TEXT, export_config_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS bundle_assets (id TEXT PRIMARY KEY, template_id TEXT NOT NULL, surface_id TEXT, view_name TEXT NOT NULL DEFAULT 'front', asset_type TEXT NOT NULL, color_id TEXT, color_hex TEXT, r2_key TEXT NOT NULL, public_url TEXT, mime_type TEXT NOT NULL DEFAULT 'image/png', width INTEGER, height INTEGER, file_size INTEGER, bundle_version INTEGER NOT NULL DEFAULT 0, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE, UNIQUE(template_id, view_name, asset_type, color_id))`,
+  `CREATE TABLE IF NOT EXISTS seller_designs (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, product_id TEXT, template_id TEXT, template_version_id TEXT, design_json TEXT, preview_front_url TEXT, preview_back_url TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS seller_design_surfaces (id TEXT PRIMARY KEY, seller_design_id TEXT NOT NULL, surface_id TEXT, surface_key TEXT NOT NULL DEFAULT 'front', design_surface_json TEXT, export_snapshot_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_design_id) REFERENCES seller_designs(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS order_template_snapshots (id TEXT PRIMARY KEY, order_id TEXT NOT NULL UNIQUE, seller_design_id TEXT, template_id TEXT, template_version_id TEXT, variant_color TEXT, variant_size TEXT, surface_snapshot_json TEXT, geometry_snapshot_json TEXT, asset_refs_json TEXT, preview_refs_json TEXT, print_file_front_r2_key TEXT, print_file_back_r2_key TEXT, print_export_zip_url TEXT, export_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
 ];
 
 const alterStatements: string[] = [
@@ -188,6 +195,14 @@ const alterStatements: string[] = [
   "ALTER TABLE ai_generation_log ADD COLUMN model_id TEXT DEFAULT NULL",
   "ALTER TABLE ai_generation_log ADD COLUMN model_label TEXT DEFAULT NULL",
   "ALTER TABLE ai_generation_log ADD COLUMN format TEXT DEFAULT NULL",
+  // 0056 - Mockup bundle system: extend product_templates
+  "ALTER TABLE product_templates ADD COLUMN current_version INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE product_templates ADD COLUMN published_at TEXT",
+  "ALTER TABLE product_templates ADD COLUMN category TEXT NOT NULL DEFAULT 'tshirt'",
+  "ALTER TABLE product_templates ADD COLUMN slug TEXT",
+  "ALTER TABLE product_templates ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'",
+  "ALTER TABLE product_templates ADD COLUMN canvas_width INTEGER NOT NULL DEFAULT 500",
+  "ALTER TABLE product_templates ADD COLUMN canvas_height INTEGER NOT NULL DEFAULT 600",
 ];
 
 const indexStatements: string[] = [
@@ -275,6 +290,16 @@ const indexStatements: string[] = [
   // Refresh token indexes
   "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id, user_type)",
   "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash)",
+  // Mockup bundle system indexes
+  "CREATE INDEX IF NOT EXISTS idx_template_versions_template ON template_versions(template_id, version)",
+  "CREATE INDEX IF NOT EXISTS idx_product_surfaces_template ON product_surfaces(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_bundle_assets_template ON bundle_assets(template_id, view_name)",
+  "CREATE INDEX IF NOT EXISTS idx_bundle_assets_surface ON bundle_assets(surface_id)",
+  "CREATE INDEX IF NOT EXISTS idx_seller_designs_seller ON seller_designs(seller_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_seller_designs_template ON seller_designs(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_seller_design_surfaces_design ON seller_design_surfaces(seller_design_id)",
+  "CREATE INDEX IF NOT EXISTS idx_order_snapshots_order ON order_template_snapshots(order_id)",
+  "CREATE INDEX IF NOT EXISTS idx_order_snapshots_version ON order_template_snapshots(template_version_id)",
 ];
 
 const seedInserts: string[] = [
