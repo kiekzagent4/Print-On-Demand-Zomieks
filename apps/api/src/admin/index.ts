@@ -5,6 +5,7 @@ import { kycRouter } from "./kyc";
 import { templatesRouter } from "./templates";
 import { sandboxRouter } from "./sandbox";
 import { bundlesRouter } from "./bundles";
+import { garmentGenRouter } from "./garment-generation";
 
 export const adminRouter = new Hono();
 adminRouter.route("/", productsRouter);
@@ -13,3 +14,4 @@ adminRouter.route("/", kycRouter);
 adminRouter.route("/", templatesRouter);
 adminRouter.route("/", sandboxRouter);
 adminRouter.route("/", bundlesRouter);
+adminRouter.route("/", garmentGenRouter);
