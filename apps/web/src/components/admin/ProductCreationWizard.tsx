@@ -129,24 +129,82 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
       const data = await res.json() as { ok?: boolean; imageUrl?: string; r2Key?: string; error?: string };
       if (!res.ok || !data.ok) { setError(data.error || "Generation failed."); return; }
 
-      if (view === "front") { setFrontSourceUrl(data.imageUrl || null); setFrontR2Key(data.r2Key || null); }
-      else { setBackSourceUrl(data.imageUrl || null); setBackR2Key(data.r2Key || null); }
+      // Use our R2-served URL (not the temporary DALL-E URL)
+      const r2Url = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || null;
+      if (view === "front") { setFrontSourceUrl(r2Url); setFrontR2Key(data.r2Key || null); }
+      else { setBackSourceUrl(r2Url); setBackR2Key(data.r2Key || null); }
     } catch { setError("Network error during generation."); } finally { setGeneratingView(null); }
   }, [templateId, colors, category]);
 
-  // Step 3: Accept source into bundle
+  // Step 3: Accept source into bundle + auto-generate technical layers
+  const [bundleProgress, setBundleProgress] = useState<Record<string, string>>({});
+
   const handleAcceptSource = useCallback(async (view: "front" | "back") => {
     if (!templateId) return;
     const r2Key = view === "front" ? frontR2Key : backR2Key;
     if (!r2Key) return;
     setLoading(true);
+    setBundleProgress((p) => ({ ...p, [view]: "Accepting source..." }));
     try {
+      // Step 1: Accept source into bundle assets
       await authFetch(`${API_BASE}/admin/templates/${templateId}/accept-source`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sourceR2Key: r2Key, viewName: view }),
       });
-    } catch { setError("Failed to accept source."); } finally { setLoading(false); }
+
+      // Step 2: Auto-generate technical layers (alpha, print mask, shadow, highlight)
+      setBundleProgress((p) => ({ ...p, [view]: "Generating bundle layers..." }));
+      const jobRes = await authFetch(`${API_BASE}/admin/templates/${templateId}/bundle/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ viewName: view }),
+      });
+      const jobData = await jobRes.json() as { ok?: boolean; jobId?: string; sourceR2Key?: string; error?: string };
+
+      if (jobRes.ok && jobData.jobId && jobData.sourceR2Key) {
+        // Load source and derive layers client-side
+        setBundleProgress((p) => ({ ...p, [view]: "Deriving alpha mask..." }));
+        const sourceUrl = `${API_BASE}/bundle-assets/${jobData.sourceR2Key}`;
+        const img = await loadImg(sourceUrl);
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        // Derive and upload each layer
+        const layers = [
+          { type: "alpha_mask", label: "alpha mask", fn: deriveAlphaMask },
+          { type: "print_mask", label: "print mask", fn: derivePrintMask },
+          { type: "shadow", label: "shadow layer", fn: deriveShadowLayer },
+          { type: "highlight", label: "highlight layer", fn: deriveHighlightLayer },
+        ];
+
+        for (const layer of layers) {
+          setBundleProgress((p) => ({ ...p, [view]: `Deriving ${layer.label}...` }));
+          const layerCanvas = layer.fn(imageData);
+          const blob = await canvasToBlob(layerCanvas);
+          const fd = new FormData();
+          fd.append("file", blob, `${layer.type}.png`);
+          fd.append("asset_type", layer.type);
+          await authFetch(`${API_BASE}/admin/templates/${templateId}/bundle/generate/${jobData.jobId}/upload-derived`, { method: "POST", body: fd });
+        }
+
+        // Mark job complete
+        await authFetch(`${API_BASE}/admin/templates/${templateId}/bundle/generate/${jobData.jobId}/complete`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+        });
+
+        setBundleProgress((p) => ({ ...p, [view]: "✅ Bundle complete!" }));
+      } else {
+        setBundleProgress((p) => ({ ...p, [view]: "⚠️ Source accepted (bundle generation skipped)" }));
+      }
+    } catch (err) {
+      setError(`Failed: ${(err as Error).message}`);
+      setBundleProgress((p) => ({ ...p, [view]: "❌ Failed" }));
+    } finally { setLoading(false); }
   }, [templateId, frontR2Key, backR2Key]);
 
   // Step 6: Publish
@@ -381,6 +439,12 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                           />
                         </label>
                       </div>
+                      {/* Bundle generation progress */}
+                      {bundleProgress[view] && (
+                        <div style={{ marginTop: 8, fontSize: "0.82rem", color: bundleProgress[view].startsWith("✅") ? "#16a34a" : bundleProgress[view].startsWith("❌") ? "#dc2626" : "#7b2cbf", fontWeight: 500 }}>
+                          {bundleProgress[view]}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -439,4 +503,98 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
       </div>
     </div>
   );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Image helpers for client-side bundle derivation                    */
+/* ------------------------------------------------------------------ */
+
+function loadImg(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Failed to load image"));
+    img.src = url;
+  });
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => b ? resolve(b) : reject(new Error("Blob failed")), "image/png", 1.0);
+  });
+}
+
+function deriveAlphaMask(imageData: ImageData): HTMLCanvasElement {
+  const { width, height, data } = imageData;
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  const out = ctx.createImageData(width, height);
+  for (let i = 0; i < data.length; i += 4) {
+    const v = data[i + 3] > 20 ? 255 : 0;
+    out.data[i] = v; out.data[i+1] = v; out.data[i+2] = v; out.data[i+3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+  return canvas;
+}
+
+function derivePrintMask(imageData: ImageData): HTMLCanvasElement {
+  const { width, height, data } = imageData;
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  let minX = width, maxX = 0, minY = height, maxY = 0;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      if (data[(y * width + x) * 4 + 3] > 30) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+  const gw = maxX - minX, gh = maxY - minY;
+  const px = minX + Math.round(gw * 0.18), py = minY + Math.round(gh * 0.12);
+  const pw = Math.round(gw * 0.64), ph = Math.round(gh * 0.70);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#fff";
+  const r = Math.round(pw * 0.05);
+  ctx.beginPath();
+  ctx.moveTo(px+r, py); ctx.lineTo(px+pw-r, py);
+  ctx.quadraticCurveTo(px+pw, py, px+pw, py+r);
+  ctx.lineTo(px+pw, py+ph-r); ctx.quadraticCurveTo(px+pw, py+ph, px+pw-r, py+ph);
+  ctx.lineTo(px+r, py+ph); ctx.quadraticCurveTo(px, py+ph, px, py+ph-r);
+  ctx.lineTo(px, py+r); ctx.quadraticCurveTo(px, py, px+r, py);
+  ctx.fill();
+  return canvas;
+}
+
+function deriveShadowLayer(imageData: ImageData): HTMLCanvasElement {
+  const { width, height, data } = imageData;
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  const out = ctx.createImageData(width, height);
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i+3] < 20) { out.data[i+3] = 0; continue; }
+    const lum = (data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114) / 255;
+    out.data[i] = 0; out.data[i+1] = 0; out.data[i+2] = 0;
+    out.data[i+3] = lum < 0.5 ? Math.round((0.5 - lum) * 2 * 80) : 0;
+  }
+  ctx.putImageData(out, 0, 0);
+  return canvas;
+}
+
+function deriveHighlightLayer(imageData: ImageData): HTMLCanvasElement {
+  const { width, height, data } = imageData;
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  const out = ctx.createImageData(width, height);
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i+3] < 20) { out.data[i+3] = 0; continue; }
+    const lum = (data[i]*0.299 + data[i+1]*0.587 + data[i+2]*0.114) / 255;
+    out.data[i] = 255; out.data[i+1] = 255; out.data[i+2] = 255;
+    out.data[i+3] = lum > 0.6 ? Math.round((lum - 0.6) * 2.5 * 80) : 0;
+  }
+  ctx.putImageData(out, 0, 0);
+  return canvas;
 }
