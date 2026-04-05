@@ -191,6 +191,8 @@ export class CanvasEngine {
     // Context loss recovery
     this.userCanvas.addEventListener("contextlost", this._handleContextLost);
     this.userCanvas.addEventListener("contextrestored", this._handleContextRestored);
+    this.scaffoldCanvas.addEventListener("contextlost", this._handleContextLost);
+    this.scaffoldCanvas.addEventListener("contextrestored", this._handleContextRestored);
   }
 
   private _handleContextLost = (e: Event) => {
@@ -388,7 +390,7 @@ export class CanvasEngine {
     if (url.startsWith("data:")) {
       this.loadMockupImageClassic(url, attempt);
     } else {
-      loadViaFetch();
+      loadViaFetch().catch(() => { this.loadMockupImageClassic(url, attempt); });
     }
   }
 
@@ -422,12 +424,13 @@ export class CanvasEngine {
         // Try without crossOrigin as last resort (some R2 configs don't support it)
         const fallbackImg = new Image();
         fallbackImg.onload = () => {
+          this._loadingMockups.delete(url);
           this._loadedMockups.set(url, fallbackImg);
           this._scaffoldCache = null;
           this.scaffoldDirty = true;
           this.markDirty();
         };
-        fallbackImg.onerror = () => { /* give up silently */ };
+        fallbackImg.onerror = () => { this._loadingMockups.delete(url); /* give up silently */ };
         fallbackImg.src = url;
       }
     };
@@ -1921,6 +1924,8 @@ export class CanvasEngine {
     if (this._exportWorker) { this._exportWorker.terminate(); this._exportWorker = null; }
     this.userCanvas.removeEventListener("contextlost", this._handleContextLost);
     this.userCanvas.removeEventListener("contextrestored", this._handleContextRestored);
+    this.scaffoldCanvas.removeEventListener("contextlost", this._handleContextLost);
+    this.scaffoldCanvas.removeEventListener("contextrestored", this._handleContextRestored);
     this._scaffoldCache = null;
     // Release performance caches
     this._textMeasureCache.clear();

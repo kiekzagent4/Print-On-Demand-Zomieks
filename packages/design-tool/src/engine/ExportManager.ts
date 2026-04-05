@@ -339,24 +339,34 @@ export async function exportFullMockup(
  * WebP produces 30-50% smaller files than PNG with near-identical quality.
  */
 async function canvasToOptimalBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  const toBlobTimeout = 10_000;
+
   // Try WebP first for smaller file size
-  const webpBlob = await new Promise<Blob | null>((resolve) => {
+  const webpPromise = new Promise<Blob | null>((resolve) => {
     canvas.toBlob(
       (blob) => resolve(blob && blob.size > 0 ? blob : null),
       "image/webp",
       0.95,
     );
   });
+  const webpTimeout = new Promise<Blob | null>((_, reject) =>
+    setTimeout(() => reject(new Error("toBlob timeout")), toBlobTimeout),
+  );
+  const webpBlob = await Promise.race([webpPromise, webpTimeout]).catch(() => null);
   if (webpBlob) return webpBlob;
 
   // Fallback to PNG (guaranteed support)
-  return new Promise<Blob>((resolve, reject) => {
+  const pngPromise = new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
       "image/png",
       1.0,
     );
   });
+  const pngTimeout = new Promise<Blob>((_, reject) =>
+    setTimeout(() => reject(new Error("toBlob timeout")), toBlobTimeout),
+  );
+  return Promise.race([pngPromise, pngTimeout]);
 }
 
 /**

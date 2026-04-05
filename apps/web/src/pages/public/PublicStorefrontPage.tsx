@@ -278,6 +278,8 @@ export function PublicStorefrontPage() {
   const [quickViewQty, setQuickViewQty] = useState(1);
   const [quickViewSide, setQuickViewSide] = useState<"front" | "back">("front");
   const [hasCompBadge, setHasCompBadge] = useState(false);
+  const [priceMin, setPriceMin] = useState<string>("");
+  const [priceMax, setPriceMax] = useState<string>("");
   const { addItem } = useCart();
 
   useEffect(() => {
@@ -288,7 +290,10 @@ export function PublicStorefrontPage() {
       setLoading(true);
       setError("");
       try {
-        const res = await fetch(`${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`);
+        const storeUrl = sortBy === "popular"
+          ? `${API_BASE}/stores/${encodeURIComponent(storeSlug!)}?sort=popular`
+          : `${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`;
+        const res = await fetch(storeUrl);
         if (!res.ok) throw new Error("Store not found");
         const data = await res.json() as StoreData;
         if (!cancelled) {
@@ -675,6 +680,45 @@ export function PublicStorefrontPage() {
                 <option value="price-high">Price: High to Low</option>
                 <option value="name">Name A-Z</option>
               </select>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: 12 }}>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Min R"
+                  value={priceMin}
+                  onChange={(e) => setPriceMin(e.target.value)}
+                  style={{
+                    width: 80,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: `1px solid ${theme.primaryColor}40`,
+                    background: "#fff",
+                    color: "#1a1a1a",
+                    fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
+                    fontSize: "0.85rem",
+                    outline: "none",
+                  }}
+                />
+                <span style={{ color: "#6b7280", fontSize: "0.8rem" }}>-</span>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Max R"
+                  value={priceMax}
+                  onChange={(e) => setPriceMax(e.target.value)}
+                  style={{
+                    width: 80,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: `1px solid ${theme.primaryColor}40`,
+                    background: "#fff",
+                    color: "#1a1a1a",
+                    fontFamily: theme.fontFamily || "Inter, system-ui, sans-serif",
+                    fontSize: "0.85rem",
+                    outline: "none",
+                  }}
+                />
+              </div>
             </div>
           )}
 
@@ -684,7 +728,7 @@ export function PublicStorefrontPage() {
               <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a" }}>No products yet</h3>
               <p style={{ color: "#6b7280" }}>Check back soon for new designs!</p>
             </div>
-          ) : store.products.filter((p) => (!searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!collectionProductIds || collectionProductIds.has(p.id))).length === 0 ? (
+          ) : store.products.filter((p) => (!searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!collectionProductIds || collectionProductIds.has(p.id)) && (!priceMin || p.salePrice >= Number(priceMin)) && (!priceMax || p.salePrice <= Number(priceMax))).length === 0 ? (
             <div style={{ textAlign: "center", padding: "4rem 2rem" }}>
               <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#1a1a1a" }}>No results found</h3>
               <p style={{ color: "#6b7280" }}>Try a different search term.</p>
@@ -701,7 +745,7 @@ export function PublicStorefrontPage() {
               }}
             >
               {store.products
-                .filter((p) => (!searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!collectionProductIds || collectionProductIds.has(p.id)))
+                .filter((p) => (!searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase())) && (!collectionProductIds || collectionProductIds.has(p.id)) && (!priceMin || p.salePrice >= Number(priceMin)) && (!priceMax || p.salePrice <= Number(priceMax)))
                 .slice()
                 .sort((a, b) => {
                   switch (sortBy) {

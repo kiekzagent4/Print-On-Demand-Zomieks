@@ -165,6 +165,9 @@ export function DesignTool({
     if (isMobile) showToast(`${Math.round(z * 100)}%`);
   }, [isMobile, showToast]);
 
+  /* ---- Toast timer cleanup on unmount -------------------------------- */
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+
   /* ---- Radial context menu for long-press (mobile) ------------------- */
   const [radialMenu, setRadialMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -309,9 +312,11 @@ export function DesignTool({
 
   const handleCanvasModified = useCallback(() => {
     pushHistory();
-    // Sync layers panel
-    const engine = canvasHandle.current?.getEngine();
-    if (engine) setLayerObjects([...engine.getObjects()]);
+    // Sync layers panel (only when visible to avoid unnecessary re-renders)
+    if (activeTab === "layers") {
+      const engine = canvasHandle.current?.getEngine();
+      if (engine) setLayerObjects([...engine.getObjects()]);
+    }
     // F29: Update preview URL for split-view (throttled in component)
     previewTickRef.current++;
     if (splitViewVisible || activeTab === "preview") {

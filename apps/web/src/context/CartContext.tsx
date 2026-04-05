@@ -17,7 +17,7 @@ interface CartContextType {
   itemCount: number;
   subtotal: number;
   storeSlug: string | null;
-  addItem: (item: Omit<CartItem, "quantity">) => void;
+  addItem: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
   removeItem: (productId: string, tshirtColor: string) => void;
   updateQuantity: (productId: string, tshirtColor: string, quantity: number) => void;
   clearCart: () => void;
@@ -119,12 +119,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } catch { /* storage full */ }
   }, [items, storeSlug]);
 
-  const addItem = useCallback((newItem: Omit<CartItem, "quantity">) => {
+  const addItem = useCallback((newItem: Omit<CartItem, "quantity">, quantity: number = 1) => {
+    const qty = Math.max(1, Math.round(quantity));
     // When adding, enforce single-store cart: if current items are from a different store, clear first
     setItems((prev) => {
       if (prev.length > 0 && prev[0].storeSlug !== newItem.storeSlug) {
         // Different store — replace cart
-        return [{ ...newItem, quantity: 1 }];
+        return [{ ...newItem, quantity: qty }];
       }
       const existing = prev.find(
         (i) => i.productId === newItem.productId && i.tshirtColor === newItem.tshirtColor && i.size === newItem.size
@@ -132,11 +133,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (existing) {
         return prev.map((i) =>
           i.productId === newItem.productId && i.tshirtColor === newItem.tshirtColor && i.size === newItem.size
-            ? { ...i, quantity: i.quantity + 1 }
+            ? { ...i, quantity: i.quantity + qty }
             : i
         );
       }
-      return [...prev, { ...newItem, quantity: 1 }];
+      return [...prev, { ...newItem, quantity: qty }];
     });
     // Update storeSlug context to match the item being added + persist for cross-page nav
     setStoreSlug(newItem.storeSlug);

@@ -591,18 +591,16 @@ export function ProductDetailPage() {
               whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
               type="button"
               onClick={() => {
-                for (let i = 0; i < quantity; i++) {
-                  addItem({
-                    productId: product.id,
-                    productName: product.name,
-                    price: product.salePrice,
-                    sellerId: store.sellerId,
-                    storeSlug: storeSlug || "",
-                    imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || undefined,
-                    tshirtColor: selectedColor,
-                    size: selectedSize,
-                  });
-                }
+                addItem({
+                  productId: product.id,
+                  productName: product.name,
+                  price: product.salePrice,
+                  sellerId: store.sellerId,
+                  storeSlug: storeSlug || "",
+                  imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || undefined,
+                  tshirtColor: selectedColor,
+                  size: selectedSize,
+                }, quantity);
               }}
               style={{
                 background: "transparent",
@@ -823,18 +821,16 @@ export function ProductDetailPage() {
         </div>
         <button type="button"
           onClick={() => {
-            for (let i = 0; i < quantity; i++) {
-              addItem({
-                productId: product.id,
-                productName: product.name,
-                price: product.salePrice,
-                sellerId: store.sellerId,
-                storeSlug: storeSlug || "",
-                imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
-                tshirtColor: selectedColor,
-                size: selectedSize,
-              });
-            }
+            addItem({
+              productId: product.id,
+              productName: product.name,
+              price: product.salePrice,
+              sellerId: store.sellerId,
+              storeSlug: storeSlug || "",
+              imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
+              tshirtColor: selectedColor,
+              size: selectedSize,
+            }, quantity);
           }}
           style={{
             background: `linear-gradient(135deg, ${primary}, ${secondary})`,

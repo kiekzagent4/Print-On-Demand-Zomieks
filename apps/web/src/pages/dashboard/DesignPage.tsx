@@ -195,7 +195,7 @@ export function DesignPage() {
       .then((data) => {
         if (data?.collections) setAvailableCollections(data.collections);
       })
-      .catch(() => { /* ignore */ });
+      .catch(() => console.warn("Failed to load collections"));
   }, [showListingDialog]);
 
   // Design Hub state

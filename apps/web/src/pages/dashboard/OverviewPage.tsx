@@ -124,15 +124,30 @@ const stagger = {
   visible: { opacity: 1, transition: { staggerChildren: 0.08 } },
 };
 
-/* ---------- localStorage helpers for dismissals ---------- */
+/* ---------- localStorage helpers for dismissals (per-user, 30-day expiry) ---------- */
 const ONBOARDING_DISMISSED_KEY = "zomieks_onboarding_dismissed";
 const ALERT_DISMISSED_PREFIX = "zomieks_alert_dismissed_";
+const DISMISS_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+function userKey(key: string, userId?: string): string {
+  return userId ? `${key}_${userId}` : key;
+}
 
 function isDismissed(key: string): boolean {
-  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return false;
+    if (raw === "1") return true; // legacy format
+    const parsed = JSON.parse(raw) as { ts?: number };
+    if (parsed.ts && Date.now() - parsed.ts > DISMISS_EXPIRY_MS) {
+      localStorage.removeItem(key);
+      return false;
+    }
+    return true;
+  } catch { return false; }
 }
 function setDismissed(key: string) {
-  try { localStorage.setItem(key, "1"); } catch { /* ignore */ }
+  try { localStorage.setItem(key, JSON.stringify({ ts: Date.now() })); } catch { /* ignore */ }
 }
 
 /* ---------- Onboarding Checklist ---------- */
@@ -323,7 +338,8 @@ export function OverviewPage() {
   const [dailyRaw, setDailyRaw] = useState<{ views: { day: string; views: number }[]; orders: { day: string; orders: number; revenue: number; earnings: number }[] }>({ views: [], orders: [] });
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
-  const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(ONBOARDING_DISMISSED_KEY));
+  const uid = user?.id;
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid)));
 
   useEffect(() => {
     Promise.all([
@@ -376,7 +392,7 @@ export function OverviewPage() {
   /* ---- Onboarding checklist state ---- */
   const hasProducts = vm.products.length > 0;
   const hasPublished = vm.products.some((p) => p.status === "published");
-  const hasCustomStore = vm.storefrontTemplates.length > 0 || (vm.bannerTitle !== "" && vm.bannerTitle !== "Welcome to My Store");
+  const hasCustomStore = vm.storefrontTemplates.length > 0 || (vm.bannerTitle !== "" && vm.bannerTitle !== "Create. Sell. Scale." && vm.bannerTitle !== "Welcome to My Store");
   const hasBankDetails = vm.withdrawAccount !== "";
   const hasKyc = vm.kycStatus === "verified";
 
@@ -391,9 +407,22 @@ export function OverviewPage() {
   const publishedCount = vm.products.filter((p) => p.status === "published").length;
   const monthlyOrders = summary.orders_30d ?? 0;
 
+  const [storeLinkCopied, setStoreLinkCopied] = useState(false);
   const handleCopyStoreLink = useCallback(() => {
     const link = `${window.location.origin}/store/${vm.session.id}`;
-    navigator.clipboard.writeText(link).catch(() => { /* ignore */ });
+    navigator.clipboard.writeText(link)
+      .then(() => { setStoreLinkCopied(true); setTimeout(() => setStoreLinkCopied(false), 2000); })
+      .catch(() => {
+        // Fallback for older browsers
+        const el = document.createElement("textarea");
+        el.value = link;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+        setStoreLinkCopied(true);
+        setTimeout(() => setStoreLinkCopied(false), 2000);
+      });
   }, [vm.session.id]);
 
   if (loading) return <SkeletonDashboard />;
@@ -405,7 +434,7 @@ export function OverviewPage() {
         <OnboardingChecklist
           steps={onboardingSteps}
           onDismiss={() => {
-            setDismissed(ONBOARDING_DISMISSED_KEY);
+            setDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid));
             setOnboardingDismissed(true);
           }}
         />
@@ -415,20 +444,20 @@ export function OverviewPage() {
       {publishedCount > 0 && monthlyOrders === 0 && (
         <EngagementAlert
           message={`You have ${publishedCount} published product${publishedCount > 1 ? "s" : ""} but 0 sales this month — share your store link!`}
-          storageKey={`${ALERT_DISMISSED_PREFIX}no_sales`}
-          action={{ label: "Copy Store Link", onClick: handleCopyStoreLink }}
+          storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_sales`, uid)}
+          action={{ label: storeLinkCopied ? "Copied!" : "Copy Store Link", onClick: handleCopyStoreLink }}
         />
       )}
       {!hasCustomStore && (
         <EngagementAlert
           message="Complete your store setup to start selling"
-          storageKey={`${ALERT_DISMISSED_PREFIX}no_store`}
+          storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_store`, uid)}
         />
       )}
       {!hasBankDetails && (
         <EngagementAlert
           message="Add bank details to receive payouts"
-          storageKey={`${ALERT_DISMISSED_PREFIX}no_bank`}
+          storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_bank`, uid)}
         />
       )}
 

@@ -923,12 +923,8 @@ ordersRouter.post("/refund-requests", async (context) => {
     return context.json({ error: "Please provide a reason for your refund request." }, 400);
   }
 
-  // Per-order rate limit: max 3 refund attempts per order reference per hour
-  if (!(await checkRateLimit(`refund-order:${orderRef}`, 3))) {
-    return context.json({ error: "Too many refund requests for this order. Please try again later." }, 429);
-  }
-
-  // Verify order exists and email matches
+  // Verify order exists and email matches BEFORE per-order rate limit
+  // so invalid requests don't consume rate limit quota
   const order = await database
     .prepare("SELECT id, order_ref, buyer_email, status, created_at, product_id FROM orders WHERE order_ref = ?1")
     .bind(orderRef)
@@ -939,6 +935,11 @@ ordersRouter.post("/refund-requests", async (context) => {
   }
   if (String(order.buyer_email).toLowerCase() !== buyerEmail) {
     return context.json({ error: "Email does not match the order." }, 400);
+  }
+
+  // Per-order rate limit: max 3 refund attempts per order reference per hour
+  if (!(await checkRateLimit(`refund-order:${orderRef}`, 3))) {
+    return context.json({ error: "Too many refund requests for this order. Please try again later." }, 429);
   }
 
   // Block refunds for Design Hub purchases — digital goods are non-refundable
