@@ -196,11 +196,29 @@ ordersRouter.post("/checkout", async (context) => {
           .first<Record<string, unknown>>();
 
         const snapshotId = crypto.randomUUID();
+        // Store the full versioned snapshot — orders must ONLY reference versioned data
+        const geometrySnapshot = versionRow?.snapshot_json ? String(versionRow.snapshot_json) : null;
+        // Extract versioned asset refs from snapshot (never draft paths)
+        let assetRefs: string | null = null;
+        if (geometrySnapshot) {
+          try {
+            const snap = JSON.parse(geometrySnapshot);
+            const refs: Record<string, string> = {};
+            for (const bundle of (snap.bundles || [])) {
+              // Only use versioned R2 keys (contain /v{N}/ not /draft/)
+              if (bundle.r2_key && bundle.r2_key.includes("/v")) {
+                refs[`${bundle.view_name}/${bundle.asset_type}`] = bundle.r2_key;
+              }
+            }
+            assetRefs = JSON.stringify(refs);
+          } catch { /* ignore */ }
+        }
+
         await database
           .prepare(
             `INSERT OR IGNORE INTO order_template_snapshots
-             (id, order_id, template_id, template_version_id, variant_color, variant_size, surface_snapshot_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))`
+             (id, order_id, template_id, template_version_id, variant_color, variant_size, surface_snapshot_json, geometry_snapshot_json, asset_refs_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))`
           )
           .bind(
             snapshotId, orderId, String(templateRow.id),
@@ -211,6 +229,8 @@ ordersRouter.post("/checkout", async (context) => {
               design_json_front: productRow.design_json || null,
               design_json_back: productRow.design_json_back || null,
             }),
+            geometrySnapshot,
+            assetRefs,
           )
           .run();
       }

@@ -85,6 +85,7 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS bundle_assets (id TEXT PRIMARY KEY, template_id TEXT NOT NULL, surface_id TEXT, view_name TEXT NOT NULL DEFAULT 'front', asset_type TEXT NOT NULL, color_id TEXT, color_hex TEXT, r2_key TEXT NOT NULL, public_url TEXT, mime_type TEXT NOT NULL DEFAULT 'image/png', width INTEGER, height INTEGER, file_size INTEGER, bundle_version INTEGER NOT NULL DEFAULT 0, metadata_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE, UNIQUE(template_id, view_name, asset_type, color_id))`,
   `CREATE TABLE IF NOT EXISTS seller_designs (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, product_id TEXT, template_id TEXT, template_version_id TEXT, design_json TEXT, preview_front_url TEXT, preview_back_url TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS seller_design_surfaces (id TEXT PRIMARY KEY, seller_design_id TEXT NOT NULL, surface_id TEXT, surface_key TEXT NOT NULL DEFAULT 'front', design_surface_json TEXT, export_snapshot_json TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_design_id) REFERENCES seller_designs(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS bundle_generation_jobs (id TEXT PRIMARY KEY, template_id TEXT NOT NULL, view_name TEXT NOT NULL DEFAULT 'front', source_r2_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', progress INTEGER NOT NULL DEFAULT 0, derived_assets_json TEXT, error_message TEXT, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT, FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS order_template_snapshots (id TEXT PRIMARY KEY, order_id TEXT NOT NULL UNIQUE, seller_design_id TEXT, template_id TEXT, template_version_id TEXT, variant_color TEXT, variant_size TEXT, surface_snapshot_json TEXT, geometry_snapshot_json TEXT, asset_refs_json TEXT, preview_refs_json TEXT, print_file_front_r2_key TEXT, print_file_back_r2_key TEXT, print_export_zip_url TEXT, export_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
 ];
 
@@ -195,6 +196,9 @@ const alterStatements: string[] = [
   "ALTER TABLE ai_generation_log ADD COLUMN model_id TEXT DEFAULT NULL",
   "ALTER TABLE ai_generation_log ADD COLUMN model_label TEXT DEFAULT NULL",
   "ALTER TABLE ai_generation_log ADD COLUMN format TEXT DEFAULT NULL",
+  // 0057 - Fix bundle_assets uniqueness
+  "ALTER TABLE bundle_assets ADD COLUMN variant_scope TEXT NOT NULL DEFAULT 'base'",
+  "ALTER TABLE bundle_assets ADD COLUMN generation_job_id TEXT",
   // 0056 - Mockup bundle system: extend product_templates
   "ALTER TABLE product_templates ADD COLUMN current_version INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE product_templates ADD COLUMN published_at TEXT",
@@ -291,6 +295,8 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id, user_type)",
   "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash)",
   // Mockup bundle system indexes
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_bundle_assets_unique ON bundle_assets(template_id, view_name, asset_type, variant_scope)",
+  "CREATE INDEX IF NOT EXISTS idx_bundle_gen_jobs_template ON bundle_generation_jobs(template_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_template_versions_template ON template_versions(template_id, version)",
   "CREATE INDEX IF NOT EXISTS idx_product_surfaces_template ON product_surfaces(template_id)",
   "CREATE INDEX IF NOT EXISTS idx_bundle_assets_template ON bundle_assets(template_id, view_name)",

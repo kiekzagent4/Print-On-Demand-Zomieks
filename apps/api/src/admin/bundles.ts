@@ -94,16 +94,19 @@ bundlesRouter.post("/admin/templates/:id/bundle/assets", async (context) => {
     });
   }
 
-  // Upsert into bundle_assets
+  // Deterministic variant_scope: 'base' for non-color, 'color:{id}' for color-specific
+  const variantScope = colorId ? `color:${colorId}` : "base";
+
+  // Upsert into bundle_assets (unique on template_id, view_name, asset_type, variant_scope)
   await database
     .prepare(
-      `INSERT INTO bundle_assets (id, template_id, view_name, asset_type, color_id, color_hex, r2_key, mime_type, file_size, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))
-       ON CONFLICT(template_id, view_name, asset_type, color_id) DO UPDATE SET
+      `INSERT INTO bundle_assets (id, template_id, view_name, asset_type, variant_scope, color_id, color_hex, r2_key, mime_type, file_size, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, datetime('now'))
+       ON CONFLICT(template_id, view_name, asset_type, variant_scope) DO UPDATE SET
          r2_key = excluded.r2_key, mime_type = excluded.mime_type,
-         file_size = excluded.file_size, created_at = excluded.created_at`
+         file_size = excluded.file_size, color_hex = excluded.color_hex, created_at = excluded.created_at`
     )
-    .bind(assetId, templateId, viewName, assetType, colorId, colorHex, r2Key, mimeType, file.size)
+    .bind(assetId, templateId, viewName, assetType, variantScope, colorId, colorHex, r2Key, mimeType, file.size)
     .run();
 
   return context.json({
@@ -253,12 +256,38 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
     .all();
   const assets = (assetsRes.results || []) as Array<Record<string, unknown>>;
 
-  // Validate: at least one view with source
-  const viewsWithSource = new Set(
-    assets.filter((a) => String(a.asset_type) === "source" && !a.color_id).map((a) => String(a.view_name))
-  );
-  if (viewsWithSource.size === 0) {
-    return context.json({ error: "Cannot publish: no views have a source image uploaded." }, 400);
+  // Strict publish validation by product category
+  const category = String(template.category || "tshirt");
+  const requiredViews = (category === "tshirt" || category === "hoodie" || category === "longsleeve" || category === "polo")
+    ? ["front", "back"]
+    : ["front"]; // Default: at least front required
+
+  const baseAssets = assets.filter((a) => String(a.variant_scope || "base") === "base");
+  const viewAssetMap: Record<string, Set<string>> = {};
+  for (const a of baseAssets) {
+    const vn = String(a.view_name);
+    if (!viewAssetMap[vn]) viewAssetMap[vn] = new Set();
+    viewAssetMap[vn].add(String(a.asset_type));
+  }
+
+  const missingErrors: string[] = [];
+  for (const reqView of requiredViews) {
+    const types = viewAssetMap[reqView];
+    if (!types || !types.has("source")) {
+      missingErrors.push(`${reqView}: missing source image`);
+    }
+    if (!types || !types.has("print_mask")) {
+      missingErrors.push(`${reqView}: missing print mask`);
+    }
+  }
+
+  if (missingErrors.length > 0) {
+    return context.json({
+      error: `Cannot publish: required assets are missing.`,
+      missing: missingErrors,
+      requiredViews,
+      hint: `${category} products require front and back views with source + print_mask.`,
+    }, 400);
   }
 
   // Load related data for snapshot
@@ -327,6 +356,7 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
       template_id: templateId,
       view_name: String(a.view_name),
       asset_type: String(a.asset_type) as BundleAssetType,
+      variant_scope: String(a.variant_scope || "base"),
       color_id: a.color_id ? String(a.color_id) : undefined,
       color_hex: a.color_hex ? String(a.color_hex) : undefined,
       r2_key: String(a.r2_key).replace("/draft/", `/v${newVersion}/`),
@@ -446,4 +476,55 @@ bundlesRouter.get("/bundle-assets/*", async (context) => {
   headers.set("ETag", object.etag);
 
   return new Response(object.body, { headers });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Public: GET /templates/:id/manifest — Runtime manifest for         */
+/*  design tool, PDP, storefront (no admin auth required)              */
+/* ------------------------------------------------------------------ */
+bundlesRouter.get("/templates/:id/manifest", async (context) => {
+  // No requireRole — public endpoint for published templates
+  const templateId = context.req.param("id");
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  // Only serve published versions
+  const template = await database
+    .prepare("SELECT id, name, current_version, canvas_width, canvas_height, status FROM product_templates WHERE id = ?1 AND current_version > 0")
+    .bind(templateId)
+    .first<Record<string, unknown>>();
+
+  if (!template) {
+    return context.json({ error: "No published template version found." }, 404);
+  }
+
+  const version = await database
+    .prepare("SELECT id, version, snapshot_json, published_at FROM template_versions WHERE template_id = ?1 AND version = ?2")
+    .bind(templateId, Number(template.current_version))
+    .first<Record<string, unknown>>();
+
+  if (!version?.snapshot_json) {
+    return context.json({ error: "Version snapshot not found." }, 404);
+  }
+
+  let snapshot;
+  try { snapshot = JSON.parse(String(version.snapshot_json)); } catch {
+    return context.json({ error: "Invalid snapshot." }, 500);
+  }
+
+  // Build runtime manifest with versioned R2 URLs only (never draft paths)
+  const apiBase = String((context.env as Record<string, unknown>).API_BASE_URL || "");
+
+  const res = context.json({
+    templateId,
+    version: Number(version.version),
+    publishedAt: version.published_at,
+    canvasWidth: Number(template.canvas_width || 500),
+    canvasHeight: Number(template.canvas_height || 600),
+    snapshot,
+  });
+
+  // Cache published manifests aggressively (immutable once published)
+  res.headers.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
+  return res;
 });

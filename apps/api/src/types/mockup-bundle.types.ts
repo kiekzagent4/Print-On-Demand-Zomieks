@@ -145,6 +145,8 @@ export interface BundleAsset {
   surface_id?: string;
   view_name: string;
   asset_type: BundleAssetType;
+  /** 'base' for non-color-specific assets, 'color:{colorId}' for color overrides */
+  variant_scope: string;
   color_id?: string;
   color_hex?: string;
   r2_key: string;
@@ -154,8 +156,29 @@ export interface BundleAsset {
   height?: number;
   file_size?: number;
   bundle_version: number;
+  generation_job_id?: string;
   metadata?: Record<string, unknown>;
   created_at: string;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Bundle Generation Jobs                                             */
+/* ------------------------------------------------------------------ */
+
+export type GenerationJobStatus = "pending" | "processing" | "completed" | "failed" | "cancelled";
+
+export interface BundleGenerationJob {
+  id: string;
+  template_id: string;
+  view_name: string;
+  source_r2_key: string;
+  status: GenerationJobStatus;
+  progress: number;
+  derived_assets?: Record<string, string>; // asset_type → r2_key
+  error_message?: string;
+  created_by?: string;
+  created_at: string;
+  completed_at?: string;
 }
 
 /* ------------------------------------------------------------------ */

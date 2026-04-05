@@ -66,7 +66,7 @@ export function BundleManager({ templateId, colors }: Props) {
   const publishedAt = bundleData?.template?.publishedAt || null;
 
   const tabs = [
-    { key: "upload" as const, label: "Upload Layers", icon: "📤" },
+    { key: "upload" as const, label: "Source & Generate", icon: "🖼️" },
     { key: "preview" as const, label: "Preview", icon: "👁" },
     { key: "versions" as const, label: "Versions", icon: "📋" },
   ];
