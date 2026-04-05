@@ -183,8 +183,8 @@ export function DesignPage() {
   const pendingPayload = useRef<DesignExportPayload | null>(null);
   const [showListingDialog, setShowListingDialog] = useState(false);
   const [listingStatus, setListingStatus] = useState<"draft" | "published">(editProduct?.status ?? "draft");
-  const [listingTags, setListingTags] = useState("");
-  const [listingCollections, setListingCollections] = useState<string[]>([]);
+  const [listingTags, setListingTags] = useState(editProduct?.tags?.join(", ") ?? "");
+  const [listingCollections, setListingCollections] = useState<string[]>(editProduct?.collectionIds ?? []);
   const [availableCollections, setAvailableCollections] = useState<{id: string; name: string}[]>([]);
 
   // Fetch seller collections when the listing dialog opens

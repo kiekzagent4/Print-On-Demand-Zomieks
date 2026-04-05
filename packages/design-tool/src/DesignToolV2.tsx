@@ -339,6 +339,11 @@ export function DesignTool({
     }
   }, [activeTab, splitViewVisible, currentView]);
 
+  // Revoke preview Blob URL on unmount to prevent memory leak
+  useEffect(() => () => {
+    if (previewDesignUrl) URL.revokeObjectURL(previewDesignUrl);
+  }, [previewDesignUrl]);
+
   /* ---- Element actions -------------------------------------------- */
 
   const onAddText = useCallback(() => {

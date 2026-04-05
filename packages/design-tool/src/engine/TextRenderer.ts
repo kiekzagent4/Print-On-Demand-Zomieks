@@ -119,6 +119,7 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
  */
 export function renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
   const radius = Math.abs(obj.arcRadius);
+  if (radius === 0) return; // Prevent division by zero
   const clockwise = obj.arcRadius > 0;
   const text = obj.text;
   const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;

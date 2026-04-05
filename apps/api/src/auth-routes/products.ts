@@ -161,14 +161,20 @@ productsRouter.post("/products", async (context) => {
     )
     .run();
 
-  // Assign to collections if provided
+  // Assign to collections if provided (validate ownership)
   if (Array.isArray(payload.collectionIds) && payload.collectionIds.length > 0) {
-    const collectionStmts = payload.collectionIds.slice(0, 10).map((cid) =>
+    const validIds = payload.collectionIds.slice(0, 10);
+    const ownedResult = await database
+      .prepare(`SELECT id FROM product_collections WHERE seller_id = ?1 AND id IN (${validIds.map((_, i) => `?${i + 2}`).join(",")})`)
+      .bind(user.id, ...validIds)
+      .all();
+    const ownedIds = new Set((ownedResult.results || []).map((r) => String((r as Record<string, unknown>).id)));
+    const collectionStmts = validIds.filter((cid) => ownedIds.has(cid)).map((cid) =>
       database.prepare(
         `INSERT OR IGNORE INTO product_collection_items (id, collection_id, product_id) VALUES (?1, ?2, ?3)`
       ).bind(crypto.randomUUID(), cid, id)
     );
-    await database.batch(collectionStmts);
+    if (collectionStmts.length > 0) await database.batch(collectionStmts);
   }
 
   return context.json({ id }, 201);
@@ -321,16 +327,22 @@ productsRouter.patch("/products/:id", async (context) => {
     return context.json({ error: "Unable to update product." }, 400);
   }
 
-  // Update collection assignments if provided
+  // Update collection assignments if provided (validate ownership)
   if (Array.isArray(payload.collectionIds)) {
     await database.prepare("DELETE FROM product_collection_items WHERE product_id = ?1").bind(id).run();
     if (payload.collectionIds.length > 0) {
-      const stmts = payload.collectionIds.slice(0, 10).map((cid) =>
+      const validIds = payload.collectionIds.slice(0, 10);
+      const ownedResult = await database
+        .prepare(`SELECT id FROM product_collections WHERE seller_id = ?1 AND id IN (${validIds.map((_, i) => `?${i + 2}`).join(",")})`)
+        .bind(user.id, ...validIds)
+        .all();
+      const ownedIds = new Set((ownedResult.results || []).map((r) => String((r as Record<string, unknown>).id)));
+      const stmts = validIds.filter((cid) => ownedIds.has(cid)).map((cid) =>
         database.prepare(
           "INSERT OR IGNORE INTO product_collection_items (id, collection_id, product_id) VALUES (?1, ?2, ?3)"
         ).bind(crypto.randomUUID(), cid, id)
       );
-      await database.batch(stmts);
+      if (stmts.length > 0) await database.batch(stmts);
     }
   }
 

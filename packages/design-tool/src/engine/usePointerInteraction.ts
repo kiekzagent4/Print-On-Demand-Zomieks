@@ -111,9 +111,10 @@ export function usePointerInteraction(
       return;
     }
 
-    // If clicking on an already multi-selected object, start group drag
+    // If clicking on an already multi-selected object, start group drag (skip if locked)
     const selectedIds = engine.getSelectedIds();
-    if (selectedIds.size > 1 && selectedIds.has(result.objectId) && result.handle === "body") {
+    const clickedObj = engine.getObject(result.objectId);
+    if (selectedIds.size > 1 && selectedIds.has(result.objectId) && result.handle === "body" && !clickedObj?.locked) {
       multiDrag.current = true;
       multiDragStart.current = { x: cx, y: cy };
       dragging.current = true;
