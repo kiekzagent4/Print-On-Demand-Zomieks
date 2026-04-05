@@ -18,6 +18,8 @@ type ProductCreateDraft = {
   previewColor: string;
   availableSizes: string;
   templateId: string | null;
+  tags?: string[];
+  collectionIds?: string[];
 };
 
 export function buildNewProductDraft(): ProductCreateDraft {
@@ -62,6 +64,8 @@ export function mapDraftToProduct(id: string, draft: ProductCreateDraft): Produc
     availableSizes: JSON.parse(draft.availableSizes),
     templateId: draft.templateId,
     status: draft.status,
+    tags: draft.tags,
+    collectionIds: draft.collectionIds,
   };
 }
 
@@ -84,5 +88,7 @@ export function mapProductToSavePayload(product: Product) {
     previewColor: product.previewColor,
     availableSizes: JSON.stringify(product.availableSizes),
     templateId: product.templateId,
+    tags: product.tags,
+    collectionIds: product.collectionIds,
   };
 }

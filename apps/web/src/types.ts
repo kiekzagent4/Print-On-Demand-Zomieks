@@ -19,6 +19,8 @@ export type Product = {
   status: "draft" | "published";
   source?: "original" | "marketplace";
   sourceTemplateId?: string | null;
+  tags?: string[];
+  collectionIds?: string[];
 };
 
 export type ProductInsight = {

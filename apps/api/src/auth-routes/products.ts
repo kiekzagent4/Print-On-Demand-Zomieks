@@ -61,6 +61,8 @@ productsRouter.post("/products", async (context) => {
     availableSizes?: string;
     templateId?: string | null;
     status?: "draft" | "published";
+    tags?: string[];
+    collectionIds?: string[];
   };
 
   // Input validation
@@ -75,6 +77,9 @@ productsRouter.post("/products", async (context) => {
   }
   if (payload.status && payload.status !== "draft" && payload.status !== "published") {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+  if (payload.tags && (!Array.isArray(payload.tags) || payload.tags.length > 20)) {
+    return context.json({ error: "Tags must be an array of up to 20 items." }, 400);
   }
 
   // Size limits on design data to prevent abuse
@@ -131,10 +136,14 @@ productsRouter.post("/products", async (context) => {
     }, 400);
   }
 
+  const sanitizedTags = Array.isArray(payload.tags)
+    ? JSON.stringify(payload.tags.map((t) => String(t).trim().toLowerCase().slice(0, 50)).filter(Boolean).slice(0, 20))
+    : "[]";
+
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)`
     )
     .bind(
       id, user.id, payload.name, payload.description || "",
@@ -147,9 +156,26 @@ productsRouter.post("/products", async (context) => {
       payload.previewColor || payload.tshirtColor || "#1A1A1A",
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
-      payload.status || "draft"
+      payload.status || "draft",
+      sanitizedTags
     )
     .run();
+
+  // Assign to collections if provided (validate ownership)
+  if (Array.isArray(payload.collectionIds) && payload.collectionIds.length > 0) {
+    const validIds = payload.collectionIds.slice(0, 10);
+    const ownedResult = await database
+      .prepare(`SELECT id FROM product_collections WHERE seller_id = ?1 AND id IN (${validIds.map((_, i) => `?${i + 2}`).join(",")})`)
+      .bind(user.id, ...validIds)
+      .all();
+    const ownedIds = new Set((ownedResult.results || []).map((r) => String((r as Record<string, unknown>).id)));
+    const collectionStmts = validIds.filter((cid) => ownedIds.has(cid)).map((cid) =>
+      database.prepare(
+        `INSERT OR IGNORE INTO product_collection_items (id, collection_id, product_id) VALUES (?1, ?2, ?3)`
+      ).bind(crypto.randomUUID(), cid, id)
+    );
+    if (collectionStmts.length > 0) await database.batch(collectionStmts);
+  }
 
   return context.json({ id }, 201);
 });
@@ -183,6 +209,8 @@ productsRouter.patch("/products/:id", async (context) => {
     availableSizes?: string;
     templateId?: string | null;
     status?: "draft" | "published";
+    tags?: string[];
+    collectionIds?: string[];
   };
 
   // Input validation
@@ -197,6 +225,9 @@ productsRouter.patch("/products/:id", async (context) => {
   }
   if (payload.status && payload.status !== "draft" && payload.status !== "published") {
     return context.json({ error: "Status must be 'draft' or 'published'." }, 400);
+  }
+  if (payload.tags && (!Array.isArray(payload.tags) || payload.tags.length > 20)) {
+    return context.json({ error: "Tags must be an array of up to 20 items." }, 400);
   }
 
   // Enforce publish limit based on plan
@@ -238,6 +269,10 @@ productsRouter.patch("/products/:id", async (context) => {
       .run();
   }
 
+  const sanitizedTags = Array.isArray(payload.tags)
+    ? JSON.stringify(payload.tags.map((t) => String(t).trim().toLowerCase().slice(0, 50)).filter(Boolean).slice(0, 20))
+    : "[]";
+
   const result = await database
     .prepare(
       `
@@ -259,8 +294,9 @@ productsRouter.patch("/products/:id", async (context) => {
           available_sizes = ?15,
           template_id = ?16,
           status = ?17,
+          tags = ?18,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?18 AND seller_id = ?19
+      WHERE id = ?19 AND seller_id = ?20
       `
     )
     .bind(
@@ -281,6 +317,7 @@ productsRouter.patch("/products/:id", async (context) => {
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
       payload.status || "draft",
+      sanitizedTags,
       id,
       user.id
     )
@@ -288,6 +325,25 @@ productsRouter.patch("/products/:id", async (context) => {
 
   if (!result.success) {
     return context.json({ error: "Unable to update product." }, 400);
+  }
+
+  // Update collection assignments if provided (validate ownership)
+  if (Array.isArray(payload.collectionIds)) {
+    await database.prepare("DELETE FROM product_collection_items WHERE product_id = ?1").bind(id).run();
+    if (payload.collectionIds.length > 0) {
+      const validIds = payload.collectionIds.slice(0, 10);
+      const ownedResult = await database
+        .prepare(`SELECT id FROM product_collections WHERE seller_id = ?1 AND id IN (${validIds.map((_, i) => `?${i + 2}`).join(",")})`)
+        .bind(user.id, ...validIds)
+        .all();
+      const ownedIds = new Set((ownedResult.results || []).map((r) => String((r as Record<string, unknown>).id)));
+      const stmts = validIds.filter((cid) => ownedIds.has(cid)).map((cid) =>
+        database.prepare(
+          "INSERT OR IGNORE INTO product_collection_items (id, collection_id, product_id) VALUES (?1, ?2, ?3)"
+        ).bind(crypto.randomUUID(), cid, id)
+      );
+      if (stmts.length > 0) await database.batch(stmts);
+    }
   }
 
   return context.json({ ok: true });

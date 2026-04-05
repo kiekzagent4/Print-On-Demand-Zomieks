@@ -180,8 +180,11 @@ export class CanvasEngine {
   ) {
     this.scaffoldCanvas = scaffoldCanvas;
     this.userCanvas = userCanvas;
-    this.scaffoldCtx = scaffoldCanvas.getContext("2d", { alpha: false })!;
-    this.userCtx = userCanvas.getContext("2d", { alpha: true })!;
+    const sCtx = scaffoldCanvas.getContext("2d", { alpha: false });
+    const uCtx = userCanvas.getContext("2d", { alpha: true });
+    if (!sCtx || !uCtx) throw new Error("Failed to get 2D canvas context — browser may have too many active canvases");
+    this.scaffoldCtx = sCtx;
+    this.userCtx = uCtx;
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this._fullDpr = this.dpr;
 
@@ -191,6 +194,8 @@ export class CanvasEngine {
     // Context loss recovery
     this.userCanvas.addEventListener("contextlost", this._handleContextLost);
     this.userCanvas.addEventListener("contextrestored", this._handleContextRestored);
+    this.scaffoldCanvas.addEventListener("contextlost", this._handleContextLost);
+    this.scaffoldCanvas.addEventListener("contextrestored", this._handleContextRestored);
   }
 
   private _handleContextLost = (e: Event) => {
@@ -388,7 +393,7 @@ export class CanvasEngine {
     if (url.startsWith("data:")) {
       this.loadMockupImageClassic(url, attempt);
     } else {
-      loadViaFetch();
+      loadViaFetch().catch(() => { this.loadMockupImageClassic(url, attempt); });
     }
   }
 
@@ -422,12 +427,13 @@ export class CanvasEngine {
         // Try without crossOrigin as last resort (some R2 configs don't support it)
         const fallbackImg = new Image();
         fallbackImg.onload = () => {
+          this._loadingMockups.delete(url);
           this._loadedMockups.set(url, fallbackImg);
           this._scaffoldCache = null;
           this.scaffoldDirty = true;
           this.markDirty();
         };
-        fallbackImg.onerror = () => { /* give up silently */ };
+        fallbackImg.onerror = () => { this._loadingMockups.delete(url); /* give up silently */ };
         fallbackImg.src = url;
       }
     };
@@ -1921,12 +1927,21 @@ export class CanvasEngine {
     if (this._exportWorker) { this._exportWorker.terminate(); this._exportWorker = null; }
     this.userCanvas.removeEventListener("contextlost", this._handleContextLost);
     this.userCanvas.removeEventListener("contextrestored", this._handleContextRestored);
+    this.scaffoldCanvas.removeEventListener("contextlost", this._handleContextLost);
+    this.scaffoldCanvas.removeEventListener("contextrestored", this._handleContextRestored);
     this._scaffoldCache = null;
     // Release performance caches
     this._textMeasureCache.clear();
     this._objectHashes.clear();
     this._scaledBitmapCache.clear();
-    // Release ImageBitmaps
+    // Release mockup ImageBitmaps and maps
+    for (const entry of this._loadedMockups.values()) {
+      if ("close" in entry) try { (entry as ImageBitmap).close(); } catch { /* already closed */ }
+    }
+    this._loadedMockups.clear();
+    this._loadingMockups.clear();
+    this._mockupImages = null;
+    // Release object ImageBitmaps
     for (const obj of this.objects) {
       if (obj.type === "image" && (obj as ImageObject).bitmap) {
         (obj as ImageObject).bitmap!.close();

@@ -9,6 +9,9 @@ interface SEOHeadProps {
   price?: number;
   currency?: string;
   storeName?: string;
+  canonicalUrl?: string;
+  images?: string[];
+  availability?: "InStock" | "OutOfStock" | "PreOrder";
 }
 
 function setMetaTag(property: string, content: string) {
@@ -40,7 +43,7 @@ function setJsonLd(data: Record<string, unknown>) {
   el.textContent = JSON.stringify(data);
 }
 
-export function SEOHead({ title, description, image, url, type = "website", price, currency = "ZAR", storeName }: SEOHeadProps) {
+export function SEOHead({ title, description, image, url, type = "website", price, currency = "ZAR", storeName, canonicalUrl, images, availability = "InStock" }: SEOHeadProps) {
   useEffect(() => {
     const fullTitle = storeName ? `${title} | ${storeName}` : `${title} | Zomieks`;
     document.title = fullTitle;
@@ -53,27 +56,41 @@ export function SEOHead({ title, description, image, url, type = "website", pric
     if (url) setMetaTag("og:url", url);
     if (image) setMetaTag("og:image", image);
 
+    // Canonical URL
+    const canonical = canonicalUrl || url;
+    if (canonical) {
+      let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = "canonical";
+        document.head.appendChild(link);
+      }
+      link.href = canonical;
+    }
+
     // Twitter card
     setMetaTag("twitter:card", image ? "summary_large_image" : "summary");
     setMetaTag("twitter:title", fullTitle);
     setMetaTag("twitter:description", description || "Design and sell custom t-shirts with Zomieks.");
     if (image) setMetaTag("twitter:image", image);
 
-    // Product JSON-LD
+    // Product JSON-LD with expanded schema
     if (type === "product" && price) {
+      const imageArray = images?.length ? images.filter(Boolean) : image ? [image] : [];
       setJsonLd({
         "@context": "https://schema.org",
         "@type": "Product",
         name: title,
         description: description || "",
-        image: image || undefined,
+        image: imageArray.length > 1 ? imageArray : imageArray[0] || undefined,
         brand: { "@type": "Brand", name: storeName || "Zomieks" },
         offers: {
           "@type": "Offer",
           price: price.toFixed(2),
           priceCurrency: currency,
-          availability: "https://schema.org/InStock",
+          availability: `https://schema.org/${availability}`,
           seller: { "@type": "Organization", name: storeName || "Zomieks" },
+          url: canonical || undefined,
         },
       });
     } else {
@@ -83,11 +100,13 @@ export function SEOHead({ title, description, image, url, type = "website", pric
     }
 
     return () => {
-      // Cleanup JSON-LD on unmount
+      // Cleanup JSON-LD and canonical on unmount
       const el = document.getElementById("seo-jsonld");
       if (el) el.remove();
+      const canonicalEl = document.querySelector('link[rel="canonical"]');
+      if (canonicalEl) canonicalEl.remove();
     };
-  }, [title, description, image, url, type, price, currency, storeName]);
+  }, [title, description, image, url, type, price, currency, storeName, canonicalUrl, images, availability]);
 
   return null;
 }

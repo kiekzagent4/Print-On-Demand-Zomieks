@@ -27,6 +27,11 @@ export function ProductsPage() {
   const [shippingFlat, setShippingFlat] = useState(100);
   const [vatRatePercent, setVatRatePercent] = useState(15);
 
+  // Sample order modal state
+  const [sampleProduct, setSampleProduct] = useState<any | null>(null);
+  const [sampleSize, setSampleSize] = useState("M");
+  const [sampleColor, setSampleColor] = useState("");
+
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
       .then((response) => (response.ok ? response.json() : null))
@@ -35,7 +40,7 @@ export function ProductsPage() {
         if (data?.shippingFlat !== undefined) setShippingFlat(Number(data.shippingFlat) || 100);
         if (data?.vatRatePercent !== undefined) setVatRatePercent(Number(data.vatRatePercent) || 15);
       })
-      .catch(() => {});
+      .catch((err) => { console.warn("Failed to load pricing settings", err); });
   }, []);
 
   const toggleSelect = useCallback((id: string) => {
@@ -67,13 +72,21 @@ export function ProductsPage() {
   const handleBulkPublish = useCallback(async (publish: boolean) => {
     const products = vm.products.filter((p) => selected.has(p.id));
     let count = 0;
+    let failures = 0;
     for (const product of products) {
       try {
         await vm.publishProduct(product, publish);
         count++;
-      } catch { /* continue */ }
+      } catch (err) {
+        failures++;
+        console.warn(`Failed to ${publish ? "publish" : "unpublish"} product ${product.id}`, err);
+      }
     }
-    addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}`, "success");
+    if (failures > 0) {
+      addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}, ${failures} failed`, "error");
+    } else {
+      addToast(`${count} product${count !== 1 ? "s" : ""} ${publish ? "published" : "unpublished"}`, "success");
+    }
     clearSelection();
   }, [vm, selected, addToast, clearSelection]);
 
@@ -84,13 +97,21 @@ export function ProductsPage() {
     }
     const ids = [...selected];
     let count = 0;
+    let failures = 0;
     for (const id of ids) {
       try {
         await vm.removeProduct(id);
         count++;
-      } catch { /* continue */ }
+      } catch (err) {
+        failures++;
+        console.warn(`Failed to delete product ${id}`, err);
+      }
     }
-    addToast(`${count} product${count !== 1 ? "s" : ""} deleted`, "success");
+    if (failures > 0) {
+      addToast(`${count} product${count !== 1 ? "s" : ""} deleted, ${failures} failed`, "error");
+    } else {
+      addToast(`${count} product${count !== 1 ? "s" : ""} deleted`, "success");
+    }
     clearSelection();
     setBulkAction(null);
   }, [vm, selected, addToast, clearSelection, bulkAction]);
@@ -431,6 +452,16 @@ export function ProductsPage() {
                                 Live Preview
                               </a>
                             )}
+                            {product.status === "published" && (
+                              <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
+                                onClick={() => {
+                                  setSampleProduct(product);
+                                  setSampleSize("M");
+                                  setSampleColor(product.tshirtColor || product.sellableColors?.[0] || "#FFFFFF");
+                                }}>
+                                Purchase Sample
+                              </button>
+                            )}
                             <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>Delete</button>
                           </div>
                         </div>
@@ -502,6 +533,174 @@ export function ProductsPage() {
             </button>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Sample Order Modal */}
+      <AnimatePresence>
+        {sampleProduct && (() => {
+          const sizes = sampleProduct.availableSizes?.length > 0
+            ? sampleProduct.availableSizes
+            : ["S", "M", "L", "XL", "2XL", "3XL"];
+          const colors = sampleProduct.sellableColors?.length > 0
+            ? sampleProduct.sellableColors
+            : [sampleProduct.tshirtColor || "#FFFFFF"];
+          const sampleTotal = sampleProduct.basePrice + shippingFlat;
+          const sampleVat = sampleTotal * (vatRatePercent / (100 + vatRatePercent));
+          const COLOR_NAMES: Record<string, string> = {
+            "#FFFFFF": "White", "#1A1A1A": "Black", "#2563EB": "Royal Blue",
+            "#DC2626": "Red", "#16A34A": "Green", "#7C3AED": "Purple",
+            "#F59E0B": "Gold", "#EC4899": "Pink", "#6B7280": "Grey", "#0891B2": "Teal",
+          };
+          return (
+            <motion.div
+              key="sample-modal"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              style={{
+                position: "fixed", inset: 0, zIndex: 2000,
+                background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                padding: "1rem",
+              }}
+              onClick={() => setSampleProduct(null)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  background: "var(--color-surface, white)",
+                  borderRadius: "var(--radius-lg, 12px)",
+                  border: "1px solid var(--color-border)",
+                  boxShadow: "0 24px 80px rgba(0,0,0,0.18)",
+                  width: "100%", maxWidth: 440, overflow: "hidden",
+                }}
+              >
+                {/* Modal header */}
+                <div style={{ padding: "1.25rem 1.5rem", borderBottom: "1px solid var(--color-border)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 700 }}>Purchase Sample</h3>
+                    <button type="button" onClick={() => setSampleProduct(null)}
+                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.25rem", color: "var(--color-text-muted)", padding: 4 }}>
+                      &times;
+                    </button>
+                  </div>
+                  <p style={{ margin: "0.25rem 0 0", fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
+                    Order at base cost for marketing photos &amp; videos
+                  </p>
+                </div>
+
+                {/* Modal body */}
+                <div style={{ padding: "1.25rem 1.5rem" }}>
+                  {/* Product info */}
+                  <div style={{ display: "flex", gap: "1rem", alignItems: "center", marginBottom: "1.25rem" }}>
+                    {(sampleProduct.mockupImageUrlFront || sampleProduct.designImageUrl) && (
+                      <img
+                        src={sampleProduct.mockupImageUrlFront || sampleProduct.designImageUrl}
+                        alt={sampleProduct.name}
+                        style={{ width: 64, height: 64, objectFit: "contain", borderRadius: "var(--radius-sm)", background: "var(--color-surface-hover)" }}
+                      />
+                    )}
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>{sampleProduct.name}</div>
+                      <div style={{ fontSize: "0.8rem", color: "var(--color-text-muted)" }}>1 unit at base cost</div>
+                    </div>
+                  </div>
+
+                  {/* Size selector */}
+                  <div style={{ marginBottom: "1rem" }}>
+                    <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.4rem" }}>Size</label>
+                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                      {sizes.map((size: string) => (
+                        <button key={size} type="button"
+                          onClick={() => setSampleSize(size)}
+                          style={{
+                            padding: "0.35rem 0.75rem", fontSize: "0.82rem", borderRadius: "var(--radius-sm)",
+                            border: sampleSize === size ? "2px solid var(--color-primary, #2563EB)" : "1px solid var(--color-border)",
+                            background: sampleSize === size ? "rgba(37,99,235,0.08)" : "transparent",
+                            fontWeight: sampleSize === size ? 700 : 400,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Color selector */}
+                  {colors.length > 1 && (
+                    <div style={{ marginBottom: "1rem" }}>
+                      <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.4rem" }}>Color</label>
+                      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                        {colors.map((color: string) => (
+                          <button key={color} type="button"
+                            onClick={() => setSampleColor(color)}
+                            title={COLOR_NAMES[color] || color}
+                            style={{
+                              width: 32, height: 32, borderRadius: "50%", cursor: "pointer",
+                              background: color,
+                              border: sampleColor === color ? "3px solid var(--color-primary, #2563EB)" : "2px solid var(--color-border)",
+                              outline: sampleColor === color ? "2px solid rgba(37,99,235,0.3)" : "none",
+                              outlineOffset: 2,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Cost breakdown */}
+                  <div style={{
+                    background: "var(--color-surface-hover, #f9fafb)", borderRadius: "var(--radius-sm)",
+                    padding: "0.75rem 1rem", fontSize: "0.85rem", marginBottom: "1rem",
+                  }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.3rem" }}>
+                      <span>Base cost</span>
+                      <span>R{sampleProduct.basePrice.toFixed(2)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.3rem", color: "var(--color-text-muted)" }}>
+                      <span>Shipping</span>
+                      <span>R{shippingFlat.toFixed(2)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.3rem", color: "var(--color-text-muted)", fontSize: "0.8rem" }}>
+                      <span>Incl. VAT ({vatRatePercent}%)</span>
+                      <span>R{sampleVat.toFixed(2)}</span>
+                    </div>
+                    <div style={{ borderTop: "1px solid var(--color-border)", margin: "0.4rem 0" }} />
+                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
+                      <span>Total</span>
+                      <span>R{sampleTotal.toFixed(2)}</span>
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: "0.3rem" }}>
+                      No markup — you pay only the production &amp; shipping cost
+                    </div>
+                  </div>
+                </div>
+
+                {/* Modal footer */}
+                <div style={{ padding: "1rem 1.5rem", borderTop: "1px solid var(--color-border)", display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
+                  <button type="button" className="btn-outline btn-sm" onClick={() => setSampleProduct(null)}>Cancel</button>
+                  <button type="button" className="btn btn-sm"
+                    onClick={() => {
+                      const params = new URLSearchParams({
+                        sample: "1",
+                        productId: sampleProduct.id,
+                        size: sampleSize,
+                        color: sampleColor || sampleProduct.tshirtColor || "#FFFFFF",
+                      });
+                      navigate(`/checkout?${params.toString()}`);
+                    }}>
+                    Proceed to Checkout
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Potential profit summary */}

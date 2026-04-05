@@ -51,21 +51,23 @@ export class QuadTree<T> {
 
   query(area: AABB): T[] {
     const result: T[] = [];
-    this.queryInternal(area, result);
+    const seen = new Set<T>();
+    this.queryInternal(area, result, seen);
     return result;
   }
 
-  private queryInternal(area: AABB, result: T[]): void {
+  private queryInternal(area: AABB, result: T[], seen: Set<T>): void {
     if (!this.intersects(this.bounds, area)) return;
 
     for (const entry of this.entries) {
-      if (this.intersects(entry.bounds, area)) {
+      if (!seen.has(entry.item) && this.intersects(entry.bounds, area)) {
+        seen.add(entry.item);
         result.push(entry.item);
       }
     }
 
     if (this.children) {
-      for (const child of this.children) child.queryInternal(area, result);
+      for (const child of this.children) child.queryInternal(area, result, seen);
     }
   }
 

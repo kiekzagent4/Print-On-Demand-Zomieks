@@ -108,7 +108,7 @@ export function useFileUpload() {
           const data = await res.json() as { assetUrl: string };
           return `${API_BASE}${data.assetUrl}`;
         }
-      } catch { /* server upload failed, fall back */ }
+      } catch (err) { console.warn("File upload failed, falling back to data URL", err); }
       return fileToDataUrl(file);
     },
     [fileToDataUrl],
@@ -167,8 +167,8 @@ export function useLoadWebsiteData(
           const data = await configRes.json() as { config: PaidThemeConfig };
           setPaidThemeConfig(data.config || {});
         }
-      } catch {
-        // Use defaults
+      } catch (err) {
+        console.warn("Website builder: failed to load data, using defaults", err);
       }
       setLoading(false);
     }

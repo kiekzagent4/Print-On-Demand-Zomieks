@@ -86,7 +86,19 @@ async function renderImageOnCtx(
     const resp = await fetch(obj.src);
     const imgBlob = await resp.blob();
     const bmp = await createImageBitmap(imgBlob);
+    // Apply image filters if present
+    if (obj.filters) {
+      const f = obj.filters;
+      const parts: string[] = [];
+      if (f.brightness !== 100) parts.push(`brightness(${f.brightness}%)`);
+      if (f.contrast !== 100) parts.push(`contrast(${f.contrast}%)`);
+      if (f.saturation !== 100) parts.push(`saturate(${f.saturation}%)`);
+      if (f.hueRotate !== 0) parts.push(`hue-rotate(${f.hueRotate}deg)`);
+      if (f.blur > 0) parts.push(`blur(${f.blur}px)`);
+      if (parts.length > 0) ctx.filter = parts.join(" ");
+    }
     ctx.drawImage(bmp, -obj.width / 2, -obj.height / 2, obj.width, obj.height);
+    ctx.filter = "none";
     bmp.close();
   } catch {
     // Silently skip images that fail to load in worker

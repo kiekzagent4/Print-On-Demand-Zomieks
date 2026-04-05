@@ -25,6 +25,51 @@ type Variables = {
   };
 };
 
+/* ---- Prompt sanitization ----------------------------------------- */
+
+const INJECTION_PATTERNS = [
+  /ignore\s+(all\s+)?(previous|prior|above)\s+(instructions?|prompts?|rules?)/i,
+  /disregard\s+(all\s+)?(previous|prior|above)/i,
+  /\bsystem\s*:/i,
+  /\bassistant\s*:/i,
+  /\[INST\]/i,
+  /<<SYS>>/i,
+  /\bIMPORTANT\s*:\s*override/i,
+  /new\s+instructions?\s*:/i,
+  /you\s+are\s+now\b/i,
+  /forget\s+(everything|all|your)/i,
+];
+
+function sanitizePrompt(raw: string): string {
+  // Strip control characters (keep newlines and tabs)
+  let s = raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "");
+  // Remove injection patterns
+  for (const pat of INJECTION_PATTERNS) {
+    s = s.replace(pat, "");
+  }
+  return s.trim();
+}
+
+/* ---- SVG XSS sanitization ---------------------------------------- */
+
+function sanitizeSvg(svg: string): string {
+  let s = svg;
+  // Remove <script> blocks
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+  // Remove on* event attributes
+  s = s.replace(/\s+on\w+\s*=\s*"[^"]*"/gi, "");
+  s = s.replace(/\s+on\w+\s*=\s*'[^']*'/gi, "");
+  // Remove javascript: URLs
+  s = s.replace(/href\s*=\s*"javascript:[^"]*"/gi, 'href=""');
+  s = s.replace(/href\s*=\s*'javascript:[^']*'/gi, "href=''");
+  s = s.replace(/xlink:href\s*=\s*"javascript:[^"]*"/gi, 'xlink:href=""');
+  s = s.replace(/xlink:href\s*=\s*'javascript:[^']*'/gi, "xlink:href=''");
+  // Remove <foreignObject> elements (can embed HTML/scripts)
+  s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
+  s = s.replace(/<foreignObject[^>]*\/>/gi, "");
+  return s;
+}
+
 interface AiModel {
   id: string;
   provider: "openai" | "anthropic" | "gemini";
@@ -55,6 +100,11 @@ interface AiConfig {
   free_tier_model_ids: string[];
   max_prompt_length: number;
   usd_to_zar_rate: number;
+  rate_limits: {
+    per_minute: number;
+    daily_free: number;
+    daily_pro: number;
+  };
 }
 
 const DEFAULT_AI_CONFIG: AiConfig = {
@@ -86,6 +136,11 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   free_tier_model_ids: ["gpt-image-mini", "gemini-flash-image", "claude-haiku-svg"],
   max_prompt_length: 1000,
   usd_to_zar_rate: 16.30,
+  rate_limits: {
+    per_minute: 10,
+    daily_free: 5,
+    daily_pro: 100,
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -354,12 +409,19 @@ aiGenerationRouter.get("/seller/ai/models", async (c) => {
       requiresPro: !freeTierIds.includes(m.id),
     }));
 
+  // Compute approximate ZAR value per credit from cheapest pack
+  const packs = config.credit_packs || [];
+  const creditValueZar = packs.length > 0
+    ? Math.min(...packs.map((p) => p.price_zar / p.credits))
+    : 0;
+
   return c.json({
     models,
     creditPacks: config.credit_packs,
     maxPromptLength: config.max_prompt_length,
     isPro,
     freeTierModelIds: freeTierIds,
+    creditValueZar,
   });
 });
 
@@ -372,17 +434,47 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
 
-  // Per-seller rate limit: max 10 generations per minute
-  const minuteBucket = Math.floor(Date.now() / 60000);
-  const rateLimitKey = `ai_gen:${user.id}:${minuteBucket}`;
-  if (!(await checkRateLimit(rateLimitKey, 10))) {
-    return c.json({ error: "Rate limit exceeded. Maximum 10 generations per minute." }, 429);
-  }
-
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
   const sellerId = await resolveSellerIdForAi(user, db);
+
+  // Load config for rate limits
+  const configForLimits = await loadAiConfig(db, c.env as Partial<Env>);
+  const limits = configForLimits.rate_limits || DEFAULT_AI_CONFIG.rate_limits;
+
+  // Per-seller rate limit: configurable generations per minute
+  const minuteBucket = Math.floor(Date.now() / 60000);
+  const rateLimitKey = `ai_gen:${user.id}:${minuteBucket}`;
+  if (!(await checkRateLimit(rateLimitKey, limits.per_minute))) {
+    return c.json({ error: `Rate limit exceeded. Maximum ${limits.per_minute} generations per minute.` }, 429);
+  }
+
+  // Daily generation cap (KV-backed for cross-worker consistency)
+  const dailyKv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+  if (dailyKv) {
+    const dayKey = `ai-daily:${sellerId}`;
+    const dailyCountStr = await dailyKv.get(dayKey);
+    const dailyCount = dailyCountStr ? parseInt(dailyCountStr, 10) : 0;
+
+    // Determine if pro
+    const proCheck = await db
+      .prepare("SELECT seller_id FROM seller_subscriptions WHERE seller_id = ?1 AND plan_code = 'pro' AND status = 'active'")
+      .bind(sellerId)
+      .first<Record<string, unknown>>();
+    const dailyLimit = proCheck ? limits.daily_pro : limits.daily_free;
+
+    if (dailyCount >= dailyLimit) {
+      return c.json({
+        error: `Daily generation limit reached (${dailyLimit}/day). ${proCheck ? "Try again tomorrow." : "Upgrade to Pro for more daily generations."}`,
+        code: "DAILY_LIMIT",
+        limit: dailyLimit,
+      }, 429);
+    }
+
+    // Increment daily counter (TTL: 24 hours)
+    await dailyKv.put(dayKey, String(dailyCount + 1), { expirationTtl: 86400 });
+  }
 
   const body = await c.req.json() as {
     modelId?: string;
@@ -395,7 +487,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     typographyMode?: boolean;
   };
   const { modelId, style, negativePrompt, transparentBg, variations, remixPrompt, typographyMode } = body;
-  let prompt = body.prompt || "";
+  let prompt = sanitizePrompt(body.prompt || "");
 
   if (!modelId || !prompt) {
     return c.json({ error: "modelId and prompt are required" }, 400);
@@ -634,7 +726,7 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
       const textContent = result.content?.find((block) => block.type === "text");
       const rawText = textContent?.text || "";
       const svgMatch = rawText.match(/<svg[\s\S]*<\/svg>/i);
-      const imgData = svgMatch ? svgMatch[0] : rawText;
+      const imgData = svgMatch ? sanitizeSvg(svgMatch[0]) : rawText;
       if (!imgData || !imgData.includes("<svg")) return { error: "No SVG data in response" };
       return { imageData: imgData, format: "svg" };
 
@@ -1590,6 +1682,39 @@ aiGenerationRouter.get("/seller/ai/analytics", async (c) => {
 /* ------------------------------------------------------------------ */
 /*  Seller: trending/popular prompts (anonymized, Feature #15)         */
 /* ------------------------------------------------------------------ */
+/* ---- Prompt Templates -------------------------------------------- */
+
+const PROMPT_TEMPLATES = [
+  { category: "Logos", templates: [
+    { name: "Minimal Logo", prompt: "A clean, minimal logo design with simple geometric shapes and bold typography", style: "minimal", model: "gpt-image-1" },
+    { name: "Vintage Badge", prompt: "A vintage badge-style logo with distressed textures, banner ribbon, and retro typography", style: "vintage", model: "gpt-image-1" },
+    { name: "Mascot Logo", prompt: "A friendly cartoon mascot character, bold outlines, vibrant colors, suitable for a brand logo", style: "cartoon", model: "gpt-image-1-hd" },
+  ]},
+  { category: "Typography", templates: [
+    { name: "Inspirational Quote", prompt: "Beautiful hand-lettered typography of an inspirational quote, decorative swirls and flourishes", style: "hand-lettered", model: "claude-sonnet-svg" },
+    { name: "Bold Wordmark", prompt: "A bold, modern wordmark design with strong geometric letterforms and clean lines", style: "modern", model: "claude-haiku-svg" },
+    { name: "Retro Lettering", prompt: "Retro 70s-style lettering with gradient colors, groovy curves, and vintage feel", style: "retro", model: "gpt-image-1" },
+  ]},
+  { category: "Illustrations", templates: [
+    { name: "Anime Character", prompt: "An anime-style character illustration with dynamic pose, vibrant colors, and clean line art", style: "anime", model: "gpt-image-1-hd" },
+    { name: "Cartoon Scene", prompt: "A fun cartoon illustration with bold outlines, flat colors, and playful composition", style: "cartoon", model: "gpt-image-1" },
+    { name: "Realistic Art", prompt: "A photorealistic digital painting with detailed textures, dramatic lighting, and rich colors", style: "realistic", model: "gpt-image-1-hd" },
+  ]},
+  { category: "Patterns", templates: [
+    { name: "Geometric Pattern", prompt: "A seamless geometric pattern with repeating shapes, modern colors, and clean symmetry", style: "geometric", model: "claude-haiku-svg" },
+    { name: "Floral Design", prompt: "A beautiful floral arrangement with detailed flowers, leaves, and botanical elements", style: "watercolor", model: "gpt-image-1" },
+    { name: "Abstract Art", prompt: "An abstract art composition with bold brush strokes, splashes of color, and dynamic movement", style: "abstract", model: "gpt-image-1" },
+  ]},
+];
+
+aiGenerationRouter.get("/seller/ai/templates", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  return c.json({ templates: PROMPT_TEMPLATES });
+});
+
+/* ---- Trending ---------------------------------------------------- */
+
 aiGenerationRouter.get("/seller/ai/trending", async (c) => {
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;

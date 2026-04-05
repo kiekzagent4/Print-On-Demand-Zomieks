@@ -188,9 +188,18 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
       ]);
     };
 
-    void loadSession().catch(() => { /* silent — use defaults */ });
-    void refreshProducts().catch(() => { /* silent — use defaults */ });
-    void loadDashboard().catch(() => { /* silent — use defaults */ });
+    void loadSession().catch((err) => {
+      console.warn("Dashboard: failed to load session", err);
+      setErrorMessage("Failed to load session — using defaults");
+    });
+    void refreshProducts().catch((err) => {
+      console.warn("Dashboard: failed to load products", err);
+      setErrorMessage("Failed to load products — using defaults");
+    });
+    void loadDashboard().catch((err) => {
+      console.warn("Dashboard: failed to load dashboard data", err);
+      setErrorMessage("Failed to load dashboard data — some features may be unavailable");
+    });
   }, [apiBaseUrl, sessionHeaders, onStorefrontLoaded]);
 
   return {

@@ -29,6 +29,7 @@ type StoreProduct = {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  orderCount?: number;
   colorMockups?: Record<string, { front: string | null; back: string | null }>;
   safezones?: Record<string, { x: number; y: number; width: number; height: number }> | null;
   availableSizes?: string[];
@@ -176,6 +177,7 @@ export function ProductDetailPage() {
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -301,7 +303,9 @@ export function ProductDetailPage() {
         title={product.name}
         description={product.description || `${product.name} — R${product.salePrice.toFixed(2)} at ${store.storeName}. Premium print-on-demand t-shirt.`}
         image={product.mockupImageUrlFront || product.designImageUrl}
+        images={[product.mockupImageUrlFront, product.mockupImageUrlBack, product.designImageUrl].filter((u): u is string => !!u)}
         url={typeof window !== "undefined" ? window.location.href : undefined}
+        canonicalUrl={typeof window !== "undefined" ? `${window.location.origin}/store/${storeSlug}/product/${product.id}` : undefined}
         type="product"
         price={product.salePrice}
         storeName={store.storeName}
@@ -531,6 +535,32 @@ export function ProductDetailPage() {
               ))}
             </motion.div>
 
+            {/* Social proof */}
+            {(product.orderCount || 0) > 0 && (
+              <motion.div custom={4.8} initial="hidden" animate="visible" variants={fadeUp}
+                style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", background: "#fef3c7", borderRadius: 12, fontSize: "0.85rem", fontWeight: 600, color: "#92400e" }}>
+                <span style={{ fontSize: "1rem" }}>&#9733;</span>
+                {product.orderCount} {product.orderCount === 1 ? "person" : "people"} bought this
+              </motion.div>
+            )}
+
+            {/* Quantity selector */}
+            <motion.div custom={4.9} initial="hidden" animate="visible" variants={fadeUp}
+              style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "#374151" }}>Quantity:</span>
+              <div style={{ display: "flex", alignItems: "center", border: "1px solid #d1d5db", borderRadius: 12, overflow: "hidden" }}>
+                <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  style={{ width: 40, height: 40, border: "none", background: "#f9fafb", cursor: "pointer", fontSize: "1.1rem", fontWeight: 700, color: "#374151", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  &minus;
+                </button>
+                <span style={{ width: 44, textAlign: "center", fontWeight: 700, fontSize: "1rem", color: "#1a1a1a" }}>{quantity}</span>
+                <button type="button" onClick={() => setQuantity((q) => Math.min(10, q + 1))}
+                  style={{ width: 40, height: 40, border: "none", background: "#f9fafb", cursor: "pointer", fontSize: "1.1rem", fontWeight: 700, color: "#374151", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  +
+                </button>
+              </div>
+            </motion.div>
+
             {/* Buy Now button */}
             <motion.button custom={5} initial="hidden" animate="visible" variants={fadeUp}
               whileHover={{ scale: 1.02, y: -2 }} whileTap={{ scale: 0.98 }}
@@ -539,7 +569,7 @@ export function ProductDetailPage() {
                 const ckParams = new URLSearchParams({
                   productId: product.id, productName: product.name,
                   price: product.salePrice.toString(), sellerId: store.sellerId,
-                  color: selectedColor, size: selectedSize,
+                  color: selectedColor, size: selectedSize, qty: quantity.toString(),
                   imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || "",
                 });
                 navigate(`/checkout?${ckParams.toString()}`);
@@ -553,23 +583,25 @@ export function ProductDetailPage() {
                 transition: "box-shadow 0.3s ease", position: "relative", overflow: "hidden",
               }}
             >
-              Buy Now — R{product.salePrice.toFixed(2)}
+              Buy Now — R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}
             </motion.button>
 
             {/* Add to Cart button */}
             <motion.button custom={5.5} initial="hidden" animate="visible" variants={fadeUp}
               whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
               type="button"
-              onClick={() => addItem({
-                productId: product.id,
-                productName: product.name,
-                price: product.salePrice,
-                sellerId: store.sellerId,
-                storeSlug: storeSlug || "",
-                imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || undefined,
-                tshirtColor: selectedColor,
-                size: selectedSize,
-              })}
+              onClick={() => {
+                addItem({
+                  productId: product.id,
+                  productName: product.name,
+                  price: product.salePrice,
+                  sellerId: store.sellerId,
+                  storeSlug: storeSlug || "",
+                  imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || undefined,
+                  tshirtColor: selectedColor,
+                  size: selectedSize,
+                }, quantity);
+              }}
               style={{
                 background: "transparent",
                 color: primary,
@@ -605,6 +637,7 @@ export function ProductDetailPage() {
                   title={product.name}
                   price={`R${product.salePrice.toFixed(2)}`}
                   description={`Check out ${product.name} at ${store.storeName}`}
+                  image={product.mockupImageUrlFront || product.designImageUrl || undefined}
                 />
               </div>
             </motion.div>
@@ -769,23 +802,36 @@ export function ProductDetailPage() {
         borderTop: "1px solid #e5e7eb", padding: "12px 20px",
         display: "none", alignItems: "center", gap: "12px",
       }}>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {product.name}
           </div>
-          <div style={{ fontWeight: 800, color: primary, fontSize: "1.05rem" }}>R{product.salePrice.toFixed(2)}</div>
+          <div style={{ fontWeight: 800, color: primary, fontSize: "1.05rem" }}>R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", border: "1px solid #d1d5db", borderRadius: 8, overflow: "hidden" }}>
+          <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+            style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", cursor: "pointer", fontSize: "1rem", fontWeight: 700, color: "#374151" }}>
+            &minus;
+          </button>
+          <span style={{ width: 28, textAlign: "center", fontWeight: 700, fontSize: "0.85rem" }}>{quantity}</span>
+          <button type="button" onClick={() => setQuantity((q) => Math.min(10, q + 1))}
+            style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", cursor: "pointer", fontSize: "1rem", fontWeight: 700, color: "#374151" }}>
+            +
+          </button>
         </div>
         <button type="button"
-          onClick={() => addItem({
-            productId: product.id,
-            productName: product.name,
-            price: product.salePrice,
-            sellerId: store.sellerId,
-            storeSlug: storeSlug || "",
-            imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
-            tshirtColor: selectedColor,
-            size: selectedSize,
-          })}
+          onClick={() => {
+            addItem({
+              productId: product.id,
+              productName: product.name,
+              price: product.salePrice,
+              sellerId: store.sellerId,
+              storeSlug: storeSlug || "",
+              imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
+              tshirtColor: selectedColor,
+              size: selectedSize,
+            }, quantity);
+          }}
           style={{
             background: `linear-gradient(135deg, ${primary}, ${secondary})`,
             color: "#fff", border: "none", borderRadius: 12,

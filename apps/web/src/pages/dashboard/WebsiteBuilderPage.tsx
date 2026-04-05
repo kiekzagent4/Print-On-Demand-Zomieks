@@ -122,7 +122,7 @@ export function WebsiteBuilderPage() {
         }));
         setPreviewProducts(products);
       })
-      .catch(() => { /* non-critical — fall back to placeholder cards */ });
+      .catch((err) => { console.warn("Failed to load preview products", err); });
   }, []);
 
   /* ---- Undo / Redo ---- */
@@ -191,7 +191,10 @@ export function WebsiteBuilderPage() {
         method: "PUT",
         body: JSON.stringify(config),
       });
-    } catch { /* silent */ }
+    } catch (err) {
+      console.warn("Failed to save theme config", err);
+      setSaveMessageDirect("Failed to save theme config");
+    }
   }, []);
 
   /* ---- Mobile panel opener for website builder ---- */

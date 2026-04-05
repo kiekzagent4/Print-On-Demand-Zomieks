@@ -33,6 +33,11 @@ interface AiConfig {
   free_monthly_credits_pro: number;
   max_prompt_length: number;
   usd_to_zar_rate: number;
+  rate_limits?: {
+    per_minute: number;
+    daily_free: number;
+    daily_pro: number;
+  };
 }
 
 interface UsageRow {
@@ -91,6 +96,7 @@ const DEFAULT_CONFIG: AiConfig = {
   free_monthly_credits_pro: 200,
   max_prompt_length: 1000,
   usd_to_zar_rate: 16.3,
+  rate_limits: { per_minute: 10, daily_free: 5, daily_pro: 100 },
 };
 
 // ---------------------------------------------------------------------------
@@ -153,6 +159,7 @@ export function AdminAiSettingsPage() {
           free_monthly_credits_pro: data.free_monthly_credits_pro ?? 200,
           max_prompt_length: data.max_prompt_length ?? 1000,
           usd_to_zar_rate: data.usd_to_zar_rate ?? 16.3,
+          rate_limits: data.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 },
         });
       }
     } catch (err) {
@@ -534,6 +541,27 @@ export function AdminAiSettingsPage() {
           </div>
         </div>
 
+        <div style={{ display: "flex", gap: 24, marginTop: 20, flexWrap: "wrap" }}>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={labelStyle}>Per-Minute Limit</label>
+            <input type="number" min={1} value={config.rate_limits?.per_minute ?? 10}
+              onChange={(e) => setConfig({ ...config, rate_limits: { ...config.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 }, per_minute: Number(e.target.value) } })}
+              style={inputStyle} />
+          </div>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={labelStyle}>Daily Free Tier Limit</label>
+            <input type="number" min={1} value={config.rate_limits?.daily_free ?? 5}
+              onChange={(e) => setConfig({ ...config, rate_limits: { ...config.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 }, daily_free: Number(e.target.value) } })}
+              style={inputStyle} />
+          </div>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={labelStyle}>Daily Pro Limit</label>
+            <input type="number" min={1} value={config.rate_limits?.daily_pro ?? 100}
+              onChange={(e) => setConfig({ ...config, rate_limits: { ...config.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 }, daily_pro: Number(e.target.value) } })}
+              style={inputStyle} />
+          </div>
+        </div>
+
         <div style={{
           marginTop: 24, padding: 16, borderRadius: 10,
           background: "#f0fdf4", border: "1px solid #bbf7d0",
@@ -633,6 +661,26 @@ export function AdminAiSettingsPage() {
                 onChange={(e) => setConfig({ ...config, usd_to_zar_rate: Number(e.target.value) })}
                 style={inputStyle}
               />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 24, marginTop: 20, flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 140 }}>
+              <label style={labelStyle}>Per-Minute Limit</label>
+              <input type="number" min={1} value={config.rate_limits?.per_minute ?? 10}
+                onChange={(e) => setConfig({ ...config, rate_limits: { ...config.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 }, per_minute: Number(e.target.value) } })}
+                style={inputStyle} />
+            </div>
+            <div style={{ flex: 1, minWidth: 140 }}>
+              <label style={labelStyle}>Daily Free Limit</label>
+              <input type="number" min={1} value={config.rate_limits?.daily_free ?? 5}
+                onChange={(e) => setConfig({ ...config, rate_limits: { ...config.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 }, daily_free: Number(e.target.value) } })}
+                style={inputStyle} />
+            </div>
+            <div style={{ flex: 1, minWidth: 140 }}>
+              <label style={labelStyle}>Daily Pro Limit</label>
+              <input type="number" min={1} value={config.rate_limits?.daily_pro ?? 100}
+                onChange={(e) => setConfig({ ...config, rate_limits: { ...config.rate_limits ?? { per_minute: 10, daily_free: 5, daily_pro: 100 }, daily_pro: Number(e.target.value) } })}
+                style={inputStyle} />
             </div>
           </div>
           <div style={{ marginTop: 16, textAlign: "right" }}>

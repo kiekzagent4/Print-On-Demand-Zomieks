@@ -49,6 +49,8 @@ export function FinancesPage() {
   const [bankSaved, setBankSaved] = useState(false);
   const [bankSaving, setBankSaving] = useState(false);
   const [bankLoading, setBankLoading] = useState(true);
+  const [bankError, setBankError] = useState("");
+  const [summaryError, setSummaryError] = useState("");
 
   const loadBankDetails = useCallback(() => {
     if (!user) return;
@@ -61,7 +63,10 @@ export function FinancesPage() {
           setBankSaved(true);
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.warn("Failed to load bank details", err);
+        setBankError("Failed to load bank details");
+      })
       .finally(() => setBankLoading(false));
   }, [user]);
 
@@ -69,15 +74,32 @@ export function FinancesPage() {
 
   const saveBankDetails = async () => {
     if (!user) return;
-    if (!bankDetails.bank_name || !bankDetails.account_holder || !bankDetails.account_number || !bankDetails.branch_code) return;
+    if (!bankDetails.bank_name || !bankDetails.account_holder || !bankDetails.account_number || !bankDetails.branch_code) {
+      setBankError("Please fill in all required bank detail fields");
+      return;
+    }
     setBankSaving(true);
+    setBankError("");
     try {
-      await authFetch(`${API_BASE}/bank_details`, {
+      const res = await authFetch(`${API_BASE}/bank_details`, {
         method: "PUT",
         body: JSON.stringify({ bank_details: JSON.stringify(bankDetails) }),
       });
-      setBankSaved(true);
-    } catch { /* handled by UI */ }
+      if (!res.ok) {
+        let serverMsg = "";
+        try {
+          const body = await res.json() as { error?: string };
+          serverMsg = body?.error || "";
+        } catch { /* ignore parse errors */ }
+        setBankError(serverMsg || `Failed to save bank details (HTTP ${res.status})`);
+        console.warn("Failed to save bank details", res.status);
+      } else {
+        setBankSaved(true);
+      }
+    } catch (err) {
+      console.warn("Failed to save bank details", err);
+      setBankError("Failed to save bank details — check your connection");
+    }
     setBankSaving(false);
   };
 
@@ -90,7 +112,10 @@ export function FinancesPage() {
         setSummary(data.summary || []);
         if (data.marketplace) setMarketplaceEarnings(data.marketplace);
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.warn("Failed to load financial summary", err);
+        setSummaryError("Failed to load financial summary");
+      })
       .finally(() => setLoadingSummary(false));
   }, [user]);
 
@@ -216,6 +241,13 @@ export function FinancesPage() {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Summary error */}
+      {summaryError && (
+        <div className="card" style={{ marginBottom: "var(--space-4)", padding: "var(--space-3)", background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", fontSize: "0.85rem" }}>
+          {summaryError}
         </div>
       )}
 
@@ -368,7 +400,8 @@ export function FinancesPage() {
               <button type="button" className="btn" onClick={saveBankDetails} disabled={bankSaving}>
                 {bankSaving ? "Saving..." : bankSaved ? "Update Bank Details" : "Save Bank Details"}
               </button>
-              {bankSaved && <span style={{ color: "#22c55e", fontSize: "0.85rem" }}>Bank details saved</span>}
+              {bankSaved && !bankError && <span style={{ color: "#22c55e", fontSize: "0.85rem" }}>Bank details saved</span>}
+              {bankError && <span style={{ color: "#dc2626", fontSize: "0.85rem" }}>{bankError}</span>}
             </div>
           </>
         )}

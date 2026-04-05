@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
-import { requireRole } from "./auth";
-import { checkRateLimit, isValidEmail } from "./security";
+import { requireRole, getUserContext } from "./auth";
+import { checkRateLimit, isValidEmail, verifyTurnstile } from "./security";
 import { sendEmail, orderConfirmationEmail } from "./email";
 import {
   buildOzowPaymentForm,
@@ -310,6 +310,241 @@ ordersRouter.post("/checkout", async (context) => {
       currency: context.env.DEFAULT_CURRENCY || "ZAR",
       productName,
       tshirtSize,
+    },
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Sample order — seller buys own product at base cost                */
+/* ------------------------------------------------------------------ */
+ordersRouter.post("/seller/sample-order", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
+
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  if (!(await checkRateLimit(`sample:${ip}`, 10))) {
+    return context.json({ error: "Too many requests. Please try again later." }, 429);
+  }
+
+  const user = getUserContext(context);
+  const payload = (await context.req.json()) as {
+    productId: string;
+    tshirtSize?: string;
+    tshirtColor?: string;
+    buyerEmail: string;
+    buyerName?: string;
+    buyerPhone?: string;
+    shippingAddress?: string;
+    bank?: string;
+  };
+
+  if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
+    return context.json({ error: "A valid email address is required." }, 400);
+  }
+  if (payload.shippingAddress && payload.shippingAddress.length > 500) {
+    return context.json({ error: "Shipping address is too long (max 500 characters)." }, 400);
+  }
+
+  // Fetch product — must belong to this seller
+  const productResult = await database
+    .prepare("SELECT id, seller_id, name, base_price, markup FROM products WHERE id = ?1 AND status = 'published'")
+    .bind(payload.productId)
+    .first<Record<string, unknown>>();
+
+  if (!productResult) {
+    return context.json({ error: "Product not found." }, 404);
+  }
+  if (String(productResult.seller_id) !== user.id) {
+    return context.json({ error: "You can only order samples of your own products." }, 403);
+  }
+
+  // Fetch platform settings for shipping & VAT
+  const kvCache = context.env.CONFIG_CACHE as KVNamespace | undefined;
+  const cacheKey = "platform-settings:checkout";
+  let settings: Record<string, string> = {};
+  if (kvCache) {
+    const cached = await kvCache.get(cacheKey, "json") as Record<string, string> | null;
+    if (cached) settings = cached;
+  }
+  if (!settings.shipping_flat_zar) {
+    const settingsRows = await database
+      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('shipping_flat_zar', 'actual_shipping_cost_zar', 'shipping_markup_zar', 'vat_rate_percent')`)
+      .all();
+    for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
+      settings[r.key] = r.value;
+    }
+    if (kvCache) {
+      await kvCache.put(cacheKey, JSON.stringify(settings), { expirationTtl: 3600 });
+    }
+  }
+
+  const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
+  const shippingMarkup = Number(settings.shipping_markup_zar || "35");
+  const shippingAmount = actualShippingCost + shippingMarkup;
+  const vatRatePercent = Number(settings.vat_rate_percent || "15");
+
+  const productName = String(productResult.name);
+  const sellerId = String(productResult.seller_id);
+  const basePrice = Number(productResult.base_price);
+
+  // Sample pricing: base cost only — no markup, no platform fee, no seller payout
+  const quantity = 1;
+  const unitPrice = basePrice;
+  const subtotal = unitPrice * quantity;
+  const checkoutTotal = subtotal + shippingAmount;
+  const platformFee = 0;
+  const sellerAmount = 0;
+  const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
+
+  const orderId = crypto.randomUUID();
+  const paymentId = crypto.randomUUID();
+  const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(36)).join("").slice(0, 4).toUpperCase()}`;
+  const providerReference = `OZOW-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+
+  const VALID_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
+  const tshirtSize = payload.tshirtSize && VALID_SIZES.includes(payload.tshirtSize) ? payload.tshirtSize : "M";
+
+  const batchStatements = [
+    database.prepare("INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')").bind(sellerId, `${sellerId}@zomieks.local`),
+    database.prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)").bind(sellerId),
+    database
+      .prepare(
+        `INSERT INTO orders (
+          id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
+          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, actual_shipping_cost, shipping_markup,
+          status, fulfillment_status, order_type
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 'pending_payment', 'awaiting_payment', 'sample')`
+      )
+      .bind(
+        orderId, orderRef, payload.productId, sellerId, payload.buyerEmail.trim(),
+        payload.buyerName?.trim() || null,
+        payload.buyerPhone?.trim() || null,
+        payload.shippingAddress?.trim() || null,
+        quantity, unitPrice, subtotal, platformFee, sellerAmount,
+        context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF", tshirtSize,
+        shippingAmount, vatAmount, actualShippingCost, shippingMarkup
+      ),
+    database
+      .prepare("INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')")
+      .bind(paymentId, orderId, providerReference, checkoutTotal),
+  ];
+
+  await database.batch(batchStatements);
+
+  // Send order confirmation email
+  const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "", "Zomieks (Sample Order)");
+  confirmEmail.to = payload.buyerEmail.trim();
+  context.executionCtx.waitUntil(
+    sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:sample] email failed:", err?.message || err))
+  );
+
+  // Build Ozow payment
+  const ozowSiteCode = context.env.OZOW_SITE_CODE;
+  const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
+  const siteBaseUrl = context.env.SITE_BASE_URL || context.req.header("origin") || "https://www.zomieks.com";
+  const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
+  const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
+  const isLocalDev = siteBaseUrl.includes("localhost") || siteBaseUrl.includes("127.0.0.1");
+  const notifyUrl = isLocalDev && isTest === "true" ? "https://httpbin.org/post" : `${apiBaseUrl}/payments/ozow/webhook`;
+
+  if (ozowSiteCode && ozowPrivateKey) {
+    const ozowFields = {
+      SiteCode: ozowSiteCode,
+      CountryCode: "ZA",
+      CurrencyCode: "ZAR",
+      Amount: checkoutTotal.toFixed(2),
+      TransactionReference: orderRef,
+      BankReference: orderRef.slice(0, 20),
+      Optional1: orderId,
+      Optional2: sellerId,
+      Optional3: "sample",
+      Optional4: "",
+      Optional5: "",
+      Customer: payload.buyerEmail.trim(),
+      CancelUrl: `${siteBaseUrl}/checkout/cancelled?ref=${encodeURIComponent(orderRef)}&sample=1`,
+      ErrorUrl: `${siteBaseUrl}/checkout/error?ref=${encodeURIComponent(orderRef)}&sample=1`,
+      SuccessUrl: `${siteBaseUrl}/checkout/success?ref=${encodeURIComponent(orderRef)}&sample=1`,
+      NotifyUrl: notifyUrl,
+      IsTest: isTest,
+    };
+
+    const ozowApiKey = context.env.OZOW_API_KEY;
+    if (ozowApiKey) {
+      const bankId = payload.bank ? payload.bank.toLowerCase() : undefined;
+      const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
+      if ("url" in result) {
+        return context.json({
+          orderId,
+          orderRef,
+          providerReference,
+          checkout: {
+            provider: "ozow",
+            method: "redirect",
+            redirectUrl: result.url,
+            subtotal,
+            shippingAmount,
+            vatAmount,
+            amount: checkoutTotal,
+            discountAmount: 0,
+            currency: "ZAR",
+            productName,
+            tshirtSize,
+            orderType: "sample",
+          },
+        });
+      }
+      console.warn("[orders:sample] PostPaymentRequest failed, falling back to form POST:", result.error);
+    }
+
+    const formFields = await buildOzowPaymentForm(ozowFields, ozowPrivateKey);
+    return context.json({
+      orderId,
+      orderRef,
+      providerReference,
+      checkout: {
+        provider: "ozow",
+        method: "form_post",
+        action: "https://pay.ozow.com/",
+        fields: formFields,
+        subtotal,
+        shippingAmount,
+        vatAmount,
+        amount: checkoutTotal,
+        discountAmount: 0,
+        currency: "ZAR",
+        productName,
+        tshirtSize,
+        orderType: "sample",
+      },
+    });
+  }
+
+  // Production guard
+  const siteUrl = context.env.SITE_BASE_URL || "";
+  if (siteUrl.includes("zomieks.com")) {
+    return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
+  }
+  // Dev fallback: simulated payment
+  return context.json({
+    orderId,
+    orderRef,
+    providerReference,
+    checkout: {
+      provider: "ozow",
+      method: "simulated",
+      redirectUrl: `/checkout/simulated?orderRef=${encodeURIComponent(orderRef)}`,
+      subtotal,
+      shippingAmount,
+      vatAmount,
+      amount: checkoutTotal,
+      discountAmount: 0,
+      currency: context.env.DEFAULT_CURRENCY || "ZAR",
+      productName,
+      tshirtSize,
+      orderType: "sample",
     },
   });
 });
@@ -662,7 +897,18 @@ ordersRouter.post("/refund-requests", async (context) => {
     accountNumber?: string;
     branchCode?: string;
     imageUrls?: string[];
+    turnstileToken?: string;
   }>();
+
+  // Verify Turnstile captcha to prevent automated abuse
+  const turnstileValid = await verifyTurnstile(
+    body.turnstileToken,
+    (context.env as unknown as Record<string, string>).TURNSTILE_SECRET_KEY,
+    context.req.header("cf-connecting-ip") || undefined,
+  );
+  if (!turnstileValid) {
+    return context.json({ error: "Bot verification failed. Please try again." }, 403);
+  }
 
   const orderRef = body.orderRef?.trim();
   const buyerEmail = body.buyerEmail?.trim().toLowerCase();
@@ -677,7 +923,8 @@ ordersRouter.post("/refund-requests", async (context) => {
     return context.json({ error: "Please provide a reason for your refund request." }, 400);
   }
 
-  // Verify order exists and email matches
+  // Verify order exists and email matches BEFORE per-order rate limit
+  // so invalid requests don't consume rate limit quota
   const order = await database
     .prepare("SELECT id, order_ref, buyer_email, status, created_at, product_id FROM orders WHERE order_ref = ?1")
     .bind(orderRef)
@@ -688,6 +935,11 @@ ordersRouter.post("/refund-requests", async (context) => {
   }
   if (String(order.buyer_email).toLowerCase() !== buyerEmail) {
     return context.json({ error: "Email does not match the order." }, 400);
+  }
+
+  // Per-order rate limit: max 3 refund attempts per order reference per hour
+  if (!(await checkRateLimit(`refund-order:${orderRef}`, 3))) {
+    return context.json({ error: "Too many refund requests for this order. Please try again later." }, 429);
   }
 
   // Block refunds for Design Hub purchases — digital goods are non-refundable
