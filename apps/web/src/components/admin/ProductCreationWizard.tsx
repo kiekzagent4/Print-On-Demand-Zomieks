@@ -34,12 +34,15 @@ const STEPS: { key: WizardStep; label: string; icon: string }[] = [
 ];
 
 const CATEGORIES = [
-  { value: "tshirt", label: "T-Shirt" },
-  { value: "hoodie", label: "Hoodie" },
-  { value: "longsleeve", label: "Long Sleeve" },
-  { value: "tanktop", label: "Tank Top" },
-  { value: "polo", label: "Polo" },
-];
+  { value: "tshirt", label: "T-Shirt", views: ["front", "back"], icon: "👕" },
+  { value: "hoodie", label: "Hoodie", views: ["front", "back"], icon: "🧥" },
+  { value: "longsleeve", label: "Long Sleeve", views: ["front", "back"], icon: "👔" },
+  { value: "tanktop", label: "Tank Top", views: ["front", "back"], icon: "🎽" },
+  { value: "polo", label: "Polo", views: ["front", "back"], icon: "👕" },
+  { value: "mug", label: "Mug", views: ["front"], icon: "☕" },
+  { value: "cap", label: "Cap", views: ["front"], icon: "🧢" },
+  { value: "totebag", label: "Tote Bag", views: ["front", "back"], icon: "👜" },
+] as const;
 
 const DEFAULT_COLORS: Color[] = [
   { name: "Black", hex: "#1A1A1A" },
@@ -305,40 +308,89 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
           )}
 
           {/* Step 3: Source images */}
-          {step === "sources" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
-                Generate or upload blank garment images for front and back views.
-              </p>
+          {step === "sources" && (() => {
+            const catConfig = CATEGORIES.find((c) => c.value === category);
+            const requiredViews = catConfig?.views || ["front"];
+            const isSingleView = requiredViews.length === 1;
 
-              {(["front", "back"] as const).map((view) => {
-                const url = view === "front" ? frontSourceUrl : backSourceUrl;
-                const isGenerating = generatingView === view;
-                return (
-                  <div key={view} style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 16 }}>
-                    <h4 style={{ margin: "0 0 8px", textTransform: "capitalize" }}>{view} View</h4>
-                    {url && (
-                      <img src={url} alt={`${view} source`} style={{ width: 200, height: 200, objectFit: "contain", borderRadius: 8, background: "#f1f5f9", marginBottom: 8 }} crossOrigin="anonymous" />
-                    )}
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" onClick={() => handleGenerateSource(view)} disabled={isGenerating} className="btn" style={{ fontSize: "0.85rem" }}>
-                        {isGenerating ? "Generating..." : url ? "Regenerate" : "Generate with AI"}
-                      </button>
-                      {url && (
-                        <button type="button" onClick={() => handleAcceptSource(view)} className="btn btn-secondary" style={{ fontSize: "0.85rem" }}>
-                          Accept
-                        </button>
-                      )}
-                    </div>
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
+                  {isSingleView
+                    ? `Generate or upload a blank ${catConfig?.label || "product"} image.`
+                    : `Generate or upload blank ${catConfig?.label || "garment"} images for ${requiredViews.join(" and ")} views.`}
+                </p>
+
+                {isSingleView && (
+                  <div style={{ background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 8, padding: "8px 12px", fontSize: "0.82rem", color: "#166534" }}>
+                    {catConfig?.icon} {catConfig?.label} only requires a single view — back view is not needed.
                   </div>
-                );
-              })}
+                )}
 
-              <button type="button" onClick={() => setStep("review")} className="btn" style={{ marginTop: 8 }}>
-                Continue to Review
-              </button>
-            </div>
-          )}
+                {requiredViews.map((view) => {
+                  const url = view === "front" ? frontSourceUrl : backSourceUrl;
+                  const isGenerating = generatingView === view;
+                  return (
+                    <div key={view} style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 16 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <span style={{ fontSize: "1.2rem" }}>{catConfig?.icon || "📦"}</span>
+                        <h4 style={{ margin: 0, textTransform: "capitalize" }}>{view} View</h4>
+                        {url && <span style={{ fontSize: "0.7rem", color: "#10b981", fontWeight: 600 }}>✓ Generated</span>}
+                      </div>
+                      {url && (
+                        <img src={url} alt={`${view} source`} style={{ width: 200, height: 200, objectFit: "contain", borderRadius: 8, background: "#f1f5f9", marginBottom: 8 }} crossOrigin="anonymous" />
+                      )}
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button type="button" onClick={() => handleGenerateSource(view as "front" | "back")} disabled={isGenerating} className="btn" style={{ fontSize: "0.85rem" }}>
+                          {isGenerating ? "Generating..." : url ? "Regenerate" : "Generate with AI"}
+                        </button>
+                        {url && (
+                          <button type="button" onClick={() => handleAcceptSource(view as "front" | "back")} className="btn btn-secondary" style={{ fontSize: "0.85rem" }}>
+                            Accept & Use
+                          </button>
+                        )}
+                        {/* Manual upload alternative */}
+                        <label style={{
+                          display: "inline-flex", alignItems: "center", gap: 4,
+                          padding: "6px 14px", borderRadius: 8, cursor: "pointer",
+                          background: "#f8fafc", border: "1px solid #e2e8f0",
+                          fontSize: "0.82rem", color: "#64748b", fontWeight: 500,
+                        }}>
+                          📁 Upload instead
+                          <input type="file" accept="image/png" style={{ display: "none" }}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file || !templateId) return;
+                              setGeneratingView(view);
+                              try {
+                                const formData = new FormData();
+                                formData.append("file", file);
+                                formData.append("view_name", view);
+                                formData.append("asset_type", "source");
+                                const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/bundle/assets`, { method: "POST", body: formData });
+                                if (res.ok) {
+                                  const data = await res.json() as { asset?: { r2Key?: string } };
+                                  const r2Key = data.asset?.r2Key || "";
+                                  const uploadUrl = r2Key ? `${API_BASE}/bundle-assets/${r2Key}` : "";
+                                  if (view === "front") { setFrontSourceUrl(uploadUrl); setFrontR2Key(r2Key); }
+                                  else { setBackSourceUrl(uploadUrl); setBackR2Key(r2Key); }
+                                }
+                              } catch { setError("Upload failed"); } finally { setGeneratingView(null); }
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <button type="button" onClick={() => setStep("review")} className="btn" style={{ marginTop: 8 }}>
+                  Continue to Review
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Step 4: Review */}
           {step === "review" && (
@@ -349,8 +401,10 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 <p><strong>Category:</strong> {CATEGORIES.find((c) => c.value === category)?.label}</p>
                 <p><strong>Base Price:</strong> R{basePrice}</p>
                 <p><strong>Colors:</strong> {colors.map((c) => c.name).join(", ")}</p>
-                <p><strong>Front source:</strong> {frontSourceUrl ? "✅ Generated" : "❌ Not set"}</p>
-                <p><strong>Back source:</strong> {backSourceUrl ? "✅ Generated" : "⚠️ Not set (optional)"}</p>
+                {(CATEGORIES.find((c) => c.value === category)?.views || ["front"]).map((v) => {
+                  const url = v === "front" ? frontSourceUrl : backSourceUrl;
+                  return <p key={v}><strong>{v} source:</strong> {url ? "✅ Generated" : "❌ Not set"}</p>;
+                })}
               </div>
               <button type="button" onClick={() => setStep("publish")} className="btn">Continue to Publish</button>
             </div>
