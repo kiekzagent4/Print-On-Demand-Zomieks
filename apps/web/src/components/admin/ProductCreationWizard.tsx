@@ -78,6 +78,10 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
   const [frontR2Key, setFrontR2Key] = useState<string | null>(null);
   const [backR2Key, setBackR2Key] = useState<string | null>(null);
 
+  // Step 4: Color variant images
+  const [colorImages, setColorImages] = useState<Record<string, string>>({});
+  const [colorGenProgress, setColorGenProgress] = useState<string | null>(null);
+
   const currentStepIndex = STEPS.findIndex((s) => s.key === step);
 
   // Step 1: Create template
@@ -131,8 +135,17 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
 
       // Use our R2-served URL (not the temporary DALL-E URL)
       const r2Url = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || null;
-      if (view === "front") { setFrontSourceUrl(r2Url); setFrontR2Key(data.r2Key || null); }
-      else { setBackSourceUrl(r2Url); setBackR2Key(data.r2Key || null); }
+      if (view === "front") {
+        setFrontSourceUrl(r2Url);
+        setFrontR2Key(data.r2Key || null);
+        // Mark the first color as already having an image (it's the base source)
+        if (r2Url && colors.length > 0) {
+          setColorImages((prev) => ({ ...prev, [colors[0].hex]: r2Url }));
+        }
+      } else {
+        setBackSourceUrl(r2Url);
+        setBackR2Key(data.r2Key || null);
+      }
     } catch { setError("Network error during generation."); } finally { setGeneratingView(null); }
   }, [templateId, colors, category]);
 
@@ -206,6 +219,45 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
       setBundleProgress((p) => ({ ...p, [view]: "❌ Failed" }));
     } finally { setLoading(false); }
   }, [templateId, frontR2Key, backR2Key]);
+
+  // Step 4: Generate AI images for each color variant
+  const handleGenerateAllColors = useCallback(async () => {
+    if (!templateId) return;
+    setError("");
+
+    const catConfig = CATEGORIES.find((c) => c.value === category);
+    const views = catConfig?.views || ["front"];
+
+    for (const color of colors) {
+      // Skip the base color (already generated as the source)
+      if (colorImages[color.hex]) continue;
+
+      setColorGenProgress(color.name);
+      try {
+        // Generate front view for this color
+        const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/generate-source`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            view: "front",
+            colorName: color.name,
+            colorHex: color.hex,
+            productType: category,
+          }),
+        });
+        const data = await res.json() as { ok?: boolean; r2Key?: string; imageUrl?: string; error?: string };
+        if (res.ok && data.ok) {
+          const imgUrl = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || "";
+          setColorImages((prev) => ({ ...prev, [color.hex]: imgUrl }));
+        } else {
+          console.warn(`[wizard] Color generation failed for ${color.name}:`, data.error);
+        }
+      } catch {
+        console.warn(`[wizard] Network error generating ${color.name}`);
+      }
+    }
+    setColorGenProgress(null);
+  }, [templateId, colors, category, colorImages]);
 
   // Step 6: Publish
   const handlePublish = useCallback(async () => {
@@ -511,38 +563,59 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 })}
               </div>
 
-              {/* Color preview strip */}
-              {frontSourceUrl && colors.length > 0 && (
-                <div>
-                  <h4 style={{ margin: "0 0 8px", fontSize: "0.9rem", color: "#1e293b" }}>Color Previews</h4>
-                  <p style={{ fontSize: "0.75rem", color: "#94a3b8", margin: "0 0 10px" }}>
-                    Preview how the garment looks in each color (runtime tinting from base source)
-                  </p>
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    {colors.map((c) => (
-                      <div key={c.hex} style={{ textAlign: "center" }}>
-                        <div style={{
-                          width: 100, height: 120, borderRadius: 8, overflow: "hidden",
-                          position: "relative", background: "#e5e7eb",
-                        }}>
-                          {/* Base image */}
-                          <img src={frontSourceUrl} alt={c.name} style={{
-                            width: "100%", height: "100%", objectFit: "contain",
-                            position: "absolute", inset: 0,
-                          }} crossOrigin="anonymous" />
-                          {/* Color tint overlay (multiply blend) */}
-                          <div style={{
-                            position: "absolute", inset: 0,
-                            background: c.hex, mixBlendMode: "multiply", opacity: 0.7,
-                          }} />
-                        </div>
-                        <div style={{ fontSize: "0.7rem", fontWeight: 600, marginTop: 4, color: "#374151" }}>{c.name}</div>
-                        <div style={{ fontSize: "0.6rem", color: "#9ca3af" }}>{c.hex}</div>
-                      </div>
-                    ))}
+              {/* Color variant generation */}
+              {templateId && colors.length > 0 && (() => {
+                const allGenerated = colors.every((c) => colorImages[c.hex]);
+                const generatingColor = colorGenProgress;
+                return (
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                      <h4 style={{ margin: 0, fontSize: "0.9rem", color: "#1e293b" }}>Color Variants</h4>
+                      {!allGenerated && (
+                        <button
+                          type="button"
+                          onClick={handleGenerateAllColors}
+                          disabled={!!generatingColor}
+                          className="btn"
+                          style={{ fontSize: "0.8rem", padding: "6px 14px" }}
+                        >
+                          {generatingColor ? `Generating ${generatingColor}...` : "Generate All Colors"}
+                        </button>
+                      )}
+                    </div>
+                    <p style={{ fontSize: "0.75rem", color: "#94a3b8", margin: "0 0 10px" }}>
+                      {allGenerated
+                        ? "All color variants generated with AI — each is a unique product shot."
+                        : "Click 'Generate All Colors' to create AI-generated images for each color variant."}
+                    </p>
+                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                      {colors.map((c) => {
+                        const imgUrl = colorImages[c.hex];
+                        const isGenerating = generatingColor === c.name;
+                        return (
+                          <div key={c.hex} style={{ textAlign: "center" }}>
+                            <div style={{
+                              width: 100, height: 120, borderRadius: 8, overflow: "hidden",
+                              background: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center",
+                              border: imgUrl ? "2px solid #10b981" : "2px dashed #d1d5db",
+                            }}>
+                              {imgUrl ? (
+                                <img src={imgUrl} alt={c.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} crossOrigin="anonymous" />
+                              ) : isGenerating ? (
+                                <div style={{ fontSize: "0.7rem", color: "#7b2cbf", fontWeight: 500 }}>Generating...</div>
+                              ) : (
+                                <div style={{ width: 24, height: 24, borderRadius: "50%", background: c.hex, border: `1px solid ${c.hex === "#FFFFFF" ? "#d1d5db" : "transparent"}` }} />
+                              )}
+                            </div>
+                            <div style={{ fontSize: "0.7rem", fontWeight: 600, marginTop: 4, color: "#374151" }}>{c.name}</div>
+                            <div style={{ fontSize: "0.6rem", color: imgUrl ? "#10b981" : "#9ca3af" }}>{imgUrl ? "✓ Generated" : c.hex}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               <button type="button" onClick={() => setStep("publish")} className="btn">Continue to Publish</button>
             </div>
