@@ -40,6 +40,7 @@ export function FinancesPage() {
   const navigate = useNavigate();
   const [summary, setSummary] = useState<MonthlySummary[]>([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [marketplaceEarnings, setMarketplaceEarnings] = useState<{ totalSales: number; totalEarned: number; totalFees: number; totalRevenue: number } | null>(null);
 
   // Bank details
   const [bankDetails, setBankDetails] = useState<BankDetails>({
@@ -87,6 +88,7 @@ export function FinancesPage() {
       .then((r) => r.json())
       .then((data) => {
         setSummary(data.summary || []);
+        if (data.marketplace) setMarketplaceEarnings(data.marketplace);
       })
       .catch(() => {})
       .finally(() => setLoadingSummary(false));
@@ -156,6 +158,44 @@ export function FinancesPage() {
           <div className="stat-card__value">R{vm.analytics.sellerEarnings.toFixed(2)}</div>
         </div>
       </div>
+
+      {/* Design Hub Marketplace Earnings */}
+      {marketplaceEarnings && marketplaceEarnings.totalSales > 0 && (
+        <div className="card" style={{
+          marginBottom: "var(--space-6)",
+          background: "linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%)",
+          border: "1px solid #d8b4fe",
+          padding: "var(--space-5)",
+        }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-3)" }}>
+            <span style={{ fontSize: "1.5rem", lineHeight: 1 }}>🎨</span>
+            <div style={{ flex: 1 }}>
+              <h3 style={{ margin: 0, fontSize: "1.15rem", color: "#6b21a8" }}>Design Hub Earnings</h3>
+              <p style={{ margin: "var(--space-2) 0 0", color: "#7e22ce", fontSize: "0.9rem", lineHeight: 1.5 }}>
+                Digital design sales — no hold period, immediately available for withdrawal.
+              </p>
+              <div style={{ display: "flex", gap: "var(--space-6)", marginTop: "var(--space-3)", flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#9333ea", fontWeight: 600 }}>Total Sales</div>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "#6b21a8" }}>{marketplaceEarnings.totalSales}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#9333ea", fontWeight: 600 }}>Revenue</div>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "#6b21a8" }}>R{marketplaceEarnings.totalRevenue.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#9333ea", fontWeight: 600 }}>Your Earnings</div>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "#22c55e" }}>R{marketplaceEarnings.totalEarned.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#9333ea", fontWeight: 600 }}>Platform Fees</div>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "#f59e0b" }}>R{marketplaceEarnings.totalFees.toFixed(2)}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 14-Day Hold Explanation */}
       {vm.pendingBalance > 0 && (

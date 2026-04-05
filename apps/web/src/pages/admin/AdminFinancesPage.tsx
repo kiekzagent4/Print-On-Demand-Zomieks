@@ -47,6 +47,19 @@ interface FinancesData {
     shippingProfit: number;
     aiGenerationCosts: number;
   };
+  marketplace?: {
+    totalSales: number;
+    totalRevenue: number;
+    totalPlatformFees: number;
+    totalSellerPayouts: number;
+  };
+  marketplaceMonthly?: Array<{
+    month: string;
+    revenue: number;
+    platformFees: number;
+    sellerPayouts: number;
+    salesCount: number;
+  }>;
 }
 
 const R = (n: number) => `R ${n.toFixed(2)}`;
@@ -106,7 +119,7 @@ export function AdminFinancesPage() {
     );
   }
 
-  const { overview, ozow, monthly, orderBreakdown, costs } = data;
+  const { overview, ozow, monthly, orderBreakdown, costs, marketplace, marketplaceMonthly } = data;
 
   const overviewCards = [
     { label: "Total Revenue", value: R(overview.totalRevenue), color: "#8b5cf6" },
@@ -115,6 +128,13 @@ export function AdminFinancesPage() {
     { label: "Net Platform Profit", value: R(overview.netPlatformProfit), color: "#10b981" },
     { label: "Pending Payouts", value: R(overview.pendingPayouts), color: "#ef4444" },
   ];
+
+  const marketplaceCards = marketplace ? [
+    { label: "Design Hub Sales", value: String(marketplace.totalSales), color: "#a855f7" },
+    { label: "Design Hub Revenue", value: R(marketplace.totalRevenue), color: "#d946ef" },
+    { label: "Design Hub Fees", value: R(marketplace.totalPlatformFees), color: "#8b5cf6" },
+    { label: "Design Hub Payouts", value: R(marketplace.totalSellerPayouts), color: "#f59e0b" },
+  ] : [];
 
   const ozowCards = [
     { label: "Total Transactions", value: String(ozow.totalTransactions), color: "#7b2cbf" },
@@ -150,6 +170,21 @@ export function AdminFinancesPage() {
           </div>
         ))}
       </div>
+
+      {/* Design Hub Marketplace */}
+      {marketplaceCards.length > 0 && (
+        <>
+          <h3 style={{ margin: "0 0 var(--space-3)", fontSize: "1rem", fontWeight: 600 }}>Design Hub Revenue</h3>
+          <div className="stats-grid" style={{ marginBottom: "var(--space-6)" }}>
+            {marketplaceCards.map((c) => (
+              <div className="stat-card" key={c.label}>
+                <div className="stat-card__label">{c.label}</div>
+                <div className="stat-card__value" style={{ color: c.color }}>{c.value}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Ozow Transaction Stats */}
       <h3 style={{ margin: "0 0 var(--space-3)", fontSize: "1rem", fontWeight: 600 }}>Ozow Transaction Stats</h3>

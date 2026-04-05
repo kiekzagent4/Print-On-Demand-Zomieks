@@ -190,20 +190,41 @@ sellerProfileRouter.get("/seller/financial-summary", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
   const user = getUserContext(context);
 
-  const result = await database.prepare(
-    `SELECT strftime('%Y-%m', created_at) AS month,
-            COUNT(*) AS order_count,
-            SUM(subtotal) AS total_revenue,
-            SUM(platform_fee) AS total_fees,
-            SUM(seller_amount) AS total_earnings
-     FROM orders
-     WHERE seller_id = ?1 AND status IN ('paid', 'completed', 'shipped', 'delivered')
-     GROUP BY strftime('%Y-%m', created_at)
-     ORDER BY month DESC
-     LIMIT 12`
-  ).bind(user.id).all();
+  const [result, marketplaceResult] = await Promise.all([
+    database.prepare(
+      `SELECT strftime('%Y-%m', created_at) AS month,
+              COUNT(*) AS order_count,
+              SUM(subtotal) AS total_revenue,
+              SUM(platform_fee) AS total_fees,
+              SUM(seller_amount) AS total_earnings
+       FROM orders
+       WHERE seller_id = ?1 AND status IN ('paid', 'completed', 'shipped', 'delivered')
+       GROUP BY strftime('%Y-%m', created_at)
+       ORDER BY month DESC
+       LIMIT 12`
+    ).bind(user.id).all(),
 
-  return context.json({ summary: result.results || [] });
+    // Design Hub marketplace earnings (no hold period — digital goods)
+    database.prepare(
+      `SELECT
+         COUNT(*) AS total_sales,
+         COALESCE(SUM(seller_earned), 0) AS total_earned_cents,
+         COALESCE(SUM(platform_fee), 0) AS total_fees_cents,
+         COALESCE(SUM(price_paid), 0) AS total_revenue_cents
+       FROM design_marketplace_purchases
+       WHERE seller_id = ?1`
+    ).bind(user.id).first<Record<string, number>>(),
+  ]);
+
+  return context.json({
+    summary: result.results || [],
+    marketplace: {
+      totalSales: Number(marketplaceResult?.total_sales || 0),
+      totalEarned: Number(marketplaceResult?.total_earned_cents || 0) / 100,
+      totalFees: Number(marketplaceResult?.total_fees_cents || 0) / 100,
+      totalRevenue: Number(marketplaceResult?.total_revenue_cents || 0) / 100,
+    },
+  });
 });
 
 // CSV export (from ledger)

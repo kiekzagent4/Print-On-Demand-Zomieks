@@ -325,11 +325,22 @@ analyticsRouter.get("/admin/analytics/summary", async (c) => {
          (SELECT COALESCE(SUM(actual_shipping_cost), 0) FROM orders WHERE status IN ('paid','completed')) AS total_actual_shipping,
          (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed')) AS total_shipping_profit,
          (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_costs,
-         (SELECT COALESCE(SUM(shipping_amount), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_shipping`
+         (SELECT COALESCE(SUM(shipping_amount), 0) FROM partner_orders WHERE status = 'completed') AS total_partner_shipping,
+         (SELECT COUNT(*) FROM design_marketplace_purchases) AS marketplace_sales,
+         (SELECT COALESCE(SUM(price_paid), 0) FROM design_marketplace_purchases) AS marketplace_revenue_cents,
+         (SELECT COALESCE(SUM(platform_fee), 0) FROM design_marketplace_purchases) AS marketplace_fees_cents,
+         (SELECT COUNT(*) FROM design_marketplace WHERE status = 'active') AS active_marketplace_listings`
     )
     .all();
 
-  const summaryRes = c.json({ summary: (kpis.results || [])[0] || {} });
+  const raw = (kpis.results || [])[0] || {} as Record<string, unknown>;
+  const summaryRes = c.json({
+    summary: {
+      ...raw,
+      marketplace_revenue: Number(raw.marketplace_revenue_cents || 0) / 100,
+      marketplace_fees: Number(raw.marketplace_fees_cents || 0) / 100,
+    },
+  });
   // Short-lived cache for admin analytics (30s fresh, 5min stale-while-revalidate)
   summaryRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
   return summaryRes;
@@ -540,7 +551,7 @@ analyticsRouter.get("/admin/finances", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
 
-  const [overview, ozow, monthlySql, orderBreakdown, costs] = await Promise.all([
+  const [overview, ozow, monthlySql, orderBreakdown, costs, marketplaceOverview, marketplaceMonthlySql] = await Promise.all([
     // 1. Overview cards
     db.prepare(
       `SELECT
@@ -599,6 +610,28 @@ analyticsRouter.get("/admin/finances", async (c) => {
          (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS shipping_profit,
          (SELECT COALESCE(SUM(amount_zar), 0) FROM ai_credit_purchases WHERE status = 'paid') AS ai_generation_costs`
     ).first<Record<string, number>>(),
+
+    // 6. Marketplace (Design Hub) financial overview
+    db.prepare(
+      `SELECT
+         COUNT(*) AS total_sales,
+         COALESCE(SUM(price_paid), 0) AS total_revenue_cents,
+         COALESCE(SUM(platform_fee), 0) AS total_platform_fees_cents,
+         COALESCE(SUM(seller_earned), 0) AS total_seller_payouts_cents
+       FROM design_marketplace_purchases`
+    ).first<Record<string, number>>(),
+
+    // 7. Marketplace monthly revenue (last 12 months)
+    db.prepare(
+      `SELECT strftime('%Y-%m', created_at) AS month,
+         COALESCE(SUM(price_paid), 0) AS revenue_cents,
+         COALESCE(SUM(platform_fee), 0) AS platform_fees_cents,
+         COALESCE(SUM(seller_earned), 0) AS seller_payouts_cents,
+         COUNT(*) AS sales_count
+       FROM design_marketplace_purchases
+       WHERE created_at >= DATE('now', '-12 months')
+       GROUP BY month ORDER BY month`
+    ).all(),
   ]);
 
   const totalTransactions = Number(ozow?.total_transactions || 0);
@@ -632,6 +665,19 @@ analyticsRouter.get("/admin/finances", async (c) => {
       shippingProfit: Number(costs?.shipping_profit || 0),
       aiGenerationCosts: Number(costs?.ai_generation_costs || 0),
     },
+    marketplace: {
+      totalSales: Number(marketplaceOverview?.total_sales || 0),
+      totalRevenue: Number(marketplaceOverview?.total_revenue_cents || 0) / 100,
+      totalPlatformFees: Number(marketplaceOverview?.total_platform_fees_cents || 0) / 100,
+      totalSellerPayouts: Number(marketplaceOverview?.total_seller_payouts_cents || 0) / 100,
+    },
+    marketplaceMonthly: (marketplaceMonthlySql.results || []).map((r: Record<string, unknown>) => ({
+      month: r.month,
+      revenue: Number(r.revenue_cents || 0) / 100,
+      platformFees: Number(r.platform_fees_cents || 0) / 100,
+      sellerPayouts: Number(r.seller_payouts_cents || 0) / 100,
+      salesCount: Number(r.sales_count || 0),
+    })),
   });
   finRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
   return finRes;

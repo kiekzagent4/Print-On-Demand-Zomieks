@@ -98,7 +98,10 @@ export function AdminDashboardPage() {
     { icon: "📊", label: "Shipping Revenue", value: `R${Number(summary.total_shipping_revenue ?? 0).toFixed(2)}`, color: "#14b8a6" },
     { icon: "🚚", label: "Shipping Profit", value: `R${Number(summary.total_shipping_profit ?? 0).toFixed(2)}`, color: "#059669" },
     { icon: "🖨️", label: "Partner Costs", value: `R${Number(summary.total_partner_costs ?? 0).toFixed(2)}`, color: "#ef4444" },
-    { icon: "💎", label: "Net Profit", value: `R${(Number(summary.total_platform_fees ?? 0) + Number(summary.total_shipping_profit ?? 0) - Number(summary.total_partner_costs ?? 0)).toFixed(2)}`, color: "#10b981" },
+    { icon: "🎨", label: "Design Hub Sales", value: String(summary.marketplace_sales ?? 0), color: "#a855f7" },
+    { icon: "🖼️", label: "Design Hub Revenue", value: `R${Number(summary.marketplace_revenue ?? 0).toFixed(2)}`, color: "#d946ef" },
+    { icon: "📐", label: "Active Listings", value: String(summary.active_marketplace_listings ?? 0), color: "#8b5cf6" },
+    { icon: "💎", label: "Net Profit", value: `R${(Number(summary.total_platform_fees ?? 0) + Number(summary.total_shipping_profit ?? 0) + Number(summary.marketplace_fees ?? 0) - Number(summary.total_partner_costs ?? 0)).toFixed(2)}`, color: "#10b981" },
   ];
 
   const quickLinks = [

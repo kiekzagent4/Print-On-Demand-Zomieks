@@ -14,7 +14,7 @@ type LedgerEntry = {
   created_at: string;
 };
 
-const LEDGER_TYPES = ["all", "sale", "withdrawal", "withdrawal_paid", "withdrawal_reversal", "refund", "adjustment"];
+const LEDGER_TYPES = ["all", "sale", "design_sale", "design_purchase", "withdrawal", "withdrawal_paid", "withdrawal_reversal", "refund", "adjustment"];
 
 export function AdminLedgerPage() {
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
