@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE as API } from "../../lib/api";
 import { useCart } from "../../context/CartContext";
 import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
@@ -30,6 +30,7 @@ const COLOR_NAMES: Record<string, string> = {
 export function CheckoutPage() {
   const { items, subtotal, clearCart, storeSlug } = useCart();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [state, setState] = useState<CheckoutState>("form");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -45,6 +46,30 @@ export function CheckoutPage() {
   const [devOrderRef, setDevOrderRef] = useState("");
   const [devSimulating, setDevSimulating] = useState(false);
   const isLocalhost = window.location.hostname === "localhost";
+
+  // Sample order mode — seller buying own product at base cost
+  const isSample = searchParams.get("sample") === "1";
+  const sampleProductId = searchParams.get("productId") || "";
+  const sampleSize = searchParams.get("size") || "M";
+  const sampleColor = searchParams.get("color") || "#FFFFFF";
+  const [sampleProduct, setSampleProduct] = useState<{ name: string; basePrice: number; imageUrl?: string } | null>(null);
+  const [sampleLoading, setSampleLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isSample || !sampleProductId) return;
+    setSampleLoading(true);
+    const token = localStorage.getItem("zomieks_token");
+    fetch(`${API}/products`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data: any) => {
+        const p = data?.products?.find((prod: any) => prod.id === sampleProductId);
+        if (p) {
+          setSampleProduct({ name: p.name, basePrice: p.basePrice, imageUrl: p.mockupImageUrlFront || p.designImageUrl });
+        }
+      })
+      .catch(() => {})
+      .finally(() => setSampleLoading(false));
+  }, [isSample, sampleProductId]);
 
   // Save cart snapshot before redirecting to payment — restore on cancel/error
   const savePendingCheckout = useCallback(() => {
@@ -108,7 +133,7 @@ export function CheckoutPage() {
   };
 
   const handleCheckout = async (bank?: "capitec" | "absa") => {
-    if (items.length === 0) return;
+    if (!isSample && items.length === 0) return;
 
     const { valid, errors: newErrors } = validateForm(checkoutSchema, {
       fullName: name, email, phone, address, city, province, postalCode,
@@ -121,6 +146,54 @@ export function CheckoutPage() {
 
     try {
       const shippingAddr = `${address}, ${city}, ${province}, ${postalCode}`;
+
+      // Sample order flow — seller buys own product at base cost
+      if (isSample && sampleProduct) {
+        const token = localStorage.getItem("zomieks_token");
+        if (!token) { setError("You must be logged in as a seller to order samples."); setState("error"); return; }
+
+        const res = await fetch(`${API}/seller/sample-order`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            productId: sampleProductId,
+            tshirtSize: sampleSize,
+            tshirtColor: sampleColor,
+            buyerEmail: email,
+            buyerName: name,
+            buyerPhone: phone,
+            shippingAddress: shippingAddr,
+            ...(bank ? { bank } : {}),
+          }),
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error((data as { error?: string }).error || "Sample order failed");
+        }
+
+        const data = await res.json() as {
+          orderRef: string;
+          checkout?: { method?: string; action?: string; fields?: Record<string, string>; redirectUrl?: string };
+        };
+        setOrderRefs([data.orderRef]);
+
+        if (data.checkout?.method === "form_post" && data.checkout.action && data.checkout.fields) {
+          setState("redirecting");
+          submitOzowForm(data.checkout.action, data.checkout.fields);
+          return;
+        }
+        if (data.checkout?.method === "redirect" && data.checkout.redirectUrl) {
+          if (!isValidOzowUrl(data.checkout.redirectUrl)) { setError("Invalid payment redirect URL."); return; }
+          if (isLocalhost) { setDevOzowUrl(data.checkout.redirectUrl); setDevOrderRef(data.orderRef); setState("dev_payment"); return; }
+          setState("redirecting");
+          window.location.href = data.checkout.redirectUrl;
+          return;
+        }
+        // Dev/simulated fallback
+        setState("success");
+        return;
+      }
 
       // Track analytics before redirect (beacon survives page unload)
       const sellerId = items[0]?.sellerId;
@@ -292,7 +365,7 @@ export function CheckoutPage() {
     }
   };
 
-  if (items.length === 0 && state === "form") {
+  if (!isSample && items.length === 0 && state === "form") {
     return (
       <div className="checkout-page">
         <div className="checkout-card">
@@ -302,6 +375,33 @@ export function CheckoutPage() {
           </p>
           <Link to={storeSlug ? `/store/${storeSlug}` : "/"} className="btn" style={{ textDecoration: "none", marginTop: "var(--space-4)", display: "inline-block" }}>
             {storeSlug ? "Back to Store" : "Go Home"}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isSample && sampleLoading) {
+    return (
+      <div className="checkout-page">
+        <div className="checkout-card" style={{ textAlign: "center" }}>
+          <div className="spinner" style={{ margin: "0 auto var(--space-6)" }} />
+          <h2>Loading sample order...</h2>
+        </div>
+      </div>
+    );
+  }
+
+  if (isSample && !sampleProduct && state === "form") {
+    return (
+      <div className="checkout-page">
+        <div className="checkout-card">
+          <h2>Product not found</h2>
+          <p style={{ color: "var(--color-text-secondary)" }}>
+            Could not load the product for sample ordering. Make sure you are logged in and the product is published.
+          </p>
+          <Link to="/dashboard/products" className="btn" style={{ textDecoration: "none", marginTop: "var(--space-4)", display: "inline-block" }}>
+            Back to Products
           </Link>
         </div>
       </div>
@@ -418,37 +518,66 @@ export function CheckoutPage() {
     );
   }
 
+  // Compute totals — sample mode uses base price only, regular mode uses cart
+  const displaySubtotal = isSample && sampleProduct ? sampleProduct.basePrice : subtotal;
+  const displayTotal = displaySubtotal + shippingAmount;
+  const displayVat = displayTotal * (vatRatePercent / (100 + vatRatePercent));
+
   return (
     <div className="checkout-page">
       <div className="checkout-layout">
         {/* Order summary */}
         <div className="checkout-summary">
+          {isSample && (
+            <div style={{ background: "rgba(59, 130, 246, 0.08)", color: "var(--color-primary, #2563EB)", padding: "8px 12px", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid rgba(59, 130, 246, 0.2)", fontSize: "0.85rem", fontWeight: 600 }}>
+              Sample Order — Base cost only, no markup
+            </div>
+          )}
           <h3 style={{ marginBottom: "var(--space-4)" }}>
-            Order Summary ({items.length} {items.length === 1 ? "item" : "items"})
+            {isSample ? "Sample Order" : `Order Summary (${items.length} ${items.length === 1 ? "item" : "items"})`}
           </h3>
-          {items.map((item) => (
-            <div key={`${item.productId}-${item.tshirtColor}-${item.size}`} className="checkout-item">
-              {item.imageUrl && (
-                <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" />
+
+          {isSample && sampleProduct ? (
+            <div className="checkout-item">
+              {sampleProduct.imageUrl && (
+                <img src={sampleProduct.imageUrl} alt={sampleProduct.name} className="checkout-item__img" loading="lazy" />
               )}
               <div className="checkout-item__info">
-                <div style={{ fontWeight: 600 }}>{item.productName}</div>
+                <div style={{ fontWeight: 600 }}>{sampleProduct.name}</div>
                 <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
-                  Qty: {item.quantity}
-                  <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
-                  {COLOR_NAMES[item.tshirtColor.toUpperCase()] || ""}
+                  Qty: 1
+                  <span style={{ width: 14, height: 14, borderRadius: 3, background: sampleColor, border: "1px solid #ccc", display: "inline-block" }} />
+                  {COLOR_NAMES[sampleColor.toUpperCase()] || ""}
                 </div>
-                <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {item.size || "M"}</span>
+                <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {sampleSize}</span>
               </div>
-              <div style={{ fontWeight: 700 }}>R{(item.price * item.quantity).toFixed(2)}</div>
+              <div style={{ fontWeight: 700 }}>R{sampleProduct.basePrice.toFixed(2)}</div>
             </div>
-          ))}
+          ) : (
+            items.map((item) => (
+              <div key={`${item.productId}-${item.tshirtColor}-${item.size}`} className="checkout-item">
+                {item.imageUrl && (
+                  <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" />
+                )}
+                <div className="checkout-item__info">
+                  <div style={{ fontWeight: 600 }}>{item.productName}</div>
+                  <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
+                    Qty: {item.quantity}
+                    <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
+                    {COLOR_NAMES[item.tshirtColor.toUpperCase()] || ""}
+                  </div>
+                  <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {item.size || "M"}</span>
+                </div>
+                <div style={{ fontWeight: 700 }}>R{(item.price * item.quantity).toFixed(2)}</div>
+              </div>
+            ))
+          )}
           <div className="checkout-divider" />
 
           <div className="checkout-totals">
             <div className="checkout-totals__row">
-              <span>Subtotal</span>
-              <span>R{subtotal.toFixed(2)}</span>
+              <span>{isSample ? "Base cost" : "Subtotal"}</span>
+              <span>R{displaySubtotal.toFixed(2)}</span>
             </div>
             <div className="checkout-totals__row">
               <span>Shipping (nationwide)</span>
@@ -457,17 +586,20 @@ export function CheckoutPage() {
             <div className="checkout-divider" />
             <div className="checkout-totals__row checkout-totals__total">
               <span>Total</span>
-              <span>R{checkoutTotal.toFixed(2)}</span>
+              <span>R{displayTotal.toFixed(2)}</span>
             </div>
             <div className="checkout-totals__row" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
               <span>Includes VAT ({vatRatePercent.toFixed(0)}%)</span>
-              <span>R{vatAmount.toFixed(2)}</span>
+              <span>R{displayVat.toFixed(2)}</span>
             </div>
           </div>
 
           <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(59, 130, 246, 0.08)", borderRadius: "var(--radius-md)", border: "1px solid rgba(59, 130, 246, 0.15)" }}>
             <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", margin: 0 }}>
-              14-day refund policy applies. <a href="/policies/refund" style={{ color: "var(--color-primary)", textDecoration: "underline" }}>View Refund Policy</a>
+              {isSample
+                ? "Sample orders are for marketing purposes. Standard shipping applies."
+                : <>14-day refund policy applies. <a href="/policies/refund" style={{ color: "var(--color-primary)", textDecoration: "underline" }}>View Refund Policy</a></>
+              }
             </p>
           </div>
         </div>
@@ -524,7 +656,7 @@ export function CheckoutPage() {
             onClick={() => handleCheckout()}
             disabled={state !== "form"}
           >
-            Pay R{checkoutTotal.toFixed(2)} with OZOW
+            Pay R{displayTotal.toFixed(2)} with OZOW
           </button>
 
           {/* Bank pullout buttons — direct Capitec Pay & ABSA Pay */}
