@@ -570,6 +570,18 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
         if (p.templateId && templateSafezones[p.templateId]) {
           p.safezones = templateSafezones[p.templateId];
         }
+        // Add bundle manifest URL for templates with published bundles
+        if (p.templateId) {
+          try {
+            const tmpl = await database
+              .prepare("SELECT current_version FROM product_templates WHERE id = ?1 AND current_version > 0")
+              .bind(p.templateId)
+              .first<Record<string, unknown>>();
+            if (tmpl) {
+              (p as any).bundleVersion = Number(tmpl.current_version);
+            }
+          } catch { /* non-critical */ }
+        }
       }
     } catch { /* non-critical — fallback to single mockup */ }
   }

@@ -62,6 +62,8 @@ export type DesignToolProps = {
   safezones?: Record<string, Rect> | null;
   /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
   mockupImages?: Record<string, string> | null;
+  /** Bundle manifest for structured mockup layers (takes precedence over mockupImages/safezones when provided) */
+  bundleManifest?: import("./engine/BundleCompositor").BundleManifest | null;
   /** Seller's store URL to display at the top of the editor. */
   storeUrl?: string | null;
 };
@@ -86,8 +88,40 @@ export function DesignTool({
   aiTokenRefresh,
   safezones,
   mockupImages,
+  bundleManifest,
   storeUrl,
 }: DesignToolProps) {
+  /* ---- Bundle manifest → effective safezones/mockupImages ---------- */
+  const effectiveSafezones = useMemo(() => {
+    if (bundleManifest?.safezones && Object.keys(bundleManifest.safezones).length > 0) {
+      return bundleManifest.safezones as Record<string, Rect>;
+    }
+    return safezones ?? null;
+  }, [bundleManifest, safezones]);
+
+  const effectiveMockupImages = useMemo(() => {
+    if (bundleManifest?.views) {
+      // Build flat mockupImages map from bundle manifest source URLs
+      const images: Record<string, string> = {};
+      for (const [viewName, layers] of Object.entries(bundleManifest.views)) {
+        if (layers.source) {
+          // Default source for all colors
+          images[`${viewName}|default`] = layers.source;
+          // Color-specific variants
+          if (layers.colorVariants) {
+            for (const [hex, variant] of Object.entries(layers.colorVariants)) {
+              images[`${viewName}|${hex.toLowerCase()}`] = variant.source;
+            }
+          }
+        }
+      }
+      // Merge with explicit mockupImages (explicit takes precedence)
+      if (mockupImages) Object.assign(images, mockupImages);
+      return Object.keys(images).length > 0 ? images : mockupImages ?? null;
+    }
+    return mockupImages ?? null;
+  }, [bundleManifest, mockupImages]);
+
   /* ---- Refs ------------------------------------------------------- */
 
   const canvasHandle = useRef<CanvasHandle>(null!);
@@ -1004,7 +1038,7 @@ export function DesignTool({
         onExport={handleExport}
         editMode={editMode}
         onBack={onBack}
-        mockupImages={mockupImages}
+        mockupImages={effectiveMockupImages}
         aiApiBase={aiApiBase}
         aiAuthToken={aiAuthToken}
         aiTokenRefresh={aiTokenRefresh}
@@ -1121,8 +1155,8 @@ export function DesignTool({
             tshirtColor={tshirtColor}
             sideView={currentView}
             presentationMode={editorMode}
-            safezones={safezones}
-            mockupImages={mockupImages}
+            safezones={effectiveSafezones}
+            mockupImages={effectiveMockupImages}
             maxDisplayWidth={(() => {
               // Dynamic scaling — fill available space, making canvas as large as possible
               const vh = window.innerHeight - 64; // subtract header

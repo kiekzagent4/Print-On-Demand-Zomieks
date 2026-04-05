@@ -86,6 +86,8 @@ type MockupPreviewProps = {
   safezone?: Rect | null;
   /** Admin-uploaded mockup image URL. When provided, renders photo instead of programmatic t-shirt. */
   mockupImageUrl?: string | null;
+  /** Bundle manifest for structured layer compositing. When provided, uses BundleCompositor for rendering. */
+  bundleManifest?: import("../engine/BundleCompositor").BundleManifest | null;
 };
 
 /**
