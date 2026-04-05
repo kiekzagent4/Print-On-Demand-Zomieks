@@ -12,7 +12,7 @@ ZomieksPOD is a South African print-on-demand (POD) e-commerce platform. Sellers
 zomieks-pod/                    # npm workspaces monorepo
 ├── apps/
 │   ├── api/                    # Cloudflare Workers API (Hono framework)
-│   │   ├── src/                # 35 route handler & middleware files
+│   │   ├── src/                # 38 route handler & middleware files
 │   │   │   ├── index.ts        # App entry & route registration
 │   │   │   ├── auth.ts         # JWT middleware (HS256)
 │   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP
@@ -39,13 +39,21 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   ├── stock-photos.ts # Stock photo integration
 │   │   │   ├── design-marketplace.ts # Design marketplace
 │   │   │   ├── scheduled.ts    # Cron/scheduled tasks
+│   │   │   ├── campaigns.ts    # Marketing campaigns
+│   │   │   ├── collections.ts  # Product collections
+│   │   │   ├── assets.ts       # Asset management
+│   │   │   ├── cookies.ts      # Cookie utilities
 │   │   │   ├── cache.ts        # Caching helpers
 │   │   │   ├── kv-cache.ts     # KV-specific caching
+│   │   │   ├── ozow-config-cache.ts # Ozow config caching
 │   │   │   ├── ledger.ts       # Financial ledger
 │   │   │   ├── logger.ts       # Logging utilities
 │   │   │   ├── pagination.ts   # Cursor-based pagination
+│   │   │   ├── auto-migrate.ts # Database auto-migration
+│   │   │   ├── dev-routes.ts   # Development-only routes
+│   │   │   ├── static-routes.ts # Static route handlers
 │   │   │   └── __tests__/      # Vitest unit tests
-│   │   ├── migrations/         # 48 D1 SQL migration files
+│   │   ├── migrations/         # 53 D1 SQL migration files
 │   │   ├── scripts/            # DB seed & utility scripts
 │   │   └── wrangler.toml       # Cloudflare bindings (D1, R2, KV, vars)
 │   │
@@ -55,7 +63,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   ├── context/         # AuthContext, CartContext, DashboardContext, PartnerAuthContext
 │       │   ├── hooks/           # 54 custom hooks + supporting type/utility files
 │       │   ├── components/      # Shared UI components
-│       │   ├── pages/           # 106 page components
+│       │   ├── pages/           # 100 page components
 │       │   │   ├── admin/       # Admin panel pages
 │       │   │   ├── dashboard/   # Seller dashboard pages
 │       │   │   │   ├── competitions/ # Design competition pages
@@ -183,7 +191,7 @@ All CI uses Node 20.
 
 - **Framework**: Hono with middleware chain: security headers → auth → rate limiting → CORS → routes
 - **Auth**: JWT (HS256) with role-based access (`buyer`, `seller`, `admin`) + separate partner auth
-- **Database**: Cloudflare D1 (SQLite); helpers in `db.ts`; 48 incremental migrations
+- **Database**: Cloudflare D1 (SQLite); helpers in `db.ts`; 53 incremental migrations
 - **Storage**: R2 for file uploads (designs, assets); KV for caching (`cache.ts`, `kv-cache.ts`)
 - **Payments**: Ozow (SA instant EFT) with webhook idempotency via `payment-webhooks.ts`
 - **Email**: Resend API with HTML templates in `email.ts`
@@ -192,6 +200,9 @@ All CI uses Node 20.
 - **Fulfillment**: Order fulfillment pipeline via `fulfillment.ts`; partner API for printing partners
 - **Competitions**: Design competitions system via `competitions.ts`
 - **Financial ledger**: Transaction tracking via `ledger.ts`
+- **Campaigns**: Marketing campaigns via `campaigns.ts`
+- **Collections**: Product collections via `collections.ts`
+- **Assets**: Asset management via `assets.ts`
 - **Scheduled tasks**: Cron jobs via `scheduled.ts`
 - **API style**: RESTful JSON; errors as `{ error: string, code?: string }`; cursor-based pagination via `pagination.ts`
 
@@ -203,7 +214,7 @@ All CI uses Node 20.
 - **Context providers**: Auth, Cart, Dashboard, PartnerAuth (4 contexts)
 - **Animation**: Framer Motion (vendor-chunked in production)
 - **Charts**: Recharts (vendor-chunked in production)
-- **Pages**: 106 page components across admin, dashboard, landing, public, and partner sections
+- **Pages**: 100 page components across admin, dashboard, landing, public, and partner sections
 - **Website builder**: Drag-and-drop storefront builder (`pages/dashboard/website-builder/`)
 - **Partner portal**: Printing partner management pages (`pages/partner/`)
 
@@ -250,13 +261,15 @@ All CI uses Node 20.
 | AI design generation | `apps/api/src/ai-generation.ts` |
 | Partner API | `apps/api/src/partner-api.ts`, `apps/api/src/partner-auth.ts` |
 | Billing/subscriptions | `apps/api/src/billing.ts` |
+| Campaigns | `apps/api/src/campaigns.ts` |
+| Product collections | `apps/api/src/collections.ts` |
 | Frontend routes | `apps/web/src/App.tsx` |
 | Auth context | `apps/web/src/context/AuthContext.tsx` |
 | Dashboard state | `apps/web/src/context/DashboardContext.tsx` |
 | Vite config | `apps/web/vite.config.ts` |
 | Design editor | `packages/design-tool/src/DesignToolV2.tsx` |
 | Canvas engine | `packages/design-tool/src/engine/CanvasEngine.ts` |
-| DB schema | `apps/api/migrations/` (48 files, apply in order) |
+| DB schema | `apps/api/migrations/` (53 files, apply in order) |
 | Cloudflare config | `apps/api/wrangler.toml` |
 
 ## Deployment
@@ -269,7 +282,7 @@ All CI uses Node 20.
 
 1. **Always typecheck** before considering work complete — CI enforces strict TypeScript
 2. **Run relevant tests** after changes — Vitest for unit, Playwright for E2E
-3. **Migrations are incremental** — never modify existing migration files; create new ones (next: `0049_*.sql`)
+3. **Migrations are incremental** — never modify existing migration files; create new ones (next: `0053_*.sql`)
 4. **The design tool has no external canvas dependencies** — understand `CanvasEngine.ts` before modifying rendering
 5. **API routes are registered in `index.ts`** — follow existing patterns when adding new endpoints
 6. **All pages must be lazy-loaded** — use `React.lazy()` and add to `App.tsx`
