@@ -117,6 +117,15 @@ export function buildGarmentPrompt(input: GarmentGenerationInput): string {
     BASE_RULES,
   ];
 
+  // Back view consistency: match front view proportions
+  if (input.view === "back") {
+    parts.push(
+      "CRITICAL: this is the back view of the same garment shown from the front — match the exact same proportions, size, shape, color shade, fabric texture, and positioning as the front view",
+      "same garment silhouette rotated 180 degrees",
+      "identical shoulder width, sleeve length, and hem position",
+    );
+  }
+
   if (input.fabricNotes) {
     parts.push(`fabric style: ${input.fabricNotes}`);
   }
