@@ -228,10 +228,12 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 <input type="number" value={basePrice} onChange={(e) => setBasePrice(Number(e.target.value))} className="form-input" min={0} />
               </div>
 
-              <h4 style={{ margin: "8px 0 4px", fontSize: "0.9rem" }}>Initial Colors</h4>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <h4 style={{ margin: "8px 0 4px", fontSize: "0.9rem" }}>Colors</h4>
+
+              {/* Current colors */}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
                 {colors.map((c, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 8px", background: "#f8fafc", borderRadius: 8, fontSize: "0.8rem" }}>
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 8px", background: "#f8fafc", borderRadius: 8, fontSize: "0.8rem", border: "1px solid #e2e8f0" }}>
                     <div style={{ width: 16, height: 16, borderRadius: "50%", background: c.hex, border: "1px solid #d1d5db" }} />
                     {c.name}
                     <button type="button" onClick={() => setColors(colors.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: "0.7rem" }}>✕</button>
@@ -239,9 +241,48 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 ))}
               </div>
 
-              <button type="button" onClick={handleCreateTemplate} disabled={loading || !name.trim()} className="btn" style={{ marginTop: 8 }}>
+              {/* Add custom color */}
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginBottom: 8 }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ fontSize: "0.75rem", color: "#64748b", display: "block", marginBottom: 2 }}>Color Name</label>
+                  <input value={newColorName} onChange={(e) => setNewColorName(e.target.value)} className="form-input" placeholder="e.g. Forest Green" style={{ fontSize: "0.85rem", padding: "6px 10px" }} />
+                </div>
+                <div>
+                  <label style={{ fontSize: "0.75rem", color: "#64748b", display: "block", marginBottom: 2 }}>Hex</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <input type="color" value={newColorHex} onChange={(e) => setNewColorHex(e.target.value)} style={{ width: 36, height: 32, border: "1px solid #d1d5db", borderRadius: 6, padding: 0, cursor: "pointer" }} />
+                    <input value={newColorHex} onChange={(e) => setNewColorHex(e.target.value)} className="form-input" style={{ width: 80, fontSize: "0.8rem", padding: "6px 8px" }} />
+                  </div>
+                </div>
+                <button type="button" onClick={() => {
+                  if (newColorName.trim()) {
+                    setColors([...colors, { name: newColorName.trim(), hex: newColorHex }]);
+                    setNewColorName("");
+                    setNewColorHex("#000000");
+                  }
+                }} disabled={!newColorName.trim()} className="btn" style={{ fontSize: "0.8rem", padding: "6px 14px", whiteSpace: "nowrap" }}>
+                  + Add
+                </button>
+              </div>
+
+              {/* Quick add preset colors */}
+              <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginBottom: 4 }}>Quick add:</div>
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 12 }}>
+                {DEFAULT_COLORS.filter((dc) => !colors.some((c) => c.hex === dc.hex)).map((dc) => (
+                  <button key={dc.hex} type="button" onClick={() => setColors([...colors, dc])} style={{
+                    display: "flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 6,
+                    background: "#f8fafc", border: "1px solid #e2e8f0", cursor: "pointer", fontSize: "0.72rem",
+                  }}>
+                    <div style={{ width: 12, height: 12, borderRadius: "50%", background: dc.hex, border: `1px solid ${dc.hex === "#FFFFFF" ? "#d1d5db" : "transparent"}` }} />
+                    {dc.name}
+                  </button>
+                ))}
+              </div>
+
+              <button type="button" onClick={handleCreateTemplate} disabled={loading || !name.trim() || colors.length === 0} className="btn" style={{ marginTop: 4 }}>
                 {loading ? "Creating..." : "Create & Continue"}
               </button>
+              {colors.length === 0 && <p style={{ color: "#ef4444", fontSize: "0.8rem", margin: "4px 0 0" }}>Add at least one color.</p>}
             </div>
           )}
 
