@@ -63,10 +63,12 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
   const [description, setDescription] = useState("");
   const [basePrice, setBasePrice] = useState(199);
 
-  // Step 2: Colors
+  // Step 2: Colors + Sizes
   const [colors, setColors] = useState<Color[]>(DEFAULT_COLORS.slice(0, 3));
   const [newColorName, setNewColorName] = useState("");
   const [newColorHex, setNewColorHex] = useState("#000000");
+  const ALL_SIZES = ["XS", "S", "M", "L", "XL", "2XL", "3XL"] as const;
+  const [selectedSizes, setSelectedSizes] = useState<Set<string>>(new Set(["S", "M", "L", "XL"]));
 
   // Created template
   const [templateId, setTemplateId] = useState<string | null>(null);
@@ -110,9 +112,19 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
         });
       }
 
+      // Add sizes
+      const sizesArray = Array.from(selectedSizes);
+      for (let i = 0; i < sizesArray.length; i++) {
+        await authFetch(`${API_BASE}/admin/templates/${data.id}/sizes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ size_code: sizesArray[i], display_name: sizesArray[i], sort_order: i }),
+        });
+      }
+
       setStep("colors");
     } catch { setError("Network error."); } finally { setLoading(false); }
-  }, [name, description, basePrice, colors]);
+  }, [name, description, basePrice, colors, selectedSizes]);
 
   // Step 3: Generate source
   const handleGenerateSource = useCallback(async (view: "front" | "back") => {
@@ -229,31 +241,34 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
     const views = catConfig?.views || ["front"];
 
     for (const color of colors) {
-      // Skip the base color (already generated as the source)
+      // Skip the base color if already generated
       if (colorImages[color.hex]) continue;
 
-      setColorGenProgress(color.name);
-      try {
-        // Generate front view for this color
-        const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/generate-source`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            view: "front",
-            colorName: color.name,
-            colorHex: color.hex,
-            productType: category,
-          }),
-        });
-        const data = await res.json() as { ok?: boolean; r2Key?: string; imageUrl?: string; error?: string };
-        if (res.ok && data.ok) {
-          const imgUrl = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || "";
-          setColorImages((prev) => ({ ...prev, [color.hex]: imgUrl }));
-        } else {
-          console.warn(`[wizard] Color generation failed for ${color.name}:`, data.error);
+      for (const view of views) {
+        setColorGenProgress(`${color.name} (${view})`);
+        try {
+          const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/generate-source`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              view,
+              colorName: color.name,
+              colorHex: color.hex,
+              productType: category,
+            }),
+          });
+          const data = await res.json() as { ok?: boolean; r2Key?: string; imageUrl?: string; error?: string };
+          if (res.ok && data.ok && view === "front") {
+            // Use front view as the display image for this color
+            const imgUrl = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || "";
+            setColorImages((prev) => ({ ...prev, [color.hex]: imgUrl }));
+          }
+          if (!res.ok) {
+            console.warn(`[wizard] ${color.name} ${view} generation failed:`, data.error);
+          }
+        } catch {
+          console.warn(`[wizard] Network error generating ${color.name} ${view}`);
         }
-      } catch {
-        console.warn(`[wizard] Network error generating ${color.name}`);
       }
     }
     setColorGenProgress(null);
@@ -392,10 +407,36 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 ))}
               </div>
 
-              <button type="button" onClick={handleCreateTemplate} disabled={loading || !name.trim() || colors.length === 0} className="btn" style={{ marginTop: 4 }}>
+              {/* Sizes */}
+              <h4 style={{ margin: "12px 0 4px", fontSize: "0.9rem" }}>Sizes</h4>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+                {ALL_SIZES.map((size) => {
+                  const isSelected = selectedSizes.has(size);
+                  return (
+                    <button key={size} type="button" onClick={() => {
+                      setSelectedSizes((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(size)) next.delete(size); else next.add(size);
+                        return next;
+                      });
+                    }} style={{
+                      padding: "5px 14px", borderRadius: 8, fontSize: "0.82rem", fontWeight: 600,
+                      border: isSelected ? "2px solid #7b2cbf" : "1px solid #e2e8f0",
+                      background: isSelected ? "#f3e8ff" : "#fff",
+                      color: isSelected ? "#7b2cbf" : "#6b7280",
+                      cursor: "pointer",
+                    }}>
+                      {size}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button type="button" onClick={handleCreateTemplate} disabled={loading || !name.trim() || colors.length === 0 || selectedSizes.size === 0} className="btn" style={{ marginTop: 4 }}>
                 {loading ? "Creating..." : "Create & Continue"}
               </button>
               {colors.length === 0 && <p style={{ color: "#ef4444", fontSize: "0.8rem", margin: "4px 0 0" }}>Add at least one color.</p>}
+              {selectedSizes.size === 0 && <p style={{ color: "#ef4444", fontSize: "0.8rem", margin: "4px 0 0" }}>Select at least one size.</p>}
             </div>
           )}
 
@@ -544,6 +585,7 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 <p><strong>Category:</strong> {CATEGORIES.find((c) => c.value === category)?.label}</p>
                 <p><strong>Base Price:</strong> R{basePrice}</p>
                 <p><strong>Colors:</strong> {colors.length}</p>
+                <p><strong>Sizes:</strong> {Array.from(selectedSizes).join(", ")}</p>
               </div>
 
               {/* Source image previews */}
