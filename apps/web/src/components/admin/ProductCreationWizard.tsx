@@ -483,7 +483,7 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
             );
           })()}
 
-          {/* Step 4: Review */}
+          {/* Step 4: Review with color previews */}
           {step === "review" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <h3 style={{ margin: 0, fontSize: "1rem" }}>Review Product Template</h3>
@@ -491,12 +491,59 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                 <p><strong>Name:</strong> {name}</p>
                 <p><strong>Category:</strong> {CATEGORIES.find((c) => c.value === category)?.label}</p>
                 <p><strong>Base Price:</strong> R{basePrice}</p>
-                <p><strong>Colors:</strong> {colors.map((c) => c.name).join(", ")}</p>
+                <p><strong>Colors:</strong> {colors.length}</p>
+              </div>
+
+              {/* Source image previews */}
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                 {(CATEGORIES.find((c) => c.value === category)?.views || ["front"]).map((v) => {
                   const url = v === "front" ? frontSourceUrl : backSourceUrl;
-                  return <p key={v}><strong>{v} source:</strong> {url ? "✅ Generated" : "❌ Not set"}</p>;
+                  return (
+                    <div key={v} style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, textTransform: "capitalize", marginBottom: 4, color: "#475569" }}>{v}</div>
+                      {url ? (
+                        <img src={url} alt={`${v} view`} style={{ width: 140, height: 168, objectFit: "contain", borderRadius: 8, background: "#e5e7eb" }} crossOrigin="anonymous" />
+                      ) : (
+                        <div style={{ width: 140, height: 168, borderRadius: 8, background: "#fee2e2", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.75rem", color: "#dc2626" }}>Not set</div>
+                      )}
+                    </div>
+                  );
                 })}
               </div>
+
+              {/* Color preview strip */}
+              {frontSourceUrl && colors.length > 0 && (
+                <div>
+                  <h4 style={{ margin: "0 0 8px", fontSize: "0.9rem", color: "#1e293b" }}>Color Previews</h4>
+                  <p style={{ fontSize: "0.75rem", color: "#94a3b8", margin: "0 0 10px" }}>
+                    Preview how the garment looks in each color (runtime tinting from base source)
+                  </p>
+                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                    {colors.map((c) => (
+                      <div key={c.hex} style={{ textAlign: "center" }}>
+                        <div style={{
+                          width: 100, height: 120, borderRadius: 8, overflow: "hidden",
+                          position: "relative", background: "#e5e7eb",
+                        }}>
+                          {/* Base image */}
+                          <img src={frontSourceUrl} alt={c.name} style={{
+                            width: "100%", height: "100%", objectFit: "contain",
+                            position: "absolute", inset: 0,
+                          }} crossOrigin="anonymous" />
+                          {/* Color tint overlay (multiply blend) */}
+                          <div style={{
+                            position: "absolute", inset: 0,
+                            background: c.hex, mixBlendMode: "multiply", opacity: 0.7,
+                          }} />
+                        </div>
+                        <div style={{ fontSize: "0.7rem", fontWeight: 600, marginTop: 4, color: "#374151" }}>{c.name}</div>
+                        <div style={{ fontSize: "0.6rem", color: "#9ca3af" }}>{c.hex}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <button type="button" onClick={() => setStep("publish")} className="btn">Continue to Publish</button>
             </div>
           )}

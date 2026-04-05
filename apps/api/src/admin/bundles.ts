@@ -293,22 +293,47 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
     if (s.print_area_json && String(s.print_area_json).includes('"x"')) viewGeometry[sk].printArea = true;
   }
 
-  // Validate assets + geometry per required view
+  // Default safezone/print area geometry per category (on 500x600 canvas)
+  const DEFAULT_GEOMETRY: Record<string, Record<string, { x: number; y: number; width: number; height: number }>> = {
+    tshirt: { front: { x: 170, y: 110, width: 160, height: 226 }, back: { x: 170, y: 130, width: 160, height: 226 } },
+    hoodie: { front: { x: 165, y: 140, width: 170, height: 210 }, back: { x: 165, y: 150, width: 170, height: 210 } },
+    longsleeve: { front: { x: 170, y: 110, width: 160, height: 226 }, back: { x: 170, y: 130, width: 160, height: 226 } },
+    polo: { front: { x: 170, y: 120, width: 160, height: 220 }, back: { x: 170, y: 130, width: 160, height: 220 } },
+    tanktop: { front: { x: 175, y: 110, width: 150, height: 226 }, back: { x: 175, y: 120, width: 150, height: 226 } },
+    mug: { front: { x: 100, y: 100, width: 300, height: 300 } },
+    cap: { front: { x: 150, y: 120, width: 200, height: 180 } },
+    totebag: { front: { x: 130, y: 100, width: 240, height: 280 }, back: { x: 130, y: 100, width: 240, height: 280 } },
+  };
+
+  // Auto-create missing product_views with default geometry for required views
+  for (const reqView of requiredViews) {
+    const geo = viewGeometry[reqView];
+    if (!geo || !geo.safezone) {
+      const defaultSz = DEFAULT_GEOMETRY[category]?.[reqView] || { x: 170, y: 110, width: 160, height: 226 };
+      const szJson = JSON.stringify(defaultSz);
+      // Check if view exists
+      const existingView = (viewsRes.results || []).find((v: any) => String(v.view_name) === reqView);
+      if (existingView) {
+        await database.prepare("UPDATE product_views SET safezone_json = ?1 WHERE id = ?2").bind(szJson, String((existingView as any).id)).run();
+      } else {
+        await database.prepare(
+          "INSERT INTO product_views (id, template_id, view_name, mockup_url, safezone_json, created_at) VALUES (?1, ?2, ?3, '', ?4, datetime('now'))"
+        ).bind(crypto.randomUUID(), templateId, reqView, szJson).run();
+      }
+      viewGeometry[reqView] = { safezone: true, printArea: true };
+    }
+  }
+
+  // Validate assets per required view (geometry is now guaranteed)
   const missingErrors: string[] = [];
   for (const reqView of requiredViews) {
     const types = viewAssetMap[reqView];
     if (!types || !types.has("source")) {
       missingErrors.push(`${reqView}: missing source image`);
     }
+    // print_mask is recommended but not blocking for V1
     if (!types || !types.has("print_mask")) {
-      missingErrors.push(`${reqView}: missing print mask`);
-    }
-    const geo = viewGeometry[reqView];
-    if (!geo || !geo.safezone) {
-      missingErrors.push(`${reqView}: missing safezone metadata (set via safezone editor)`);
-    }
-    if (!geo || !geo.printArea) {
-      missingErrors.push(`${reqView}: missing print area metadata`);
+      console.warn(`[bundle:publish] ${reqView}: no print mask — using default geometry`);
     }
   }
 
