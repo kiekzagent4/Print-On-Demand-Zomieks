@@ -109,7 +109,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const galleryRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
-  const headers = { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" };
+  const isCookieAuth = authToken === "cookie-auth";
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (authToken && !isCookieAuth) headers["Authorization"] = `Bearer ${authToken}`;
+  const fetchOpts = { headers, credentials: "include" as RequestCredentials };
   const totalCredits = credits.balance + credits.freeMonthlyBalance;
   const selectedModel = models.find((m) => m.id === selectedModelId);
   const [refreshingCredits, setRefreshingCredits] = useState(false);
@@ -118,18 +121,10 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
   const refreshCredits = useCallback(async () => {
     setRefreshingCredits(true);
     try {
-      let token = authToken;
-      let res = await fetch(`${apiBase}/seller/ai/credits`, {
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      });
+      let res = await fetch(`${apiBase}/seller/ai/credits`, { ...fetchOpts });
       if (res.status === 403 && onTokenRefresh) {
-        const newToken = await onTokenRefresh();
-        if (newToken) {
-          token = newToken;
-          res = await fetch(`${apiBase}/seller/ai/credits`, {
-            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          });
-        }
+        await onTokenRefresh();
+        res = await fetch(`${apiBase}/seller/ai/credits`, { ...fetchOpts });
       }
       if (res.ok) {
         const cData = await res.json();
@@ -148,13 +143,12 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
       setError("Not authenticated. Please log in again.");
       return;
     }
-    const hdrs = { Authorization: `Bearer ${currentToken}`, "Content-Type": "application/json" };
     try {
       const [modelsRes, creditsRes, historyRes, templatesRes] = await Promise.all([
-        fetch(`${apiBase}/seller/ai/models`, { headers: hdrs }),
-        fetch(`${apiBase}/seller/ai/credits`, { headers: hdrs }),
-        fetch(`${apiBase}/seller/ai/history`, { headers: hdrs }),
-        fetch(`${apiBase}/seller/ai/templates`, { headers: hdrs }).catch(() => null),
+        fetch(`${apiBase}/seller/ai/models`, { ...fetchOpts }),
+        fetch(`${apiBase}/seller/ai/credits`, { ...fetchOpts }),
+        fetch(`${apiBase}/seller/ai/history`, { ...fetchOpts }),
+        fetch(`${apiBase}/seller/ai/templates`, { ...fetchOpts }).catch(() => null),
       ]);
 
       // If 403 and we have a refresh callback, try to refresh token and retry once
@@ -251,7 +245,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     try {
       const res = await fetch(`${apiBase}/seller/ai/generate`, {
         method: "POST",
-        headers,
+        ...fetchOpts,
         body: JSON.stringify({
           modelId: selectedModelId,
           prompt: prompt.trim(),
@@ -355,7 +349,7 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
     try {
       const res = await fetch(`${apiBase}/seller/ai/credits/purchase`, {
         method: "POST",
-        headers,
+        ...fetchOpts,
         body: JSON.stringify({ packId }),
       });
       const data = await res.json();

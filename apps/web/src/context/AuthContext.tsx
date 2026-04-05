@@ -28,6 +28,8 @@ type AuthContextValue = {
   adminLogin: (email: string, passphrase: string) => Promise<void>;
   logout: () => void;
   markEmailVerified: () => void;
+  /** Set user state directly (used by Google Sign-In after API call sets cookies) */
+  setUserDirectly: (user: AuthUser) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -182,9 +184,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setUserDirectly = useCallback((u: AuthUser) => {
+    setUser(u);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, login, register, adminLogin, logout, markEmailVerified }),
-    [user, loading, login, register, adminLogin, logout, markEmailVerified],
+    () => ({ user, loading, login, register, adminLogin, logout, markEmailVerified, setUserDirectly }),
+    [user, loading, login, register, adminLogin, logout, markEmailVerified, setUserDirectly],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -61,12 +61,18 @@ export default defineConfig({
       ".pages.dev",
       ".workers.dev",
     ],
+    headers: {
+      // Allow Google Sign-In popup to communicate back via postMessage
+      "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+    },
     proxy: {
       // Fallback proxy — if API_BASE auto-detection fails, same-origin /api/* still works
       "/api": {
         target: "http://127.0.0.1:8787",
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api/, ""),
+        // Ensure cookies work through the proxy
+        cookieDomainRewrite: { "*": "" },
       },
     },
   },

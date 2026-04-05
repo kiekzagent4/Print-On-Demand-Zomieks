@@ -16,7 +16,7 @@ function fetchDashboardBootstrapEndpointResponse(
   endpoint: DashboardEndpoint,
   sessionHeaders: SessionHeaders
 ) {
-  return fetch(buildDashboardEndpointUrl(apiBaseUrl, endpoint), { headers: sessionHeaders });
+  return fetch(buildDashboardEndpointUrl(apiBaseUrl, endpoint), { headers: sessionHeaders, credentials: "include" });
 }
 
 export async function fetchDashboardBootstrapResponses(

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import type { AuthUser } from "../context/AuthContext";
 
 const GOOGLE_CLIENT_ID = "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com";
 
@@ -10,6 +13,7 @@ declare global {
         id: {
           initialize: (config: Record<string, unknown>) => void;
           renderButton: (parent: HTMLElement, options: Record<string, unknown>) => void;
+          prompt: () => void;
         };
       };
     };
@@ -21,41 +25,71 @@ interface GoogleSignInButtonProps {
   onError?: (msg: string) => void;
 }
 
+// Extracted so it can receive navigate function from the component
+async function handleGoogleCredential(
+  credential: string,
+  setUserDirectly: (user: AuthUser) => void,
+  setStatus: (msg: string) => void,
+  navigateFn: (path: string) => void,
+  onError?: (msg: string) => void,
+) {
+  setStatus("Verifying with Google...");
+  try {
+    const res = await fetch(`${API_BASE}/auth/google`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential }),
+      credentials: "include",
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({ error: "Sign-in failed" }));
+      setStatus("");
+      onError?.((data as { error?: string }).error || "Google sign-in failed.");
+      return;
+    }
+
+    const data = await res.json() as { user?: AuthUser };
+    if (!data.user) {
+      setStatus("");
+      onError?.("No user data returned.");
+      return;
+    }
+
+    setStatus("Signed in! Redirecting...");
+    // Set user in React state — no page reload needed, cookies are already set
+    setUserDirectly(data.user);
+    // Use React Router navigate — avoids page reload which can lose cookies
+    setTimeout(() => navigateFn("/dashboard"), 100);
+  } catch {
+    setStatus("");
+    onError?.("Network error. Please try again.");
+  }
+}
+
 export function GoogleSignInButton({ text = "continue_with", onError }: GoogleSignInButtonProps) {
   const buttonRef = useRef<HTMLDivElement>(null);
   const initializedRef = useRef(false);
-  const [loading, setLoading] = useState(false);
-  // Use a ref for the callback so GSI always calls the latest version
-  const callbackRef = useRef<(response: { credential: string }) => void>();
-
-  callbackRef.current = async (response: { credential: string }) => {
-    console.log("[Google Auth] Credential received");
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/auth/google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential: response.credential }),
-        credentials: "include",
-      });
-      const data = await res.json() as { user?: Record<string, unknown>; error?: string };
-      if (!res.ok || !data.user) {
-        console.error("[Google Auth] API error:", data.error);
-        setLoading(false);
-        onError?.(data.error || "Google sign-in failed.");
-        return;
-      }
-      console.log("[Google Auth] Success — redirecting");
-      window.location.href = "/dashboard";
-    } catch (err) {
-      console.error("[Google Auth] Fetch error:", err);
-      setLoading(false);
-      onError?.("Network error during Google sign-in.");
-    }
-  };
+  const [status, setStatus] = useState("");
+  const navigate = useNavigate();
+  const { setUserDirectly } = useAuth();
+  // Store refs to avoid stale closures in Google's callback
+  const stateRef = useRef({ setUserDirectly, onError, navigate });
+  stateRef.current = { setUserDirectly, onError, navigate };
 
   useEffect(() => {
     if (initializedRef.current) return;
+
+    function onCredential(response: { credential?: string }) {
+      if (!response.credential) return;
+      handleGoogleCredential(
+        response.credential,
+        stateRef.current.setUserDirectly,
+        setStatus,
+        stateRef.current.navigate,
+        stateRef.current.onError,
+      );
+    }
 
     function tryInit() {
       if (initializedRef.current || !window.google?.accounts?.id || !buttonRef.current) return;
@@ -63,9 +97,9 @@ export function GoogleSignInButton({ text = "continue_with", onError }: GoogleSi
 
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
-        callback: (resp: { credential: string }) => callbackRef.current?.(resp),
-        ux_mode: "popup",
-        context: text === "signup_with" ? "signup" : "signin",
+        callback: onCredential,
+        // Use FedCM when available (Chrome 117+), fallback to popup
+        use_fedcm_for_prompt: true,
       });
 
       window.google.accounts.id.renderButton(buttonRef.current, {
@@ -78,33 +112,30 @@ export function GoogleSignInButton({ text = "continue_with", onError }: GoogleSi
       });
     }
 
-    // Already loaded
     if (window.google?.accounts?.id) {
       tryInit();
       return;
     }
 
-    // Load script
     if (!document.querySelector('script[src*="accounts.google.com/gsi/client"]')) {
       const s = document.createElement("script");
       s.src = "https://accounts.google.com/gsi/client";
       s.async = true;
       s.defer = true;
-      s.onload = () => setTimeout(tryInit, 200);
+      s.onload = () => setTimeout(tryInit, 300);
       document.head.appendChild(s);
     } else {
-      // Script exists but not ready yet
       const iv = setInterval(() => {
         if (window.google?.accounts?.id) { clearInterval(iv); tryInit(); }
-      }, 150);
+      }, 200);
       return () => clearInterval(iv);
     }
   }, [text]);
 
-  if (loading) {
+  if (status) {
     return (
-      <div style={{ textAlign: "center", padding: "14px", color: "#64748b", fontSize: "0.9rem" }}>
-        Signing in with Google...
+      <div style={{ textAlign: "center", padding: "14px", color: "#7b2cbf", fontSize: "0.9rem", fontWeight: 600 }}>
+        {status}
       </div>
     );
   }

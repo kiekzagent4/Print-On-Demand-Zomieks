@@ -615,7 +615,7 @@ export function DesignPage() {
           safezones={templateSafezones}
           mockupImages={templateMockupImages}
           aiApiBase={API}
-          aiAuthToken={localStorage.getItem("zomieks_token") || ""}
+          aiAuthToken="cookie-auth"
           aiTokenRefresh={refreshAccessToken}
           storeUrl={storeSlug ? `${window.location.origin}/store/${storeSlug}` : null}
         />

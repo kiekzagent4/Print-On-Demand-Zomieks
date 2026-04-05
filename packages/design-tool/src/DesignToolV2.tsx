@@ -1389,8 +1389,9 @@ export function DesignTool({
                     const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuf)));
                     const resp = await fetch(`${aiApiBase}/seller/ai/remove-background`, {
                       method: "POST",
-                      headers: { "Authorization": `Bearer ${aiAuthToken}`, "Content-Type": "application/json" },
+                      headers: { ...(aiAuthToken && aiAuthToken !== "cookie-auth" ? { "Authorization": `Bearer ${aiAuthToken}` } : {}), "Content-Type": "application/json" },
                       body: JSON.stringify({ imageData: base64 }),
+                      credentials: "include",
                     });
                     if (!resp.ok) {
                       const err = await resp.json().catch(() => ({ error: "Failed" }));

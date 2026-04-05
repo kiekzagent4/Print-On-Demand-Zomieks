@@ -58,8 +58,7 @@ export function CheckoutPage() {
   useEffect(() => {
     if (!isSample || !sampleProductId) return;
     setSampleLoading(true);
-    const token = localStorage.getItem("zomieks_token");
-    fetch(`${API}/products`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    fetch(`${API}/products`, { credentials: "include" })
       .then((r) => r.ok ? r.json() : null)
       .then((data: any) => {
         const p = data?.products?.find((prod: any) => prod.id === sampleProductId);
@@ -149,12 +148,10 @@ export function CheckoutPage() {
 
       // Sample order flow — seller buys own product at base cost
       if (isSample && sampleProduct) {
-        const token = localStorage.getItem("zomieks_token");
-        if (!token) { setError("You must be logged in as a seller to order samples."); setState("error"); return; }
-
         const res = await fetch(`${API}/seller/sample-order`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({
             productId: sampleProductId,
             tshirtSize: sampleSize,

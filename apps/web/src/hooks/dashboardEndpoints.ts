@@ -7,7 +7,7 @@ export const DASHBOARD_ENDPOINTS = {
   sellerBalance: "/seller/balance",
   sellerSubscription: "/seller/subscription",
   sellerAnalyticsSummary: "/seller/analytics/summary",
-  sellerGrowth: "/seller/growth",
+  sellerGrowth: "/seller/growth-tools",
   sellerStorefront: "/seller/storefront",
   sellerProductInsights: "/seller/products/insights",
   sellerStorefrontTemplates: "/seller/storefront/templates"

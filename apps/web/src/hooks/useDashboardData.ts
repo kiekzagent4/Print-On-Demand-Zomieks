@@ -84,7 +84,8 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     setLoadingProducts(true);
     try {
       const response = await fetch(buildDashboardEndpointUrl(apiBaseUrl, DASHBOARD_ENDPOINTS.products), {
-        headers: sessionHeaders
+        headers: sessionHeaders,
+        credentials: "include",
       });
       if (!response.ok) {
         // Try to extract a more specific error from the response

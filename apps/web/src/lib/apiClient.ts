@@ -1,5 +1,5 @@
 export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await fetch(url, { ...init, credentials: "include" as RequestCredentials });
   if (!response.ok) {
     throw new Error(`Request failed: ${response.status}`);
   }
@@ -7,7 +7,7 @@ export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> 
 }
 
 export async function fetchJsonIfOk<T>(url: string, init?: RequestInit): Promise<T | null> {
-  const response = await fetch(url, init);
+  const response = await fetch(url, { ...init, credentials: "include" as RequestCredentials });
   if (!response.ok) {
     return null;
   }

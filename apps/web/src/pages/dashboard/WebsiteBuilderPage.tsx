@@ -108,7 +108,7 @@ export function WebsiteBuilderPage() {
   /* ---- Load real seller products for preview ---- */
   const [previewProducts, setPreviewProducts] = useState<Array<{ id: string; name: string; price: number; imageUrl?: string | null; sellableColors?: string[]; isNew?: boolean }>>([]);
   useEffect(() => {
-    authFetch(`${API_BASE}/seller/products`)
+    authFetch(`${API_BASE}/products`)
       .then(async (res) => {
         if (!res.ok) return;
         const data = await res.json();

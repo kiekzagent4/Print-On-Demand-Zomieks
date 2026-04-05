@@ -8,6 +8,7 @@ export function fetchDashboardEndpointIfOk<T>(
   sessionHeaders: SessionHeaders
 ) {
   return fetchJsonIfOk<T>(buildDashboardEndpointUrl(apiBaseUrl, endpoint), {
-    headers: sessionHeaders
+    headers: sessionHeaders,
+    credentials: "include",
   });
 }
