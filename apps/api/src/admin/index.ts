@@ -6,6 +6,7 @@ import { templatesRouter } from "./templates";
 import { sandboxRouter } from "./sandbox";
 import { bundlesRouter } from "./bundles";
 import { garmentGenRouter } from "./garment-generation";
+import { colorPropagationRouter } from "./color-propagation";
 
 export const adminRouter = new Hono();
 adminRouter.route("/", productsRouter);
@@ -15,3 +16,4 @@ adminRouter.route("/", templatesRouter);
 adminRouter.route("/", sandboxRouter);
 adminRouter.route("/", bundlesRouter);
 adminRouter.route("/", garmentGenRouter);
+adminRouter.route("/", colorPropagationRouter);
