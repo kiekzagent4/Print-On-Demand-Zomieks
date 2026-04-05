@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { API_BASE, authFetch } from "../../lib/api";
 import { BundleManager } from "../../components/admin/BundleManager";
+import { ProductCreationWizard } from "../../components/admin/ProductCreationWizard";
 
 /* ------------------------------------------------------------------ *
  *  Types                                                              *
@@ -1563,6 +1564,7 @@ export function AdminProductTemplatesPage() {
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [creating, setCreating] = useState(false);
+  const [showWizard, setShowWizard] = useState(false);
 
   // Add-view modal
   const [addViewFor, setAddViewFor] = useState<string | null>(null);
@@ -1660,11 +1662,24 @@ export function AdminProductTemplatesPage() {
 
       {error && <div className="alert alert--error" style={{ marginBottom: "var(--space-4)" }}>{error}</div>}
 
+      {/* AI-Assisted Wizard */}
+      {showWizard && (
+        <ProductCreationWizard
+          onComplete={() => { setShowWizard(false); fetchTemplates(); }}
+          onCancel={() => setShowWizard(false)}
+        />
+      )}
+
       {/* Create template */}
       <div className="card" style={{ marginBottom: "var(--space-6)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
-          <span style={{ fontSize: "1.2rem" }}>➕</span>
-          <h3 style={{ margin: 0 }}>Create New Product</h3>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--space-4)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+            <span style={{ fontSize: "1.2rem" }}>➕</span>
+            <h3 style={{ margin: 0 }}>Create New Product</h3>
+          </div>
+          <button type="button" onClick={() => setShowWizard(true)} className="btn" style={{ background: "linear-gradient(135deg, #7b2cbf, #6366f1)", fontSize: "0.85rem", padding: "8px 16px" }}>
+            🪄 AI-Assisted Wizard
+          </button>
         </div>
         <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
           Define a base product (e.g. a t-shirt) for your print-on-demand catalog. Add views with mockup images and safezones, choose available colors and sizes, and set a base price. Sellers will be able to design on this product via the design tool and publish to their live store.

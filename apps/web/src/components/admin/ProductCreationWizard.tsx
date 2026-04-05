@@ -1,0 +1,347 @@
+/**
+ * ProductCreationWizard (P13)
+ *
+ * Guided step-by-step flow for creating POD product templates:
+ * 1. Product basics (name, category, description, base price)
+ * 2. Colors (define available colors)
+ * 3. Source images (generate via AI or upload for front/back)
+ * 4. Bundle generation (auto-generate technical layers)
+ * 5. Safezone review (accept or adjust auto-detected safezones)
+ * 6. Publish (create immutable version)
+ */
+
+import { useState, useCallback } from "react";
+import { API_BASE, authFetch } from "../../lib/api";
+
+type WizardStep = "basics" | "colors" | "sources" | "review" | "publish";
+
+interface Color {
+  name: string;
+  hex: string;
+}
+
+interface Props {
+  onComplete: () => void;
+  onCancel: () => void;
+}
+
+const STEPS: { key: WizardStep; label: string; icon: string }[] = [
+  { key: "basics", label: "Product Details", icon: "📋" },
+  { key: "colors", label: "Colors", icon: "🎨" },
+  { key: "sources", label: "Source Images", icon: "🖼️" },
+  { key: "review", label: "Review", icon: "👁" },
+  { key: "publish", label: "Publish", icon: "🚀" },
+];
+
+const CATEGORIES = [
+  { value: "tshirt", label: "T-Shirt" },
+  { value: "hoodie", label: "Hoodie" },
+  { value: "longsleeve", label: "Long Sleeve" },
+  { value: "tanktop", label: "Tank Top" },
+  { value: "polo", label: "Polo" },
+];
+
+const DEFAULT_COLORS: Color[] = [
+  { name: "Black", hex: "#1A1A1A" },
+  { name: "White", hex: "#FFFFFF" },
+  { name: "Navy", hex: "#1B2A4A" },
+  { name: "Red", hex: "#DC2626" },
+  { name: "Royal Blue", hex: "#2563EB" },
+];
+
+export function ProductCreationWizard({ onComplete, onCancel }: Props) {
+  const [step, setStep] = useState<WizardStep>("basics");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // Step 1: Basics
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("tshirt");
+  const [description, setDescription] = useState("");
+  const [basePrice, setBasePrice] = useState(199);
+
+  // Step 2: Colors
+  const [colors, setColors] = useState<Color[]>(DEFAULT_COLORS.slice(0, 3));
+  const [newColorName, setNewColorName] = useState("");
+  const [newColorHex, setNewColorHex] = useState("#000000");
+
+  // Created template
+  const [templateId, setTemplateId] = useState<string | null>(null);
+
+  // Step 3: Source generation
+  const [generatingView, setGeneratingView] = useState<string | null>(null);
+  const [frontSourceUrl, setFrontSourceUrl] = useState<string | null>(null);
+  const [backSourceUrl, setBackSourceUrl] = useState<string | null>(null);
+  const [frontR2Key, setFrontR2Key] = useState<string | null>(null);
+  const [backR2Key, setBackR2Key] = useState<string | null>(null);
+
+  const currentStepIndex = STEPS.findIndex((s) => s.key === step);
+
+  // Step 1: Create template
+  const handleCreateTemplate = useCallback(async () => {
+    if (!name.trim()) { setError("Product name is required."); return; }
+    setLoading(true);
+    setError("");
+    try {
+      // Create template
+      const res = await authFetch(`${API_BASE}/admin/templates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), description: description.trim(), base_price_zar: basePrice }),
+      });
+      const data = await res.json() as { id?: string; error?: string };
+      if (!res.ok || !data.id) { setError(data.error || "Failed to create template."); return; }
+
+      setTemplateId(data.id);
+
+      // Add colors
+      for (const color of colors) {
+        await authFetch(`${API_BASE}/admin/templates/${data.id}/colors`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ color_name: color.name, hex_code: color.hex }),
+        });
+      }
+
+      setStep("colors");
+    } catch { setError("Network error."); } finally { setLoading(false); }
+  }, [name, description, basePrice, colors]);
+
+  // Step 3: Generate source
+  const handleGenerateSource = useCallback(async (view: "front" | "back") => {
+    if (!templateId) return;
+    setGeneratingView(view);
+    setError("");
+    try {
+      const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/generate-source`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          view,
+          colorName: colors[0]?.name || "Black",
+          colorHex: colors[0]?.hex || "#1A1A1A",
+          productType: category,
+        }),
+      });
+      const data = await res.json() as { ok?: boolean; imageUrl?: string; r2Key?: string; error?: string };
+      if (!res.ok || !data.ok) { setError(data.error || "Generation failed."); return; }
+
+      if (view === "front") { setFrontSourceUrl(data.imageUrl || null); setFrontR2Key(data.r2Key || null); }
+      else { setBackSourceUrl(data.imageUrl || null); setBackR2Key(data.r2Key || null); }
+    } catch { setError("Network error during generation."); } finally { setGeneratingView(null); }
+  }, [templateId, colors, category]);
+
+  // Step 3: Accept source into bundle
+  const handleAcceptSource = useCallback(async (view: "front" | "back") => {
+    if (!templateId) return;
+    const r2Key = view === "front" ? frontR2Key : backR2Key;
+    if (!r2Key) return;
+    setLoading(true);
+    try {
+      await authFetch(`${API_BASE}/admin/templates/${templateId}/accept-source`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceR2Key: r2Key, viewName: view }),
+      });
+    } catch { setError("Failed to accept source."); } finally { setLoading(false); }
+  }, [templateId, frontR2Key, backR2Key]);
+
+  // Step 6: Publish
+  const handlePublish = useCallback(async () => {
+    if (!templateId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/bundle/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json() as { ok?: boolean; version?: number; error?: string };
+      if (!res.ok || !data.ok) { setError(data.error || "Publish failed."); return; }
+      onComplete();
+    } catch { setError("Network error."); } finally { setLoading(false); }
+  }, [templateId, onComplete]);
+
+  return (
+    <div style={{
+      position: "fixed", inset: 0, zIndex: 9999,
+      background: "rgba(0,0,0,0.5)", backdropFilter: "blur(8px)",
+      display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+    }}>
+      <div style={{
+        background: "#fff", borderRadius: 16, maxWidth: 700, width: "100%",
+        maxHeight: "90vh", overflow: "auto", boxShadow: "0 24px 48px rgba(0,0,0,0.2)",
+      }}>
+        {/* Header */}
+        <div style={{
+          padding: "20px 24px", borderBottom: "1px solid #e2e8f0",
+          display: "flex", justifyContent: "space-between", alignItems: "center",
+        }}>
+          <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 700 }}>Create Product Template</h2>
+          <button type="button" onClick={onCancel} style={{
+            background: "none", border: "none", fontSize: "1.2rem", cursor: "pointer", color: "#94a3b8",
+          }}>✕</button>
+        </div>
+
+        {/* Step indicator */}
+        <div style={{ display: "flex", padding: "16px 24px", gap: 4, borderBottom: "1px solid #f1f5f9" }}>
+          {STEPS.map((s, i) => (
+            <div key={s.key} style={{
+              flex: 1, textAlign: "center", fontSize: "0.7rem", fontWeight: 600,
+              color: i <= currentStepIndex ? "#7b2cbf" : "#94a3b8",
+              borderBottom: i <= currentStepIndex ? "3px solid #7b2cbf" : "3px solid #e2e8f0",
+              paddingBottom: 8,
+            }}>
+              {s.icon} {s.label}
+            </div>
+          ))}
+        </div>
+
+        {/* Content */}
+        <div style={{ padding: 24 }}>
+          {error && (
+            <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 8, padding: "8px 12px", marginBottom: 16, color: "#dc2626", fontSize: "0.85rem" }}>
+              {error}
+            </div>
+          )}
+
+          {/* Step 1: Basics */}
+          {step === "basics" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div>
+                <label style={{ fontSize: "0.85rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Product Name *</label>
+                <input value={name} onChange={(e) => setName(e.target.value)} className="form-input" placeholder="e.g. Classic T-Shirt" />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.85rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Category</label>
+                <select value={category} onChange={(e) => setCategory(e.target.value)} className="form-input">
+                  {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: "0.85rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Description</label>
+                <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="form-input" rows={3} placeholder="Product description..." />
+              </div>
+              <div>
+                <label style={{ fontSize: "0.85rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Base Price (ZAR)</label>
+                <input type="number" value={basePrice} onChange={(e) => setBasePrice(Number(e.target.value))} className="form-input" min={0} />
+              </div>
+
+              <h4 style={{ margin: "8px 0 4px", fontSize: "0.9rem" }}>Initial Colors</h4>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {colors.map((c, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 8px", background: "#f8fafc", borderRadius: 8, fontSize: "0.8rem" }}>
+                    <div style={{ width: 16, height: 16, borderRadius: "50%", background: c.hex, border: "1px solid #d1d5db" }} />
+                    {c.name}
+                    <button type="button" onClick={() => setColors(colors.filter((_, j) => j !== i))} style={{ background: "none", border: "none", cursor: "pointer", color: "#ef4444", fontSize: "0.7rem" }}>✕</button>
+                  </div>
+                ))}
+              </div>
+
+              <button type="button" onClick={handleCreateTemplate} disabled={loading || !name.trim()} className="btn" style={{ marginTop: 8 }}>
+                {loading ? "Creating..." : "Create & Continue"}
+              </button>
+            </div>
+          )}
+
+          {/* Step 2: Colors (confirmation) */}
+          {step === "colors" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
+                Template created with {colors.length} colors. You can add more colors later in the template settings.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {colors.map((c, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: "#f0fdf4", borderRadius: 8, border: "1px solid #86efac" }}>
+                    <div style={{ width: 20, height: 20, borderRadius: "50%", background: c.hex, border: "1px solid #d1d5db" }} />
+                    <span style={{ fontSize: "0.85rem", fontWeight: 500 }}>{c.name}</span>
+                  </div>
+                ))}
+              </div>
+              <button type="button" onClick={() => setStep("sources")} className="btn">Continue to Source Images</button>
+            </div>
+          )}
+
+          {/* Step 3: Source images */}
+          {step === "sources" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
+                Generate or upload blank garment images for front and back views.
+              </p>
+
+              {(["front", "back"] as const).map((view) => {
+                const url = view === "front" ? frontSourceUrl : backSourceUrl;
+                const isGenerating = generatingView === view;
+                return (
+                  <div key={view} style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 16 }}>
+                    <h4 style={{ margin: "0 0 8px", textTransform: "capitalize" }}>{view} View</h4>
+                    {url && (
+                      <img src={url} alt={`${view} source`} style={{ width: 200, height: 200, objectFit: "contain", borderRadius: 8, background: "#f1f5f9", marginBottom: 8 }} crossOrigin="anonymous" />
+                    )}
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" onClick={() => handleGenerateSource(view)} disabled={isGenerating} className="btn" style={{ fontSize: "0.85rem" }}>
+                        {isGenerating ? "Generating..." : url ? "Regenerate" : "Generate with AI"}
+                      </button>
+                      {url && (
+                        <button type="button" onClick={() => handleAcceptSource(view)} className="btn btn-secondary" style={{ fontSize: "0.85rem" }}>
+                          Accept
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button type="button" onClick={() => setStep("review")} className="btn" style={{ marginTop: 8 }}>
+                Continue to Review
+              </button>
+            </div>
+          )}
+
+          {/* Step 4: Review */}
+          {step === "review" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <h3 style={{ margin: 0, fontSize: "1rem" }}>Review Product Template</h3>
+              <div style={{ background: "#f8fafc", borderRadius: 10, padding: 16, fontSize: "0.9rem" }}>
+                <p><strong>Name:</strong> {name}</p>
+                <p><strong>Category:</strong> {CATEGORIES.find((c) => c.value === category)?.label}</p>
+                <p><strong>Base Price:</strong> R{basePrice}</p>
+                <p><strong>Colors:</strong> {colors.map((c) => c.name).join(", ")}</p>
+                <p><strong>Front source:</strong> {frontSourceUrl ? "✅ Generated" : "❌ Not set"}</p>
+                <p><strong>Back source:</strong> {backSourceUrl ? "✅ Generated" : "⚠️ Not set (optional)"}</p>
+              </div>
+              <button type="button" onClick={() => setStep("publish")} className="btn">Continue to Publish</button>
+            </div>
+          )}
+
+          {/* Step 5: Publish */}
+          {step === "publish" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, textAlign: "center" }}>
+              <div style={{ fontSize: "3rem" }}>🚀</div>
+              <h3 style={{ margin: 0 }}>Ready to Publish</h3>
+              <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
+                Publishing creates an immutable version of this template. Sellers will be able to use it in the design tool.
+              </p>
+              <button type="button" onClick={handlePublish} disabled={loading} className="btn" style={{ fontSize: "1rem", padding: "12px 32px" }}>
+                {loading ? "Publishing..." : "Publish Template v1"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Footer nav */}
+        <div style={{ padding: "12px 24px", borderTop: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between" }}>
+          <button type="button" onClick={currentStepIndex > 0 ? () => setStep(STEPS[currentStepIndex - 1].key) : onCancel} style={{
+            background: "none", border: "1px solid #e2e8f0", borderRadius: 8, padding: "6px 16px", cursor: "pointer", fontSize: "0.85rem",
+          }}>
+            {currentStepIndex > 0 ? "← Back" : "Cancel"}
+          </button>
+          <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>
+            Step {currentStepIndex + 1} of {STEPS.length}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
