@@ -449,6 +449,33 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                   );
                 })}
 
+                {/* Color variant info */}
+                {colors.length > 1 && (frontSourceUrl || backSourceUrl) && (
+                  <div style={{ border: "1px solid #e0e7ff", borderRadius: 12, padding: 16, background: "#f5f3ff" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <span style={{ fontSize: "1.1rem" }}>🎨</span>
+                      <h4 style={{ margin: 0, fontSize: "0.95rem" }}>Color Variants</h4>
+                    </div>
+                    <p style={{ fontSize: "0.82rem", color: "#4c1d95", margin: "0 0 10px", lineHeight: 1.5 }}>
+                      Your {colors.length} colors will work automatically via runtime color tinting from the base source.
+                      For best results on very different colors (e.g. black → white), you can generate dedicated source images per color later in the template settings.
+                    </p>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {colors.map((c, i) => (
+                        <div key={i} style={{
+                          display: "flex", alignItems: "center", gap: 4,
+                          padding: "4px 10px", borderRadius: 8, fontSize: "0.75rem",
+                          background: "#fff", border: "1px solid #d8b4fe",
+                        }}>
+                          <div style={{ width: 14, height: 14, borderRadius: "50%", background: c.hex, border: `1px solid ${c.hex === "#FFFFFF" ? "#d1d5db" : "transparent"}` }} />
+                          <span>{c.name}</span>
+                          <span style={{ color: "#a78bfa", fontSize: "0.65rem" }}>tinted</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <button type="button" onClick={() => setStep("review")} className="btn" style={{ marginTop: 8 }}>
                   Continue to Review
                 </button>
