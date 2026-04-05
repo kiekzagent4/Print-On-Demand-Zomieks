@@ -280,38 +280,57 @@ partnerApiRouter.get("/partner/orders/:id", async (c) => {
 
   if (!row) return c.json({ error: "Order not found." }, 404);
 
-  return c.json({
-    order: {
-      id: row.id,
-      orderId: row.order_id,
-      orderRef: row.order_ref,
-      productName: row.product_name,
-      tshirtColor: row.tshirt_color,
-      tshirtSize: row.tshirt_size,
-      quantity: row.quantity,
-      partnerPrice: row.partner_price,
-      status: row.status,
-      assignedAt: row.assigned_at,
-      acceptedAt: row.accepted_at,
-      completedAt: row.completed_at,
-      notes: row.notes,
-      buyerName: row.buyer_name,
-      buyerPhone: row.buyer_phone,
-      shippingAddress: row.shipping_address,
-      fulfillmentStatus: row.fulfillment_status,
-      trackingNumber: row.tracking_number,
-      courier: row.courier,
-      designJson: row.design_json,
-      printFileUrls: {
-        front: row.design_image_url || null,
-        back: row.design_image_url_back || null,
-      },
-      mockupUrls: {
-        front: row.mockup_image_url_front || null,
-        back: row.mockup_image_url_back || null,
-      },
+  // Build response and enrich with template snapshot
+  const orderData: Record<string, unknown> = {
+    id: row.id,
+    orderId: row.order_id,
+    orderRef: row.order_ref,
+    productName: row.product_name,
+    tshirtColor: row.tshirt_color,
+    tshirtSize: row.tshirt_size,
+    quantity: row.quantity,
+    partnerPrice: row.partner_price,
+    status: row.status,
+    assignedAt: row.assigned_at,
+    acceptedAt: row.accepted_at,
+    completedAt: row.completed_at,
+    notes: row.notes,
+    buyerName: row.buyer_name,
+    buyerPhone: row.buyer_phone,
+    shippingAddress: row.shipping_address,
+    fulfillmentStatus: row.fulfillment_status,
+    trackingNumber: row.tracking_number,
+    courier: row.courier,
+    designJson: row.design_json,
+    printFileUrls: {
+      front: row.design_image_url || null,
+      back: row.design_image_url_back || null,
     },
-  });
+    mockupUrls: {
+      front: row.mockup_image_url_front || null,
+      back: row.mockup_image_url_back || null,
+    },
+  };
+
+  // Enrich with template snapshot data if available
+  try {
+    const snapshot = await db
+      .prepare("SELECT template_version_id, variant_color, variant_size, export_status, print_file_front_r2_key, print_file_back_r2_key FROM order_template_snapshots WHERE order_id = ?1")
+      .bind(String(row.id))
+      .first<Record<string, unknown>>();
+    if (snapshot) {
+      orderData.templateSnapshot = {
+        templateVersionId: snapshot.template_version_id,
+        variantColor: snapshot.variant_color,
+        variantSize: snapshot.variant_size,
+        exportStatus: snapshot.export_status,
+        printFileFrontUrl: snapshot.print_file_front_r2_key || null,
+        printFileBackUrl: snapshot.print_file_back_r2_key || null,
+      };
+    }
+  } catch { /* non-critical */ }
+
+  return c.json({ order: orderData });
 });
 
 /* ------------------------------------------------------------------ */

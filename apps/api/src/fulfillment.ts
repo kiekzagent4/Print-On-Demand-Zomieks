@@ -77,7 +77,29 @@ fulfillmentRouter.post("/trigger", async (context) => {
     format: "PNG",
     dpi: 300,
     timestamp: new Date().toISOString(),
+    // Template version data for structured print export
+    template_version: null as Record<string, unknown> | null,
   };
+
+  // Enrich with template snapshot data if available
+  try {
+    const snapshot = await database
+      .prepare("SELECT template_version_id, surface_snapshot_json FROM order_template_snapshots WHERE order_id = ?1")
+      .bind(String(order.id))
+      .first<Record<string, unknown>>();
+    if (snapshot?.template_version_id) {
+      const version = await database
+        .prepare("SELECT version, snapshot_json FROM template_versions WHERE id = ?1")
+        .bind(String(snapshot.template_version_id))
+        .first<Record<string, unknown>>();
+      if (version) {
+        printPayload.template_version = {
+          id: String(snapshot.template_version_id),
+          version: Number(version.version),
+        };
+      }
+    }
+  } catch { /* non-critical — print partner can work without template data */ }
 
   // Fire webhook if configured
   const webhookUrl = context.env.PRINT_WEBHOOK_URL;

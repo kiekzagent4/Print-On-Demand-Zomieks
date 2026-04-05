@@ -176,6 +176,49 @@ ordersRouter.post("/checkout", async (context) => {
 
   await database.batch(batchStatements);
 
+  // Create order template snapshot (non-blocking — best effort)
+  try {
+    const productRow = await database
+      .prepare("SELECT template_id, design_json, design_json_back FROM products WHERE id = ?1")
+      .bind(payload.productId)
+      .first<Record<string, unknown>>();
+
+    if (productRow?.template_id) {
+      const templateRow = await database
+        .prepare("SELECT id, current_version FROM product_templates WHERE id = ?1 AND current_version > 0")
+        .bind(String(productRow.template_id))
+        .first<Record<string, unknown>>();
+
+      if (templateRow) {
+        const versionRow = await database
+          .prepare("SELECT id, snapshot_json FROM template_versions WHERE template_id = ?1 AND version = ?2")
+          .bind(String(templateRow.id), Number(templateRow.current_version))
+          .first<Record<string, unknown>>();
+
+        const snapshotId = crypto.randomUUID();
+        await database
+          .prepare(
+            `INSERT OR IGNORE INTO order_template_snapshots
+             (id, order_id, template_id, template_version_id, variant_color, variant_size, surface_snapshot_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))`
+          )
+          .bind(
+            snapshotId, orderId, String(templateRow.id),
+            versionRow ? String(versionRow.id) : null,
+            payload.tshirtColor || null,
+            tshirtSize || null,
+            JSON.stringify({
+              design_json_front: productRow.design_json || null,
+              design_json_back: productRow.design_json_back || null,
+            }),
+          )
+          .run();
+      }
+    }
+  } catch (err) {
+    console.warn("[orders] Template snapshot creation failed (non-critical):", (err as Error)?.message);
+  }
+
   // Look up seller's store name and theme colors for branded email
   let sellerStoreName = "Zomieks";
   let sellerPrimaryColor: string | undefined;
