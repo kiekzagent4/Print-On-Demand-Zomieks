@@ -198,19 +198,22 @@ ordersRouter.post("/checkout", async (context) => {
         const snapshotId = crypto.randomUUID();
         // Store the full versioned snapshot — orders must ONLY reference versioned data
         const geometrySnapshot = versionRow?.snapshot_json ? String(versionRow.snapshot_json) : null;
-        // Extract versioned asset refs from snapshot (never draft paths)
+        // Extract versioned asset refs from the published snapshot.
+        // The publish step writes bundle r2_keys as versioned paths (templates/{id}/v{N}/...).
+        // We resolve refs through the snapshot's bundle_version field, not by string matching.
         let assetRefs: string | null = null;
         if (geometrySnapshot) {
           try {
             const snap = JSON.parse(geometrySnapshot);
+            const publishedVersion = Number(snap.template?.current_version || snap.bundles?.[0]?.bundle_version || 0);
             const refs: Record<string, string> = {};
             for (const bundle of (snap.bundles || [])) {
-              // Only use versioned R2 keys (contain /v{N}/ not /draft/)
-              if (bundle.r2_key && bundle.r2_key.includes("/v")) {
+              // Only include assets that belong to the published version
+              if (bundle.r2_key && bundle.bundle_version === publishedVersion) {
                 refs[`${bundle.view_name}/${bundle.asset_type}`] = bundle.r2_key;
               }
             }
-            assetRefs = JSON.stringify(refs);
+            assetRefs = Object.keys(refs).length > 0 ? JSON.stringify(refs) : null;
           } catch { /* ignore */ }
         }
 

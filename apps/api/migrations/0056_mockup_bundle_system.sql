@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS bundle_assets (
   surface_id TEXT,
   view_name TEXT NOT NULL DEFAULT 'front',
   asset_type TEXT NOT NULL CHECK(asset_type IN ('source','alpha_mask','print_mask','shadow','highlight','displacement','metadata_json','preview')),
+  variant_scope TEXT NOT NULL DEFAULT 'base',
   color_id TEXT,
   color_hex TEXT,
   r2_key TEXT NOT NULL,
@@ -70,10 +71,10 @@ CREATE TABLE IF NOT EXISTS bundle_assets (
   height INTEGER,
   file_size INTEGER,
   bundle_version INTEGER NOT NULL DEFAULT 0,
+  generation_job_id TEXT,
   metadata_json TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE,
-  UNIQUE(template_id, view_name, asset_type, color_id)
+  FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE
 );
 
 -- ---------------------------------------------------------------------------

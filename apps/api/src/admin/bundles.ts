@@ -270,6 +270,30 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
     viewAssetMap[vn].add(String(a.asset_type));
   }
 
+  // Load related data early (needed for geometry validation)
+  const [viewsRes, colorsRes, sizesRes, surfacesRes] = await Promise.all([
+    database.prepare("SELECT * FROM product_views WHERE template_id = ?1").bind(templateId).all(),
+    database.prepare("SELECT * FROM fabric_palettes WHERE template_id = ?1").bind(templateId).all(),
+    database.prepare("SELECT * FROM template_sizes WHERE template_id = ?1 ORDER BY sort_order").bind(templateId).all(),
+    database.prepare("SELECT * FROM product_surfaces WHERE template_id = ?1").bind(templateId).all(),
+  ]);
+
+  // Build geometry lookup from product_views (safezone_json) and product_surfaces
+  const viewGeometry: Record<string, { safezone: boolean; printArea: boolean }> = {};
+  for (const v of (viewsRes.results || []) as Array<Record<string, unknown>>) {
+    const vn = String(v.view_name);
+    const hasSafezone = !!(v.safezone_json && String(v.safezone_json).includes('"x"'));
+    viewGeometry[vn] = { safezone: hasSafezone, printArea: hasSafezone }; // product_views uses safezone_json for both
+  }
+  // Also check product_surfaces for geometry
+  for (const s of (surfacesRes.results || []) as Array<Record<string, unknown>>) {
+    const sk = String(s.surface_key);
+    if (!viewGeometry[sk]) viewGeometry[sk] = { safezone: false, printArea: false };
+    if (s.safezone_json && String(s.safezone_json).includes('"x"')) viewGeometry[sk].safezone = true;
+    if (s.print_area_json && String(s.print_area_json).includes('"x"')) viewGeometry[sk].printArea = true;
+  }
+
+  // Validate assets + geometry per required view
   const missingErrors: string[] = [];
   for (const reqView of requiredViews) {
     const types = viewAssetMap[reqView];
@@ -279,24 +303,23 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
     if (!types || !types.has("print_mask")) {
       missingErrors.push(`${reqView}: missing print mask`);
     }
+    const geo = viewGeometry[reqView];
+    if (!geo || !geo.safezone) {
+      missingErrors.push(`${reqView}: missing safezone metadata (set via safezone editor)`);
+    }
+    if (!geo || !geo.printArea) {
+      missingErrors.push(`${reqView}: missing print area metadata`);
+    }
   }
 
   if (missingErrors.length > 0) {
     return context.json({
-      error: `Cannot publish: required assets are missing.`,
+      error: `Cannot publish: required data is missing.`,
       missing: missingErrors,
       requiredViews,
-      hint: `${category} products require front and back views with source + print_mask.`,
+      hint: `${category} products require front and back views with: source, print_mask, safezone, and print area metadata.`,
     }, 400);
   }
-
-  // Load related data for snapshot
-  const [viewsRes, colorsRes, sizesRes, surfacesRes] = await Promise.all([
-    database.prepare("SELECT * FROM product_views WHERE template_id = ?1").bind(templateId).all(),
-    database.prepare("SELECT * FROM fabric_palettes WHERE template_id = ?1").bind(templateId).all(),
-    database.prepare("SELECT * FROM template_sizes WHERE template_id = ?1 ORDER BY sort_order").bind(templateId).all(),
-    database.prepare("SELECT * FROM product_surfaces WHERE template_id = ?1").bind(templateId).all(),
-  ]);
 
   const newVersion = Number(template.current_version || 0) + 1;
   const versionId = crypto.randomUUID();
@@ -512,19 +535,49 @@ bundlesRouter.get("/templates/:id/manifest", async (context) => {
     return context.json({ error: "Invalid snapshot." }, 500);
   }
 
-  // Build runtime manifest with versioned R2 URLs only (never draft paths)
-  const apiBase = String((context.env as Record<string, unknown>).API_BASE_URL || "");
+  // Build a clean runtime manifest from the versioned snapshot.
+  // Shape: surfaces with geometry, layer URLs (versioned only), and colors.
+  const canvasWidth = Number(template.canvas_width || snapshot?.template?.canvas_width || 500);
+  const canvasHeight = Number(template.canvas_height || snapshot?.template?.canvas_height || 600);
+  const publishedVersion = Number(version.version);
+
+  // Build views with versioned layer URLs
+  const views: Record<string, Record<string, string>> = {};
+  const safezones: Record<string, Record<string, number>> = {};
+
+  for (const bundle of (snapshot.bundles || [])) {
+    if (bundle.variant_scope && bundle.variant_scope !== "base") continue; // Only base layers in manifest
+    const vn = String(bundle.view_name);
+    if (!views[vn]) views[vn] = {};
+    views[vn][String(bundle.asset_type)] = `/bundle-assets/${bundle.r2_key}`;
+  }
+
+  for (const surface of (snapshot.surfaces || [])) {
+    if (surface.safezone) safezones[surface.surface_key] = surface.safezone;
+  }
+
+  const colors = (snapshot.colors || []).map((c: Record<string, unknown>) => ({
+    id: String(c.id), name: String(c.color_name), hex: String(c.hex_code),
+  }));
+
+  const sizes = (snapshot.sizes || []).map((s: Record<string, unknown>) => ({
+    code: String(s.size_code), label: String(s.display_name), order: Number(s.sort_order),
+  }));
 
   const res = context.json({
     templateId,
-    version: Number(version.version),
+    templateName: String(template.name),
+    version: publishedVersion,
     publishedAt: version.published_at,
-    canvasWidth: Number(template.canvas_width || 500),
-    canvasHeight: Number(template.canvas_height || 600),
-    snapshot,
+    canvasWidth,
+    canvasHeight,
+    views,
+    safezones,
+    colors,
+    sizes,
   });
 
-  // Cache published manifests aggressively (immutable once published)
+  // Cache published manifests aggressively (immutable for this version)
   res.headers.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
   return res;
 });
