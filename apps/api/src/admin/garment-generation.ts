@@ -108,33 +108,39 @@ garmentGenRouter.post("/admin/templates/:id/generate-source", async (context) =>
   let publicUrl = "";
   const jobId = crypto.randomUUID();
 
-  if (result.imageUrl) {
-    try {
+  // Store the generated image in R2 (handle both URL and base64 responses)
+  try {
+    let imageBuffer: ArrayBuffer | null = null;
+
+    if (result.imageData) {
+      // gpt-image-1 returns base64-decoded ArrayBuffer directly
+      imageBuffer = result.imageData;
+    } else if (result.imageUrl) {
+      // DALL-E 3 returns a temporary URL — download it
       const imgRes = await fetch(result.imageUrl);
       if (!imgRes.ok) {
         return context.json({ error: "Failed to download generated image." }, 500);
       }
-
-      const imageBuffer = await imgRes.arrayBuffer();
-      r2Key = `garment-gen/${templateId}/${jobId}.png`;
-
-      if (bucket) {
-        await bucket.put(r2Key, imageBuffer, {
-          httpMetadata: { contentType: "image/png" },
-          customMetadata: {
-            templateId,
-            view: input.view,
-            colorName: input.colorName,
-            provider: provider.name,
-            model: result.model,
-          },
-        });
-        publicUrl = `/bundle-assets/${r2Key}`;
-      }
-    } catch (err) {
-      console.error("[garment-gen] Failed to store image:", err);
-      return context.json({ error: "Failed to store generated image." }, 500);
+      imageBuffer = await imgRes.arrayBuffer();
     }
+
+    if (imageBuffer && bucket) {
+      r2Key = `garment-gen/${templateId}/${jobId}.png`;
+      await bucket.put(r2Key, imageBuffer, {
+        httpMetadata: { contentType: "image/png" },
+        customMetadata: {
+          templateId,
+          view: input.view,
+          colorName: input.colorName,
+          provider: provider.name,
+          model: result.model,
+        },
+      });
+      publicUrl = `/bundle-assets/${r2Key}`;
+    }
+  } catch (err) {
+    console.error("[garment-gen] Failed to store image:", err);
+    return context.json({ error: "Failed to store generated image." }, 500);
   }
 
   // Record generation in DB
@@ -210,15 +216,16 @@ garmentGenRouter.post("/admin/templates/:id/accept-source", async (context) => {
     }
   }
 
-  // Upsert into bundle_assets
+  // Upsert into bundle_assets with proper variant_scope
+  const variantScope = body.colorId ? `color:${body.colorId}` : "base";
   await database
     .prepare(
-      `INSERT INTO bundle_assets (id, template_id, view_name, asset_type, color_id, color_hex, r2_key, mime_type, created_at)
-       VALUES (?1, ?2, ?3, 'source', ?4, ?5, ?6, 'image/png', datetime('now'))
-       ON CONFLICT(template_id, view_name, asset_type, color_id) DO UPDATE SET
-         r2_key = excluded.r2_key, created_at = excluded.created_at`
+      `INSERT INTO bundle_assets (id, template_id, view_name, asset_type, variant_scope, color_id, color_hex, r2_key, mime_type, created_at)
+       VALUES (?1, ?2, ?3, 'source', ?4, ?5, ?6, ?7, 'image/png', datetime('now'))
+       ON CONFLICT(template_id, view_name, asset_type, variant_scope) DO UPDATE SET
+         r2_key = excluded.r2_key, color_hex = excluded.color_hex, created_at = excluded.created_at`
     )
-    .bind(assetId, templateId, body.viewName, body.colorId || null, body.colorHex || null, draftKey)
+    .bind(assetId, templateId, body.viewName, variantScope, body.colorId || null, body.colorHex || null, draftKey)
     .run();
 
   return context.json({

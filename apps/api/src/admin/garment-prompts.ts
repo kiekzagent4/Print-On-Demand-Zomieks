@@ -165,45 +165,81 @@ export interface GenerationOutput {
 }
 
 /**
- * OpenAI DALL-E provider
+ * OpenAI Image Generation provider
+ * Uses gpt-image-1 (GPT-4o image generation) — best quality for product shots.
+ * Falls back to dall-e-3 if gpt-image-1 is not available.
  */
 export const openaiProvider: ImageGenerationProvider = {
   name: "openai",
   async generate(prompt, _negativePrompt, options): Promise<GenerationOutput> {
-    const res = await fetch("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${options.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "dall-e-3",
+    // Try gpt-image-1 first (best quality), fall back to dall-e-3
+    const models = ["gpt-image-1", "dall-e-3"];
+
+    for (const model of models) {
+      const body: Record<string, unknown> = {
+        model,
         prompt,
         n: 1,
         size: `${options.width}x${options.height}`,
-        quality: options.quality || "standard",
-        style: options.style || "natural",
-        response_format: "url",
-      }),
-    });
+      };
 
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      return { imageData: null, model: "dall-e-3", error: (err as { error?: { message?: string } }).error?.message || "Generation failed" };
+      // gpt-image-1 uses different params than dall-e-3
+      if (model === "gpt-image-1") {
+        body.quality = "high";
+        body.background = "transparent"; // Native transparent background support!
+        body.output_format = "png";
+      } else {
+        body.quality = options.quality || "hd";
+        body.style = options.style || "natural";
+        body.response_format = "url";
+      }
+
+      const res = await fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${options.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const errMsg = (err as { error?: { message?: string } }).error?.message || "";
+        // If model not available, try next
+        if (errMsg.includes("model") || errMsg.includes("not found") || errMsg.includes("invalid")) {
+          console.warn(`[garment-gen] ${model} not available, trying next...`);
+          continue;
+        }
+        return { imageData: null, model, error: errMsg || "Generation failed" };
+      }
+
+      const data = await res.json() as { data?: Array<{ url?: string; b64_json?: string; revised_prompt?: string }> };
+
+      // gpt-image-1 may return b64_json instead of url
+      const entry = data.data?.[0];
+      if (entry?.b64_json) {
+        // Decode base64 to ArrayBuffer
+        const binary = atob(entry.b64_json);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return { imageData: bytes.buffer, model, revisedPrompt: entry.revised_prompt };
+      }
+
+      const imageUrl = entry?.url;
+      if (!imageUrl) {
+        return { imageData: null, model, error: "No image in response" };
+      }
+
+      return {
+        imageData: null,
+        imageUrl,
+        model,
+        revisedPrompt: entry?.revised_prompt,
+      };
     }
 
-    const data = await res.json() as { data?: Array<{ url?: string; revised_prompt?: string }> };
-    const imageUrl = data.data?.[0]?.url;
-    if (!imageUrl) {
-      return { imageData: null, model: "dall-e-3", error: "No image URL in response" };
-    }
-
-    return {
-      imageData: null,
-      imageUrl,
-      model: "dall-e-3",
-      revisedPrompt: data.data?.[0]?.revised_prompt,
-    };
+    return { imageData: null, model: "dall-e-3", error: "No supported image model available" };
   },
 };
 
