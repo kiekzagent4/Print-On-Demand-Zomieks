@@ -1,6 +1,6 @@
 /**
  * Integration-style tests for the AuthContext module
- * Tests the utility functions that can be tested without full React rendering
+ * Auth is now cookie-based (HttpOnly). The frontend hydrates from /auth/me.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, waitFor } from "@testing-library/react";
@@ -31,7 +31,17 @@ describe("AuthProvider", () => {
     vi.restoreAllMocks();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("should render children", () => {
+    // Mock /auth/me to return no user
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+    });
+
     render(
       <AuthProvider>
         <div data-testid="child">Hello</div>
@@ -40,7 +50,13 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("child")).toBeInTheDocument();
   });
 
-  it("should start with loading state and no user when no stored data", async () => {
+  it("should start with loading state and no user when no session", async () => {
+    // Mock /auth/me to return no user (no cookie session)
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+    });
+
     render(
       <AuthProvider>
         <AuthTester />
@@ -54,17 +70,19 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("user").textContent).toBe("null");
   });
 
-  it("should hydrate user from localStorage", async () => {
-    const storedUser = {
+  it("should hydrate user from /auth/me cookie session", async () => {
+    const sessionUser = {
       id: "user-1",
       email: "test@test.com",
       role: "seller",
       name: "Test User",
     };
-    localStorage.setItem("zomieks_auth", JSON.stringify(storedUser));
 
-    // Mock fetch to simulate session validation success
-    global.fetch = vi.fn().mockResolvedValue({ ok: true });
+    // Mock /auth/me to return the user (valid cookie session)
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ user: sessionUser }),
+    });
 
     render(
       <AuthProvider>
@@ -75,20 +93,25 @@ describe("AuthProvider", () => {
     await waitFor(() => {
       expect(screen.getByTestId("loading").textContent).toBe("false");
     });
-    // User should be loaded (but no token, so no validation request)
-    // Actually since there's no token, the effect ends early
     const userText = screen.getByTestId("user").textContent;
     expect(userText).toContain("test@test.com");
   });
 
   it("should clear user on logout", async () => {
-    const storedUser = {
+    const sessionUser = {
       id: "user-1",
       email: "test@test.com",
       role: "seller",
       name: "Test User",
     };
-    localStorage.setItem("zomieks_auth", JSON.stringify(storedUser));
+
+    // First call: /auth/me returns user. Second call: /auth/logout succeeds.
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ user: sessionUser }),
+      })
+      .mockResolvedValueOnce({ ok: true });
 
     render(
       <AuthProvider>
@@ -99,8 +122,13 @@ describe("AuthProvider", () => {
     await waitFor(() => {
       expect(screen.getByTestId("loading").textContent).toBe("false");
     });
+    expect(screen.getByTestId("user").textContent).toContain("test@test.com");
 
-    act(() => {
+    // Set some legacy localStorage keys to verify they get cleared
+    localStorage.setItem("zomieks_auth", "legacy");
+    localStorage.setItem("zomieks_token", "legacy");
+
+    await act(async () => {
       screen.getByText("Logout").click();
     });
 
@@ -130,24 +158,20 @@ describe("getAuthHeaders", () => {
     localStorage.clear();
   });
 
-  it("should return empty headers when no token stored", () => {
+  it("should return empty headers (auth is now cookie-based)", () => {
     const headers = getAuthHeaders();
     expect(headers).toEqual({});
   });
 
-  it("should return Bearer token header when token exists", () => {
+  it("should return empty headers even with legacy token in localStorage", () => {
     localStorage.setItem("zomieks_token", "test-jwt-token");
     const headers = getAuthHeaders();
-    expect(headers).toEqual({
-      Authorization: "Bearer test-jwt-token",
-    });
+    expect(headers).toEqual({});
   });
 
-  it("should accept user parameter for API compatibility (param is unused, reads from localStorage)", () => {
+  it("should accept user parameter for backward compatibility and still return empty headers", () => {
     localStorage.setItem("zomieks_token", "jwt-123");
     const headers = getAuthHeaders(null);
-    expect(headers).toEqual({
-      Authorization: "Bearer jwt-123",
-    });
+    expect(headers).toEqual({});
   });
 });
