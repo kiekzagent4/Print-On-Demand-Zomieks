@@ -353,19 +353,16 @@ export function ProductDetailPage() {
                   width: "100%",
                 }}
               >
-                {/* Prefer seller's exported HD mockup or per-color template mockup as <img> (no aspect ratio distortion) */}
+                {/* Color-aware mockup: prefer per-color template mockup, then HD export, then canvas fallback */}
                 {(() => {
-                  const hdMockup = viewSide === "front"
-                    ? (product.mockupImageUrlFront ? resolveAssetUrl(product.mockupImageUrlFront) : null)
-                    : (product.mockupImageUrlBack ? resolveAssetUrl(product.mockupImageUrlBack) : null);
+                  // Per-color template mockup (changes with color selection)
                   const colorMockup = viewSide === "front" ? currentMockupFront : currentMockupBack;
-                  const directImg = hdMockup || colorMockup;
 
-                  if (directImg) {
+                  if (colorMockup) {
                     return (
                       <img
-                        src={directImg}
-                        alt={product.name}
+                        src={colorMockup}
+                        alt={`${product.name} - ${viewSide}`}
                         style={{ width: "100%", height: "auto", display: "block", borderRadius: 12 }}
                         crossOrigin="anonymous"
                         draggable={false}
@@ -373,7 +370,24 @@ export function ProductDetailPage() {
                     );
                   }
 
-                  // Fallback: canvas-based MockupPreview for runtime compositing
+                  // Seller's exported HD mockup (static, doesn't change per color)
+                  const hdMockup = viewSide === "front"
+                    ? (product.mockupImageUrlFront ? resolveAssetUrl(product.mockupImageUrlFront) : null)
+                    : (product.mockupImageUrlBack ? resolveAssetUrl(product.mockupImageUrlBack) : null);
+
+                  if (hdMockup) {
+                    return (
+                      <img
+                        src={hdMockup}
+                        alt={`${product.name} - ${viewSide}`}
+                        style={{ width: "100%", height: "auto", display: "block", borderRadius: 12 }}
+                        crossOrigin="anonymous"
+                        draggable={false}
+                      />
+                    );
+                  }
+
+                  // Fallback: canvas-based MockupPreview for runtime compositing with color tinting
                   return (
                     <MockupPreview
                       designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
