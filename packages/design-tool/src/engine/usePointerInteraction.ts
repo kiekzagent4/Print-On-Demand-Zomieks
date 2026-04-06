@@ -39,6 +39,8 @@ export function usePointerInteraction(
   const rotateStart = useRef<{ startAngle: number; objRotation: number }>({ startAngle: 0, objRotation: 0 });
   const rafPending = useRef(false);
   const lastPointer = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  /** Cached canvas rect from pointer-down — prevents layout-shift coordinate mismatch during drag */
+  const cachedRect = useRef<DOMRect | null>(null);
   const lastClickTime = useRef(0);
   const lastClickId = useRef<string | null>(null);
   /** Whether we're in marquee mode (dragging on empty space). */
@@ -52,6 +54,10 @@ export function usePointerInteraction(
     if (!engine) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+
+    // Cache canvas rect at pointer-down to prevent layout-shift during drag
+    // (selecting an object can show properties panel, changing canvas container width)
+    cachedRect.current = canvas.getBoundingClientRect();
 
     const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
     const result = hitTest(cx, cy, engine.getObjects(), engine.getSelectedId(), engine.getDpr());
@@ -243,7 +249,22 @@ export function usePointerInteraction(
   const handlePointerMove = useCallback((e: PointerEvent) => {
     if (!engine || !dragging.current) return;
 
-    const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+    // Use cached rect from pointer-down to prevent coordinate jump from layout shifts
+    // (e.g. properties panel appearing after object selection changes container width)
+    let cx: number, cy: number;
+    if (cachedRect.current) {
+      const rect = cachedRect.current;
+      const scaleX = CANVAS_W / rect.width;
+      const scaleY = CANVAS_H / rect.height;
+      const viewX = (e.clientX - rect.left) * scaleX;
+      const viewY = (e.clientY - rect.top) * scaleY;
+      const zoom = engine.getZoom?.() ?? 1;
+      const pan = engine.getPan?.() ?? { x: 0, y: 0 };
+      cx = (viewX - pan.x) / zoom;
+      cy = (viewY - pan.y) / zoom;
+    } else {
+      [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+    }
     lastPointer.current = { x: cx, y: cy };
 
     // RAF throttle — only process once per animation frame
@@ -290,6 +311,7 @@ export function usePointerInteraction(
     dragging.current = false;
     activeHandle.current = null;
     activeObjectId.current = null;
+    cachedRect.current = null; // Clear cached rect so next interaction uses fresh measurements
     canvasRef.current?.releasePointerCapture(e.pointerId);
   }, [engine, canvasRef, onModified]);
 
