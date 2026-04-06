@@ -238,25 +238,17 @@ export class CanvasEngine {
     if (this._interacting) return;
     this._interacting = true;
     if (this._resUpgradeTimer) { clearTimeout(this._resUpgradeTimer); this._resUpgradeTimer = null; }
-    const lowDpr = Math.max(1, this._fullDpr * 0.75);
-    if (this.dpr !== lowDpr) {
-      this.dpr = lowDpr;
-      this.resizeCanvases();
-    }
+    // D4: Previously dropped to low-res DPR during drag for performance.
+    // Disabled because canvas buffer resize causes visual jumps and
+    // coordinate misalignment with mockup images, making objects unmovable.
+    // Modern hardware handles full DPR fine during drag.
   }
 
   /** Call when user ends interaction. Upgrades back to full DPR after 150ms debounce. */
   endInteraction(): void {
     if (!this._interacting) return;
     this._interacting = false;
-    if (this._resUpgradeTimer) clearTimeout(this._resUpgradeTimer);
-    this._resUpgradeTimer = setTimeout(() => {
-      this._resUpgradeTimer = null;
-      if (this.dpr !== this._fullDpr) {
-        this.dpr = this._fullDpr;
-        this.resizeCanvases();
-      }
-    }, 150);
+    // D4 DPR upgrade disabled — see beginInteraction comment
   }
 
   /* ---- Canvas sizing (HiDPI) ------------------------------------- */
