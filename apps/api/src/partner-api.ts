@@ -334,6 +334,41 @@ partnerApiRouter.get("/partner/orders/:id", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* GET /partner/orders/:id/print-files — Download print-ready files    */
+/* ------------------------------------------------------------------ */
+partnerApiRouter.get("/partner/orders/:id/print-files", async (c) => {
+  const partner = c.get("partner");
+  if (!partner) return c.json({ error: "Partner authentication required." }, 401);
+  const partnerId = partner.id;
+
+  const orderId = c.req.param("id");
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "DB not configured" }, 503);
+
+  // Verify this order belongs to this partner
+  const partnerOrder = await db
+    .prepare("SELECT order_id FROM partner_orders WHERE order_id = ?1 AND partner_id = ?2")
+    .bind(orderId, partnerId)
+    .first();
+  if (!partnerOrder) return c.json({ error: "Order not found for this partner." }, 404);
+
+  // Get print file manifest
+  const { getPrintJobManifest } = await import("./print-export");
+  const apiBase = String((c.env as Record<string, unknown>).API_BASE_URL || "");
+  const manifest = await getPrintJobManifest(orderId, db, apiBase);
+
+  if (!manifest) {
+    return c.json({ error: "No print files available." }, 404);
+  }
+
+  return c.json({
+    orderId,
+    status: manifest.status,
+    files: manifest.files,
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* PUT /partner/orders/:id/status — update order status                */
 /* ------------------------------------------------------------------ */
 

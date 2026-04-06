@@ -188,6 +188,21 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
       console.error("[payment-webhooks] batch/ledger failed for order", orderId, ":", (err as Error)?.message || err);
       return context.json({ error: "Processing failed" }, 500);
     }
+
+    // Feature 9: Auto-create print job on payment (non-blocking)
+    if (!isDesignMarketplace) {
+      context.executionCtx.waitUntil(
+        (async () => {
+          try {
+            const { createPrintJob } = await import("./print-export");
+            await createPrintJob(orderId, database);
+            console.log(`[payment-webhooks] Print job created for order ${orderId}`);
+          } catch (err) {
+            console.warn("[payment-webhooks] Print job creation failed (non-critical):", (err as Error)?.message);
+          }
+        })()
+      );
+    }
   }
 
 
