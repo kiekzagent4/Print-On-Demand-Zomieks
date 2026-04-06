@@ -495,15 +495,11 @@ export class CanvasEngine {
     ctx.scale(this._zoom, this._zoom);
 
     if (mockupDrawable) {
-      // Draw mockup image, cover-fill the canvas (no white margins)
-      const mw = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalWidth : mockupDrawable.width;
-      const mh = mockupDrawable instanceof HTMLImageElement ? mockupDrawable.naturalHeight : mockupDrawable.height;
-      const scale = Math.max(w / mw, h / mh);
-      const dw = mw * scale;
-      const dh = mh * scale;
-      const dx = (w - dw) / 2;
-      const dy = (h - dh) / 2;
-      ctx.drawImage(mockupDrawable, dx, dy, dw, dh);
+      // Draw mockup image stretched to fill canvas exactly (500×600).
+      // This ensures coordinate alignment between mockup, safezone, and objects.
+      // The mockup may be a different resolution (e.g. 1024×1024 from AI generation)
+      // but must fill the reference canvas dimensions to keep everything aligned.
+      ctx.drawImage(mockupDrawable, 0, 0, w, h);
     } else {
       // No admin mockup loaded (yet) — show a clean solid color fill
       // instead of nothing. The admin mockup image loads async and will
