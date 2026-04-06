@@ -70,6 +70,10 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_generation_log (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, prompt TEXT NOT NULL, credits_used INTEGER NOT NULL, cost_usd REAL NOT NULL, cost_zar REAL NOT NULL, image_width INTEGER, image_height INTEGER, quality TEXT, status TEXT NOT NULL DEFAULT 'completed', error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS ai_credit_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pack_name TEXT NOT NULL, credits INTEGER NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS seller_template_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, template_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'paid', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES product_templates(id), UNIQUE(seller_id, template_id))`,
+  // 0038 - Design Marketplace
+  `CREATE TABLE IF NOT EXISTS design_marketplace (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT DEFAULT '', category TEXT NOT NULL DEFAULT 'general', design_data TEXT NOT NULL, preview_image_url TEXT, preview_image_url_back TEXT, price INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', sales_count INTEGER NOT NULL DEFAULT 0, view_count INTEGER NOT NULL DEFAULT 0, total_revenue INTEGER NOT NULL DEFAULT 0, seller_bio TEXT DEFAULT '', tags TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  `CREATE TABLE IF NOT EXISTS design_marketplace_purchases (id TEXT PRIMARY KEY, buyer_id TEXT NOT NULL, template_id TEXT NOT NULL, product_id TEXT NOT NULL, price_paid INTEGER NOT NULL DEFAULT 0, seller_earned INTEGER NOT NULL DEFAULT 0, platform_fee INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (buyer_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES design_marketplace(id), FOREIGN KEY (product_id) REFERENCES products(id))`,
+  `CREATE TABLE IF NOT EXISTS refund_requests (id TEXT PRIMARY KEY, order_ref TEXT NOT NULL, buyer_email TEXT NOT NULL, buyer_name TEXT DEFAULT '', buyer_phone TEXT DEFAULT '', reason TEXT NOT NULL, bank_name TEXT DEFAULT '', account_holder TEXT DEFAULT '', account_number TEXT DEFAULT '', branch_code TEXT DEFAULT '', image_urls TEXT DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', admin_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   // 0033 - Order management (admin)
   `CREATE TABLE IF NOT EXISTS order_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, event_type TEXT NOT NULL, old_value TEXT, new_value TEXT, actor_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS order_notes (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, admin_id TEXT, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
@@ -302,6 +306,14 @@ const indexStatements: string[] = [
   // Refresh token indexes
   "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id, user_type)",
   "CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON refresh_tokens(token_hash)",
+  // Design marketplace indexes
+  "CREATE INDEX IF NOT EXISTS idx_dm_status ON design_marketplace(status)",
+  "CREATE INDEX IF NOT EXISTS idx_dm_seller ON design_marketplace(seller_id)",
+  "CREATE INDEX IF NOT EXISTS idx_dm_category ON design_marketplace(category)",
+  "CREATE INDEX IF NOT EXISTS idx_dmp_buyer ON design_marketplace_purchases(buyer_id)",
+  "CREATE INDEX IF NOT EXISTS idx_dmp_template ON design_marketplace_purchases(template_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refund_requests_ref ON refund_requests(order_ref)",
+  "CREATE INDEX IF NOT EXISTS idx_refund_requests_status ON refund_requests(status)",
   // Mockup bundle system indexes
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_bundle_assets_unique ON bundle_assets(template_id, view_name, asset_type, variant_scope)",
   "CREATE INDEX IF NOT EXISTS idx_bundle_gen_jobs_template ON bundle_generation_jobs(template_id, status)",

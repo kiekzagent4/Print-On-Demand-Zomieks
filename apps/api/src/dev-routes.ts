@@ -226,3 +226,164 @@ devRoutesRouter.post("/dev/seed", async (context) => {
 
   return context.json({ seeded: true, results });
 });
+
+// DEV-ONLY: Seed realistic sales data (orders + Design Hub + withdrawals)
+devRoutesRouter.post("/dev/seed-sales", async (context) => {
+  // Dev-only: skip admin auth for seeding, just check dev routes enabled
+  const disabled = ensureDevHttpRoutesEnabled(context);
+  if (disabled) return disabled;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const results: string[] = [];
+  const now = new Date().toISOString();
+
+  try {
+    // Ensure seller exists
+    const seller = await database.prepare("SELECT id FROM sellers LIMIT 1").first<{id: string}>();
+    const sellerId = seller?.id || "seed-seller-001";
+
+    // Ensure product exists
+    const product = await database.prepare("SELECT id, base_price, markup FROM products WHERE status = 'published' LIMIT 1").first<{id: string; base_price: number; markup: number}>();
+    let productId = product?.id;
+    const basePrice = product?.base_price || 231;
+    const markup = product?.markup || 69;
+
+    if (!productId) {
+      productId = crypto.randomUUID();
+      await database.prepare(
+        `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, status, tshirt_color)
+         VALUES (?1, ?2, 'Street Art Tee', ?3, ?4, '{}', 'published', 'White')`
+      ).bind(productId, sellerId, basePrice, markup).run();
+      results.push("Created product: Street Art Tee");
+    }
+
+    // Ensure seller balance exists
+    await database.prepare(
+      `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount)
+       VALUES (?1, 0, 0)`
+    ).bind(sellerId).run();
+
+    // Create 5 orders with different statuses
+    const orderData = [
+      { ref: `ZOM-SALE${Date.now().toString(36).toUpperCase().slice(-4)}A`, status: "paid", fulfillment: "processing", color: "#FFFFFF", size: "M", qty: 1, daysAgo: 0 },
+      { ref: `ZOM-SALE${Date.now().toString(36).toUpperCase().slice(-4)}B`, status: "paid", fulfillment: "processing", color: "#1A1A1A", size: "L", qty: 2, daysAgo: 1 },
+      { ref: `ZOM-SALE${Date.now().toString(36).toUpperCase().slice(-4)}C`, status: "shipped", fulfillment: "shipped", color: "#2563EB", size: "XL", qty: 1, daysAgo: 3 },
+      { ref: `ZOM-SALE${Date.now().toString(36).toUpperCase().slice(-4)}D`, status: "delivered", fulfillment: "delivered", color: "#DC2626", size: "S", qty: 3, daysAgo: 7 },
+      { ref: `ZOM-SALE${Date.now().toString(36).toUpperCase().slice(-4)}E`, status: "completed", fulfillment: "delivered", color: "#FFFFFF", size: "M", qty: 1, daysAgo: 14 },
+    ];
+
+    for (const od of orderData) {
+      const orderId = crypto.randomUUID();
+      const unitPrice = basePrice + markup;
+      const subtotal = unitPrice * od.qty;
+      const platformFee = Math.round(markup * od.qty * 0.15 * 100) / 100;
+      const sellerAmount = Math.round((markup * od.qty - platformFee) * 100) / 100;
+      const shippingAmount = 100;
+      const actualShipping = 65;
+      const shippingMarkup = 35;
+      const d = new Date();
+      d.setDate(d.getDate() - od.daysAgo);
+
+      await database.prepare(
+        `INSERT INTO orders (id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, actual_shipping_cost, shipping_markup, vat_amount, status, fulfillment_status, tracking_number, courier, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'ZAR', ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)`
+      ).bind(
+        orderId, od.ref, productId, sellerId,
+        `buyer${od.daysAgo}@test.com`, `Test Buyer ${od.daysAgo}`, "+2712345678" + od.daysAgo,
+        `${123 + od.daysAgo} Test Street, Cape Town, 8001`,
+        od.qty, unitPrice, subtotal, platformFee, sellerAmount,
+        od.color, od.size, shippingAmount, actualShipping, shippingMarkup,
+        Math.round(((subtotal + shippingAmount) * 15 / 115) * 100) / 100,
+        od.status, od.fulfillment,
+        od.status === "shipped" || od.status === "delivered" ? `TCG${Date.now().toString(36).toUpperCase().slice(-6)}` : null,
+        od.status === "shipped" || od.status === "delivered" ? "The Courier Guy" : null,
+        d.toISOString(), now,
+      ).run();
+
+      // Update seller balance for completed/delivered orders
+      if (od.status === "delivered" || od.status === "completed") {
+        await database.prepare(
+          "UPDATE seller_balances SET available_amount = available_amount + ?1, updated_at = ?2 WHERE seller_id = ?3"
+        ).bind(sellerAmount, now, sellerId).run();
+      } else if (od.status === "paid" || od.status === "shipped") {
+        await database.prepare(
+          "UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = ?2 WHERE seller_id = ?3"
+        ).bind(sellerAmount, now, sellerId).run();
+      }
+
+      results.push(`Order ${od.ref}: ${od.status} (R${subtotal.toFixed(2)} × ${od.qty})`);
+    }
+
+    // Create Design Hub listing + purchases
+    const designId = crypto.randomUUID();
+    await database.prepare(
+      `INSERT OR IGNORE INTO design_marketplace (id, seller_id, name, description, category, design_data, price, status, sales_count, view_count, total_revenue, tags)
+       VALUES (?1, ?2, 'Retro Wave Sunset', 'A vibrant retro-inspired sunset design', 'retro', '{}', 7500, 'active', 3, 47, 22500, 'bestseller,featured')`
+    ).bind(designId, sellerId).run();
+    results.push("Design Hub listing: Retro Wave Sunset (R75.00)");
+
+    // Create a 2nd seller to be the buyer of Design Hub items
+    try {
+      const buyer2Id = crypto.randomUUID();
+      await database.prepare(
+        `INSERT OR IGNORE INTO sellers (id, email, name, store_slug, role) VALUES (?1, 'buyer2@test.com', 'DesignBuyer', 'design-buyer', 'seller')`
+      ).bind(buyer2Id).run();
+      await database.prepare(
+        `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`
+      ).bind(buyer2Id).run();
+
+      // Get buyer2 actual ID (might already exist)
+      const actualBuyer2 = await database.prepare("SELECT id FROM sellers WHERE email = 'buyer2@test.com'").first<{id: string}>();
+      const b2Id = actualBuyer2?.id || buyer2Id;
+
+      // Create 3 Design Hub purchases
+      for (let i = 0; i < 3; i++) {
+        const purchId = crypto.randomUUID();
+        const pricePaid = 7500;
+        const platformFee = 1125;
+        const sellerEarned = 6375;
+        const d = new Date();
+        d.setDate(d.getDate() - i * 2);
+        await database.prepare(
+          `INSERT INTO design_marketplace_purchases (id, buyer_id, template_id, product_id, price_paid, seller_earned, platform_fee, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+        ).bind(purchId, b2Id, designId, productId!, pricePaid, sellerEarned, platformFee, d.toISOString()).run();
+      }
+      results.push("3 Design Hub purchases created (R75 each)");
+    } catch (e: unknown) {
+      results.push(`Design Hub purchases: ${(e as Error).message}`);
+    }
+
+    // Create a refund request for one of the orders
+    const refundOrderRef = orderData[1].ref;
+    try {
+      // Try with buyer_phone first, fall back without it
+      await database.prepare(
+        `INSERT INTO refund_requests (id, order_ref, buyer_email, buyer_name, buyer_phone, reason, bank_name, account_holder, account_number, branch_code, status, created_at)
+         VALUES (?1, ?2, 'buyer1@test.com', 'Test Buyer 1', '0721234567', 'The print is misaligned and the colors are faded. The design is not centered on the shirt.', 'Capitec', 'Test Buyer 1', '1234567890', '470010', 'pending', ?3)`
+      ).bind(crypto.randomUUID(), refundOrderRef, now).run();
+    } catch {
+      // buyer_phone column might not exist yet
+      await database.prepare(
+        `INSERT INTO refund_requests (id, order_ref, buyer_email, buyer_name, reason, bank_name, account_holder, account_number, branch_code, status, created_at)
+         VALUES (?1, ?2, 'buyer1@test.com', 'Test Buyer 1', 'The print is misaligned and the colors are faded. The design is not centered on the shirt.', 'Capitec', 'Test Buyer 1', '1234567890', '470010', 'pending', ?3)`
+      ).bind(crypto.randomUUID(), refundOrderRef, now).run();
+    }
+    results.push(`Refund request created for ${refundOrderRef}`);
+
+    // Create a withdrawal request
+    await database.prepare(
+      `INSERT OR IGNORE INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status, created_at)
+       VALUES (?1, ?2, 250.00, '****7890', 'requested', ?3)`
+    ).bind(crypto.randomUUID(), sellerId, now).run();
+    results.push("Withdrawal request created (R250.00)");
+
+    results.push("--- All seed sales data created successfully ---");
+  } catch (e: unknown) {
+    results.push(`ERROR: ${(e as Error).message}`);
+  }
+
+  return context.json({ seeded: true, results });
+});
