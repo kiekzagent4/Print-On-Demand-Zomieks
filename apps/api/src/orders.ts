@@ -935,7 +935,24 @@ ordersRouter.get("/orders/track/:reference", async (context) => {
       size: order.tshirt_size ? String(order.tshirt_size) : null,
       quantity: order.quantity ? Number(order.quantity) : 1,
     }],
-    note: "Customer details are hidden from sellers by platform policy."
+    note: "Customer details are hidden from sellers by platform policy.",
+    refundRequest: await (async () => {
+      try {
+        const rr = await database
+          .prepare("SELECT id, status, reason, admin_notes, created_at, updated_at FROM refund_requests WHERE order_ref = ?1 ORDER BY created_at DESC LIMIT 1")
+          .bind(String(order.order_ref))
+          .first<Record<string, unknown>>();
+        if (!rr) return null;
+        return {
+          id: rr.id,
+          status: String(rr.status),
+          reason: String(rr.reason || ""),
+          adminNotes: rr.admin_notes ? String(rr.admin_notes) : null,
+          submittedAt: String(rr.created_at),
+          updatedAt: String(rr.updated_at || rr.created_at),
+        };
+      } catch { return null; }
+    })(),
   });
 });
 

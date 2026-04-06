@@ -40,6 +40,10 @@ type AdminOrder = {
   front_safezone_json: string | null;
   back_safezone_json: string | null;
   warnings?: PrintWarning[];
+  refund_request_id?: string | null;
+  refund_request_status?: string | null;
+  refund_request_reason?: string | null;
+  refund_request_date?: string | null;
 };
 
 type OrderNote = {
@@ -76,7 +80,7 @@ export function AdminOrdersPage() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
-  const [activeTab, setActiveTab] = useState<"orders" | "print-queue" | "ai-purchases">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "print-queue" | "ai-purchases" | "refund-requests">("orders");
 
   // Batch selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -143,6 +147,21 @@ export function AdminOrdersPage() {
   const [aiPurchasesLoading, setAiPurchasesLoading] = useState(false);
   const [aiPurchaseFilter, setAiPurchaseFilter] = useState("all");
   const [aiNextCursor, setAiNextCursor] = useState<string | null>(null);
+
+  // Refund requests
+  type RefundRequest = {
+    id: string; order_ref: string; buyer_email: string; buyer_name: string;
+    reason: string; bank_name: string; account_holder: string; account_number: string;
+    branch_code: string; image_urls: string; status: string; admin_notes: string | null;
+    created_at: string; updated_at: string | null;
+  };
+  const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
+  const [refundRequestsLoading, setRefundRequestsLoading] = useState(false);
+  const [refundFilter, setRefundFilter] = useState("all");
+  const [expandedRefundId, setExpandedRefundId] = useState<string | null>(null);
+  const [rejectingRefundId, setRejectingRefundId] = useState<string | null>(null);
+  const [rejectNotes, setRejectNotes] = useState("");
+  const [processingRefundId, setProcessingRefundId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -211,6 +230,55 @@ export function AdminOrdersPage() {
   useEffect(() => {
     if (activeTab === "ai-purchases") loadAiPurchases(aiPurchaseFilter);
   }, [activeTab, aiPurchaseFilter, loadAiPurchases]);
+
+  const loadRefundRequests = useCallback(async (statusFilter?: string) => {
+    setRefundRequestsLoading(true);
+    try {
+      const params = statusFilter && statusFilter !== "all" ? `?status=${statusFilter}` : "";
+      const res = await authFetch(`${API}/admin/refund-requests${params}`);
+      if (res.ok) {
+        const data = await res.json();
+        setRefundRequests(data.requests || []);
+      }
+    } catch { /* silent */ }
+    setRefundRequestsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "refund-requests") loadRefundRequests(refundFilter);
+  }, [activeTab, refundFilter, loadRefundRequests]);
+
+  // Also load count on page load for badge
+  const [pendingRefundCount, setPendingRefundCount] = useState(0);
+  useEffect(() => {
+    authFetch(`${API}/admin/refund-requests?status=pending`)
+      .then((r) => r.ok ? r.json() : { requests: [] })
+      .then((data) => setPendingRefundCount((data.requests || []).length))
+      .catch(() => {});
+  }, []);
+
+  const processRefundRequest = async (reqId: string, action: "approve" | "reject", notes?: string) => {
+    setProcessingRefundId(reqId);
+    try {
+      const res = await authFetch(`${API}/admin/refund-requests/${reqId}/process`, {
+        method: "POST",
+        body: JSON.stringify({ action, notes: notes || undefined }),
+      });
+      if (res.ok) {
+        loadRefundRequests(refundFilter);
+        setPendingRefundCount((c) => Math.max(0, c - 1));
+        setRejectingRefundId(null);
+        setRejectNotes("");
+        load(); // reload orders too since status may have changed
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert((data as {error?: string}).error || "Failed to process refund request");
+      }
+    } catch {
+      alert("Failed to process refund request");
+    }
+    setProcessingRefundId(null);
+  };
 
   const assignToPartner = async (orderId: string, partnerId: string) => {
     try {
@@ -1443,6 +1511,26 @@ export function AdminOrdersPage() {
         >
           AI Purchases
         </button>
+        <button
+          type="button"
+          onClick={() => { setActiveTab("refund-requests"); setSelectedIds(new Set()); }}
+          style={{
+            padding: "8px 16px", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600,
+            background: "none", color: activeTab === "refund-requests" ? "#dc2626" : "var(--color-text-muted)",
+            borderBottom: activeTab === "refund-requests" ? "2px solid #dc2626" : "2px solid transparent",
+            marginBottom: -2, position: "relative",
+          }}
+        >
+          Refund Requests
+          {pendingRefundCount > 0 && (
+            <span style={{
+              position: "absolute", top: 2, right: -2, background: "#ef4444", color: "white",
+              fontSize: "0.65rem", fontWeight: 700, borderRadius: 10, padding: "1px 6px", minWidth: 16, textAlign: "center",
+            }}>
+              {pendingRefundCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* #8: Download status filter (Print Queue tab) */}
@@ -1589,7 +1677,12 @@ export function AdminOrdersPage() {
                     <input type="checkbox" checked={selectedIds.has(o.id)} onChange={() => toggleSelect(o.id)} />
                   </td>
                   <td style={{ padding: "10px 12px" }}>
-                    <div style={{ fontWeight: 700, fontFamily: "var(--font-mono, monospace)", fontSize: "0.82rem", color: "#111" }}>{o.order_ref}</div>
+                    <div style={{ fontWeight: 700, fontFamily: "var(--font-mono, monospace)", fontSize: "0.82rem", color: "#111", display: "flex", alignItems: "center", gap: 6 }}>
+                      {o.order_ref}
+                      {o.refund_request_id && (
+                        <span title={`Refund request: ${o.refund_request_status}`} style={{ fontSize: "0.7rem", background: "#fef3c7", color: "#d97706", padding: "1px 6px", borderRadius: 8, fontWeight: 600, fontFamily: "sans-serif" }}>⚠ Refund</span>
+                      )}
+                    </div>
                     <div style={{ fontSize: "0.78rem", color: "#9ca3af", marginTop: 2, display: "flex", alignItems: "center", gap: 5, maxWidth: 220 }}>
                       {o.tshirt_color && (
                         <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: "50%", background: o.tshirt_color, border: "1px solid #d1d5db", flexShrink: 0 }} title={o.tshirt_color} />
@@ -1652,6 +1745,29 @@ export function AdminOrdersPage() {
             </div>
 
             <div style={{ padding: "24px 28px", display: "flex", flexDirection: "column", gap: 24 }}>
+              {/* Refund request banner */}
+              {detailOrder.refund_request_id && (
+                <div style={{
+                  padding: "12px 16px", borderRadius: 10, display: "flex", alignItems: "center", gap: 12,
+                  background: "#fef3c7", border: "1px solid #fcd34d",
+                }}>
+                  <span style={{ fontSize: "1.2rem" }}>⚠️</span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#92400e" }}>
+                      Buyer submitted a refund request ({detailOrder.refund_request_status})
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "#a16207", marginTop: 2 }}>
+                      {detailOrder.refund_request_reason?.slice(0, 120)}{(detailOrder.refund_request_reason?.length || 0) > 120 ? "..." : ""}
+                      {detailOrder.refund_request_date && ` — ${new Date(detailOrder.refund_request_date).toLocaleDateString("en-ZA")}`}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => { setActiveTab("refund-requests"); setDetailOrder(null); }}
+                    style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #d97706", background: "white", color: "#d97706", fontWeight: 600, fontSize: "0.78rem", cursor: "pointer", whiteSpace: "nowrap" }}>
+                    View Request
+                  </button>
+                </div>
+              )}
+
               {/* Two-column grid: Order Info + Financial */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
                 {/* Left: Order Info */}
@@ -1919,6 +2035,191 @@ export function AdminOrdersPage() {
             ))}
           </div>
         </Modal>
+      )}
+
+      {/* Refund Requests Tab */}
+      {activeTab === "refund-requests" && (
+        <div>
+          {/* Stats */}
+          {(() => {
+            const counts = { pending: 0, approved: 0, rejected: 0, refunded: 0 };
+            for (const r of refundRequests) counts[r.status as keyof typeof counts] = (counts[r.status as keyof typeof counts] || 0) + 1;
+            // When filtered, show all-status counts from a separate source is ideal but we show what we have
+            return (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12, marginBottom: 16 }}>
+                {[
+                  { label: "Pending", value: counts.pending, color: "#f59e0b", bg: "#fef3c7" },
+                  { label: "Approved", value: counts.approved, color: "#3b82f6", bg: "#dbeafe" },
+                  { label: "Rejected", value: counts.rejected, color: "#6b7280", bg: "#f3f4f6" },
+                  { label: "Refunded", value: counts.refunded, color: "#10b981", bg: "#ecfdf5" },
+                ].map((s) => (
+                  <div key={s.label} style={{ padding: 16, borderRadius: 10, background: s.bg, textAlign: "center" }}>
+                    <div style={{ fontSize: "1.4rem", fontWeight: 700, color: s.color }}>{s.value}</div>
+                    <div style={{ fontSize: "0.78rem", color: s.color, fontWeight: 600 }}>{s.label}</div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+
+          {/* Filter */}
+          <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+            {["all", "pending", "approved", "rejected", "refunded"].map((f) => (
+              <button key={f} type="button"
+                onClick={() => setRefundFilter(f)}
+                className={refundFilter === f ? "btn btn-sm" : "btn-outline btn-sm"}
+                style={{ textTransform: "capitalize", borderRadius: 20, fontSize: "0.8rem" }}>
+                {f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}
+              </button>
+            ))}
+          </div>
+
+          {refundRequestsLoading ? (
+            <div style={{ display: "flex", justifyContent: "center", padding: 40 }}><div className="spinner" /></div>
+          ) : refundRequests.length === 0 ? (
+            <div className="card" style={{ padding: 40, textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", marginBottom: 8 }}>✅</div>
+              <div style={{ color: "var(--color-text-muted)", fontSize: "0.9rem" }}>No refund requests{refundFilter !== "all" ? ` with status "${refundFilter}"` : ""}.</div>
+            </div>
+          ) : (
+            <div className="card" style={{ overflow: "auto" }}>
+              <table className="order-table" style={{ fontSize: "0.82rem" }}>
+                <thead>
+                  <tr>
+                    <th>Order Ref</th>
+                    <th>Buyer</th>
+                    <th>Reason</th>
+                    <th>Photos</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {refundRequests.map((r) => {
+                    const images = (() => { try { return JSON.parse(r.image_urls || "[]"); } catch { return []; } })() as string[];
+                    const statusColors: Record<string, { bg: string; color: string }> = {
+                      pending: { bg: "#fef3c7", color: "#d97706" },
+                      approved: { bg: "#dbeafe", color: "#2563eb" },
+                      rejected: { bg: "#f3f4f6", color: "#6b7280" },
+                      refunded: { bg: "#ecfdf5", color: "#059669" },
+                    };
+                    const sc = statusColors[r.status] || statusColors.pending;
+                    return (
+                      <>
+                        <tr key={r.id}>
+                          <td style={{ fontFamily: "monospace", fontWeight: 600 }}>{r.order_ref}</td>
+                          <td>
+                            <div style={{ fontWeight: 600, fontSize: "0.82rem" }}>{r.buyer_name || "N/A"}</div>
+                            <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{r.buyer_email}</div>
+                          </td>
+                          <td style={{ maxWidth: 200 }}>
+                            <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.reason}</div>
+                          </td>
+                          <td>{images.length > 0 ? `📷 ${images.length}` : "—"}</td>
+                          <td>
+                            <span style={{ padding: "3px 10px", borderRadius: 12, fontSize: "0.75rem", fontWeight: 600, background: sc.bg, color: sc.color }}>
+                              {r.status}
+                            </span>
+                          </td>
+                          <td style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+                            {new Date(r.created_at).toLocaleDateString("en-ZA")}
+                          </td>
+                          <td>
+                            <div style={{ display: "flex", gap: 6 }}>
+                              <button type="button" className="btn-outline" style={{ fontSize: "0.72rem", padding: "3px 8px" }}
+                                onClick={() => setExpandedRefundId(expandedRefundId === r.id ? null : r.id)}>
+                                {expandedRefundId === r.id ? "Hide" : "View"}
+                              </button>
+                              {r.status === "pending" && (
+                                <>
+                                  <button type="button" style={{ fontSize: "0.72rem", padding: "3px 8px", borderRadius: 6, border: "none", background: "#10b981", color: "white", fontWeight: 600, cursor: "pointer" }}
+                                    disabled={processingRefundId === r.id}
+                                    onClick={() => processRefundRequest(r.id, "approve")}>
+                                    {processingRefundId === r.id ? "..." : "Approve & Refund"}
+                                  </button>
+                                  <button type="button" style={{ fontSize: "0.72rem", padding: "3px 8px", borderRadius: 6, border: "1px solid #d1d5db", background: "white", color: "#6b7280", cursor: "pointer" }}
+                                    onClick={() => { setRejectingRefundId(r.id); setRejectNotes(""); }}>
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                        {/* Expanded detail row */}
+                        {expandedRefundId === r.id && (
+                          <tr key={`${r.id}-detail`}>
+                            <td colSpan={7} style={{ background: "#f9fafb", padding: 20 }}>
+                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+                                <div>
+                                  <h4 style={{ margin: "0 0 8px", fontSize: "0.85rem", fontWeight: 700 }}>Refund Reason</h4>
+                                  <p style={{ margin: 0, fontSize: "0.85rem", lineHeight: 1.6, color: "#374151" }}>{r.reason}</p>
+                                  {r.admin_notes && (
+                                    <div style={{ marginTop: 12 }}>
+                                      <h4 style={{ margin: "0 0 4px", fontSize: "0.82rem", fontWeight: 700, color: "#6b7280" }}>Admin Notes</h4>
+                                      <p style={{ margin: 0, fontSize: "0.82rem", color: "#6b7280" }}>{r.admin_notes}</p>
+                                    </div>
+                                  )}
+                                </div>
+                                <div>
+                                  <h4 style={{ margin: "0 0 8px", fontSize: "0.85rem", fontWeight: 700 }}>Banking Details</h4>
+                                  <div style={{ fontSize: "0.82rem", lineHeight: 1.8, color: "#374151" }}>
+                                    {r.bank_name && <div><strong>Bank:</strong> {r.bank_name}</div>}
+                                    {r.account_holder && <div><strong>Holder:</strong> {r.account_holder}</div>}
+                                    {r.account_number && <div><strong>Account:</strong> {r.account_number}</div>}
+                                    {r.branch_code && <div><strong>Branch:</strong> {r.branch_code}</div>}
+                                  </div>
+                                  {images.length > 0 && (
+                                    <div style={{ marginTop: 12 }}>
+                                      <h4 style={{ margin: "0 0 8px", fontSize: "0.82rem", fontWeight: 700 }}>Photo Evidence</h4>
+                                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                        {images.map((url: string, i: number) => (
+                                          <a key={i} href={url} target="_blank" rel="noopener noreferrer">
+                                            <img src={url} alt={`Evidence ${i + 1}`}
+                                              style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8, border: "1px solid #e5e7eb" }} />
+                                          </a>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {/* Inline reject form */}
+                        {rejectingRefundId === r.id && (
+                          <tr key={`${r.id}-reject`}>
+                            <td colSpan={7} style={{ background: "#fef2f2", padding: 16 }}>
+                              <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                                <div style={{ flex: 1 }}>
+                                  <label style={{ fontSize: "0.82rem", fontWeight: 600, display: "block", marginBottom: 4 }}>Rejection reason</label>
+                                  <input type="text" value={rejectNotes} onChange={(e) => setRejectNotes(e.target.value)}
+                                    placeholder="Reason for rejecting this refund request..."
+                                    style={{ width: "100%", padding: "8px 12px", borderRadius: 6, border: "1px solid #fca5a5", fontSize: "0.85rem" }} />
+                                </div>
+                                <button type="button" onClick={() => setRejectingRefundId(null)}
+                                  style={{ padding: "8px 14px", borderRadius: 6, border: "1px solid #d1d5db", background: "white", fontSize: "0.82rem", cursor: "pointer" }}>
+                                  Cancel
+                                </button>
+                                <button type="button" onClick={() => processRefundRequest(r.id, "reject", rejectNotes)}
+                                  disabled={!rejectNotes.trim() || processingRefundId === r.id}
+                                  style={{ padding: "8px 14px", borderRadius: 6, border: "none", background: "#ef4444", color: "white", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+                                  {processingRefundId === r.id ? "..." : "Reject"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       )}
 
       {/* AI Purchases Tab */}

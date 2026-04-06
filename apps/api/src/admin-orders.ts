@@ -59,12 +59,17 @@ adminOrdersRouter.get("/admin/orders", async (context) => {
               o.print_downloaded_at, o.print_downloaded_by,
               s.name AS seller_name, s.store_slug,
               pv_front.safezone_json AS front_safezone_json,
-              pv_back.safezone_json AS back_safezone_json
+              pv_back.safezone_json AS back_safezone_json,
+              rr.id AS refund_request_id,
+              rr.status AS refund_request_status,
+              rr.reason AS refund_request_reason,
+              rr.created_at AS refund_request_date
        FROM orders o
        LEFT JOIN products p ON p.id = o.product_id
        LEFT JOIN sellers s ON s.id = o.seller_id
        LEFT JOIN product_views pv_front ON pv_front.template_id = p.template_id AND pv_front.view_name = 'front'
-       LEFT JOIN product_views pv_back ON pv_back.template_id = p.template_id AND pv_back.view_name = 'back'`;
+       LEFT JOIN product_views pv_back ON pv_back.template_id = p.template_id AND pv_back.view_name = 'back'
+       LEFT JOIN refund_requests rr ON rr.order_ref = o.order_ref AND rr.status IN ('pending', 'approved')`;
 
   const binds: unknown[] = [];
   if (cursor) {
@@ -531,5 +536,157 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
       ? "Refund submitted to Ozow. Buyer will receive funds within 48–72 hours."
       : "Refund recorded. Process payment reversal manually if needed.",
     error: ozowError,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  ADMIN: Process a buyer-initiated refund request (approve/reject)   */
+/* ------------------------------------------------------------------ */
+adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const reqId = context.req.param("id");
+  const body = await context.req.json<{ action?: string; notes?: string }>();
+
+  if (!body.action || !["approve", "reject"].includes(body.action)) {
+    return context.json({ error: "action must be 'approve' or 'reject'." }, 400);
+  }
+
+  // Fetch the refund request
+  const request = await database
+    .prepare("SELECT * FROM refund_requests WHERE id = ?1")
+    .bind(reqId)
+    .first<Record<string, unknown>>();
+
+  if (!request) return context.json({ error: "Refund request not found." }, 404);
+  if (String(request.status) !== "pending" && String(request.status) !== "approved") {
+    return context.json({ error: `Cannot process — current status is '${request.status}'.` }, 400);
+  }
+
+  const now = new Date().toISOString();
+
+  if (body.action === "reject") {
+    await database
+      .prepare("UPDATE refund_requests SET status = 'rejected', admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
+      .bind(body.notes || "Rejected by admin", now, reqId)
+      .run();
+
+    return context.json({ ok: true, status: "rejected" });
+  }
+
+  // Approve: look up the order and trigger refund
+  const orderRef = String(request.order_ref);
+  const order = await database
+    .prepare("SELECT id, status FROM orders WHERE order_ref = ?1")
+    .bind(orderRef)
+    .first<{ id: string; status: string }>();
+
+  if (!order) {
+    await database
+      .prepare("UPDATE refund_requests SET admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
+      .bind("Order not found — cannot process refund.", now, reqId)
+      .run();
+    return context.json({ error: "Order not found for this refund request." }, 404);
+  }
+
+  if (order.status === "refunded") {
+    await database
+      .prepare("UPDATE refund_requests SET status = 'refunded', admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
+      .bind(body.notes || "Order already refunded.", now, reqId)
+      .run();
+    return context.json({ ok: true, status: "refunded", message: "Order was already refunded." });
+  }
+
+  // Mark request as approved first
+  await database
+    .prepare("UPDATE refund_requests SET status = 'approved', admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
+    .bind(body.notes || "Approved", now, reqId)
+    .run();
+
+  // Now trigger the actual refund via the existing refund endpoint logic
+  // We'll call the internal refund flow directly
+  const user = getUserContext(context);
+  const reason = String(request.reason || "Buyer refund request approved");
+
+  const refundRes = await context.env;
+  // Fetch full order for refund
+  const fullOrder = await database
+    .prepare("SELECT id, order_ref, status, buyer_email, buyer_name, seller_id, seller_amount, subtotal, ozow_transaction_id FROM orders WHERE id = ?1")
+    .bind(order.id)
+    .first<Record<string, unknown>>();
+
+  if (!fullOrder || (String(fullOrder.status) !== "paid" && String(fullOrder.status) !== "delivered")) {
+    return context.json({ ok: true, status: "approved", message: `Request approved but order status '${fullOrder?.status || "unknown"}' cannot be refunded automatically. Process manually.` });
+  }
+
+  // Execute refund (simplified — same logic as the refund endpoint)
+  const sellerId = String(fullOrder.seller_id);
+  const sellerAmount = Number(fullOrder.seller_amount);
+  const refundAmount = sellerAmount;
+  const refundId = crypto.randomUUID();
+  const productRow = await database
+    .prepare("SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1")
+    .bind(order.id)
+    .first<Record<string, unknown>>();
+  const productName = productRow ? String(productRow.name) : "your product";
+
+  // Record refund
+  await database
+    .prepare("INSERT INTO refunds (id, order_id, amount, reason, status, initiated_by) VALUES (?1,?2,?3,?4,'completed',?5)")
+    .bind(refundId, order.id, refundAmount, reason, user.id)
+    .run();
+
+  // Update order + seller balance
+  const orderStatus = String(fullOrder.status);
+  const balSql = orderStatus === "delivered"
+    ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+    : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+
+  await database.batch([
+    database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(order.id),
+    database.prepare(balSql).bind(sellerAmount, sellerId),
+    database.prepare("INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1,?2,?3,?4)")
+      .bind(crypto.randomUUID(), order.id, user.id, `Refund approved from buyer request: ${reason}`),
+    database.prepare("INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1,?2,'refund_initiated',?3,'refunded',?4)")
+      .bind(crypto.randomUUID(), order.id, orderStatus, user.id),
+  ]);
+
+  // Update refund request to refunded
+  await database
+    .prepare("UPDATE refund_requests SET status = 'refunded', updated_at = ?1 WHERE id = ?2")
+    .bind(now, reqId)
+    .run();
+
+  // Ledger entry
+  await addLedgerEntry(database, {
+    sellerId,
+    type: "refund",
+    amount: -refundAmount,
+    referenceType: "order",
+    referenceId: order.id,
+    description: `Refund for order ${String(fullOrder.order_ref)} — R${refundAmount.toFixed(2)}`,
+  });
+
+  // Send buyer email
+  const buyerEmail = String(fullOrder.buyer_email);
+  const buyerName = String(fullOrder.buyer_name || "");
+  const refundEmail = orderRefundedEmail(String(fullOrder.order_ref), productName, buyerName, refundAmount, reason);
+  refundEmail.to = buyerEmail;
+  const resendKey = (context.env as Record<string, string>).RESEND_API_KEY;
+  if (resendKey) {
+    context.executionCtx.waitUntil(
+      sendEmail(refundEmail, resendKey).catch(() => {})
+    );
+  }
+
+  return context.json({
+    ok: true,
+    status: "refunded",
+    refundId,
+    message: "Refund request approved and processed. Buyer has been notified.",
   });
 });

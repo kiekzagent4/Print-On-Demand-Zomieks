@@ -23,6 +23,15 @@ interface TrackingSeller {
   secondaryColor: string | null;
 }
 
+interface RefundRequestInfo {
+  id: string;
+  status: string;
+  reason: string;
+  adminNotes: string | null;
+  submittedAt: string;
+  updatedAt: string;
+}
+
 interface TrackingResult {
   reference: string;
   status: string;
@@ -35,6 +44,7 @@ interface TrackingResult {
   timeline: TimelineEvent[];
   seller?: TrackingSeller;
   items?: TrackingItem[];
+  refundRequest?: RefundRequestInfo | null;
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: string }> = {
@@ -385,6 +395,49 @@ export function TrackOrderPage() {
                       </div>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* Refund Request Status */}
+            {result.refundRequest && (
+              <div className="card" style={{ padding: "var(--space-5)", border: "1px solid #fca5a5" }}>
+                <h3 style={{ marginBottom: "var(--space-3)", fontSize: "0.95rem", display: "flex", alignItems: "center", gap: 8 }}>
+                  ↩️ Refund Request
+                  {(() => {
+                    const rr = result.refundRequest;
+                    const colors: Record<string, { bg: string; color: string }> = {
+                      pending: { bg: "#fef3c7", color: "#d97706" },
+                      approved: { bg: "#dbeafe", color: "#2563eb" },
+                      rejected: { bg: "#fee2e2", color: "#dc2626" },
+                      refunded: { bg: "#ecfdf5", color: "#059669" },
+                    };
+                    const c = colors[rr.status] || colors.pending;
+                    return (
+                      <span style={{ padding: "3px 12px", borderRadius: 12, fontSize: "0.78rem", fontWeight: 600, background: c.bg, color: c.color }}>
+                        {rr.status.charAt(0).toUpperCase() + rr.status.slice(1)}
+                      </span>
+                    );
+                  })()}
+                </h3>
+                <div style={{ fontSize: "0.85rem", lineHeight: 1.7, color: "var(--color-text-secondary)" }}>
+                  <div><strong>Submitted:</strong> {formatDate(result.refundRequest.submittedAt)}</div>
+                  <div style={{ marginTop: 4 }}><strong>Reason:</strong> {result.refundRequest.reason}</div>
+                  {result.refundRequest.adminNotes && (
+                    <div style={{ marginTop: 8, padding: "10px 14px", background: "#f9fafb", borderRadius: 8, border: "1px solid #e5e7eb" }}>
+                      <strong>Response:</strong> {result.refundRequest.adminNotes}
+                    </div>
+                  )}
+                  {result.refundRequest.status === "pending" && (
+                    <div style={{ marginTop: 8, padding: "10px 14px", background: "#fef3c7", borderRadius: 8, fontSize: "0.82rem", color: "#92400e" }}>
+                      Your refund request is being reviewed. We typically respond within 3 business days.
+                    </div>
+                  )}
+                  {result.refundRequest.status === "refunded" && (
+                    <div style={{ marginTop: 8, padding: "10px 14px", background: "#ecfdf5", borderRadius: 8, fontSize: "0.82rem", color: "#065f46" }}>
+                      Your refund has been processed. Please allow 3-7 business days for the funds to reflect in your account.
+                    </div>
+                  )}
                 </div>
               </div>
             )}
