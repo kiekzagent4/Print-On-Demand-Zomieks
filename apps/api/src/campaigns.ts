@@ -385,9 +385,9 @@ campaignsRouter.get("/seller/growth-tools", async (c) => {
       currentOrders: Number(mtdStats?.orders || 0),
     } : null,
     topProducts: (topProducts.results || []).map((p: Record<string, unknown>) => ({
-      title: p.title,
+      name: String(p.title || ""),
       markup: Number(p.markup || 0),
-      orders: Number(p.orderCount || 0),
+      orderCount: Number(p.orderCount || 0),
     })),
   });
 });

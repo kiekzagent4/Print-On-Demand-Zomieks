@@ -266,6 +266,7 @@ export function AnalyticsPage() {
   const [markupOverride, setMarkupOverride] = useState("");
   const [marginSlider, setMarginSlider] = useState(100);
   const [selectedProductId, setSelectedProductId] = useState("");
+  const [marginProductId, setMarginProductId] = useState("");
   const [estMonthlyOrders, setEstMonthlyOrders] = useState("10");
   const [goalForm, setGoalForm] = useState({ revenueTarget: "", ordersTarget: "" });
   const [savingGoal, setSavingGoal] = useState(false);
@@ -319,6 +320,7 @@ export function AnalyticsPage() {
             if (gt.sellerProducts && gt.sellerProducts.length > 0) {
               const first = gt.sellerProducts[0];
               setSelectedProductId(first.id);
+              setMarginProductId(first.id);
               setMarkupOverride(first.markup.toFixed(0));
               setMarginSlider(Math.round(first.markup));
             } else if (gt.productStats?.avgMarkup) {
@@ -541,12 +543,14 @@ export function AnalyticsPage() {
   // Monthly profit = (profit per sale × estimated monthly orders) - ad spend
   const roiMonthlyProfit = (roiProfitPerSale * estOrders) - adSpendVal;
 
-  const marginSalePrice = basePrice + marginSlider;
+  const marginProduct = growthTools?.sellerProducts?.find((p) => p.id === marginProductId);
+  const marginBasePrice = marginProduct?.basePrice ?? defaultBasePrice;
+  const marginSalePrice = marginBasePrice + marginSlider;
   // Platform fee is on MARKUP only
   const marginFee = marginSlider * (platformFeePercent / 100);
   const marginProfit = marginSlider - marginFee;
   const marginPct = marginSalePrice > 0 ? (marginProfit / marginSalePrice) * 100 : 0;
-  const marginBaseWidth = marginSalePrice > 0 ? (basePrice / marginSalePrice) * 100 : 0;
+  const marginBaseWidth = marginSalePrice > 0 ? (marginBasePrice / marginSalePrice) * 100 : 0;
   const marginFeeWidth = marginSalePrice > 0 ? (marginFee / marginSalePrice) * 100 : 0;
   const marginProfitWidth = marginSalePrice > 0 ? (Math.max(marginProfit, 0) / marginSalePrice) * 100 : 0;
 
@@ -1350,12 +1354,33 @@ export function AnalyticsPage() {
             <div style={proCardStyle}>
               <h3 style={proHeadingStyle}>{"📉"} Profit Margin Calculator</h3>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginBottom: "1rem" }}>
+                {growthTools?.sellerProducts && growthTools.sellerProducts.length > 0 ? (
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label style={labelStyle}>Select Product</label>
+                    <select
+                      style={{ ...inputStyle, cursor: "pointer" }}
+                      value={marginProductId}
+                      onChange={(e) => {
+                        setMarginProductId(e.target.value);
+                        const p = growthTools?.sellerProducts?.find((pr) => pr.id === e.target.value);
+                        if (p) setMarginSlider(Math.round(p.markup));
+                      }}
+                    >
+                      <option value="">— Use default base price —</option>
+                      {growthTools.sellerProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (Base: R{p.basePrice.toFixed(0)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
                 <div>
                   <label style={labelStyle}>Base Price</label>
-                  <input style={inputReadOnlyStyle} value={`R${basePrice.toFixed(2)}`} readOnly />
+                  <input style={inputReadOnlyStyle} value={`R${marginBasePrice.toFixed(2)}`} readOnly />
                 </div>
                 <div>
-                  <label style={labelStyle}>Platform Fee</label>
+                  <label style={labelStyle}>Platform Fee (on markup)</label>
                   <input style={inputReadOnlyStyle} value={`${platformFeePercent}%`} readOnly />
                 </div>
               </div>
