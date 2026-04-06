@@ -96,29 +96,36 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
       const res = await authFetch(`${API_BASE}/admin/templates`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), description: description.trim(), base_price_zar: basePrice }),
+        body: JSON.stringify({ name: name.trim(), description: description.trim() }),
       });
       const data = await res.json() as { id?: string; error?: string };
       if (!res.ok || !data.id) { setError(data.error || "Failed to create template."); return; }
 
       setTemplateId(data.id);
 
-      // Add colors
+      // Set base price (separate PUT endpoint)
+      await authFetch(`${API_BASE}/admin/templates/${data.id}/price`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ basePriceZar: basePrice }),
+      });
+
+      // Add colors (API expects camelCase)
       for (const color of colors) {
         await authFetch(`${API_BASE}/admin/templates/${data.id}/colors`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ color_name: color.name, hex_code: color.hex }),
+          body: JSON.stringify({ colorName: color.name, hexCode: color.hex }),
         });
       }
 
-      // Add sizes
+      // Add sizes (API expects camelCase)
       const sizesArray = Array.from(selectedSizes);
       for (let i = 0; i < sizesArray.length; i++) {
         await authFetch(`${API_BASE}/admin/templates/${data.id}/sizes`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ size_code: sizesArray[i], display_name: sizesArray[i], sort_order: i }),
+          body: JSON.stringify({ sizeCode: sizesArray[i], displayName: sizesArray[i], sortOrder: i }),
         });
       }
 
@@ -258,10 +265,30 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
             }),
           });
           const data = await res.json() as { ok?: boolean; r2Key?: string; imageUrl?: string; error?: string };
-          if (res.ok && data.ok && view === "front") {
-            // Use front view as the display image for this color
+          if (res.ok && data.ok) {
             const imgUrl = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || "";
-            setColorImages((prev) => ({ ...prev, [color.hex]: imgUrl }));
+
+            if (view === "front") {
+              setColorImages((prev) => ({ ...prev, [color.hex]: imgUrl }));
+            }
+
+            // Link as template_mockup so storefront can use it
+            // First get the color ID from the template
+            try {
+              const tplRes = await authFetch(`${API_BASE}/admin/templates`);
+              if (tplRes.ok) {
+                const tplData = await tplRes.json() as { templates?: Array<{ id: string; colors?: Array<{ id: string; color_name: string; hex_code: string }> }> };
+                const tpl = tplData.templates?.find((t) => t.id === templateId);
+                const colorEntry = tpl?.colors?.find((c) => c.hex_code?.toUpperCase() === color.hex.toUpperCase());
+                if (colorEntry) {
+                  await authFetch(`${API_BASE}/admin/templates/${templateId}/mockups`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ view_name: view, color_id: colorEntry.id, mockup_url: imgUrl }),
+                  });
+                }
+              }
+            } catch { /* non-critical — mockup linking */ }
           }
           if (!res.ok) {
             console.warn(`[wizard] ${color.name} ${view} generation failed:`, data.error);
