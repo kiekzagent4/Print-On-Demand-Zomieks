@@ -209,6 +209,8 @@ const alterStatements: string[] = [
   "ALTER TABLE product_templates ADD COLUMN canvas_height INTEGER NOT NULL DEFAULT 600",
   // Partner orders: shipping reimbursement
   "ALTER TABLE partner_orders ADD COLUMN shipping_amount REAL NOT NULL DEFAULT 0",
+  // Refund requests: buyer phone number
+  "ALTER TABLE refund_requests ADD COLUMN buyer_phone TEXT DEFAULT ''",
   // Printing partners: banking details
   "ALTER TABLE printing_partners ADD COLUMN bank_name TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number TEXT",

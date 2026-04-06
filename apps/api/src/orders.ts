@@ -974,6 +974,7 @@ ordersRouter.post("/refund-requests", async (context) => {
     orderRef?: string;
     buyerEmail?: string;
     buyerName?: string;
+    buyerPhone?: string;
     reason?: string;
     bankName?: string;
     accountHolder?: string;
@@ -1004,6 +1005,12 @@ ordersRouter.post("/refund-requests", async (context) => {
   }
   if (!body.reason?.trim()) {
     return context.json({ error: "Please provide a reason for your refund request." }, 400);
+  }
+  if (!body.buyerPhone?.trim()) {
+    return context.json({ error: "A phone number is required so we can contact you." }, 400);
+  }
+  if (!body.bankName?.trim() || !body.accountHolder?.trim() || !body.accountNumber?.trim()) {
+    return context.json({ error: "Banking details (bank name, account holder, and account number) are required." }, 400);
   }
 
   // Verify order exists and email matches BEFORE per-order rate limit
@@ -1058,14 +1065,15 @@ ordersRouter.post("/refund-requests", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO refund_requests (id, order_ref, buyer_email, buyer_name, reason, bank_name, account_holder, account_number, branch_code, image_urls)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
+      `INSERT INTO refund_requests (id, order_ref, buyer_email, buyer_name, buyer_phone, reason, bank_name, account_holder, account_number, branch_code, image_urls)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
     )
     .bind(
       id,
       orderRef,
       buyerEmail,
       body.buyerName?.trim() || "",
+      body.buyerPhone?.trim() || "",
       body.reason.trim(),
       body.bankName?.trim() || "",
       body.accountHolder?.trim() || "",

@@ -12,6 +12,7 @@ export function RefundRequestPage() {
   const [accountHolder, setAccountHolder] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [branchCode, setBranchCode] = useState("");
+  const [phone, setPhone] = useState("");
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -68,6 +69,14 @@ export function RefundRequestPage() {
       setError("Please describe the reason for your refund request.");
       return;
     }
+    if (!phone.trim()) {
+      setError("A phone number is required so we can contact you.");
+      return;
+    }
+    if (!bankName || !accountHolder.trim() || !accountNumber.trim()) {
+      setError("Banking details (bank name, account holder, and account number) are required for refund processing.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -78,6 +87,7 @@ export function RefundRequestPage() {
           orderRef: orderRef.trim(),
           buyerEmail: email.trim(),
           buyerName: name.trim(),
+          buyerPhone: phone.trim(),
           reason: reason.trim(),
           bankName: bankName.trim(),
           accountHolder: accountHolder.trim(),
@@ -173,7 +183,7 @@ export function RefundRequestPage() {
               </div>
               <div>
                 <label htmlFor="rr-name" style={{ display: "block", fontWeight: 500, fontSize: "0.85rem", marginBottom: 4 }}>
-                  Full Name
+                  Full Name *
                 </label>
                 <input
                   id="rr-name"
@@ -182,7 +192,23 @@ export function RefundRequestPage() {
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Your full name"
                   style={{ width: "100%" }}
+                  required
                 />
+              </div>
+              <div>
+                <label htmlFor="rr-phone" style={{ display: "block", fontWeight: 500, fontSize: "0.85rem", marginBottom: 4 }}>
+                  Phone Number *
+                </label>
+                <input
+                  id="rr-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="e.g. 072 123 4567"
+                  style={{ width: "100%" }}
+                  required
+                />
+                <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>We may call you to verify or discuss your refund request.</span>
               </div>
             </div>
           </div>
@@ -262,15 +288,15 @@ export function RefundRequestPage() {
           {/* Banking Details */}
           <div className="card" style={{ marginBottom: "var(--space-4)" }}>
             <h3 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "var(--space-3)" }}>
-              Banking Details for Refund
+              Banking Details for Refund *
             </h3>
             <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", marginBottom: "var(--space-3)" }}>
-              Provide your South African bank details so we can process the refund.
+              Your South African bank details are required to process the refund payment.
             </p>
             <div style={{ display: "grid", gap: "var(--space-3)" }}>
               <div>
                 <label htmlFor="rr-bank" style={{ display: "block", fontWeight: 500, fontSize: "0.85rem", marginBottom: 4 }}>
-                  Bank Name
+                  Bank Name *
                 </label>
                 <select
                   id="rr-bank"
@@ -292,7 +318,7 @@ export function RefundRequestPage() {
               </div>
               <div>
                 <label htmlFor="rr-holder" style={{ display: "block", fontWeight: 500, fontSize: "0.85rem", marginBottom: 4 }}>
-                  Account Holder Name
+                  Account Holder Name *
                 </label>
                 <input
                   id="rr-holder"
@@ -306,7 +332,7 @@ export function RefundRequestPage() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
                 <div>
                   <label htmlFor="rr-accnum" style={{ display: "block", fontWeight: 500, fontSize: "0.85rem", marginBottom: 4 }}>
-                    Account Number
+                    Account Number *
                   </label>
                   <input
                     id="rr-accnum"

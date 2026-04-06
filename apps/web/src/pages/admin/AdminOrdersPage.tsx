@@ -151,9 +151,9 @@ export function AdminOrdersPage() {
   // Refund requests
   type RefundRequest = {
     id: string; order_ref: string; buyer_email: string; buyer_name: string;
-    reason: string; bank_name: string; account_holder: string; account_number: string;
-    branch_code: string; image_urls: string; status: string; admin_notes: string | null;
-    created_at: string; updated_at: string | null;
+    buyer_phone: string; reason: string; bank_name: string; account_holder: string;
+    account_number: string; branch_code: string; image_urls: string; status: string;
+    admin_notes: string | null; created_at: string; updated_at: string | null;
   };
   const [refundRequests, setRefundRequests] = useState<RefundRequest[]>([]);
   const [refundRequestsLoading, setRefundRequestsLoading] = useState(false);
@@ -2112,6 +2112,7 @@ export function AdminOrdersPage() {
                           <td>
                             <div style={{ fontWeight: 600, fontSize: "0.82rem" }}>{r.buyer_name || "N/A"}</div>
                             <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{r.buyer_email}</div>
+                            {r.buyer_phone && <div style={{ fontSize: "0.75rem", color: "#059669" }}>📞 {r.buyer_phone}</div>}
                           </td>
                           <td style={{ maxWidth: 200 }}>
                             <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.reason}</div>
@@ -2163,6 +2164,12 @@ export function AdminOrdersPage() {
                                   )}
                                 </div>
                                 <div>
+                                  {r.buyer_phone && (
+                                    <div style={{ marginBottom: 12 }}>
+                                      <h4 style={{ margin: "0 0 4px", fontSize: "0.85rem", fontWeight: 700 }}>Contact Phone</h4>
+                                      <a href={`tel:${r.buyer_phone}`} style={{ fontSize: "0.88rem", color: "#059669", fontWeight: 600, textDecoration: "none" }}>📞 {r.buyer_phone}</a>
+                                    </div>
+                                  )}
                                   <h4 style={{ margin: "0 0 8px", fontSize: "0.85rem", fontWeight: 700 }}>Banking Details</h4>
                                   <div style={{ fontSize: "0.82rem", lineHeight: 1.8, color: "#374151" }}>
                                     {r.bank_name && <div><strong>Bank:</strong> {r.bank_name}</div>}
