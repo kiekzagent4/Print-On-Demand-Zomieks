@@ -774,8 +774,9 @@ export function PublicStorefrontPage() {
                         : cardStyle === "minimal" ? "1px solid rgba(0,0,0,0.1)" : "1px solid rgba(0,0,0,0.06)",
                       transition: "transform 0.2s, box-shadow 0.2s",
                       cursor: "pointer",
-                      maxWidth: 320,
-                      ...(isEditorial && idx === 0 ? { gridColumn: "span 2", gridRow: "span 2", maxWidth: "none" } : {}),
+                      maxWidth: 300,
+                      margin: "0 auto",
+                      ...(isEditorial && idx === 0 ? { gridColumn: "span 2", gridRow: "span 2", maxWidth: "none", margin: 0 } : {}),
                     }}
                     onMouseEnter={(e) => {
                       (e.currentTarget as HTMLElement).style.transform = isStreet ? "scale(1.02)" : "translateY(-4px)";
@@ -795,14 +796,14 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "1", background: "#f3f4f6", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0" }}
+                      style={{ width: "100%", aspectRatio: "4/5", background: "#fafafa", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0" }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
                         if (bestMockup) {
-                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none", userSelect: "none", background: "transparent" }} loading="lazy" decoding="async" draggable={false} onLoad={(e) => { (e.currentTarget.parentElement as HTMLElement).style.background = "transparent"; }} />;
+                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", padding: "8px" }} loading="lazy" decoding="async" draggable={false} />;
                         }
                         if (p.designImageUrl) {
                           return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#FFFFFF"} safezone={p.safezones?.front ?? null} width={300} />;
