@@ -332,9 +332,9 @@ export function ProductDetailPage() {
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
-              background: "#f8f9fa",
+              background: "#edeff1",
               borderRadius: 20,
-              display: "flex", justifyContent: "center", alignItems: "center",
+              display: "flex", justifyContent: "center", alignItems: "start",
               position: "relative", overflow: "hidden",
             }}
           >
