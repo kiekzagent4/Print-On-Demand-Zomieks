@@ -333,7 +333,7 @@ export function ProductDetailPage() {
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
               background: "#edeff1",
-              borderRadius: 24, padding: "1rem",
+              borderRadius: 24, padding: "1.5rem",
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
             }}

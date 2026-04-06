@@ -304,16 +304,18 @@ export function MockupPreview({
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
   return (
-    <div style={{ position: "relative", width, height, borderRadius: 10, overflow: "hidden" }}>
+    <div style={{ position: "relative", width: "100%", maxWidth: width, borderRadius: 10, overflow: "hidden" }}>
       <canvas
         ref={canvasRef}
         width={CANVAS_W * dpr}
         height={CANVAS_H * dpr}
         style={{
-          width,
-          height,
+          width: "100%",
+          height: "auto",
+          aspectRatio: `${CANVAS_W} / ${CANVAS_H}`,
           borderRadius: 10,
           boxShadow: "0 2px 12px rgba(43, 73, 168, 0.10)",
+          display: "block",
         }}
       />
       {loading && (
