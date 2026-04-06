@@ -343,7 +343,7 @@ export function ProductDetailPage() {
 
             <AnimatePresence mode="wait">
               <motion.div
-                key={`mockup-${viewSide}`}
+                key={`mockup-${viewSide}-${selectedColor}`}
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
@@ -353,13 +353,37 @@ export function ProductDetailPage() {
                   width: "100%",
                 }}
               >
-                <MockupPreview
-                  designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                  tshirtColor={selectedColor}
-                  mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
-                  safezone={product.safezones?.[viewSide] ?? null}
-                  width={600}
-                />
+                {/* Prefer seller's exported HD mockup or per-color template mockup as <img> (no aspect ratio distortion) */}
+                {(() => {
+                  const hdMockup = viewSide === "front"
+                    ? (product.mockupImageUrlFront ? resolveAssetUrl(product.mockupImageUrlFront) : null)
+                    : (product.mockupImageUrlBack ? resolveAssetUrl(product.mockupImageUrlBack) : null);
+                  const colorMockup = viewSide === "front" ? currentMockupFront : currentMockupBack;
+                  const directImg = hdMockup || colorMockup;
+
+                  if (directImg) {
+                    return (
+                      <img
+                        src={directImg}
+                        alt={product.name}
+                        style={{ width: "100%", height: "auto", display: "block", borderRadius: 12 }}
+                        crossOrigin="anonymous"
+                        draggable={false}
+                      />
+                    );
+                  }
+
+                  // Fallback: canvas-based MockupPreview for runtime compositing
+                  return (
+                    <MockupPreview
+                      designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
+                      tshirtColor={selectedColor}
+                      mockupImageUrl={null}
+                      safezone={product.safezones?.[viewSide] ?? null}
+                      width={600}
+                    />
+                  );
+                })()}
               </motion.div>
             </AnimatePresence>
 
