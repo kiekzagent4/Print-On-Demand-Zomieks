@@ -1587,6 +1587,10 @@ export function AdminOrdersPage() {
                   </td>
                   <td style={{ padding: "10px 12px", textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+                      <button type="button" onClick={() => openDetailModal(o)}
+                        style={{ padding: "4px 10px", fontSize: "0.75rem", fontWeight: 600, background: "#f3f4f6", color: "#374151", border: "1px solid #e5e7eb", borderRadius: 5, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        Manage
+                      </button>
                       <button type="button" onClick={() => downloadAllForOrder(o)} disabled={downloadingZip || !o.design_image_url}
                         style={{ padding: "4px 10px", fontSize: "0.75rem", fontWeight: 600, background: "var(--color-primary, #6366f1)", color: "#fff", border: "none", borderRadius: 5, cursor: (downloadingZip || !o.design_image_url) ? "not-allowed" : "pointer", whiteSpace: "nowrap", opacity: (downloadingZip || !o.design_image_url) ? 0.4 : 1 }}>
                         {downloadingZip ? "..." : "Print"}
