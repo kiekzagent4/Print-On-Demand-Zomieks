@@ -186,7 +186,6 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
       });
 
       // Step 1b: Create/update the product_view with the mockup URL so admin page shows it
-      // Store as relative path — admin page prepends API_BASE when rendering
       const mockupPath = `/bundle-assets/${r2Key}`;
       setBundleProgress((p) => ({ ...p, [view]: "Setting up view..." }));
       await authFetch(`${API_BASE}/admin/templates/${templateId}/views`, {
@@ -194,6 +193,24 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ view_name: view, mockup_url: mockupPath }),
       });
+
+      // Step 1c: Link as template_mockup for the first/base color
+      try {
+        const tplRes = await authFetch(`${API_BASE}/admin/templates`);
+        if (tplRes.ok) {
+          const tplData = await tplRes.json() as { templates?: Array<{ id: string; colors?: Array<{ id: string; hex_code: string }> }> };
+          const tpl = tplData.templates?.find((t) => t.id === templateId);
+          // Find the first color (the one used for source generation)
+          const baseColor = tpl?.colors?.[0];
+          if (baseColor) {
+            await authFetch(`${API_BASE}/admin/templates/${templateId}/mockups`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ view_name: view, color_id: baseColor.id, mockup_url: mockupPath }),
+            });
+          }
+        }
+      } catch { /* non-critical */ }
 
       // Step 2: Auto-generate technical layers (alpha, print mask, shadow, highlight)
       setBundleProgress((p) => ({ ...p, [view]: "Generating bundle layers..." }));
