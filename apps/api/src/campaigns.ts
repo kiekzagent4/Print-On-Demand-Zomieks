@@ -418,3 +418,148 @@ campaignsRouter.post("/seller/goals", async (c) => {
 
   return c.json({ ok: true });
 });
+
+/* ------------------------------------------------------------------ */
+/*  PRO: Advanced analytics data (forecast, insights, funnel, etc.)    */
+/* ------------------------------------------------------------------ */
+campaignsRouter.get("/seller/pro-analytics", async (c) => {
+  const user = getUserContext(c);
+  if (!["seller", "admin"].includes(user.role)) return c.json({ error: "Forbidden" }, 403);
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+
+  const sellerId = user.id;
+
+  const [dailyRevenue, customerData, funnelData, productPerf, hourlyData, platformAvg] = await Promise.all([
+    // 1. Revenue Forecast: daily revenue last 90 days
+    db.prepare(
+      `SELECT DATE(created_at) AS day, COUNT(*) AS orders, COALESCE(SUM(subtotal), 0) AS revenue
+       FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered')
+       AND created_at >= DATE('now', '-90 days') GROUP BY day ORDER BY day`
+    ).bind(sellerId).all().catch(() => ({ results: [] })),
+    // 2. Customer Insights
+    db.prepare(
+      `SELECT buyer_email, COUNT(*) AS order_count, COALESCE(SUM(subtotal), 0) AS total_spent, shipping_address
+       FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered')
+       GROUP BY buyer_email ORDER BY order_count DESC`
+    ).bind(sellerId).all().catch(() => ({ results: [] })),
+    // 3. Conversion Funnel
+    db.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND viewed_at >= DATE('now', '-30 days')) AS store_views,
+        (SELECT COUNT(*) FROM page_views WHERE seller_id = ?1 AND path LIKE '%/product/%' AND viewed_at >= DATE('now', '-30 days')) AS product_views,
+        (SELECT COUNT(*) FROM checkout_events WHERE seller_id = ?1 AND event_type = 'started' AND created_at >= DATE('now', '-30 days')) AS checkouts_started,
+        (SELECT COUNT(*) FROM orders WHERE seller_id = ?1 AND status NOT IN ('pending_payment','payment_failed') AND created_at >= DATE('now', '-30 days')) AS orders_completed`
+    ).bind(sellerId).first<Record<string, number>>().catch(() => null),
+    // 4. Product Scorecard
+    db.prepare(
+      `SELECT p.id, p.name, p.base_price, p.markup,
+        COALESCE((SELECT COUNT(*) FROM orders o WHERE o.product_id = p.id AND o.status IN ('paid','completed','shipped','delivered')), 0) AS total_orders,
+        COALESCE((SELECT SUM(o.subtotal) FROM orders o WHERE o.product_id = p.id AND o.status IN ('paid','completed','shipped','delivered')), 0) AS total_revenue,
+        COALESCE((SELECT COUNT(*) FROM orders o WHERE o.product_id = p.id AND o.status IN ('paid','completed','shipped','delivered') AND o.created_at >= DATE('now', '-30 days')), 0) AS orders_30d
+       FROM products p WHERE p.seller_id = ?1 AND p.status = 'published' ORDER BY total_orders DESC`
+    ).bind(sellerId).all().catch(() => ({ results: [] })),
+    // 5. Peak Hours
+    db.prepare(
+      `SELECT CAST(strftime('%w', created_at) AS INTEGER) AS dow, CAST(strftime('%H', created_at) AS INTEGER) AS hr, COUNT(*) AS cnt
+       FROM orders WHERE seller_id = ?1 AND status IN ('paid','completed','shipped','delivered') GROUP BY dow, hr`
+    ).bind(sellerId).all().catch(() => ({ results: [] })),
+    // 6. Platform avg markup
+    db.prepare(
+      `SELECT COALESCE(AVG(markup), 0) AS avg_markup, COALESCE(MIN(markup), 0) AS min_markup, COALESCE(MAX(markup), 0) AS max_markup, COUNT(*) AS total_products
+       FROM products WHERE status = 'published' AND markup > 0`
+    ).first<Record<string, number>>().catch(() => null),
+  ]);
+
+  // Revenue Forecast
+  const dailyData = (dailyRevenue.results || []) as Array<Record<string, unknown>>;
+  const cutoff30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const cutoff60 = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+  const last30 = dailyData.filter((d) => String(d.day) >= cutoff30);
+  const prev30 = dailyData.filter((d) => String(d.day) >= cutoff60 && String(d.day) < cutoff30);
+  const rev30 = last30.reduce((s, d) => s + Number(d.revenue), 0);
+  const revPrev = prev30.reduce((s, d) => s + Number(d.revenue), 0);
+  const dailyAvg = rev30 / Math.max(last30.length, 1);
+  const growthRate = revPrev > 0 ? (rev30 - revPrev) / revPrev : 0;
+
+  // Customer Insights
+  const customers = (customerData.results || []) as Array<Record<string, unknown>>;
+  const totalCustomers = customers.length;
+  const repeatBuyers = customers.filter((c) => Number(c.order_count) > 1).length;
+  const cityCounts: Record<string, number> = {};
+  for (const c of customers) {
+    if (c.shipping_address) {
+      const parts = String(c.shipping_address).split(",").map((s) => s.trim());
+      const city = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+      if (city && city.length > 1) cityCounts[city] = (cityCounts[city] || 0) + Number(c.order_count);
+    }
+  }
+
+  // Product Scorecard
+  const products = (productPerf.results || []) as Array<Record<string, unknown>>;
+  const scorecard = products.map((p) => {
+    const totalOrders = Number(p.total_orders || 0);
+    const totalRevenue = Number(p.total_revenue || 0);
+    const markup = Number(p.markup || 0);
+    const baseP = Number(p.base_price || 0);
+    const marginPct = (baseP + markup) > 0 ? (markup * 0.85) / (baseP + markup) * 100 : 0;
+    const orderScore = Math.min(totalOrders * 10, 100);
+    const revenueScore = Math.min(totalRevenue / 50, 100);
+    const marginScore = Math.min(marginPct * 2, 100);
+    const totalScore = orderScore * 0.4 + revenueScore * 0.3 + marginScore * 0.3;
+    const grade = totalScore >= 70 ? "A" : totalScore >= 45 ? "B" : totalScore >= 20 ? "C" : "D";
+    return {
+      id: String(p.id), name: String(p.name), grade, score: Math.round(totalScore),
+      totalOrders, orders30d: Number(p.orders_30d || 0),
+      totalRevenue: Math.round(totalRevenue * 100) / 100,
+      marginPct: Math.round(marginPct * 100) / 100,
+      markup: Math.round(markup * 100) / 100,
+    };
+  });
+
+  // Peak Hours heatmap
+  const heatmap: number[][] = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  let maxCount = 0;
+  for (const row of (hourlyData.results || []) as Array<Record<string, unknown>>) {
+    const d = Number(row.dow); const h = Number(row.hr); const cnt = Number(row.cnt);
+    if (d >= 0 && d < 7 && h >= 0 && h < 24) { heatmap[d][h] = cnt; if (cnt > maxCount) maxCount = cnt; }
+  }
+
+  return c.json({
+    forecast: {
+      dailyRevenue: dailyData.map((d) => ({ day: String(d.day), revenue: Number(d.revenue), orders: Number(d.orders) })),
+      last30Revenue: Math.round(rev30 * 100) / 100,
+      dailyAverage: Math.round(dailyAvg * 100) / 100,
+      growthRate: Math.round(growthRate * 10000) / 100,
+      projections: {
+        days30: Math.round(dailyAvg * 30 * (1 + growthRate * 0.5) * 100) / 100,
+        days60: Math.round(dailyAvg * 60 * (1 + growthRate * 0.75) * 100) / 100,
+        days90: Math.round(dailyAvg * 90 * (1 + growthRate) * 100) / 100,
+      },
+    },
+    customerInsights: {
+      totalCustomers,
+      repeatBuyers,
+      repeatRate: totalCustomers > 0 ? Math.round((repeatBuyers / totalCustomers) * 10000) / 100 : 0,
+      avgOrdersPerCustomer: totalCustomers > 0 ? Math.round((customers.reduce((s, c) => s + Number(c.order_count), 0) / totalCustomers) * 100) / 100 : 0,
+      avgSpendPerCustomer: totalCustomers > 0 ? Math.round((customers.reduce((s, c) => s + Number(c.total_spent), 0) / totalCustomers) * 100) / 100 : 0,
+      topCities: Object.entries(cityCounts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([city, count]) => ({ city, orders: count })),
+      topBuyers: customers.slice(0, 5).map((c) => ({
+        email: String(c.buyer_email).replace(/(.{2}).*(@.*)/, "$1***$2"),
+        orders: Number(c.order_count), spent: Math.round(Number(c.total_spent) * 100) / 100,
+      })),
+    },
+    funnel: {
+      storeViews: Number(funnelData?.store_views || 0),
+      productViews: Number(funnelData?.product_views || 0),
+      checkoutsStarted: Number(funnelData?.checkouts_started || 0),
+      ordersCompleted: Number(funnelData?.orders_completed || 0),
+    },
+    scorecard,
+    peakHours: { heatmap, maxCount },
+    competitorPricing: {
+      platformAvgMarkup: Math.round(Number(platformAvg?.avg_markup || 0) * 100) / 100,
+      sellerAvgMarkup: Math.round(products.length > 0 ? products.reduce((s, p) => s + Number(p.markup || 0), 0) / products.length : 0),
+    },
+  });
+});

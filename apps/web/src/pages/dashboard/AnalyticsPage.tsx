@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { ProFeatureGate } from "../../components/ProFeatureGate";
@@ -1634,7 +1634,259 @@ export function AnalyticsPage() {
             />
           )}
         </div>
+
+        {/* ---- 6–10: Pro Analytics Sections (loaded on demand) ---- */}
+        {isPro && <ProAnalyticsSections />}
       </div>
     </div>
+  );
+}
+
+/* ================================================================== */
+/*  Pro Analytics Sections — separate component to keep main lean      */
+/* ================================================================== */
+function ProAnalyticsSections() {
+  const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    authFetch(`${API_BASE}/seller/pro-analytics`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((d) => setData(d as Record<string, unknown>))
+      .catch(() => null)
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div style={{ display: "flex", justifyContent: "center", padding: "2rem" }}><div className="spinner" /></div>;
+  if (!data) return null;
+
+  const forecast = data.forecast as { dailyRevenue: Array<{day: string; revenue: number; orders: number}>; last30Revenue: number; dailyAverage: number; growthRate: number; projections: {days30: number; days60: number; days90: number} };
+  const insights = data.customerInsights as { totalCustomers: number; repeatBuyers: number; repeatRate: number; avgOrdersPerCustomer: number; avgSpendPerCustomer: number; topCities: Array<{city: string; orders: number}>; topBuyers: Array<{email: string; orders: number; spent: number}> };
+  const funnel = data.funnel as { storeViews: number; productViews: number; checkoutsStarted: number; ordersCompleted: number };
+  const scorecard = data.scorecard as Array<{ id: string; name: string; grade: string; score: number; totalOrders: number; orders30d: number; totalRevenue: number; marginPct: number; markup: number }>;
+  const peakHours = data.peakHours as { heatmap: number[][]; maxCount: number };
+  const pricing = data.competitorPricing as { platformAvgMarkup: number; sellerAvgMarkup: number };
+
+  const R = (n: number) => `R${n.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const cardStyle: React.CSSProperties = { background: "white", borderRadius: 16, padding: "1.5rem", border: "1px solid rgba(0,0,0,0.06)", boxShadow: "0 1px 4px rgba(0,0,0,0.04)", marginTop: "1.5rem" };
+  const headingStyle: React.CSSProperties = { fontSize: "1rem", fontWeight: 700, marginBottom: "1rem", display: "flex", alignItems: "center", gap: 8 };
+
+  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  // Funnel step calculations
+  const funnelSteps = [
+    { label: "Store Views", value: funnel.storeViews, color: "#6366f1" },
+    { label: "Product Views", value: funnel.productViews, color: "#8b5cf6" },
+    { label: "Checkouts", value: funnel.checkoutsStarted, color: "#f59e0b" },
+    { label: "Orders", value: funnel.ordersCompleted, color: "#22c55e" },
+  ];
+  const funnelMax = Math.max(funnel.storeViews, 1);
+
+  const gradeColors: Record<string, string> = { A: "#22c55e", B: "#3b82f6", C: "#f59e0b", D: "#ef4444" };
+
+  return (
+    <>
+      {/* ---- 6. Revenue Forecast ---- */}
+      <div style={cardStyle}>
+        <h3 style={headingStyle}>📈 Revenue Forecast</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 16 }}>
+          {[
+            { label: "Last 30 Days", value: R(forecast.last30Revenue), color: "#6366f1" },
+            { label: "Daily Average", value: R(forecast.dailyAverage), color: "#8b5cf6" },
+            { label: "Growth Rate", value: `${forecast.growthRate >= 0 ? "+" : ""}${forecast.growthRate}%`, color: forecast.growthRate >= 0 ? "#22c55e" : "#ef4444" },
+            { label: "30-Day Forecast", value: R(forecast.projections.days30), color: "#06b6d4" },
+            { label: "60-Day Forecast", value: R(forecast.projections.days60), color: "#0891b2" },
+            { label: "90-Day Forecast", value: R(forecast.projections.days90), color: "#0e7490" },
+          ].map((s) => (
+            <div key={s.label} style={{ textAlign: "center", padding: 12, borderRadius: 10, background: `${s.color}08` }}>
+              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: s.color }}>{s.value}</div>
+              <div style={{ fontSize: "0.72rem", color: "#6b7280", marginTop: 2 }}>{s.label}</div>
+            </div>
+          ))}
+        </div>
+        {forecast.dailyRevenue.length > 0 && (
+          <div style={{ height: 120, display: "flex", alignItems: "flex-end", gap: 2 }}>
+            {forecast.dailyRevenue.slice(-30).map((d, i) => {
+              const maxRev = Math.max(...forecast.dailyRevenue.slice(-30).map((x) => x.revenue), 1);
+              return (
+                <div key={i} title={`${d.day}: ${R(d.revenue)} (${d.orders} orders)`}
+                  style={{ flex: 1, height: `${Math.max((d.revenue / maxRev) * 100, 2)}%`, background: "linear-gradient(180deg, #8b5cf6, #6366f1)", borderRadius: "3px 3px 0 0", minWidth: 3 }} />
+              );
+            })}
+          </div>
+        )}
+        <div style={{ fontSize: "0.72rem", color: "#9ca3af", textAlign: "center", marginTop: 4 }}>Last 30 days daily revenue</div>
+      </div>
+
+      {/* ---- 7. Customer Insights ---- */}
+      <div style={cardStyle}>
+        <h3 style={headingStyle}>👥 Customer Insights</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12, marginBottom: 16 }}>
+          {[
+            { label: "Total Customers", value: String(insights.totalCustomers), color: "#6366f1" },
+            { label: "Repeat Buyers", value: String(insights.repeatBuyers), color: "#8b5cf6" },
+            { label: "Repeat Rate", value: `${insights.repeatRate}%`, color: insights.repeatRate > 20 ? "#22c55e" : "#f59e0b" },
+            { label: "Avg Orders/Customer", value: String(insights.avgOrdersPerCustomer), color: "#06b6d4" },
+            { label: "Avg Spend/Customer", value: R(insights.avgSpendPerCustomer), color: "#0891b2" },
+          ].map((s) => (
+            <div key={s.label} style={{ textAlign: "center", padding: 12, borderRadius: 10, background: `${s.color}08` }}>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: s.color }}>{s.value}</div>
+              <div style={{ fontSize: "0.72rem", color: "#6b7280", marginTop: 2 }}>{s.label}</div>
+            </div>
+          ))}
+        </div>
+        {insights.topCities.length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: 8 }}>📍 Top Cities</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {insights.topCities.map((c) => (
+                <span key={c.city} style={{ padding: "4px 12px", borderRadius: 20, background: "#eef2ff", fontSize: "0.8rem", fontWeight: 600, color: "#4338ca" }}>
+                  {c.city} ({c.orders})
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {insights.topBuyers.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: 8 }}>🏆 Top Buyers</div>
+            {insights.topBuyers.map((b, i) => (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #f3f4f6", fontSize: "0.82rem" }}>
+                <span style={{ color: "#6b7280" }}>{b.email}</span>
+                <span><strong>{b.orders}</strong> orders · {R(b.spent)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ---- 8. Conversion Funnel ---- */}
+      <div style={cardStyle}>
+        <h3 style={headingStyle}>🔻 Conversion Funnel <span style={{ fontSize: "0.75rem", color: "#9ca3af", fontWeight: 400 }}>(last 30 days)</span></h3>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {funnelSteps.map((step, i) => {
+            const pct = funnelMax > 0 ? (step.value / funnelMax) * 100 : 0;
+            const prevValue = i > 0 ? funnelSteps[i - 1].value : 0;
+            const dropOff = i > 0 && prevValue > 0 ? Math.round((1 - step.value / prevValue) * 100) : 0;
+            return (
+              <div key={step.label}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", marginBottom: 4 }}>
+                  <span style={{ fontWeight: 600 }}>{step.label}</span>
+                  <span>
+                    <strong style={{ color: step.color }}>{step.value}</strong>
+                    {i > 0 && dropOff > 0 && (
+                      <span style={{ color: "#ef4444", fontSize: "0.75rem", marginLeft: 8 }}>↓ {dropOff}% drop</span>
+                    )}
+                  </span>
+                </div>
+                <div style={{ height: 28, borderRadius: 8, background: "#f3f4f6", overflow: "hidden" }}>
+                  <div style={{
+                    height: "100%", borderRadius: 8, background: step.color,
+                    width: `${Math.max(pct, 2)}%`, transition: "width 0.6s ease",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    color: "white", fontSize: "0.72rem", fontWeight: 700,
+                  }}>
+                    {pct > 10 ? `${Math.round(pct)}%` : ""}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ---- 9. Product Scorecard ---- */}
+      <div style={cardStyle}>
+        <h3 style={headingStyle}>📊 Product Scorecard</h3>
+        {scorecard.length === 0 ? (
+          <p style={{ color: "#9ca3af", textAlign: "center", padding: "1rem 0" }}>No published products yet.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid #e5e7eb" }}>
+                  <th style={{ textAlign: "left", padding: "8px 12px", fontWeight: 600, color: "#6b7280" }}>Product</th>
+                  <th style={{ textAlign: "center", padding: "8px 12px", fontWeight: 600, color: "#6b7280" }}>Grade</th>
+                  <th style={{ textAlign: "right", padding: "8px 12px", fontWeight: 600, color: "#6b7280" }}>Orders</th>
+                  <th style={{ textAlign: "right", padding: "8px 12px", fontWeight: 600, color: "#6b7280" }}>30d</th>
+                  <th style={{ textAlign: "right", padding: "8px 12px", fontWeight: 600, color: "#6b7280" }}>Revenue</th>
+                  <th style={{ textAlign: "right", padding: "8px 12px", fontWeight: 600, color: "#6b7280" }}>Margin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scorecard.map((p) => (
+                  <tr key={p.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                    <td style={{ padding: "10px 12px", fontWeight: 600 }}>{p.name}</td>
+                    <td style={{ padding: "10px 12px", textAlign: "center" }}>
+                      <span style={{
+                        display: "inline-block", width: 28, height: 28, borderRadius: "50%",
+                        background: `${gradeColors[p.grade]}15`, color: gradeColors[p.grade],
+                        fontWeight: 800, fontSize: "0.85rem", lineHeight: "28px", textAlign: "center",
+                      }}>{p.grade}</span>
+                    </td>
+                    <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600 }}>{p.totalOrders}</td>
+                    <td style={{ padding: "10px 12px", textAlign: "right", color: "#6b7280" }}>{p.orders30d}</td>
+                    <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, color: "#059669" }}>{R(p.totalRevenue)}</td>
+                    <td style={{ padding: "10px 12px", textAlign: "right" }}>
+                      <span style={{ color: p.marginPct >= 20 ? "#22c55e" : p.marginPct >= 10 ? "#f59e0b" : "#ef4444", fontWeight: 600 }}>
+                        {p.marginPct.toFixed(1)}%
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {/* Competitor pricing insight */}
+        {pricing.platformAvgMarkup > 0 && (
+          <div style={{ marginTop: 16, padding: 12, background: "#f5f3ff", borderRadius: 10, fontSize: "0.82rem", color: "#4c1d95" }}>
+            💡 Your avg markup is <strong>{R(pricing.sellerAvgMarkup)}</strong> vs platform average <strong>{R(pricing.platformAvgMarkup)}</strong>.
+            {pricing.sellerAvgMarkup < pricing.platformAvgMarkup
+              ? ` You could increase by ${R(pricing.platformAvgMarkup - pricing.sellerAvgMarkup)} and still be competitive.`
+              : ` You're above average — great margins!`}
+          </div>
+        )}
+      </div>
+
+      {/* ---- 10. Peak Hours Heatmap ---- */}
+      <div style={cardStyle}>
+        <h3 style={headingStyle}>🕐 Peak Hours Heatmap</h3>
+        <p style={{ fontSize: "0.78rem", color: "#9ca3af", marginBottom: 12 }}>Shows when your orders happen. Post content and run ads during peak hours.</p>
+        <div style={{ overflowX: "auto" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "50px repeat(24, 1fr)", gap: 2, fontSize: "0.65rem", minWidth: 600 }}>
+            {/* Header row */}
+            <div />
+            {Array.from({ length: 24 }, (_, h) => (
+              <div key={h} style={{ textAlign: "center", color: "#9ca3af", fontWeight: 600, padding: "2px 0" }}>
+                {h}h
+              </div>
+            ))}
+            {/* Data rows */}
+            {DAYS.map((day, d) => (
+              <>
+                <div key={`label-${d}`} style={{ fontWeight: 600, color: "#6b7280", display: "flex", alignItems: "center", fontSize: "0.72rem" }}>
+                  {day}
+                </div>
+                {peakHours.heatmap[d].map((count, h) => {
+                  const intensity = peakHours.maxCount > 0 ? count / peakHours.maxCount : 0;
+                  return (
+                    <div key={`${d}-${h}`} title={`${day} ${h}:00 — ${count} orders`}
+                      style={{
+                        height: 22, borderRadius: 3,
+                        background: count === 0 ? "#f9fafb" : `rgba(99, 102, 241, ${0.15 + intensity * 0.85})`,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        color: intensity > 0.5 ? "white" : "#6b7280", fontWeight: intensity > 0.3 ? 700 : 400,
+                      }}>
+                      {count > 0 ? count : ""}
+                    </div>
+                  );
+                })}
+              </>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
