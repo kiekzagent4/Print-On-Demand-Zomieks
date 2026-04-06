@@ -46,9 +46,8 @@ export function DesignPage() {
       if (colorsData?.colors) setAvailableColors(colorsData.colors);
       if (templatesData?.templates) {
         setTemplates(templatesData.templates);
-        if (templatesData.templates.length === 1 && !editParam) {
-          setSelectedTemplate(templatesData.templates[0]);
-        } else if (templatesData.templates.length > 1 && !editParam) {
+        if (!editParam && templatesData.templates.length > 0) {
+          // Always show template picker for new designs so sellers can see product options
           setShowTemplatePicker(true);
         }
       }
