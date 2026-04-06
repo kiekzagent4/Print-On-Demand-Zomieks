@@ -304,7 +304,7 @@ export function MockupPreview({
   const height = Math.round(width * (CANVAS_H / CANVAS_W));
 
   return (
-    <div style={{ position: "relative", width: "100%", overflow: "hidden" }}>
+    <div style={{ position: "relative", width: "100%", maxWidth: width || 600, margin: "0 auto", overflow: "hidden" }}>
       <canvas
         ref={canvasRef}
         width={CANVAS_W * dpr}

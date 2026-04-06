@@ -334,8 +334,9 @@ export function ProductDetailPage() {
             style={{
               background: "#edeff1",
               borderRadius: 20,
-              display: "flex", justifyContent: "center", alignItems: "start",
+              display: "flex", justifyContent: "center", alignItems: "center",
               position: "relative", overflow: "hidden",
+              maxHeight: "70vh",
             }}
           >
             {/* Transparent overlay to prevent save-as */}
