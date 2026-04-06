@@ -611,7 +611,7 @@ analyticsRouter.get("/admin/finances", async (c) => {
          (SELECT COALESCE(SUM(amount_zar), 0) FROM ai_credit_purchases WHERE status = 'paid') AS ai_generation_costs`
     ).first<Record<string, number>>(),
 
-    // 6. Marketplace (Design Hub) financial overview
+    // 6. Marketplace (Design Hub) financial overview — wrapped in catch for fresh DBs
     db.prepare(
       `SELECT
          COUNT(*) AS total_sales,
@@ -619,7 +619,7 @@ analyticsRouter.get("/admin/finances", async (c) => {
          COALESCE(SUM(platform_fee), 0) AS total_platform_fees_cents,
          COALESCE(SUM(seller_earned), 0) AS total_seller_payouts_cents
        FROM design_marketplace_purchases`
-    ).first<Record<string, number>>(),
+    ).first<Record<string, number>>().catch(() => null),
 
     // 7. Marketplace monthly revenue (last 12 months)
     db.prepare(
@@ -631,7 +631,7 @@ analyticsRouter.get("/admin/finances", async (c) => {
        FROM design_marketplace_purchases
        WHERE created_at >= DATE('now', '-12 months')
        GROUP BY month ORDER BY month`
-    ).all(),
+    ).all().catch(() => ({ results: [] })),
 
     // 8. Margin summary: total partner costs vs platform markup
     db.prepare(
@@ -640,12 +640,12 @@ analyticsRouter.get("/admin/finances", async (c) => {
          COUNT(po.id) AS total_assigned_orders
        FROM partner_orders po
        WHERE po.status IN ('assigned','accepted','printing','completed')`
-    ).first<Record<string, number>>(),
+    ).first<Record<string, number>>().catch(() => null),
 
     // 9. Margin by product type (based on partner orders joined with orders)
     db.prepare(
       `SELECT
-         COALESCE(p.category, 'tshirt') AS product_type,
+         COALESCE(pt.category, 'tshirt') AS product_type,
          COUNT(po.id) AS order_count,
          COALESCE(SUM(po.partner_price), 0) AS total_partner_cost,
          COALESCE(SUM(o.platform_fee), 0) AS total_platform_fee,
@@ -653,10 +653,11 @@ analyticsRouter.get("/admin/finances", async (c) => {
        FROM partner_orders po
        JOIN orders o ON o.id = po.order_id
        LEFT JOIN products p ON p.id = o.product_id
+       LEFT JOIN product_templates pt ON pt.id = p.template_id
        WHERE po.status IN ('assigned','accepted','printing','completed')
        GROUP BY product_type
        ORDER BY total_revenue DESC`
-    ).all(),
+    ).all().catch(() => ({ results: [] })),
   ]);
 
   const totalTransactions = Number(ozow?.total_transactions || 0);
