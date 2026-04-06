@@ -185,6 +185,16 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
         body: JSON.stringify({ sourceR2Key: r2Key, viewName: view }),
       });
 
+      // Step 1b: Create/update the product_view with the mockup URL so admin page shows it
+      // Store as relative path — admin page prepends API_BASE when rendering
+      const mockupPath = `/bundle-assets/${r2Key}`;
+      setBundleProgress((p) => ({ ...p, [view]: "Setting up view..." }));
+      await authFetch(`${API_BASE}/admin/templates/${templateId}/views`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ view_name: view, mockup_url: mockupPath }),
+      });
+
       // Step 2: Auto-generate technical layers (alpha, print mask, shadow, highlight)
       setBundleProgress((p) => ({ ...p, [view]: "Generating bundle layers..." }));
       const jobRes = await authFetch(`${API_BASE}/admin/templates/${templateId}/bundle/generate`, {
@@ -266,14 +276,15 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
           });
           const data = await res.json() as { ok?: boolean; r2Key?: string; imageUrl?: string; error?: string };
           if (res.ok && data.ok) {
-            const imgUrl = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || "";
+            // Display URL (with /api prefix for proxy) vs storage path (without, for DB)
+            const displayUrl = data.r2Key ? `${API_BASE}/bundle-assets/${data.r2Key}` : data.imageUrl || "";
+            const storagePath = data.r2Key ? `/bundle-assets/${data.r2Key}` : data.imageUrl || "";
 
             if (view === "front") {
-              setColorImages((prev) => ({ ...prev, [color.hex]: imgUrl }));
+              setColorImages((prev) => ({ ...prev, [color.hex]: displayUrl }));
             }
 
-            // Link as template_mockup so storefront can use it
-            // First get the color ID from the template
+            // Link as template_mockup so storefront + admin page can use it
             try {
               const tplRes = await authFetch(`${API_BASE}/admin/templates`);
               if (tplRes.ok) {
@@ -284,7 +295,7 @@ export function ProductCreationWizard({ onComplete, onCancel }: Props) {
                   await authFetch(`${API_BASE}/admin/templates/${templateId}/mockups`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ view_name: view, color_id: colorEntry.id, mockup_url: imgUrl }),
+                    body: JSON.stringify({ view_name: view, color_id: colorEntry.id, mockup_url: storagePath }),
                   });
                 }
               }
