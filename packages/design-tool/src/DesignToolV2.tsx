@@ -144,6 +144,15 @@ export function DesignTool({
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
+
+  // Preflight modal state
+  const [preflightData, setPreflightData] = useState<{
+    score: number;
+    errors: Array<{ message: string; suggestion?: string }>;
+    warnings: Array<{ message: string; suggestion?: string }>;
+    infos: Array<{ message: string; suggestion?: string }>;
+  } | null>(null);
+  const preflightResolve = useRef<((proceed: boolean) => void) | null>(null);
   const [cmykPreview, setCmykPreview] = useState(false);
   const [zoom, setZoomStateRaw] = useState(1); // C13
   const [editorMode, setEditorMode] = useState<EditorViewportMode>("mockup");
@@ -621,21 +630,14 @@ export function DesignTool({
       const infos = allResults.filter((r) => r.severity === "info");
       const score = computePreflightScore(allResults);
 
-      if (errors.length > 0) {
-        window.alert("Cannot publish:\n\n" + errors.map((e) => e.message).join("\n"));
-        return;
-      }
-
-      if (warnings.length > 0 || infos.length > 0) {
-        const lines = [
-          `Preflight Score: ${score}/100`,
-          "",
-          ...warnings.map((w) => `[!] ${w.message}${w.suggestion ? `\n    Tip: ${w.suggestion}` : ""}`),
-          ...infos.map((i) => `[i] ${i.message}${i.suggestion ? `\n    Tip: ${i.suggestion}` : ""}`),
-        ];
-        const proceed = window.confirm(
-          "Print Preflight Report:\n\n" + lines.join("\n") + "\n\nContinue with export?"
-        );
+      if (errors.length > 0 || warnings.length > 0 || infos.length > 0) {
+        // Show preflight modal and wait for user decision
+        const proceed = await new Promise<boolean>((resolve) => {
+          preflightResolve.current = resolve;
+          setPreflightData({ score, errors, warnings, infos });
+        });
+        preflightResolve.current = null;
+        setPreflightData(null);
         if (!proceed) return;
       }
     }
@@ -2091,6 +2093,134 @@ export function DesignTool({
           to { transform: scale(1) translateY(0); opacity: 1; }
         }
       `}</style>
+
+      {/* Preflight Modal */}
+      {preflightData && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 99999,
+          background: "rgba(0,0,0,0.5)", backdropFilter: "blur(8px)",
+          display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
+        }}>
+          <div style={{
+            background: "#fff", borderRadius: 20, maxWidth: 520, width: "100%",
+            maxHeight: "80vh", overflow: "auto", boxShadow: "0 24px 48px rgba(0,0,0,0.2)",
+            fontFamily: "Inter, system-ui, sans-serif",
+          }}>
+            {/* Header */}
+            <div style={{
+              padding: "24px 28px 16px", borderBottom: "1px solid #f1f5f9",
+              display: "flex", alignItems: "center", gap: 12,
+            }}>
+              <div style={{
+                width: 48, height: 48, borderRadius: "50%",
+                background: preflightData.errors.length > 0
+                  ? "linear-gradient(135deg, #fee2e2, #fecaca)"
+                  : preflightData.score >= 70
+                    ? "linear-gradient(135deg, #dcfce7, #bbf7d0)"
+                    : "linear-gradient(135deg, #fef3c7, #fde68a)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: "1.4rem",
+              }}>
+                {preflightData.errors.length > 0 ? "⚠️" : preflightData.score >= 70 ? "✅" : "⚡"}
+              </div>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#1e293b" }}>
+                  Print Preflight Check
+                </h2>
+                <div style={{ fontSize: "0.82rem", color: "#64748b", marginTop: 2 }}>
+                  Score: <strong style={{
+                    color: preflightData.score >= 70 ? "#16a34a" : preflightData.score >= 40 ? "#d97706" : "#dc2626",
+                  }}>{preflightData.score}/100</strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Score bar */}
+            <div style={{ padding: "12px 28px 0" }}>
+              <div style={{ height: 8, borderRadius: 4, background: "#f1f5f9", overflow: "hidden" }}>
+                <div style={{
+                  height: "100%", borderRadius: 4, transition: "width 0.5s ease",
+                  width: `${preflightData.score}%`,
+                  background: preflightData.score >= 70
+                    ? "linear-gradient(90deg, #22c55e, #16a34a)"
+                    : preflightData.score >= 40
+                      ? "linear-gradient(90deg, #f59e0b, #d97706)"
+                      : "linear-gradient(90deg, #ef4444, #dc2626)",
+                }} />
+              </div>
+            </div>
+
+            {/* Issues list */}
+            <div style={{ padding: "16px 28px" }}>
+              {preflightData.errors.length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#dc2626", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
+                    Errors — Must fix before publishing
+                  </div>
+                  {preflightData.errors.map((e, i) => (
+                    <div key={i} style={{ padding: "8px 12px", background: "#fef2f2", borderRadius: 8, marginBottom: 4, border: "1px solid #fecaca" }}>
+                      <div style={{ fontSize: "0.85rem", color: "#991b1b", fontWeight: 500 }}>{e.message}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {preflightData.warnings.length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#d97706", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
+                    Warnings
+                  </div>
+                  {preflightData.warnings.map((w, i) => (
+                    <div key={i} style={{ padding: "8px 12px", background: "#fffbeb", borderRadius: 8, marginBottom: 4, border: "1px solid #fde68a" }}>
+                      <div style={{ fontSize: "0.85rem", color: "#92400e" }}>{w.message}</div>
+                      {w.suggestion && <div style={{ fontSize: "0.75rem", color: "#a16207", marginTop: 2 }}>💡 {w.suggestion}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {preflightData.infos.length > 0 && (
+                <div>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#6366f1", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
+                    Info
+                  </div>
+                  {preflightData.infos.map((info, i) => (
+                    <div key={i} style={{ padding: "8px 12px", background: "#f5f3ff", borderRadius: 8, marginBottom: 4, border: "1px solid #e0e7ff" }}>
+                      <div style={{ fontSize: "0.85rem", color: "#4338ca" }}>{info.message}</div>
+                      {info.suggestion && <div style={{ fontSize: "0.75rem", color: "#6366f1", marginTop: 2 }}>💡 {info.suggestion}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Actions */}
+            <div style={{
+              padding: "12px 28px 24px", display: "flex", gap: 10, justifyContent: "flex-end",
+              borderTop: "1px solid #f1f5f9",
+            }}>
+              <button type="button" onClick={() => preflightResolve.current?.(false)}
+                style={{
+                  padding: "10px 24px", borderRadius: 12, fontSize: "0.9rem", fontWeight: 600,
+                  border: "1px solid #e2e8f0", background: "#fff", color: "#475569", cursor: "pointer",
+                }}>
+                Go Back & Fix
+              </button>
+              {preflightData.errors.length === 0 && (
+                <button type="button" onClick={() => preflightResolve.current?.(true)}
+                  style={{
+                    padding: "10px 24px", borderRadius: 12, fontSize: "0.9rem", fontWeight: 700,
+                    border: "none", cursor: "pointer",
+                    background: "linear-gradient(135deg, #7b2cbf, #6366f1)", color: "#fff",
+                    boxShadow: "0 4px 12px rgba(123,44,191,0.3)",
+                  }}>
+                  Continue & Export
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </>
   );
