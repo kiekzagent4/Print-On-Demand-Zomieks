@@ -551,7 +551,7 @@ analyticsRouter.get("/admin/finances", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "DB not configured" }, 503);
 
-  const [overview, ozow, monthlySql, orderBreakdown, costs, marketplaceOverview, marketplaceMonthlySql] = await Promise.all([
+  const [overview, ozow, monthlySql, orderBreakdown, costs, marketplaceOverview, marketplaceMonthlySql, marginSummary, marginByProduct] = await Promise.all([
     // 1. Overview cards
     db.prepare(
       `SELECT
@@ -632,6 +632,31 @@ analyticsRouter.get("/admin/finances", async (c) => {
        WHERE created_at >= DATE('now', '-12 months')
        GROUP BY month ORDER BY month`
     ).all(),
+
+    // 8. Margin summary: total partner costs vs platform markup
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(po.partner_price), 0) AS total_partner_costs,
+         COUNT(po.id) AS total_assigned_orders
+       FROM partner_orders po
+       WHERE po.status IN ('assigned','accepted','printing','completed')`
+    ).first<Record<string, number>>(),
+
+    // 9. Margin by product type (based on partner orders joined with orders)
+    db.prepare(
+      `SELECT
+         COALESCE(p.category, 'tshirt') AS product_type,
+         COUNT(po.id) AS order_count,
+         COALESCE(SUM(po.partner_price), 0) AS total_partner_cost,
+         COALESCE(SUM(o.platform_fee), 0) AS total_platform_fee,
+         COALESCE(SUM(o.subtotal + o.shipping_amount), 0) AS total_revenue
+       FROM partner_orders po
+       JOIN orders o ON o.id = po.order_id
+       LEFT JOIN products p ON p.id = o.product_id
+       WHERE po.status IN ('assigned','accepted','printing','completed')
+       GROUP BY product_type
+       ORDER BY total_revenue DESC`
+    ).all(),
   ]);
 
   const totalTransactions = Number(ozow?.total_transactions || 0);
@@ -678,6 +703,34 @@ analyticsRouter.get("/admin/finances", async (c) => {
       sellerPayouts: Number(r.seller_payouts_cents || 0) / 100,
       salesCount: Number(r.sales_count || 0),
     })),
+    margins: (() => {
+      const totalPartnerCosts = Number(marginSummary?.total_partner_costs || 0);
+      const totalAssignedOrders = Number(marginSummary?.total_assigned_orders || 0);
+      // Platform markup = platform_fee from assigned orders
+      const marginProducts = (marginByProduct.results || []).map((r: Record<string, unknown>) => {
+        const totalRev = Number(r.total_revenue || 0);
+        const totalPC = Number(r.total_partner_cost || 0);
+        const totalPF = Number(r.total_platform_fee || 0);
+        return {
+          product_type: String(r.product_type || "unknown"),
+          order_count: Number(r.order_count || 0),
+          total_partner_cost: totalPC,
+          total_platform_markup: totalPF,
+          total_revenue: totalRev,
+          avg_margin_pct: totalRev > 0 ? ((totalRev - totalPC) / totalRev) * 100 : 0,
+        };
+      });
+      const totalMarkup = marginProducts.reduce((sum, p) => sum + p.total_platform_markup, 0);
+      const totalRev = marginProducts.reduce((sum, p) => sum + p.total_revenue, 0);
+      return {
+        totalPartnerCosts,
+        totalPlatformMarkup: totalMarkup,
+        avgMarginPerOrder: totalRev > 0 && totalAssignedOrders > 0
+          ? ((totalRev - totalPartnerCosts) / totalRev) * 100
+          : 0,
+        marginByProductType: marginProducts,
+      };
+    })(),
   });
   finRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=300");
   return finRes;

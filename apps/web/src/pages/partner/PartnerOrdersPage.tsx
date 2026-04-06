@@ -12,6 +12,8 @@ interface PartnerOrder {
   tshirtSize: string | null;
   quantity: number;
   partnerPrice: number;
+  shippingReimbursement?: number;
+  totalEarning?: number;
   status: string;
   assignedAt: string;
   acceptedAt: string | null;
@@ -200,8 +202,13 @@ export function PartnerOrdersPage() {
                   </div>
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontWeight: 700, fontSize: "1.1rem", color: "#4338ca" }}>
-                      R{(order.partnerPrice * order.quantity).toFixed(2)}
+                      R{(order.totalEarning || (order.partnerPrice * order.quantity)).toFixed(2)}
                     </div>
+                    {(order.shippingReimbursement || 0) > 0 && (
+                      <div style={{ fontSize: "0.72rem", color: "#6b7280", marginTop: 1 }}>
+                        Print: R{order.partnerPrice.toFixed(2)} + Ship: R{(order.shippingReimbursement || 0).toFixed(2)}
+                      </div>
+                    )}
                     <span style={{
                       display: "inline-block", marginTop: 4, padding: "3px 10px",
                       borderRadius: 20, fontSize: "0.75rem", fontWeight: 600,

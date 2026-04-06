@@ -12,7 +12,7 @@ interface PartnerProfileRow {
 interface PartnerOrderRow {
   id: string; order_id: string; order_ref: string; product_name: string;
   tshirt_color: string | null; tshirt_size: string | null; quantity: number;
-  partner_price: number; status: string; assigned_at: string;
+  partner_price: number; shipping_amount: number; status: string; assigned_at: string;
   accepted_at: string | null; completed_at: string | null; notes: string | null;
   design_image_url: string | null; design_image_url_back: string | null;
   mockup_image_url_front: string | null; mockup_image_url_back: string | null;
@@ -175,6 +175,7 @@ partnerApiRouter.get("/partner/orders", async (c) => {
          o.tshirt_size,
          o.quantity,
          po.partner_price,
+         COALESCE(po.shipping_amount, 0) AS shipping_amount,
          po.status,
          po.assigned_at,
          po.accepted_at,
@@ -208,6 +209,8 @@ partnerApiRouter.get("/partner/orders", async (c) => {
     tshirtSize: r.tshirt_size,
     quantity: r.quantity,
     partnerPrice: r.partner_price,
+    shippingReimbursement: Number(r.shipping_amount) || 0,
+    totalEarning: (Number(r.partner_price) || 0) + (Number(r.shipping_amount) || 0),
     status: r.status,
     assignedAt: r.assigned_at,
     acceptedAt: r.accepted_at,
@@ -254,6 +257,7 @@ partnerApiRouter.get("/partner/orders/:id", async (c) => {
          o.tshirt_size,
          o.quantity,
          po.partner_price,
+         COALESCE(po.shipping_amount, 0) AS shipping_amount,
          po.status,
          po.assigned_at,
          po.accepted_at,
@@ -290,6 +294,8 @@ partnerApiRouter.get("/partner/orders/:id", async (c) => {
     tshirtSize: row.tshirt_size,
     quantity: row.quantity,
     partnerPrice: row.partner_price,
+    shippingReimbursement: Number(row.shipping_amount) || 0,
+    totalEarning: (Number(row.partner_price) || 0) + (Number(row.shipping_amount) || 0),
     status: row.status,
     assignedAt: row.assigned_at,
     acceptedAt: row.accepted_at,

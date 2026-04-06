@@ -27,7 +27,12 @@ export function PartnerFinancesPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"overview" | "withdrawals" | "payments">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "earnings" | "withdrawals" | "payments">("overview");
+  const [orderEarnings, setOrderEarnings] = useState<Array<{
+    id: string; orderRef: string; productName: string; partnerPrice: number;
+    shippingReimbursement: number; totalEarning: number; status: string;
+    assignedAt: string; completedAt: string | null;
+  }>>([]);
 
   // Withdrawal modal
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
@@ -42,16 +47,26 @@ export function PartnerFinancesPage() {
     if (!partnerToken) return;
     try {
       const headers = getHeaders();
-      const [balRes, payRes, wdRes] = await Promise.all([
+      const [balRes, payRes, wdRes, ordersRes] = await Promise.all([
         fetch(`${API_BASE}/partner/balance`, { headers }),
         fetch(`${API_BASE}/partner/payments`, { headers }),
         fetch(`${API_BASE}/partner/withdrawals`, { headers }),
+        fetch(`${API_BASE}/partner/orders`, { headers }),
       ]);
       if (balRes.status === 401) { logout(); navigate("/partner/login"); return; }
-      const [balData, payData, wdData] = await Promise.all([balRes.json(), payRes.json(), wdRes.json()]);
+      const [balData, payData, wdData, ordersData] = await Promise.all([balRes.json(), payRes.json(), wdRes.json(), ordersRes.json()]);
       setBalance(balData);
       setPayments(payData.payments || []);
       setWithdrawals(wdData.withdrawals || []);
+      // Map orders to earnings view
+      setOrderEarnings((ordersData.orders || []).map((o: Record<string, unknown>) => ({
+        id: o.id, orderRef: o.orderRef, productName: o.productName,
+        partnerPrice: Number(o.partnerPrice) || 0,
+        shippingReimbursement: Number(o.shippingReimbursement) || 0,
+        totalEarning: Number(o.totalEarning) || 0,
+        status: String(o.status), assignedAt: String(o.assignedAt),
+        completedAt: o.completedAt ? String(o.completedAt) : null,
+      })));
     } catch { /* silent */ }
     finally { setLoading(false); }
   }, [partnerToken, getHeaders, logout, navigate]);
@@ -128,7 +143,7 @@ export function PartnerFinancesPage() {
 
       {/* Tabs */}
       <div style={{ display: "flex", gap: 4, marginBottom: "1.5rem", background: "white", borderRadius: 10, padding: 4, border: "1px solid #e5e7eb", width: "fit-content" }}>
-        {(["overview", "withdrawals", "payments"] as const).map((tab) => (
+        {(["overview", "earnings", "withdrawals", "payments"] as const).map((tab) => (
           <button key={tab} type="button" onClick={() => setActiveTab(tab)} style={{
             padding: "8px 20px", borderRadius: 8, border: "none",
             background: activeTab === tab ? "#4338ca" : "transparent",
@@ -154,6 +169,51 @@ export function PartnerFinancesPage() {
               Available for withdrawal: <strong style={{ color: "#7c3aed", fontSize: "1.2rem" }}>R{(balance?.availableForWithdrawal || 0).toFixed(2)}</strong>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Per-Order Earnings */}
+      {activeTab === "earnings" && (
+        <div style={{ background: "white", borderRadius: 12, border: "1px solid #e5e7eb", overflow: "hidden" }}>
+          {orderEarnings.length === 0 ? (
+            <div style={{ padding: "3rem", textAlign: "center", color: "#9ca3af" }}>No orders yet.</div>
+          ) : (
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+                  <th style={{ padding: "12px 16px", textAlign: "left", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Order</th>
+                  <th style={{ padding: "12px 16px", textAlign: "left", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Product</th>
+                  <th style={{ padding: "12px 16px", textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Print Cost</th>
+                  <th style={{ padding: "12px 16px", textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Shipping</th>
+                  <th style={{ padding: "12px 16px", textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Total</th>
+                  <th style={{ padding: "12px 16px", textAlign: "center", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Status</th>
+                  <th style={{ padding: "12px 16px", textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", textTransform: "uppercase" }}>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orderEarnings.map((o) => {
+                  const statusColors: Record<string, string> = { assigned: "#f59e0b", accepted: "#3b82f6", printing: "#8b5cf6", completed: "#10b981" };
+                  return (
+                    <tr key={o.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                      <td style={{ padding: "12px 16px", fontSize: "0.85rem", fontFamily: "monospace", fontWeight: 600 }}>{o.orderRef}</td>
+                      <td style={{ padding: "12px 16px", fontSize: "0.85rem" }}>{o.productName}</td>
+                      <td style={{ padding: "12px 16px", fontSize: "0.85rem", textAlign: "right", fontWeight: 600 }}>R{o.partnerPrice.toFixed(2)}</td>
+                      <td style={{ padding: "12px 16px", fontSize: "0.85rem", textAlign: "right", color: "#6b7280" }}>R{o.shippingReimbursement.toFixed(2)}</td>
+                      <td style={{ padding: "12px 16px", fontSize: "0.85rem", textAlign: "right", fontWeight: 700, color: "#4338ca" }}>R{o.totalEarning.toFixed(2)}</td>
+                      <td style={{ padding: "12px 16px", textAlign: "center" }}>
+                        <span style={{ padding: "2px 10px", borderRadius: 12, fontSize: "0.75rem", fontWeight: 600, color: statusColors[o.status] || "#6b7280", background: `${statusColors[o.status] || "#6b7280"}15` }}>
+                          {o.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: "12px 16px", fontSize: "0.78rem", color: "#9ca3af", textAlign: "right" }}>
+                        {new Date(o.completedAt || o.assignedAt).toLocaleDateString("en-ZA")}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
 

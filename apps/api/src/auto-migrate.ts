@@ -207,6 +207,12 @@ const alterStatements: string[] = [
   "ALTER TABLE product_templates ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'",
   "ALTER TABLE product_templates ADD COLUMN canvas_width INTEGER NOT NULL DEFAULT 500",
   "ALTER TABLE product_templates ADD COLUMN canvas_height INTEGER NOT NULL DEFAULT 600",
+  // Partner orders: shipping reimbursement
+  "ALTER TABLE partner_orders ADD COLUMN shipping_amount REAL NOT NULL DEFAULT 0",
+  // Printing partners: banking details
+  "ALTER TABLE printing_partners ADD COLUMN bank_name TEXT",
+  "ALTER TABLE printing_partners ADD COLUMN account_number TEXT",
+  "ALTER TABLE printing_partners ADD COLUMN account_number_masked TEXT",
 ];
 
 const indexStatements: string[] = [

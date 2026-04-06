@@ -61,6 +61,17 @@ type OrderEvent = {
 const STATUSES = ["pending_payment", "paid", "payment_failed", "completed", "shipped", "delivered", "cancelled", "refunded"];
 const FULFILLMENT_STATUSES = ["awaiting_payment", "processing", "submitted", "printing", "shipped", "delivered", "cancelled"];
 
+/** Infer product type from product name for partner pricing lookup */
+function inferProductType(productName: string | null): string {
+  const name = (productName || "").toLowerCase();
+  if (name.includes("hoodie") || name.includes("sweatshirt")) return "hoodie";
+  if (name.includes("cap") || name.includes("hat") || name.includes("beanie")) return "cap";
+  if (name.includes("mug") || name.includes("cup")) return "mug";
+  if (name.includes("poster") || name.includes("print") || name.includes("canvas")) return "poster";
+  if (name.includes("tote") || name.includes("bag")) return "tote_bag";
+  return "tshirt"; // default
+}
+
 export function AdminOrdersPage() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -113,7 +124,7 @@ export function AdminOrdersPage() {
   const [copiedDetails, setCopiedDetails] = useState(false);
 
   // Partner assignment
-  const [partners, setPartners] = useState<{id: string; name: string; company_name: string | null}[]>([]);
+  const [partners, setPartners] = useState<{id: string; name: string; company_name: string | null; contractSigned?: boolean; priceZar?: number | null}[]>([]);
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
   const [assignedPartners, setAssignedPartners] = useState<Record<string, string>>({});
 
@@ -144,13 +155,25 @@ export function AdminOrdersPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const loadPartners = useCallback(() => {
-    authFetch(`${API}/admin/partners`)
+  const loadPartners = useCallback((productType?: string) => {
+    const pt = productType || "tshirt";
+    authFetch(`${API}/admin/partners/active-with-prices?product_type=${pt}`)
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((data) => {
-        setPartners((data.partners || []).filter((p: {isActive: boolean}) => p.isActive).map((p: {id: string; name: string; companyName: string | null}) => ({ id: p.id, name: p.name, company_name: p.companyName })));
+        setPartners((data.partners || []).map((p: {id: string; name: string; companyName: string | null; contractSigned?: boolean; priceZar?: number | null}) => ({
+          id: p.id, name: p.name, company_name: p.companyName,
+          contractSigned: p.contractSigned, priceZar: p.priceZar,
+        })));
       })
-      .catch(() => {});
+      .catch(() => {
+        // Fallback to basic partners list
+        authFetch(`${API}/admin/partners`)
+          .then((r) => r.ok ? r.json() : Promise.reject())
+          .then((data) => {
+            setPartners((data.partners || []).filter((p: {isActive: boolean}) => p.isActive).map((p: {id: string; name: string; companyName: string | null}) => ({ id: p.id, name: p.name, company_name: p.companyName })));
+          })
+          .catch(() => {});
+      });
   }, []);
 
   const loadAssignments = useCallback(() => {
@@ -1813,12 +1836,12 @@ export function AdminOrdersPage() {
                   {/* Action buttons grid */}
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                     {!assignedPartners[detailOrder.id] ? (
-                      <button type="button" onClick={() => setAssigningOrderId(detailOrder.id)}
+                      <button type="button" onClick={() => { loadPartners(inferProductType(detailOrder.product_name)); setAssigningOrderId(detailOrder.id); }}
                         style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #c4b5fd", background: "#f5f3ff", color: "#7c3aed", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
                         Assign Print Partner
                       </button>
                     ) : (
-                      <button type="button" onClick={() => setAssigningOrderId(detailOrder.id)}
+                      <button type="button" onClick={() => { loadPartners(inferProductType(detailOrder.product_name)); setAssigningOrderId(detailOrder.id); }}
                         style={{ padding: "8px 16px", borderRadius: 6, border: "1px solid #c4b5fd", background: "#f5f3ff", color: "#7c3aed", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
                         Reassign Partner
                       </button>
@@ -1857,14 +1880,41 @@ export function AdminOrdersPage() {
 
       {/* Partner assignment modal (shown when assigning from dropdown) */}
       {assigningOrderId && (
-        <Modal title="Assign Partner" onClose={() => setAssigningOrderId(null)}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <Modal title="Assign Print Partner" onClose={() => setAssigningOrderId(null)}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <p style={{ fontSize: "0.82rem", color: "#6b7280", margin: "0 0 4px" }}>
+              Select a partner to handle this order's printing. Partners with signed contracts and set prices are shown first.
+            </p>
             {partners.length === 0 ? (
-              <p style={{ color: "#6b7280", fontSize: "0.85rem" }}>No active partners available.</p>
+              <div style={{ padding: 20, textAlign: "center" }}>
+                <p style={{ color: "#6b7280", fontSize: "0.85rem", marginBottom: 8 }}>No active partners with signed contracts available.</p>
+                <p style={{ color: "#9ca3af", fontSize: "0.78rem" }}>Create a partner in the Partners page and have them sign their contract first.</p>
+              </div>
             ) : partners.map((p) => (
               <button key={p.id} type="button" onClick={() => assignToPartner(assigningOrderId, p.id)}
-                style={{ padding: "10px 14px", border: "1px solid #e5e7eb", borderRadius: 6, background: "#fff", cursor: "pointer", textAlign: "left", fontSize: "0.85rem" }}>
-                <strong>{p.name}</strong>{p.company_name ? ` \u2014 ${p.company_name}` : ""}
+                style={{
+                  padding: "12px 16px", border: "1px solid #e5e7eb", borderRadius: 10, background: "#fff",
+                  cursor: "pointer", textAlign: "left", fontSize: "0.85rem", transition: "all 0.1s",
+                  display: "flex", justifyContent: "space-between", alignItems: "center",
+                }}
+                onMouseOver={(e) => { (e.currentTarget as HTMLElement).style.borderColor = "#a5b4fc"; (e.currentTarget as HTMLElement).style.background = "#eef2ff"; }}
+                onMouseOut={(e) => { (e.currentTarget as HTMLElement).style.borderColor = "#e5e7eb"; (e.currentTarget as HTMLElement).style.background = "#fff"; }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600 }}>{p.name}{p.company_name ? ` — ${p.company_name}` : ""}</div>
+                  <div style={{ fontSize: "0.78rem", color: "#6b7280", marginTop: 2 }}>
+                    {p.contractSigned ? "✓ Contract signed" : "⚠ No contract"}
+                  </div>
+                </div>
+                {p.priceZar != null && (
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontWeight: 700, color: "#059669", fontSize: "0.92rem" }}>R{p.priceZar.toFixed(2)}</div>
+                    <div style={{ fontSize: "0.72rem", color: "#9ca3af" }}>per unit</div>
+                  </div>
+                )}
+                {p.priceZar == null && (
+                  <div style={{ fontSize: "0.78rem", color: "#d97706", fontStyle: "italic" }}>No price set</div>
+                )}
               </button>
             ))}
           </div>

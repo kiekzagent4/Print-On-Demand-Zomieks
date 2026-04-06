@@ -1,6 +1,21 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
+
+interface ProductType {
+  key: string;
+  label: string;
+  icon: string;
+}
+
+const PRODUCT_TYPES: ProductType[] = [
+  { key: "tshirt", label: "T-Shirt", icon: "👕" },
+  { key: "hoodie", label: "Hoodie", icon: "🧥" },
+  { key: "cap", label: "Cap", icon: "🧢" },
+  { key: "mug", label: "Mug", icon: "☕" },
+  { key: "poster", label: "Poster", icon: "🖼️" },
+  { key: "tote_bag", label: "Tote Bag", icon: "👜" },
+];
 
 export function PartnerContractPage() {
   const navigate = useNavigate();
@@ -9,10 +24,50 @@ export function PartnerContractPage() {
   const [signing, setSigning] = useState(false);
   const [error, setError] = useState("");
 
+  // Pricing state — partner sets their print cost per product type
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [existingPrices, setExistingPrices] = useState<Record<string, number>>({});
+  const [pricesLoaded, setPricesLoaded] = useState(false);
+
+  // Load existing prices if the partner already started filling them
+  useEffect(() => {
+    const token = localStorage.getItem("partner_token");
+    if (!token) return;
+    fetch(`${API_BASE}/partner/my-prices`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : { prices: [] }))
+      .then((data) => {
+        const map: Record<string, number> = {};
+        const inputMap: Record<string, string> = {};
+        for (const p of data.prices || []) {
+          map[p.product_type || p.productType] = Number(p.price_zar || p.priceZar);
+          inputMap[p.product_type || p.productType] = String(p.price_zar || p.priceZar);
+        }
+        setExistingPrices(map);
+        setPrices((prev) => ({ ...inputMap, ...prev }));
+        setPricesLoaded(true);
+      })
+      .catch(() => setPricesLoaded(true));
+  }, []);
+
+  // At least one product price must be set
+  const filledPrices = Object.entries(prices).filter(
+    ([, v]) => v && !isNaN(Number(v)) && Number(v) > 0,
+  );
+  const hasPrices = filledPrices.length > 0;
+  const canSign = agreedNda && agreedTerms && hasPrices;
+
   const handleSign = async () => {
-    if (!agreedNda || !agreedTerms) return;
+    if (!canSign) return;
     setSigning(true);
     setError("");
+
+    // Build pricing payload
+    const pricingPayload = filledPrices.map(([productType, priceStr]) => ({
+      product_type: productType,
+      price_zar: Number(Number(priceStr).toFixed(2)),
+    }));
 
     try {
       const token = localStorage.getItem("partner_token");
@@ -22,7 +77,11 @@ export function PartnerContractPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ agreedNda: true, agreedTerms: true }),
+        body: JSON.stringify({
+          agreedNda: true,
+          agreedTerms: true,
+          prices: pricingPayload,
+        }),
       });
 
       if (!res.ok) {
@@ -38,6 +97,12 @@ export function PartnerContractPage() {
     }
   };
 
+  const updatePrice = (productType: string, value: string) => {
+    // Only allow numbers and decimal point
+    if (value && !/^\d*\.?\d{0,2}$/.test(value)) return;
+    setPrices((prev) => ({ ...prev, [productType]: value }));
+  };
+
   return (
     <div style={{
       minHeight: "100vh", background: "#f9fafb", padding: "2rem 1rem",
@@ -48,7 +113,7 @@ export function PartnerContractPage() {
             Partner Agreement
           </h1>
           <p style={{ color: "#6b7280", fontSize: "0.92rem" }}>
-            Please review and accept the following agreements before accessing the partner portal.
+            Please review the agreements, set your printing prices, and sign before accessing the partner portal.
           </p>
         </div>
 
@@ -141,7 +206,7 @@ export function PartnerContractPage() {
             <p>The Partner will provide garment printing services for orders assigned by the Platform. The Partner will receive print-ready files, product specifications, and shipping details for each assigned order.</p>
 
             <p><strong>2. Pricing</strong></p>
-            <p>The agreed price per product type is fixed and set by the Platform administrator. This price constitutes the full amount payable to the Partner per unit produced. Prices can only be changed by mutual written agreement.</p>
+            <p>The Partner sets their own printing price per product type. These prices are locked upon contract signing and form part of this agreement. After signing, prices may only be <strong>decreased</strong> (never increased) to benefit the platform and its customers. Any price changes require written notification.</p>
 
             <p><strong>3. Quality Standards</strong></p>
             <p>The Partner agrees to maintain high quality standards including:</p>
@@ -186,24 +251,109 @@ export function PartnerContractPage() {
           </label>
         </div>
 
+        {/* Pricing Section — Partner sets their print costs */}
+        <div style={{
+          background: "white", borderRadius: 16, padding: "2rem",
+          boxShadow: "0 1px 3px rgba(0,0,0,0.06)", marginBottom: "1.5rem",
+          border: "1px solid #e5e7eb",
+        }}>
+          <h2 style={{ fontSize: "1.15rem", fontWeight: 700, marginBottom: "0.5rem", color: "#1f2937" }}>
+            Your Printing Prices
+          </h2>
+          <p style={{ fontSize: "0.85rem", color: "#6b7280", marginBottom: "1.25rem", lineHeight: 1.6 }}>
+            Set your price per product type below. This is what you charge for printing each item (excluding shipping).
+            These prices become part of your contract and can only be <strong>decreased</strong> after signing.
+            You must set at least one price to continue.
+          </p>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
+            {PRODUCT_TYPES.map((pt) => {
+              const existing = existingPrices[pt.key];
+              const currentVal = prices[pt.key] || "";
+              const tooHigh = existing && currentVal && Number(currentVal) > existing;
+              return (
+                <div key={pt.key} style={{
+                  border: `1px solid ${tooHigh ? "#fca5a5" : currentVal ? "#a5b4fc" : "#e5e7eb"}`,
+                  borderRadius: 12,
+                  padding: "14px 16px",
+                  background: tooHigh ? "#fef2f2" : currentVal ? "#eef2ff" : "#fafafa",
+                  transition: "all 0.15s",
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                    <span style={{ fontSize: "1.3rem" }}>{pt.icon}</span>
+                    <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#1f2937" }}>{pt.label}</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontWeight: 600, color: "#6b7280", fontSize: "0.9rem" }}>R</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={currentVal}
+                      onChange={(e) => updatePrice(pt.key, e.target.value)}
+                      placeholder="0.00"
+                      style={{
+                        flex: 1,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        border: `1px solid ${tooHigh ? "#fca5a5" : "#d1d5db"}`,
+                        fontSize: "0.95rem",
+                        fontWeight: 600,
+                        background: "white",
+                        outline: "none",
+                      }}
+                    />
+                  </div>
+                  {tooHigh && (
+                    <div style={{ fontSize: "0.75rem", color: "#dc2626", marginTop: 6 }}>
+                      Cannot increase above contracted R{existing.toFixed(2)}
+                    </div>
+                  )}
+                  {existing && !tooHigh && (
+                    <div style={{ fontSize: "0.75rem", color: "#6b7280", marginTop: 6 }}>
+                      Current contract: R{existing.toFixed(2)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {!hasPrices && pricesLoaded && (
+            <div style={{
+              marginTop: 12, padding: "10px 14px", borderRadius: 8,
+              background: "#fef3c7", color: "#92400e", fontSize: "0.82rem",
+            }}>
+              Please set at least one product price to continue.
+            </div>
+          )}
+        </div>
+
         {/* Sign Button */}
         <button
           type="button"
-          disabled={!agreedNda || !agreedTerms || signing}
+          disabled={!canSign || signing}
           onClick={handleSign}
           style={{
             width: "100%", padding: "1rem", borderRadius: 14,
-            background: agreedNda && agreedTerms
+            background: canSign
               ? "linear-gradient(135deg, #4338ca, #7c3aed)"
               : "#d1d5db",
             color: "white", fontWeight: 700, fontSize: "1rem",
-            border: "none", cursor: agreedNda && agreedTerms ? "pointer" : "not-allowed",
+            border: "none", cursor: canSign ? "pointer" : "not-allowed",
             transition: "all 0.2s",
-            boxShadow: agreedNda && agreedTerms ? "0 4px 16px rgba(67, 56, 202, 0.3)" : "none",
+            boxShadow: canSign ? "0 4px 16px rgba(67, 56, 202, 0.3)" : "none",
           }}
         >
-          {signing ? "Signing..." : "Sign Agreement & Continue"}
+          {signing ? "Signing..." : "Sign Agreement & Set Prices"}
         </button>
+
+        {!canSign && !signing && (
+          <div style={{ textAlign: "center", marginTop: "0.75rem", fontSize: "0.82rem", color: "#9ca3af" }}>
+            {!agreedNda && "☐ Accept NDA  "}
+            {!agreedTerms && "☐ Accept Terms  "}
+            {!hasPrices && "☐ Set at least one price"}
+          </div>
+        )}
 
         <p style={{ textAlign: "center", marginTop: "1rem", fontSize: "0.82rem", color: "#9ca3af" }}>
           By signing, you acknowledge this is a legally binding digital agreement.

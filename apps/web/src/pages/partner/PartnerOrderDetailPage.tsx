@@ -12,6 +12,8 @@ interface OrderDetail {
   tshirtSize: string | null;
   quantity: number;
   partnerPrice: number;
+  shippingReimbursement?: number;
+  totalEarning?: number;
   status: string;
   assignedAt: string;
   acceptedAt: string | null;
@@ -155,8 +157,15 @@ export function PartnerOrderDetailPage() {
         <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1f2937", margin: 0 }}>
           Order {order.orderRef}
         </h1>
-        <div style={{ fontSize: "1.2rem", fontWeight: 800, color: "#4338ca" }}>
-          R{(order.partnerPrice * order.quantity).toFixed(2)}
+        <div style={{ textAlign: "right" }}>
+          <div style={{ fontSize: "1.2rem", fontWeight: 800, color: "#4338ca" }}>
+            R{(order.totalEarning || (order.partnerPrice * order.quantity)).toFixed(2)}
+          </div>
+          {(order.shippingReimbursement || 0) > 0 && (
+            <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>
+              Print: R{order.partnerPrice.toFixed(2)} + Ship: R{(order.shippingReimbursement || 0).toFixed(2)}
+            </div>
+          )}
         </div>
       </div>
 
@@ -256,8 +265,9 @@ export function PartnerOrderDetailPage() {
               ["Color", COLOR_NAMES[order.tshirtColor?.toUpperCase() || ""] || order.tshirtColor || "N/A"],
               ["Size", order.tshirtSize || "N/A"],
               ["Quantity", `${order.quantity}`],
-              ["Price per unit", `R${order.partnerPrice.toFixed(2)}`],
-              ["Total", `R${(order.partnerPrice * order.quantity).toFixed(2)}`],
+              ["Print cost", `R${order.partnerPrice.toFixed(2)}`],
+              ...((order.shippingReimbursement || 0) > 0 ? [["Shipping reimbursement", `R${(order.shippingReimbursement || 0).toFixed(2)}`]] : []),
+              ["Total earning", `R${(order.totalEarning || (order.partnerPrice * order.quantity)).toFixed(2)}`],
             ].map(([label, value]) => (
               <div key={label} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #f3f4f6", fontSize: "0.85rem" }}>
                 <span style={{ color: "#6b7280" }}>{label}</span>

@@ -60,6 +60,19 @@ interface FinancesData {
     sellerPayouts: number;
     salesCount: number;
   }>;
+  margins?: {
+    totalPartnerCosts: number;
+    totalPlatformMarkup: number;
+    avgMarginPerOrder: number;
+    marginByProductType: Array<{
+      product_type: string;
+      order_count: number;
+      total_partner_cost: number;
+      total_platform_markup: number;
+      total_revenue: number;
+      avg_margin_pct: number;
+    }>;
+  };
 }
 
 const R = (n: number) => `R ${n.toFixed(2)}`;
@@ -119,7 +132,7 @@ export function AdminFinancesPage() {
     );
   }
 
-  const { overview, ozow, monthly, orderBreakdown, costs, marketplace, marketplaceMonthly } = data;
+  const { overview, ozow, monthly, orderBreakdown, costs, marketplace, marketplaceMonthly, margins } = data;
 
   const overviewCards = [
     { label: "Total Revenue", value: R(overview.totalRevenue), color: "#8b5cf6" },
@@ -264,6 +277,65 @@ export function AdminFinancesPage() {
           </table>
         )}
       </div>
+
+      {/* Partner Margin Tracking */}
+      {margins && (
+        <>
+          <h3 style={{ margin: "0 0 var(--space-3)", fontSize: "1rem", fontWeight: 600 }}>Partner Cost & Margin Tracking</h3>
+          <div className="stats-grid" style={{ marginBottom: "var(--space-4)" }}>
+            <div className="stat-card">
+              <div className="stat-card__label">Total Partner Costs</div>
+              <div className="stat-card__value" style={{ color: "#ef4444" }}>{R(margins.totalPartnerCosts)}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-card__label">Total Platform Markup</div>
+              <div className="stat-card__value" style={{ color: "#10b981" }}>{R(margins.totalPlatformMarkup)}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-card__label">Avg Margin per Order</div>
+              <div className="stat-card__value" style={{ color: "#6366f1" }}>{margins.avgMarginPerOrder.toFixed(1)}%</div>
+            </div>
+          </div>
+
+          {margins.marginByProductType.length > 0 && (
+            <div className="card" style={{ marginBottom: "var(--space-6)", overflow: "auto" }}>
+              <h4 style={{ margin: "0 0 var(--space-3)", fontSize: "0.92rem" }}>Margin by Product Type</h4>
+              <table className="order-table" style={{ fontSize: "0.82rem" }}>
+                <thead>
+                  <tr>
+                    <th>Product Type</th>
+                    <th>Orders</th>
+                    <th>Partner Cost</th>
+                    <th>Platform Markup</th>
+                    <th>Total Revenue</th>
+                    <th>Avg Margin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {margins.marginByProductType.map((m) => (
+                    <tr key={m.product_type}>
+                      <td style={{ fontWeight: 600, textTransform: "capitalize" }}>{m.product_type.replace(/_/g, " ")}</td>
+                      <td>{m.order_count}</td>
+                      <td style={{ color: "#ef4444" }}>{R(m.total_partner_cost)}</td>
+                      <td style={{ color: "#10b981" }}>{R(m.total_platform_markup)}</td>
+                      <td style={{ fontWeight: 600 }}>{R(m.total_revenue)}</td>
+                      <td>
+                        <span style={{
+                          padding: "3px 8px", borderRadius: 6, fontSize: "0.8rem", fontWeight: 600,
+                          background: m.avg_margin_pct > 30 ? "#ecfdf5" : m.avg_margin_pct > 15 ? "#fef3c7" : "#fef2f2",
+                          color: m.avg_margin_pct > 30 ? "#059669" : m.avg_margin_pct > 15 ? "#d97706" : "#dc2626",
+                        }}>
+                          {m.avg_margin_pct.toFixed(1)}%
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
 
       {/* Cost Analysis */}
       <h3 style={{ margin: "0 0 var(--space-3)", fontSize: "1rem", fontWeight: 600 }}>Cost Analysis</h3>

@@ -300,22 +300,38 @@ partnerAdminRouter.post("/admin/orders/:orderId/assign-partner", async (c) => {
     return c.json({ error: "partner_id is required." }, 400);
   }
 
-  // Look up partner's price for tshirt (default product type)
+  // Detect actual product type from order → product → product_template
+  const orderProduct = await db
+    .prepare(
+      `SELECT o.product_id, o.actual_shipping_cost,
+              p.template_id,
+              COALESCE(pt.category, 'tshirt') AS product_type
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       LEFT JOIN product_templates pt ON pt.id = p.template_id
+       WHERE o.id = ?1`,
+    )
+    .bind(orderId)
+    .first<{ product_id: string; actual_shipping_cost: number; template_id: string | null; product_type: string }>();
+
+  if (!orderProduct) {
+    return c.json({ error: "Order not found." }, 404);
+  }
+
+  const productType = orderProduct.product_type || "tshirt";
+
+  // Look up partner's price for the correct product type
   const price = await db
     .prepare(
-      "SELECT price_zar FROM partner_product_prices WHERE partner_id = ?1 AND product_type = 'tshirt' LIMIT 1",
+      "SELECT price_zar FROM partner_product_prices WHERE partner_id = ?1 AND product_type = ?2 LIMIT 1",
     )
-    .bind(body.partner_id)
+    .bind(body.partner_id, productType)
     .first<{ price_zar: number }>();
 
   const partnerPrice = price?.price_zar || 0;
 
   // Get order's actual shipping cost so partner gets reimbursed
-  const orderShipping = await db
-    .prepare("SELECT actual_shipping_cost FROM orders WHERE id = ?1")
-    .bind(orderId)
-    .first<{ actual_shipping_cost: number }>();
-  const shippingForPartner = orderShipping?.actual_shipping_cost || 0;
+  const shippingForPartner = Number(orderProduct.actual_shipping_cost) || 0;
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -727,6 +743,241 @@ partnerAdminRouter.post("/admin/partner-withdrawals/:id/process", async (c) => {
 
     return c.json({ ok: true, status: "rejected" });
   }
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/platform-markup — get platform markup config              */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/platform-markup", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const row = await db
+    .prepare("SELECT value FROM sys_settings WHERE key = 'platform_markup'")
+    .first<{ value: string }>();
+
+  let markup: Record<string, number> = {};
+  if (row?.value) {
+    try { markup = JSON.parse(row.value); } catch { /* ignore */ }
+  }
+
+  return c.json({ markup });
+});
+
+/* ------------------------------------------------------------------ */
+/* PUT /admin/platform-markup — save platform markup config             */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.put("/admin/platform-markup", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const body = await c.req.json<{ markup?: Record<string, number> }>();
+  if (!body.markup || typeof body.markup !== "object") {
+    return c.json({ error: "markup object is required." }, 400);
+  }
+
+  // Validate each value
+  for (const [key, val] of Object.entries(body.markup)) {
+    if (typeof val !== "number" || val < 0 || val > 10000) {
+      return c.json({ error: `Invalid markup for ${key}: must be 0-10000.` }, 400);
+    }
+  }
+
+  const json = JSON.stringify(body.markup);
+
+  // Upsert into sys_settings
+  await db
+    .prepare(
+      `INSERT INTO sys_settings (key, value, updated_at) VALUES ('platform_markup', ?1, ?2)
+       ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = ?2`,
+    )
+    .bind(json, new Date().toISOString())
+    .run();
+
+  // Auto-sync base prices after saving markup
+  try {
+    await syncBasePricesInternal(db);
+  } catch { /* non-blocking */ }
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Helper: sync base prices from cheapest partner cost + markup        */
+/* ------------------------------------------------------------------ */
+
+async function syncBasePricesInternal(db: D1Database): Promise<Array<{ product_type: string; old_price: number; new_price: number }>> {
+  // Get cheapest partner cost per product type
+  const cheapestPrices = await db
+    .prepare(
+      `SELECT pp.product_type, MIN(pp.price_zar) AS min_price
+       FROM partner_product_prices pp
+       JOIN printing_partners p ON p.id = pp.partner_id AND p.is_active = 1 AND p.contract_signed_at IS NOT NULL
+       GROUP BY pp.product_type`,
+    )
+    .all();
+
+  // Get platform markup
+  const markupRow = await db
+    .prepare("SELECT value FROM sys_settings WHERE key = 'platform_markup'")
+    .first<{ value: string }>();
+  let markup: Record<string, number> = {};
+  if (markupRow?.value) {
+    try { markup = JSON.parse(markupRow.value); } catch { /* ignore */ }
+  }
+
+  const changes: Array<{ product_type: string; old_price: number; new_price: number }> = [];
+
+  for (const row of (cheapestPrices.results || []) as Array<{ product_type: string; min_price: number }>) {
+    const pt = row.product_type;
+    const partnerCost = Number(row.min_price) || 0;
+    const platformMarkup = markup[pt] || 0;
+    const newBasePrice = Math.round((partnerCost + platformMarkup) * 100) / 100;
+
+    if (newBasePrice <= 0) continue;
+
+    // Get current base prices for templates with matching category
+    const templates = await db
+      .prepare("SELECT id, base_price_zar FROM product_templates WHERE category = ?1")
+      .bind(pt)
+      .all();
+
+    for (const tmpl of (templates.results || []) as Array<{ id: string; base_price_zar: number }>) {
+      const oldPrice = Number(tmpl.base_price_zar) || 0;
+      if (oldPrice !== newBasePrice) {
+        await db
+          .prepare("UPDATE product_templates SET base_price_zar = ?1, updated_at = ?2 WHERE id = ?3")
+          .bind(newBasePrice, new Date().toISOString(), tmpl.id)
+          .run();
+        changes.push({ product_type: pt, old_price: oldPrice, new_price: newBasePrice });
+      }
+    }
+  }
+
+  return changes;
+}
+
+/* ------------------------------------------------------------------ */
+/* POST /admin/pricing/sync-base-prices — sync template base prices    */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.post("/admin/pricing/sync-base-prices", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const changes = await syncBasePricesInternal(db);
+
+  return c.json({
+    ok: true,
+    changes,
+    message: changes.length > 0
+      ? `Updated ${changes.length} template base price(s).`
+      : "All template base prices are already in sync.",
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/pricing/margin-overview — pricing & margin dashboard      */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/pricing/margin-overview", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  // 1. Get cheapest partner cost per product type
+  const cheapestPrices = await db
+    .prepare(
+      `SELECT pp.product_type, pp.price_zar, p.name AS partner_name
+       FROM partner_product_prices pp
+       JOIN printing_partners p ON p.id = pp.partner_id AND p.is_active = 1
+       WHERE pp.price_zar = (
+         SELECT MIN(pp2.price_zar)
+         FROM partner_product_prices pp2
+         JOIN printing_partners p2 ON p2.id = pp2.partner_id AND p2.is_active = 1
+         WHERE pp2.product_type = pp.product_type
+       )
+       GROUP BY pp.product_type
+       ORDER BY pp.product_type`,
+    )
+    .all();
+
+  // 2. Get platform markup config
+  const markupRow = await db
+    .prepare("SELECT value FROM sys_settings WHERE key = 'platform_markup'")
+    .first<{ value: string }>();
+
+  let markupConfig: Record<string, number> = {};
+  if (markupRow?.value) {
+    try { markupConfig = JSON.parse(markupRow.value); } catch { /* ignore */ }
+  }
+
+  // 3. Build margin overview
+  const products = (cheapestPrices.results || []).map((row: Record<string, unknown>) => {
+    const productType = String(row.product_type);
+    const partnerCost = Number(row.price_zar) || 0;
+    const platformMarkup = markupConfig[productType] || 0;
+    const basePrice = partnerCost + platformMarkup;
+
+    return {
+      product_type: productType,
+      cheapest_partner_cost: partnerCost,
+      partner_name: String(row.partner_name || ""),
+      platform_markup: platformMarkup,
+      base_price: basePrice,
+    };
+  });
+
+  return c.json({ products });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/partners/active-with-prices — for order assignment        */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/partners/active-with-prices", async (c) => {
+  const denied = adminGuard(c);
+  if (denied) return denied;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const productType = c.req.query("product_type") || "tshirt";
+
+  const rows = await db
+    .prepare(
+      `SELECT pp.id, pp.name, pp.company_name, pp.contract_signed_at,
+              ppr.price_zar
+       FROM printing_partners pp
+       LEFT JOIN partner_product_prices ppr ON ppr.partner_id = pp.id AND ppr.product_type = ?1
+       WHERE pp.is_active = 1 AND pp.contract_signed_at IS NOT NULL
+       ORDER BY ppr.price_zar ASC NULLS LAST, pp.name`,
+    )
+    .bind(productType)
+    .all();
+
+  return c.json({
+    partners: (rows.results || []).map((r: Record<string, unknown>) => ({
+      id: r.id,
+      name: r.name,
+      companyName: r.company_name,
+      contractSigned: !!r.contract_signed_at,
+      priceZar: r.price_zar != null ? Number(r.price_zar) : null,
+    })),
+  });
 });
 
 export { partnerAdminRouter };

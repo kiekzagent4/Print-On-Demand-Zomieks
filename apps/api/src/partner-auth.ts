@@ -107,7 +107,7 @@ partnerAuthRouter.post("/partner/login", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
-/* POST /partner/contract/sign                                         */
+/* POST /partner/contract/sign — sign contract + save initial prices    */
 /* ------------------------------------------------------------------ */
 
 partnerAuthRouter.post("/partner/contract/sign", requirePartner, async (c) => {
@@ -117,6 +117,39 @@ partnerAuthRouter.post("/partner/contract/sign", requirePartner, async (c) => {
   const partner = c.get("partner") as { id: string; email: string; name: string };
   const now = new Date().toISOString();
 
+  const body = await c.req.json<{
+    agreedNda?: boolean;
+    agreedTerms?: boolean;
+    prices?: Array<{ product_type: string; price_zar: number }>;
+  }>();
+
+  // Validate prices — at least one must be provided
+  const prices = body.prices || [];
+  if (prices.length === 0) {
+    return c.json({ error: "At least one product price is required to sign the contract." }, 400);
+  }
+
+  // Validate each price
+  for (const p of prices) {
+    if (!p.product_type || typeof p.price_zar !== "number" || p.price_zar <= 0) {
+      return c.json({ error: `Invalid price for ${p.product_type || "unknown"}: must be a positive number.` }, 400);
+    }
+    if (p.price_zar > 10000) {
+      return c.json({ error: `Price for ${p.product_type} exceeds maximum (R10,000).` }, 400);
+    }
+  }
+
+  // Check if already signed — if so, prices can't be reset via this endpoint
+  const existing = await db
+    .prepare("SELECT contract_signed_at FROM printing_partners WHERE id = ?1")
+    .bind(partner.id)
+    .first<{ contract_signed_at: string | null }>();
+
+  if (existing?.contract_signed_at) {
+    return c.json({ error: "Contract already signed. Use the price update endpoint to adjust prices." }, 400);
+  }
+
+  // Sign the contract
   await db
     .prepare(
       `UPDATE printing_partners
@@ -126,12 +159,128 @@ partnerAuthRouter.post("/partner/contract/sign", requirePartner, async (c) => {
     .bind(now, now, "1.0", now, partner.id)
     .run();
 
+  // Save all prices (upsert)
+  for (const p of prices) {
+    const priceId = crypto.randomUUID();
+    await db
+      .prepare("DELETE FROM partner_product_prices WHERE partner_id = ?1 AND product_type = ?2")
+      .bind(partner.id, p.product_type)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO partner_product_prices (id, partner_id, product_type, price_zar)
+         VALUES (?1, ?2, ?3, ?4)`,
+      )
+      .bind(priceId, partner.id, p.product_type, Math.round(p.price_zar * 100) / 100)
+      .run();
+  }
+
   return c.json({
     ok: true,
     contractSignedAt: now,
     ndaSignedAt: now,
     contractVersion: "1.0",
+    pricesSaved: prices.length,
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /partner/my-prices — get own prices                             */
+/* ------------------------------------------------------------------ */
+
+partnerAuthRouter.get("/partner/my-prices", requirePartner, async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const partner = c.get("partner") as { id: string };
+
+  const rows = await db
+    .prepare("SELECT id, product_type, price_zar, created_at FROM partner_product_prices WHERE partner_id = ?1 ORDER BY product_type")
+    .bind(partner.id)
+    .all();
+
+  return c.json({
+    prices: (rows.results || []).map((r: Record<string, unknown>) => ({
+      id: r.id,
+      product_type: r.product_type,
+      price_zar: Number(r.price_zar),
+      created_at: r.created_at,
+    })),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /partner/prices/update — update prices (decrease only)         */
+/* ------------------------------------------------------------------ */
+
+partnerAuthRouter.post("/partner/prices/update", requirePartner, async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const partner = c.get("partner") as { id: string };
+
+  // Must have signed contract first
+  const partnerRow = await db
+    .prepare("SELECT contract_signed_at FROM printing_partners WHERE id = ?1")
+    .bind(partner.id)
+    .first<{ contract_signed_at: string | null }>();
+
+  if (!partnerRow?.contract_signed_at) {
+    return c.json({ error: "Contract must be signed before updating prices." }, 400);
+  }
+
+  const body = await c.req.json<{
+    prices: Array<{ product_type: string; price_zar: number }>;
+  }>();
+
+  if (!body.prices || body.prices.length === 0) {
+    return c.json({ error: "At least one price update is required." }, 400);
+  }
+
+  const results: Array<{ product_type: string; old_price: number; new_price: number }> = [];
+
+  for (const p of body.prices) {
+    if (!p.product_type || typeof p.price_zar !== "number" || p.price_zar <= 0) {
+      return c.json({ error: `Invalid price for ${p.product_type || "unknown"}.` }, 400);
+    }
+
+    // Get current price
+    const current = await db
+      .prepare("SELECT price_zar FROM partner_product_prices WHERE partner_id = ?1 AND product_type = ?2")
+      .bind(partner.id, p.product_type)
+      .first<{ price_zar: number }>();
+
+    if (current) {
+      // Price can only decrease, never increase
+      if (p.price_zar > current.price_zar) {
+        return c.json({
+          error: `Cannot increase price for ${p.product_type}: current R${current.price_zar.toFixed(2)}, requested R${p.price_zar.toFixed(2)}. Prices can only decrease after contract signing.`,
+        }, 400);
+      }
+
+      // Update existing price
+      await db
+        .prepare("UPDATE partner_product_prices SET price_zar = ?1 WHERE partner_id = ?2 AND product_type = ?3")
+        .bind(Math.round(p.price_zar * 100) / 100, partner.id, p.product_type)
+        .run();
+
+      results.push({ product_type: p.product_type, old_price: current.price_zar, new_price: p.price_zar });
+    } else {
+      // New product type — allow insertion
+      const priceId = crypto.randomUUID();
+      await db
+        .prepare(
+          `INSERT INTO partner_product_prices (id, partner_id, product_type, price_zar)
+           VALUES (?1, ?2, ?3, ?4)`,
+        )
+        .bind(priceId, partner.id, p.product_type, Math.round(p.price_zar * 100) / 100)
+        .run();
+
+      results.push({ product_type: p.product_type, old_price: 0, new_price: p.price_zar });
+    }
+  }
+
+  return c.json({ ok: true, updated: results });
 });
 
 export { partnerAuthRouter };
