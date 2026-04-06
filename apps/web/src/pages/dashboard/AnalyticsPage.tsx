@@ -60,6 +60,7 @@ type Campaign = {
 type GrowthToolsData = {
   platformSettings: { basePrice: number; shippingFlat: number; platformFeePercent: number };
   productStats?: { avgMarkup: number };
+  sellerProducts?: Array<{ id: string; name: string; basePrice: number; markup: number }>;
   tips: string[];
   goal?: { revenueTarget: number; ordersTarget: number; currentRevenue: number; currentOrders: number; projectedRevenue?: number; projectedOrders?: number };
   topProducts?: Array<{ name: string; orderCount: number }>;
@@ -264,6 +265,8 @@ export function AnalyticsPage() {
   const [adSpend, setAdSpend] = useState("");
   const [markupOverride, setMarkupOverride] = useState("");
   const [marginSlider, setMarginSlider] = useState(100);
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [estMonthlyOrders, setEstMonthlyOrders] = useState("10");
   const [goalForm, setGoalForm] = useState({ revenueTarget: "", ordersTarget: "" });
   const [savingGoal, setSavingGoal] = useState(false);
   const [savingCampaign, setSavingCampaign] = useState(false);
@@ -312,7 +315,13 @@ export function AnalyticsPage() {
           if (gtRes.ok) {
             const gt = await gtRes.json() as GrowthToolsData;
             setGrowthTools(gt);
-            if (gt.productStats?.avgMarkup) {
+            // Auto-select first product if available
+            if (gt.sellerProducts && gt.sellerProducts.length > 0) {
+              const first = gt.sellerProducts[0];
+              setSelectedProductId(first.id);
+              setMarkupOverride(first.markup.toFixed(0));
+              setMarginSlider(Math.round(first.markup));
+            } else if (gt.productStats?.avgMarkup) {
               setMarkupOverride(gt.productStats.avgMarkup.toFixed(0));
               setMarginSlider(Math.round(gt.productStats.avgMarkup));
             }
@@ -513,19 +522,24 @@ export function AnalyticsPage() {
 
   /* ---- ROI / Margin calculations ---- */
   const ps = growthTools?.platformSettings;
-  const basePrice = ps?.basePrice ?? 250;
+  const defaultBasePrice = ps?.basePrice ?? 250;
   const shippingFlat = ps?.shippingFlat ?? 100;
   const platformFeePercent = ps?.platformFeePercent ?? 15;
+
+  // Use selected product's base price + markup, or fallback to defaults
+  const selectedProduct = growthTools?.sellerProducts?.find((p) => p.id === selectedProductId);
+  const basePrice = selectedProduct?.basePrice ?? defaultBasePrice;
   const markupVal = parseFloat(markupOverride) || 0;
   const adSpendVal = parseFloat(adSpend) || 0;
+  const estOrders = parseInt(estMonthlyOrders) || 10;
 
   const roiSalePrice = basePrice + markupVal;
   // Platform fee is charged on MARKUP only (not full sale price)
   const roiFeeAmt = markupVal * (platformFeePercent / 100);
   const roiProfitPerSale = markupVal - roiFeeAmt;
   const roiBreakEven = roiProfitPerSale > 0 ? Math.ceil(adSpendVal / roiProfitPerSale) : 0;
-  const convRate = a.conversionRate > 0 ? a.conversionRate / 100 : 0.02;
-  const roiMonthlyProfit = roiProfitPerSale > 0 ? (roiProfitPerSale * Math.round(30 * convRate * 100)) - adSpendVal : -adSpendVal;
+  // Monthly profit = (profit per sale × estimated monthly orders) - ad spend
+  const roiMonthlyProfit = (roiProfitPerSale * estOrders) - adSpendVal;
 
   const marginSalePrice = basePrice + marginSlider;
   // Platform fee is on MARKUP only
@@ -1213,27 +1227,61 @@ export function AnalyticsPage() {
             <div style={proCardStyle}>
               <h3 style={proHeadingStyle}>{"💰"} ROI Calculator</h3>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem" }}>
-                {/* Read-only platform settings */}
+                {/* Product selector */}
+                {growthTools?.sellerProducts && growthTools.sellerProducts.length > 0 ? (
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label style={labelStyle}>Select Product</label>
+                    <select
+                      style={{ ...inputStyle, cursor: "pointer" }}
+                      value={selectedProductId}
+                      onChange={(e) => {
+                        setSelectedProductId(e.target.value);
+                        const p = growthTools?.sellerProducts?.find((pr) => pr.id === e.target.value);
+                        if (p) {
+                          setMarkupOverride(p.markup.toFixed(0));
+                          setMarginSlider(Math.round(p.markup));
+                        }
+                      }}
+                    >
+                      <option value="">— Use default base price —</option>
+                      {growthTools.sellerProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (Base: R{p.basePrice.toFixed(0)} + Markup: R{p.markup.toFixed(0)} = R{(p.basePrice + p.markup).toFixed(0)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label style={labelStyle}>Base Price</label>
+                    <input style={inputReadOnlyStyle} value={`R${basePrice.toFixed(2)}`} readOnly />
+                  </div>
+                )}
+                {/* Read-only platform info */}
                 <div>
                   <label style={labelStyle}>Base Price</label>
                   <input style={inputReadOnlyStyle} value={`R${basePrice.toFixed(2)}`} readOnly />
                 </div>
                 <div>
-                  <label style={labelStyle}>Shipping</label>
-                  <input style={inputReadOnlyStyle} value={`R${shippingFlat.toFixed(2)}`} readOnly />
+                  <label style={labelStyle}>Platform Fee (on markup)</label>
+                  <input style={inputReadOnlyStyle} value={`${platformFeePercent}%`} readOnly />
                 </div>
                 <div>
-                  <label style={labelStyle}>Platform Fee</label>
-                  <input style={inputReadOnlyStyle} value={`${platformFeePercent}%`} readOnly />
+                  <label style={labelStyle}>Shipping (buyer pays)</label>
+                  <input style={inputReadOnlyStyle} value={`R${shippingFlat.toFixed(2)}`} readOnly />
                 </div>
                 {/* Editable */}
                 <div>
-                  <label style={labelStyle}>Monthly Ad Spend (R)</label>
-                  <input style={inputStyle} type="number" value={adSpend} onChange={(e) => setAdSpend(e.target.value)} placeholder="0" />
-                </div>
-                <div>
                   <label style={labelStyle}>Your Markup (R)</label>
                   <input style={inputStyle} type="number" value={markupOverride} onChange={(e) => setMarkupOverride(e.target.value)} placeholder="100" />
+                </div>
+                <div>
+                  <label style={labelStyle}>Est. Monthly Orders</label>
+                  <input style={inputStyle} type="number" value={estMonthlyOrders} onChange={(e) => setEstMonthlyOrders(e.target.value)} placeholder="10" min="1" />
+                </div>
+                <div>
+                  <label style={labelStyle}>Monthly Ad Spend (R)</label>
+                  <input style={inputStyle} type="number" value={adSpend} onChange={(e) => setAdSpend(e.target.value)} placeholder="0" />
                 </div>
               </div>
 

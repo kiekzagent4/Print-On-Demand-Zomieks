@@ -331,12 +331,38 @@ campaignsRouter.get("/seller/growth-tools", async (c) => {
     tips.push("Your store is performing well! Keep adding fresh designs and promoting on social media.");
   }
 
-  // Base price from admin (hardcoded platform default; admin can override per-template)
-  const basePrice = 250;
-  const shippingFlat = 100;
+  // Get base price + shipping from platform settings (fall back to defaults)
+  let basePrice = 250;
+  let shippingFlat = 100;
+  try {
+    const bpSetting = await db.prepare("SELECT value FROM platform_settings WHERE key = 'base_price_zar'").first<{value: string}>();
+    if (bpSetting?.value) basePrice = Number(bpSetting.value) || 250;
+    const shipSetting = await db.prepare("SELECT value FROM platform_settings WHERE key = 'shipping_flat_zar'").first<{value: string}>();
+    if (shipSetting?.value) shippingFlat = Number(shipSetting.value) || 100;
+  } catch { /* ignore */ }
+
+  // Get seller's published products for ROI calculator product picker
+  let sellerProducts: Array<{ id: string; name: string; basePrice: number; markup: number }> = [];
+  try {
+    const prods = await db
+      .prepare(
+        `SELECT p.id, p.name, p.base_price, p.markup
+         FROM products p WHERE p.seller_id = ?1 AND p.status = 'published'
+         ORDER BY p.name LIMIT 50`
+      )
+      .bind(user.id)
+      .all();
+    sellerProducts = (prods.results || []).map((p: Record<string, unknown>) => ({
+      id: String(p.id),
+      name: String(p.name),
+      basePrice: Number(p.base_price) || basePrice,
+      markup: Number(p.markup) || 0,
+    }));
+  } catch { /* ignore */ }
 
   return c.json({
     platformSettings: { basePrice, shippingFlat, platformFeePercent: platformFee },
+    sellerProducts,
     productStats: {
       count: productCount,
       avgMarkup: Math.round(avgMarkup),
