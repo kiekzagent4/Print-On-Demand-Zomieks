@@ -353,51 +353,14 @@ export function ProductDetailPage() {
                   width: "100%",
                 }}
               >
-                {/* Color-aware mockup: prefer per-color template mockup, then HD export, then canvas fallback */}
-                {(() => {
-                  // Per-color template mockup (changes with color selection)
-                  const colorMockup = viewSide === "front" ? currentMockupFront : currentMockupBack;
-
-                  if (colorMockup) {
-                    return (
-                      <img
-                        src={colorMockup}
-                        alt={`${product.name} - ${viewSide}`}
-                        style={{ width: "100%", height: "auto", display: "block", borderRadius: 12 }}
-                        crossOrigin="anonymous"
-                        draggable={false}
-                      />
-                    );
-                  }
-
-                  // Seller's exported HD mockup (static, doesn't change per color)
-                  const hdMockup = viewSide === "front"
-                    ? (product.mockupImageUrlFront ? resolveAssetUrl(product.mockupImageUrlFront) : null)
-                    : (product.mockupImageUrlBack ? resolveAssetUrl(product.mockupImageUrlBack) : null);
-
-                  if (hdMockup) {
-                    return (
-                      <img
-                        src={hdMockup}
-                        alt={`${product.name} - ${viewSide}`}
-                        style={{ width: "100%", height: "auto", display: "block", borderRadius: 12 }}
-                        crossOrigin="anonymous"
-                        draggable={false}
-                      />
-                    );
-                  }
-
-                  // Fallback: canvas-based MockupPreview for runtime compositing with color tinting
-                  return (
-                    <MockupPreview
-                      designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                      tshirtColor={selectedColor}
-                      mockupImageUrl={null}
-                      safezone={product.safezones?.[viewSide] ?? null}
-                      width={600}
-                    />
-                  );
-                })()}
+                {/* Color-aware mockup with design composited via MockupPreview */}
+                <MockupPreview
+                  designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
+                  tshirtColor={selectedColor}
+                  mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
+                  safezone={product.safezones?.[viewSide] ?? null}
+                  width={600}
+                />
               </motion.div>
             </AnimatePresence>
 
