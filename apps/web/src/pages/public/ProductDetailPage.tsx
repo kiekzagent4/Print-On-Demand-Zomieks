@@ -333,7 +333,7 @@ export function ProductDetailPage() {
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
             style={{
               background: "#edeff1",
-              borderRadius: 24, padding: 0,
+              borderRadius: 24, padding: "1rem",
               display: "flex", justifyContent: "center", alignItems: "center",
               minHeight: 420, position: "relative", overflow: "hidden",
             }}
@@ -356,16 +356,19 @@ export function ProductDetailPage() {
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                 style={{
                   position: "relative", zIndex: 1,
+                  width: "100%", display: "flex", justifyContent: "center",
                 }}
               >
-                {/* Always use MockupPreview canvas overlay — design renders on every color */}
-                <MockupPreview
-                  designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                  tshirtColor={selectedColor}
-                  mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
-                  safezone={product.safezones?.[viewSide] ?? null}
-                  width={560}
-                />
+                {/* Mockup preview — uses the full container width */}
+                <div style={{ width: "100%", maxWidth: 560 }}>
+                  <MockupPreview
+                    designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
+                    safezone={product.safezones?.[viewSide] ?? null}
+                    width={560}
+                  />
+                </div>
               </motion.div>
             </AnimatePresence>
 
