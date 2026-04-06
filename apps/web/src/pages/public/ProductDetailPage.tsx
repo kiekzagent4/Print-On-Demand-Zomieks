@@ -334,9 +334,10 @@ export function ProductDetailPage() {
             style={{
               background: "#edeff1",
               borderRadius: 20,
-              display: "flex", justifyContent: "center", alignItems: "center",
-              position: "relative", overflow: "hidden",
-              maxHeight: "70vh",
+              position: "relative",
+              aspectRatio: "5 / 6",
+              maxHeight: "75vh",
+              margin: "0 auto",
             }}
           >
             {/* Transparent overlay to prevent save-as */}
@@ -355,13 +356,15 @@ export function ProductDetailPage() {
                 }}
               >
                 {/* Color-aware mockup with design composited via MockupPreview */}
-                <MockupPreview
-                  designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                  tshirtColor={selectedColor}
-                  mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
-                  safezone={product.safezones?.[viewSide] ?? null}
-                  width={600}
-                />
+                <div style={{ width: "100%" }}>
+                  <MockupPreview
+                    designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
+                    tshirtColor={selectedColor}
+                    mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
+                    safezone={product.safezones?.[viewSide] ?? null}
+                    width={600}
+                  />
+                </div>
               </motion.div>
             </AnimatePresence>
 
