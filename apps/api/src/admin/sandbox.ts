@@ -738,3 +738,156 @@ sandboxRouter.post("/admin/sandbox/:sellerId/reset", async (context) => {
 
   return context.json({ ok: true, message: "Sandbox data reset to defaults." });
 });
+
+/* ------------------------------------------------------------------ */
+/*  POST /admin/sandbox/:sellerId/generate-story — Realistic timeline  */
+/* ------------------------------------------------------------------ */
+sandboxRouter.post("/admin/sandbox/:sellerId/generate-story", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const body = await context.req.json<{ scenario?: string }>();
+  const scenario = body.scenario || "month1";
+
+  // Define scenario parameters
+  const scenarios: Record<string, {
+    days: number; totalSales: number; avgPrice: number; markup: number;
+    growthPattern: "linear" | "hockey" | "steady";
+    description: string;
+  }> = {
+    week1: {
+      days: 7, totalSales: 3, avgPrice: 311, markup: 80,
+      growthPattern: "linear",
+      description: "Brand new seller — just got first sales",
+    },
+    month1: {
+      days: 30, totalSales: 25, avgPrice: 330, markup: 85,
+      growthPattern: "hockey",
+      description: "First month with growing momentum",
+    },
+    established: {
+      days: 90, totalSales: 150, avgPrice: 345, markup: 95,
+      growthPattern: "steady",
+      description: "Established store with consistent sales",
+    },
+  };
+
+  const sc = scenarios[scenario] || scenarios.month1;
+  const now = new Date();
+
+  // Generate daily data with realistic growth curve
+  const dataPoints = Math.min(sc.days, 30); // max 30 for chart
+  const step = Math.max(1, Math.floor(sc.days / dataPoints));
+  const revenueOverTime: Array<{ date: string; revenue: number; orders: number }> = [];
+
+  let totalOrders = 0;
+  let totalRevenue = 0;
+
+  for (let i = 0; i < dataPoints; i++) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - (dataPoints - 1 - i) * step);
+    const progress = i / dataPoints; // 0 to 1
+
+    let dailyOrders: number;
+    if (sc.growthPattern === "linear") {
+      // Slow linear growth: 0, 0, 1, 0, 1, 1
+      dailyOrders = Math.random() < (0.2 + progress * 0.5) ? 1 : 0;
+    } else if (sc.growthPattern === "hockey") {
+      // Hockey stick: slow start, then acceleration
+      if (progress < 0.3) {
+        dailyOrders = Math.random() < 0.15 ? 1 : 0; // 15% chance first 30%
+      } else if (progress < 0.6) {
+        dailyOrders = Math.floor(Math.random() * 2) + (Math.random() > 0.4 ? 1 : 0);
+      } else {
+        dailyOrders = Math.floor(Math.random() * 3) + 1 + (Math.random() > 0.5 ? 1 : 0);
+      }
+    } else {
+      // Steady: consistent with variation
+      const base = sc.totalSales / dataPoints;
+      dailyOrders = Math.max(0, Math.round(base * (0.5 + Math.random())));
+    }
+
+    const dailyRevenue = dailyOrders * sc.avgPrice * (0.85 + Math.random() * 0.3);
+    totalOrders += dailyOrders;
+    totalRevenue += dailyRevenue;
+
+    revenueOverTime.push({
+      date: d.toISOString().slice(0, 10),
+      revenue: Math.round(dailyRevenue),
+      orders: dailyOrders,
+    });
+  }
+
+  // Scale to match target total sales
+  if (totalOrders > 0 && totalOrders !== sc.totalSales) {
+    const scale = sc.totalSales / totalOrders;
+    totalOrders = 0;
+    totalRevenue = 0;
+    for (const d of revenueOverTime) {
+      d.orders = Math.max(0, Math.round(d.orders * scale));
+      d.revenue = Math.round(d.orders * sc.avgPrice * (0.9 + Math.random() * 0.2));
+      totalOrders += d.orders;
+      totalRevenue += d.revenue;
+    }
+  }
+
+  const fee = sc.markup * 0.15;
+  const profitPerSale = sc.markup - fee;
+  const totalEarnings = Math.round(totalOrders * profitPerSale);
+  const totalViews = Math.round(totalOrders * 40 + Math.random() * 200);
+  const convRate = totalViews > 0 ? Math.round((totalOrders / totalViews) * 10000) / 100 : 2.4;
+
+  const analytics = {
+    totalRevenue: Math.round(totalRevenue),
+    totalEarnings,
+    totalOrders,
+    totalProducts: scenario === "week1" ? 3 : scenario === "month1" ? 6 : 12,
+    totalViews,
+    averageOrderValue: totalOrders > 0 ? Math.round((totalRevenue / totalOrders) * 100) / 100 : sc.avgPrice,
+    conversionRate: convRate,
+    topProducts: [
+      { name: "Badass Bikers Tee", sales: Math.round(totalOrders * 0.35), revenue: Math.round(totalRevenue * 0.35) },
+      { name: "Street Art Collection", sales: Math.round(totalOrders * 0.25), revenue: Math.round(totalRevenue * 0.25) },
+      { name: "Sunset Vibes", sales: Math.round(totalOrders * 0.2), revenue: Math.round(totalRevenue * 0.2) },
+    ],
+    revenueOverTime,
+    ordersByStatus: [
+      { status: "delivered", count: Math.round(totalOrders * 0.45) },
+      { status: "shipped", count: Math.round(totalOrders * 0.2) },
+      { status: "paid", count: Math.round(totalOrders * 0.15) },
+      { status: "processing", count: Math.round(totalOrders * 0.15) },
+      { status: "cancelled", count: Math.max(0, Math.round(totalOrders * 0.05)) },
+    ],
+  };
+
+  const withdrawn = scenario === "week1" ? 0 : Math.round(totalEarnings * 0.35);
+  const finances = {
+    availableBalance: Math.round(totalEarnings * 0.45),
+    pendingBalance: Math.round(totalEarnings * 0.2),
+    totalWithdrawn: withdrawn,
+    lifetimeEarnings: totalEarnings,
+  };
+
+  // Save to sandbox_overrides
+  await database.prepare(
+    `INSERT INTO sandbox_overrides (seller_id, analytics_json, finances_json, updated_at)
+     VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP)
+     ON CONFLICT(seller_id) DO UPDATE SET analytics_json = ?2, finances_json = ?3, updated_at = CURRENT_TIMESTAMP`
+  ).bind(sellerId, JSON.stringify(analytics), JSON.stringify(finances)).run();
+
+  // Sync seller_balances
+  await database.prepare(
+    `UPDATE seller_balances SET available_amount = ?1, pending_amount = ?2, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?3`
+  ).bind(finances.availableBalance, finances.pendingBalance, sellerId).run();
+
+  return context.json({
+    ok: true,
+    scenario,
+    description: sc.description,
+    analytics,
+    finances,
+  });
+});

@@ -382,8 +382,49 @@ export function AdminSandboxPage() {
               Configure: {editingSel.name}
             </h2>
             <p style={{ margin: "0 0 1.5rem", fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
-              Set fake analytics and finance data. This will be shown when the sandbox seller logs in.
+              Choose a scenario to generate realistic demo data, or customize settings below.
             </p>
+
+            {/* One-Click Story Scenarios */}
+            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#6366f1" }}>
+              📖 Choose a Scenario
+            </h3>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: "var(--space-5)" }}>
+              {[
+                { key: "week1", emoji: "🌱", label: "Week 1 Seller", desc: "Just started — 3 sales, first excitement", color: "#10b981" },
+                { key: "month1", emoji: "📈", label: "Month 1 Growth", desc: "25 sales, growing momentum, first withdrawal", color: "#6366f1" },
+                { key: "established", emoji: "🏆", label: "Established Store", desc: "150 sales over 3 months, consistent revenue", color: "#f59e0b" },
+              ].map((sc) => (
+                <button key={sc.key} type="button" onClick={async () => {
+                  setMessage("Generating story...");
+                  try {
+                    const res = await fetch(`${API}/admin/sandbox/${editingSel.id}/generate-story`, {
+                      method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                      body: JSON.stringify({ scenario: sc.key }),
+                    });
+                    const data = await res.json() as { ok?: boolean; analytics?: Record<string, unknown>; finances?: Record<string, number>; description?: string };
+                    if (data.ok && data.analytics) {
+                      setAnalytics(data.analytics as unknown as typeof analytics);
+                      if (data.finances) setFinances(data.finances as unknown as typeof finances);
+                      setMessage(`✅ ${sc.label}: ${data.description || "Generated!"}`);
+                    } else {
+                      setMessage("Failed to generate story.");
+                    }
+                  } catch { setMessage("Error generating story."); }
+                }}
+                  style={{
+                    padding: "16px 14px", borderRadius: 12, border: `2px solid ${sc.color}30`,
+                    background: `${sc.color}08`, cursor: "pointer", textAlign: "left", transition: "all 0.15s",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = sc.color; e.currentTarget.style.transform = "translateY(-2px)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = `${sc.color}30`; e.currentTarget.style.transform = ""; }}
+                >
+                  <div style={{ fontSize: "1.5rem", marginBottom: 6 }}>{sc.emoji}</div>
+                  <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "#1f2937", marginBottom: 4 }}>{sc.label}</div>
+                  <div style={{ fontSize: "0.75rem", color: "#6b7280", lineHeight: 1.4 }}>{sc.desc}</div>
+                </button>
+              ))}
+            </div>
 
             {/* Seller Settings */}
             <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#374151" }}>

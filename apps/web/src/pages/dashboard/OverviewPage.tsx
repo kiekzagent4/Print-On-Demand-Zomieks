@@ -340,6 +340,9 @@ export function OverviewPage() {
   const [loading, setLoading] = useState(true);
   const uid = user?.id;
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid)));
+  const isSandboxMode = useMemo(() => {
+    try { const a = localStorage.getItem("zomieks_auth"); return a ? !!(JSON.parse(a) as Record<string, unknown>).isSandbox : false; } catch { return false; }
+  }, []);
 
   useEffect(() => {
     Promise.all([
@@ -430,7 +433,7 @@ export function OverviewPage() {
   return (
     <>
       {/* Onboarding Checklist */}
-      {!onboardingDismissed && (
+      {!isSandboxMode && !onboardingDismissed && (
         <OnboardingChecklist
           steps={onboardingSteps}
           onDismiss={() => {
@@ -440,21 +443,21 @@ export function OverviewPage() {
         />
       )}
 
-      {/* Engagement Alerts */}
-      {publishedCount > 0 && monthlyOrders === 0 && (
+      {/* Engagement Alerts — hidden in sandbox mode for clean demo recordings */}
+      {!isSandboxMode && publishedCount > 0 && monthlyOrders === 0 && (
         <EngagementAlert
           message={`You have ${publishedCount} published product${publishedCount > 1 ? "s" : ""} but 0 sales this month — share your store link!`}
           storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_sales`, uid)}
           action={{ label: storeLinkCopied ? "Copied!" : "Copy Store Link", onClick: handleCopyStoreLink }}
         />
       )}
-      {!hasCustomStore && (
+      {!isSandboxMode && !hasCustomStore && (
         <EngagementAlert
           message="Complete your store setup to start selling"
           storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_store`, uid)}
         />
       )}
-      {!hasBankDetails && (
+      {!isSandboxMode && !hasBankDetails && (
         <EngagementAlert
           message="Add bank details to receive payouts"
           storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_bank`, uid)}
