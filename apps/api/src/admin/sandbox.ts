@@ -577,6 +577,110 @@ sandboxRouter.post("/admin/sandbox/:sellerId/seed", async (context) => {
   }
   results.push("8 notifications seeded");
 
+  // Seed enhanced storefront settings (website builder)
+  try {
+    await database.prepare(
+      `UPDATE storefront_settings SET
+        menu_json = ?1, banner_json = ?2, products_json = ?3, footer_json = ?4, updated_at = CURRENT_TIMESTAMP
+       WHERE seller_id = ?5`
+    ).bind(
+      JSON.stringify({ items: [{ label: "Home", url: "/" }, { label: "Products", url: "/products" }, { label: "About", url: "/about" }, { label: "Track Order", url: "/track" }] }),
+      JSON.stringify({ headline: String(seller.name), subheadline: "Premium custom streetwear — designed in South Africa 🇿🇦", imageUrl: "", ctaText: "Shop Now", ctaUrl: "/products" }),
+      JSON.stringify({ title: "Our Collection", columns: 3, showPrices: true, showBadges: true }),
+      JSON.stringify({ text: `© ${new Date().getFullYear()} ${String(seller.name)}. All rights reserved.`, showSocial: true, instagram: "@" + String(seller.store_slug), tiktok: "@" + String(seller.store_slug) }),
+      sellerId,
+    ).run();
+    // Update seller branding
+    await database.prepare(
+      `UPDATE sellers SET
+        primary_color = '#6366f1', secondary_color = '#8b5cf6',
+        hero_subtitle = 'Premium custom streetwear — designed in South Africa 🇿🇦',
+        hero_cta_text = 'Shop Now', products_title = 'Our Collection',
+        gradient_enabled = 1, card_style = 'rounded', card_shadow = 'medium'
+       WHERE id = ?1`
+    ).bind(sellerId).run();
+    results.push("Storefront branding configured");
+  } catch { results.push("Storefront branding: skipped (columns may not exist)"); }
+
+  // Seed competition entry
+  try {
+    const comp = await database.prepare("SELECT id FROM competitions WHERE status = 'active' LIMIT 1").first<{id: string}>();
+    if (comp) {
+      await database.prepare(
+        `INSERT OR IGNORE INTO competition_entries (id, competition_id, seller_id, task_signup, task_design, task_website, task_list_product, is_qualified, entered_at)
+         VALUES (?1, ?2, ?3, 1, 1, 1, 1, 1, ?4)`
+      ).bind(crypto.randomUUID(), comp.id, sellerId, now.toISOString()).run();
+      results.push("Competition entry seeded");
+    }
+  } catch { /* no active competition */ }
+
+  // Seed ledger entries for financial history
+  try {
+    const ledgerEntries = [
+      { type: "sale", amount: 680, desc: "Sale — ZOM-SB001 Badass Bikers Tee", daysAgo: 2 },
+      { type: "sale", amount: 510, desc: "Sale — ZOM-SB002 Forex Robot Tee", daysAgo: 5 },
+      { type: "sale", amount: 340, desc: "Sale — ZOM-SB003 Sunset Vibes", daysAgo: 8 },
+      { type: "platform_fee", amount: -102, desc: "Platform fee (15%) — ZOM-SB001", daysAgo: 2 },
+      { type: "platform_fee", amount: -76.5, desc: "Platform fee (15%) — ZOM-SB002", daysAgo: 5 },
+      { type: "withdrawal", amount: -1500, desc: "Withdrawal to Capitec ****7890", daysAgo: 10 },
+      { type: "sale", amount: 920, desc: "Sale — ZOM-SB004 Street Art Collection ×2", daysAgo: 12 },
+      { type: "withdrawal", amount: -1585, desc: "Withdrawal to Capitec ****7890", daysAgo: 20 },
+    ];
+    for (const entry of ledgerEntries) {
+      const d = new Date(now.getTime() - entry.daysAgo * 86400000);
+      await database.prepare(
+        `INSERT INTO ledger_entries (id, seller_id, type, amount, description, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+      ).bind(crypto.randomUUID(), sellerId, entry.type, entry.amount, entry.desc, d.toISOString()).run();
+    }
+    results.push("8 ledger entries seeded");
+  } catch { /* ignore */ }
+
+  // Seed a trackable demo order with full fulfillment timeline
+  try {
+    const trackOrderId = crypto.randomUUID();
+    const trackRef = `ZOM-DEMO${Date.now().toString(36).toUpperCase().slice(-5)}`;
+    const trackDate = new Date(now.getTime() - 4 * 86400000);
+    await database.prepare(
+      `INSERT INTO orders (id, order_ref, product_id, seller_id, buyer_email, buyer_name, shipping_address,
+       quantity, unit_price, subtotal, platform_fee, seller_amount, currency, tshirt_color, tshirt_size,
+       shipping_amount, actual_shipping_cost, shipping_markup, vat_amount,
+       status, fulfillment_status, tracking_number, courier, created_at, updated_at)
+       VALUES (?1,?2,?3,?4,'demo@zomieks.com','Demo Buyer','42 Demo Street, Cape Town, 8001',
+       1,311,311,12,69,'ZAR','#FFFFFF','M',100,65,35,54.52,
+       'shipped','shipped','TCG7890DEMO','The Courier Guy',?5,?6)`
+    ).bind(trackOrderId, trackRef, productIds[0], sellerId, trackDate.toISOString(), now.toISOString()).run();
+
+    // Add fulfillment timeline events
+    const events = [
+      { type: "order_created", offset: 0 },
+      { type: "payment_received", offset: 300000 },
+      { type: "production_started", offset: 86400000 },
+      { type: "printing_complete", offset: 2 * 86400000 },
+      { type: "shipped", offset: 3 * 86400000 },
+    ];
+    for (const ev of events) {
+      await database.prepare(
+        `INSERT INTO fulfillment_events (id, order_id, provider, event_type, created_at)
+         VALUES (?1, ?2, 'system', ?3, ?4)`
+      ).bind(crypto.randomUUID(), trackOrderId, ev.type, new Date(trackDate.getTime() + ev.offset).toISOString()).run();
+    }
+    results.push(`Track order demo: ${trackRef} (shipped with timeline)`);
+  } catch { /* ignore */ }
+
+  // Seed a withdrawal request for finances page
+  try {
+    await database.prepare(
+      `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status, created_at, updated_at)
+       VALUES (?1, ?2, 1500, '****7890', 'completed', ?3, ?4)`
+    ).bind(crypto.randomUUID(), sellerId, new Date(now.getTime() - 10 * 86400000).toISOString(), now.toISOString()).run();
+    await database.prepare(
+      `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status, created_at, updated_at)
+       VALUES (?1, ?2, 1585, '****7890', 'completed', ?3, ?4)`
+    ).bind(crypto.randomUUID(), sellerId, new Date(now.getTime() - 20 * 86400000).toISOString(), now.toISOString()).run();
+    results.push("2 withdrawal history entries seeded");
+  } catch { /* ignore */ }
+
   return context.json({ ok: true, results });
 });
 
@@ -593,12 +697,16 @@ sandboxRouter.post("/admin/sandbox/:sellerId/reset", async (context) => {
   const seller = await database.prepare("SELECT id, is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
   if (!seller?.is_sandbox) return context.json({ error: "Can only reset sandbox sellers." }, 403);
 
-  // Delete all seeded data
+  // Delete all seeded data (cascade-safe order)
+  try { await database.prepare("DELETE FROM fulfillment_events WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId).run(); } catch { /* ignore */ }
+  try { await database.prepare("DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId).run(); } catch { /* ignore */ }
+  try { await database.prepare("DELETE FROM order_notes WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId).run(); } catch { /* ignore */ }
   await database.batch([
     database.prepare("DELETE FROM orders WHERE seller_id = ?1").bind(sellerId),
     database.prepare("DELETE FROM products WHERE seller_id = ?1").bind(sellerId),
     database.prepare("DELETE FROM notifications WHERE seller_id = ?1").bind(sellerId),
     database.prepare("DELETE FROM ledger_entries WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM withdrawal_requests WHERE seller_id = ?1").bind(sellerId),
     database.prepare("UPDATE seller_balances SET available_amount = 0, pending_amount = 0, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1").bind(sellerId),
   ]);
 

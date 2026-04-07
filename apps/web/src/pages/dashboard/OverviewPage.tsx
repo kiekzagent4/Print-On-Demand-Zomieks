@@ -479,6 +479,9 @@ export function OverviewPage() {
         <QuickAction icon="💰" label="Finances" to="/dashboard/finances" delay={0.18} />
       </motion.div>
 
+      {/* Fake live visitors — sandbox only */}
+      <SandboxLiveVisitors />
+
       {/* KPI Cards — sandbox sellers can double-click to edit values */}
       <div className="stats-grid" style={{ marginBottom: "var(--space-6)" }}>
         <StatCard label="Page Views (30d)" value={String(summary.views_30d ?? 0)} numericValue={summary.views_30d ?? 0} accentColor={PINK} delay={0.05} editableNode={<EditableValue section="analytics" field="views30d" value={summary.views_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, views_30d: v }))}>{summary.views_30d ?? 0}</EditableValue>} />
@@ -667,5 +670,54 @@ export function OverviewPage() {
         </motion.div>
       </div>
     </>
+  );
+}
+
+/** Fake live visitors counter — only renders for sandbox users */
+function SandboxLiveVisitors() {
+  const [visitors, setVisitors] = useState(0);
+  const [isSandbox, setIsSandbox] = useState(false);
+
+  useEffect(() => {
+    try {
+      const auth = localStorage.getItem("zomieks_auth");
+      if (auth) {
+        const parsed = JSON.parse(auth);
+        if (parsed?.isSandbox) setIsSandbox(true);
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    if (!isSandbox) return;
+    // Start with a random number and fluctuate
+    setVisitors(Math.floor(Math.random() * 5) + 2);
+    const interval = setInterval(() => {
+      setVisitors((prev) => {
+        const change = Math.random() > 0.5 ? 1 : -1;
+        return Math.max(1, Math.min(12, prev + change));
+      });
+    }, 3000 + Math.random() * 4000);
+    return () => clearInterval(interval);
+  }, [isSandbox]);
+
+  if (!isSandbox) return null;
+
+  return (
+    <div style={{
+      display: "flex", alignItems: "center", gap: 10, padding: "10px 16px",
+      background: "linear-gradient(135deg, #ecfdf5, #f0fdf4)", borderRadius: 12,
+      border: "1px solid #86efac", marginBottom: "var(--space-4)",
+    }}>
+      <div style={{
+        width: 10, height: 10, borderRadius: "50%", background: "#22c55e",
+        boxShadow: "0 0 8px rgba(34,197,94,0.6)",
+        animation: "pulse 2s ease-in-out infinite",
+      }} />
+      <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "#15803d" }}>
+        {visitors} visitor{visitors !== 1 ? "s" : ""} on your store right now
+      </span>
+      <style>{`@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }`}</style>
+    </div>
   );
 }

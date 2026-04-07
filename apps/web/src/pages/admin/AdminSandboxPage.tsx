@@ -531,6 +531,16 @@ export function AdminSandboxPage() {
                   e.target.value = "";
                 }} />
               </label>
+              <button type="button" className="btn-outline" style={{ fontSize: "0.78rem", padding: "6px 14px" }}
+                onClick={() => {
+                  if (!editingSel) return;
+                  // Open mobile-sized preview
+                  const w = window.open(`/store/${editingSel.store_slug}`, "_blank",
+                    "width=375,height=812,menubar=no,toolbar=no,location=no,status=no");
+                  if (w) w.document.title = `Mobile Preview — ${editingSel.name}`;
+                }}>
+                📱 Mobile Preview
+              </button>
             </div>
 
             {/* Smart Sales Dragger */}
