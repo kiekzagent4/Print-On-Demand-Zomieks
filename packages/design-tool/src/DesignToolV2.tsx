@@ -615,8 +615,14 @@ export function DesignTool({
     // Preflight validation — check both sides
     const engineForValidation = canvasHandle.current?.getEngine();
     if (engineForValidation) {
-      const frontJson = viewsRef.current["front"] || canvasHandle.current.toJSON();
-      const backJson = viewsRef.current["back"];
+      // Save current canvas state to viewsRef first so we validate the LIVE state
+      viewsRef.current[currentView] = canvasHandle.current.toJSON();
+      const frontJson = currentView === "front"
+        ? canvasHandle.current.toJSON() // Always use live canvas for active view
+        : (viewsRef.current["front"] || '{"objects":[]}');
+      const backJson = currentView === "back"
+        ? canvasHandle.current.toJSON()
+        : viewsRef.current["back"];
       const frontObjs = (JSON.parse(frontJson).objects ?? []) as import("./engine/types").DesignObject[];
       const backObjs = backJson ? ((JSON.parse(backJson).objects ?? []) as import("./engine/types").DesignObject[]) : [];
       const sz = engineForValidation.getSafezone();
