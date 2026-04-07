@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { hashPassword, createJWT, createRefreshToken } from "../security";
+import { setAuthCookies } from "../cookies";
 
 type SandboxEnv = {
   JWT_SECRET?: string;
@@ -299,6 +300,9 @@ sandboxRouter.post("/admin/sandbox/:sellerId/impersonate", async (context) => {
     jwtSecret,
   );
   const refreshToken = await createRefreshToken({ sub: String(seller.id), role: "seller" }, jwtSecret);
+
+  // Set auth cookies so the seller dashboard auto-authenticates
+  setAuthCookies(context, token, refreshToken);
 
   return context.json({
     token,

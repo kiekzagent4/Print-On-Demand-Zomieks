@@ -74,6 +74,9 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS design_marketplace (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT DEFAULT '', category TEXT NOT NULL DEFAULT 'general', design_data TEXT NOT NULL, preview_image_url TEXT, preview_image_url_back TEXT, price INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', sales_count INTEGER NOT NULL DEFAULT 0, view_count INTEGER NOT NULL DEFAULT 0, total_revenue INTEGER NOT NULL DEFAULT 0, seller_bio TEXT DEFAULT '', tags TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
   `CREATE TABLE IF NOT EXISTS design_marketplace_purchases (id TEXT PRIMARY KEY, buyer_id TEXT NOT NULL, template_id TEXT NOT NULL, product_id TEXT NOT NULL, price_paid INTEGER NOT NULL DEFAULT 0, seller_earned INTEGER NOT NULL DEFAULT 0, platform_fee INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (buyer_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES design_marketplace(id), FOREIGN KEY (product_id) REFERENCES products(id))`,
   `CREATE TABLE IF NOT EXISTS refund_requests (id TEXT PRIMARY KEY, order_ref TEXT NOT NULL, buyer_email TEXT NOT NULL, buyer_name TEXT DEFAULT '', buyer_phone TEXT DEFAULT '', reason TEXT NOT NULL, bank_name TEXT DEFAULT '', account_holder TEXT DEFAULT '', account_number TEXT DEFAULT '', branch_code TEXT DEFAULT '', image_urls TEXT DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', admin_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // Sandbox demo system
+  `CREATE TABLE IF NOT EXISTS sandbox_overrides (seller_id TEXT PRIMARY KEY, analytics_json TEXT, finances_json TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS seller_goals (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, month TEXT NOT NULL, revenue_target_zar REAL DEFAULT 0, orders_target INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(seller_id, month), FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
   // 0033 - Order management (admin)
   `CREATE TABLE IF NOT EXISTS order_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, event_type TEXT NOT NULL, old_value TEXT, new_value TEXT, actor_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS order_notes (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, admin_id TEXT, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE)`,
@@ -211,6 +214,8 @@ const alterStatements: string[] = [
   "ALTER TABLE product_templates ADD COLUMN status TEXT NOT NULL DEFAULT 'draft'",
   "ALTER TABLE product_templates ADD COLUMN canvas_width INTEGER NOT NULL DEFAULT 500",
   "ALTER TABLE product_templates ADD COLUMN canvas_height INTEGER NOT NULL DEFAULT 600",
+  // Sandbox demo system
+  "ALTER TABLE sellers ADD COLUMN is_sandbox INTEGER DEFAULT 0",
   // Partner orders: shipping reimbursement
   "ALTER TABLE partner_orders ADD COLUMN shipping_amount REAL NOT NULL DEFAULT 0",
   // Refund requests: buyer phone number

@@ -285,11 +285,15 @@ export function AdminSandboxPage() {
                         <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #7c3aed", background: "#7c3aed", color: "#fff", cursor: "pointer" }}
                           onClick={async () => {
                             try {
-                              const res = await fetch(`${API}/admin/sandbox/${s.id}/impersonate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" } });
-                              const data = await res.json() as { token?: string; refreshToken?: string; user?: Record<string, unknown>; error?: string };
+                              const res = await fetch(`${API}/admin/sandbox/${s.id}/impersonate`, {
+                                method: "POST",
+                                headers: { ...headers, "Content-Type": "application/json" },
+                                credentials: "include",
+                              });
+                              const data = await res.json() as { token?: string; user?: Record<string, unknown>; error?: string };
                               if (!res.ok || !data.token) { setMessage(data.error || `Failed (${res.status})`); return; }
-                              const params = new URLSearchParams({ impersonate: data.token, refresh: data.refreshToken || "", user: JSON.stringify(data.user) });
-                              window.open(`/login?${params.toString()}`, "_blank");
+                              // Cookie is set by the API response — open dashboard directly
+                              window.open(`/dashboard`, "_blank");
                             } catch (err) { setMessage(`Failed: ${err instanceof Error ? err.message : "network error"}`); }
                           }}>
                           Open Dashboard
