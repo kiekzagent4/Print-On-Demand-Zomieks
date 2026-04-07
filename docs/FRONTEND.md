@@ -2,7 +2,7 @@
 
 ## Overview
 
-React 18 SPA built with Vite, TypeScript, Framer Motion, and Recharts. Provides seller dashboard, admin panel, public storefronts, and buyer checkout.
+React 18 SPA built with Vite, TypeScript, Framer Motion, and Recharts. Provides seller dashboard, admin panel, public storefronts, buyer checkout, and printing partner portal.
 
 **Build:** Vite · **Framework:** React 18 + React Router v6 · **Language:** TypeScript · **Animation:** Framer Motion · **Charts:** Recharts · **Design:** @zomieks/design-tool
 
@@ -14,148 +14,150 @@ React 18 SPA built with Vite, TypeScript, Framer Motion, and Recharts. Provides 
 apps/web/src/
 ├── App.tsx                     # Routes (all lazy-loaded)
 ├── main.tsx                    # Entry point
-├── types.ts                    # Shared types
 ├── context/
-│   ├── AuthContext.tsx          # Auth state + JWT management
+│   ├── AuthContext.tsx          # Cookie-based auth + Google Sign-In
 │   ├── CartContext.tsx          # Shopping cart (localStorage)
-│   └── DashboardContext.tsx     # Dashboard ViewModel provider
-├── hooks/ (30+ files)
+│   ├── DashboardContext.tsx     # Dashboard ViewModel provider
+│   └── PartnerAuthContext.tsx   # Partner JWT auth (localStorage)
+├── hooks/ (54 files)
 │   ├── useDashboardViewModel.ts   # Main state machine
-│   ├── useDashboardData.ts        # Data fetching
-│   ├── useCommerceActions.ts      # Cart/checkout
-│   ├── useProductActions.ts       # Product CRUD
-│   ├── useSellerActions.ts        # Profile actions
-│   ├── useStorefrontActions.ts    # Store settings
-│   ├── useKeyboardShortcuts.ts    # Global shortcuts
-│   ├── useDesignExport.ts         # Design export handler
-│   └── useRealtimeEvents.ts       # SSE notifications
-├── components/ (25+ files)
-│   ├── StorefrontShell.tsx        # Public store wrapper
-│   ├── CartDrawer.tsx / CartIcon.tsx
-│   ├── ErrorBoundary.tsx / Toast.tsx
-│   ├── FormField.tsx / SearchBar.tsx
-│   ├── OptimizedImage.tsx / Skeleton.tsx
-│   ├── SEOHead.tsx / ShareButtons.tsx
-│   ├── NotificationBell.tsx / SubscriptionBanner.tsx
-│   ├── ProtectedRoute.tsx
-│   └── premium-elements/ (8 components)
-├── layouts/
-│   ├── DashboardLayout.tsx     # Sidebar + header
-│   └── PublicLayout.tsx        # Public wrapper
-├── pages/
-│   ├── LandingPage.tsx         # Marketing homepage
-│   ├── Login/Register/ForgotPassword/ResetPassword
-│   ├── AdminLoginPage.tsx / PartnerLoginPage.tsx
-│   ├── NotFoundPage.tsx / ErrorPage.tsx
-│   ├── dashboard/ (8 pages)    # Seller dashboard
-│   ├── admin/ (13 pages)       # Admin panel
-│   ├── public/ (6 pages)       # Public pages
-│   └── partner/ (2 pages)      # Partner portal
+│   ├── useDashboardData.ts        # Data fetching (7 parallel endpoints)
+│   ├── dashboardBootstrap.fetchers.ts # Bootstrap data loaders
+│   ├── dashboardFetchers.ts       # API fetch helpers
+│   └── ...                        # 50+ hooks with co-located .types.ts files
+├── components/ (34 files)
+│   ├── EditableValue.tsx          # Double-click edit for sandbox mode
+│   ├── SandboxChartEditor.tsx     # Chart data point editor for sandbox
+│   ├── GoogleSignInButton.tsx     # Google FedCM sign-in button
+│   ├── admin/                     # Admin components (wizards, uploaders, previews)
+│   │   ├── ProductCreationWizard.tsx  # 5-step AI product creation
+│   │   ├── BundleManager.tsx          # Mockup bundle management
+│   │   └── BundlePreview.tsx          # Live composite preview
+│   └── ...                        # StorefrontShell, CartDrawer, ErrorBoundary, etc.
+├── pages/ (112 files)
+│   ├── admin/ (23 pages)          # Admin panel
+│   │   ├── AdminOrdersPage.tsx        # Orders + print + AI purchases + refund requests
+│   │   ├── AdminPartnersPage.tsx      # Partners + markup + margin overview
+│   │   ├── AdminWithdrawalsPage.tsx   # Withdrawals with KYC gate + bank details
+│   │   ├── AdminFinancesPage.tsx      # Revenue + margins + cost analysis
+│   │   ├── AdminSandboxPage.tsx       # Sandbox demo (stories, seed, preview)
+│   │   ├── AdminProductTemplatesPage.tsx # POD products + safezone + bundles
+│   │   └── ...                        # KYC, settings, ledger, analytics, etc.
+│   ├── dashboard/                 # Seller dashboard pages
+│   │   ├── OverviewPage.tsx           # KPIs + charts + sandbox live visitors
+│   │   ├── AnalyticsPage.tsx          # Pro analytics (6 features) + ROI calculator
+│   │   ├── FinancesPage.tsx           # Balance + withdrawal history + bank details
+│   │   ├── DesignPage.tsx             # Canvas design tool integration
+│   │   ├── competitions/              # Design competition pages
+│   │   └── website-builder/           # Storefront builder with panels
+│   ├── public/ (10+ pages)        # Public-facing pages
+│   │   ├── PublicStorefrontPage.tsx    # Seller's live store (10+ themes)
+│   │   ├── ProductDetailPage.tsx      # PDP with color mockups
+│   │   ├── RefundRequestPage.tsx      # Buyer refund form (phone + bank required)
+│   │   ├── TrackOrderPage.tsx         # Order tracking + refund status
+│   │   ├── CheckoutPage.tsx           # Multi-item checkout with Ozow
+│   │   └── CheckoutReturnPage.tsx     # Payment return handler
+│   ├── partner/ (8 pages)         # Printing partner portal
+│   │   ├── PartnerDashboardPage.tsx   # Overview + quick actions
+│   │   ├── PartnerOrdersPage.tsx      # Orders with bulk accept + earnings
+│   │   ├── PartnerOrderDetailPage.tsx # Print files + shipping + financials
+│   │   ├── PartnerFinancesPage.tsx    # Balance + earnings table + withdrawals
+│   │   ├── PartnerContractPage.tsx    # NDA + terms + pricing (locked on sign)
+│   │   └── ...                        # analytics, shipping, settings
+│   └── landing/                   # Marketing pages
 ├── lib/
-│   ├── api.ts / apiClient.ts   # API configuration
-│   ├── validation.ts           # Form validation
-│   ├── passwordStrength.ts     # Password scoring
-│   └── theme.ts / sw-register.ts
-└── styles.css                  # Global CSS
+│   ├── api.ts                     # Global fetch with credentials:include
+│   └── ...                        # validation, theme, utilities
+└── styles/                        # CSS (base, buttons, pages)
 ```
 
 ---
 
-## Routing (31 routes)
+## Routing (50+ routes)
 
-### Public (6)
-`/` Landing · `/store/:slug` Storefront · `/store/:slug/product/:id` Product · `/checkout` · `/track-order` · `/policies/:type`
+### Public
+`/` · `/store/:slug` · `/store/:slug/product/:id` · `/checkout` · `/checkout/return` · `/track-order` · `/refund` · `/policies/:type`
 
-### Auth (6)
+### Auth
 `/login` · `/register` · `/forgot-password` · `/reset-password` · `/admin/login` · `/partner/login`
 
-### Seller Dashboard (8) — protected: seller/admin
-`/dashboard` Overview · `/dashboard/products` · `/dashboard/products/design` · `/dashboard/storefront` · `/dashboard/analytics` · `/dashboard/finances` · `/dashboard/settings` · `/dashboard/kyc`
+### Seller Dashboard — protected: seller/admin
+`/dashboard` · `/dashboard/products` · `/dashboard/products/design` · `/dashboard/analytics` · `/dashboard/finances` · `/dashboard/website-builder` · `/dashboard/design-hub` · `/dashboard/competitions` · `/dashboard/my-plans` · `/dashboard/settings` · `/dashboard/verification`
 
-### Admin (13) — protected: admin
-`/admin` Dashboard · `/admin/products` · `/admin/kyc` · `/admin/orders` · `/admin/policies` · `/admin/settings` · `/admin/settings/email` · `/admin/settings/ozow` · `/admin/templates` · `/admin/themes` · `/admin/users` · `/admin/partners` · `/admin/partner-analytics`
+### Admin — protected: admin
+`/admin` · `/admin/orders` · `/admin/templates` · `/admin/kyc` · `/admin/sellers` · `/admin/partners` · `/admin/partner-analytics` · `/admin/finances` · `/admin/analytics` · `/admin/ledger` · `/admin/withdrawals` · `/admin/partner-withdrawals` · `/admin/policies` · `/admin/settings` · `/admin/settings/email` · `/admin/settings/ozow` · `/admin/themes` · `/admin/ai` · `/admin/users` · `/admin/competitions` · `/admin/design-hub` · `/admin/sandbox`
 
-### Partner (2)
-`/partner/contract` · `/partner/dashboard`
+### Partner — protected: partner
+`/partner/contract` · `/partner/dashboard` · `/partner/dashboard/orders` · `/partner/dashboard/orders/:id` · `/partner/dashboard/shipping` · `/partner/dashboard/finances` · `/partner/dashboard/analytics` · `/partner/dashboard/settings`
 
 ---
 
 ## State Management
 
-### AuthContext
-- `user`, `token`, `isAuthenticated`
-- `login()`, `register()`, `logout()`
-- Auto token refresh on mount
+### AuthContext (cookie-based)
+- `user`, `loading`, `login()`, `register()`, `adminLogin()`, `logout()`
+- `setUserDirectly()` for Google Sign-In
+- Auto-hydrates from `/auth/me` on mount (cookie auth)
+- All fetches use `credentials: "include"`
 
-### CartContext (localStorage-persisted)
-- `items`, `subtotal`
-- `addItem()`, `removeItem()`, `updateQuantity()`, `clearCart()`
+### CartContext (localStorage)
+- `items`, `subtotal`, `addItem()`, `removeItem()`, `clearCart()`
+- `savePendingCheckout()` / `restoreItems()` for payment flow
 
 ### DashboardContext (ViewModel pattern)
 - Products, storefront, subscription, analytics, notifications
-- All CRUD actions
-- Loading/error states per operation
+- Bootstrap: 7 parallel endpoint fetches on mount
+- Sandbox-aware: analytics overrides from `sandbox_overrides` table
+
+### PartnerAuthContext (localStorage JWT)
+- `partnerToken`, `getHeaders()`, `login()`, `logout()`
+- Separate from main auth — partner portal is isolated
 
 ---
 
-## Key Pages
+## Key Features
 
-### LandingPage
-Animated hero, feature cards, live platform stats from API, pricing comparison, testimonials
+### Pro Analytics (AnalyticsPage)
+- ROI Calculator with product picker (imports base price + markup)
+- Profit Margin Calculator with product selector
+- Revenue Forecast (30/60/90 day projections)
+- Customer Insights (repeat buyers, top cities, top buyers)
+- Conversion Funnel (views → products → checkout → orders with drop-off %)
+- Product Scorecard (A/B/C/D grades per product)
+- Peak Hours Heatmap (7x24 grid)
+- AI Growth Advisor with tips
 
-### PublicStorefrontPage
-10+ themes, custom nav/hero/footer, search, product badges, quick-view, wishlist, mobile menu, announcement bar
+### Admin Orders (AdminOrdersPage)
+- 4 tabs: All Orders, Print Queue, AI Purchases, Refund Requests
+- Order detail modal with status CRUD, tracking, partner assignment, print files
+- Refund request management: approve/reject with full refund processing
+- Batch status updates, zip download, print preview
 
-### DesignPage
-Canvas editor (@zomieks/design-tool), template picker, auto-save (30s), markup calculator, asset upload
+### Partner System (8 pages)
+- Contract-first onboarding with per-product pricing
+- Order management with bulk accept, shipping, print files
+- Per-order financial breakdown (print cost + shipping reimbursement)
+- Withdrawal requests with earnings table
 
-### WebsiteBuilderPage
-Split-pane editor with live preview, theme selection, hero types (banner/video/slideshow/split/minimal), nav styles, footer customization, announcement bar
-
-### CheckoutPage
-Multi-item checkout, form validation, real-time pricing from API, Ozow integration, analytics tracking
-
-### Admin Pages
-Order management (batch ops, timeline, notes, refunds), KYC review, platform settings, template CRUD (views/colors/sizes), theme catalog, partner management
+### Sandbox Demo (AdminSandboxPage)
+- 3 story-based scenarios: Week 1, Month 1 Growth, Established Store
+- One-click data generation with realistic growth curves
+- Sales simulator slider + quick presets
+- Live preview (KPI cards + revenue chart)
+- Seed products/orders/notifications, reset, export/import config
+- Store age control, mobile preview, quick switch dropdown
+- Impersonate via cookie-based auth
 
 ---
-
-## Performance
-
-1. Route-based code splitting (React.lazy on all 31 routes)
-2. OptimizedImage with lazy loading + blur-up
-3. Debounced search inputs
-4. Edge caching for static assets
-5. Only 6 production dependencies
-6. No CSS framework overhead
-
----
-
-## Development
-
-```bash
-cd apps/web
-npm install
-npm run dev           # http://localhost:5173
-npm run typecheck     # TS verification
-npm run build         # Production build → dist/
-```
 
 ## Deployment
 
-**Live URL:** `https://www.zomieks.com` (custom domain on Cloudflare Pages)
-**Pages URL:** `https://zomieks-pod.pages.dev`
+**Live URL:** `https://www.zomieks.com`
 
 ```bash
 cd apps/web
-
-# Build with production API URL
-VITE_API_BASE_URL=https://zomieks-api.example.workers.dev npx vite build
-
-# Deploy to Cloudflare Pages
-npx wrangler pages deploy dist --project-name=zomieks-pod --branch=main --commit-dirty=true
+npm run build
+npx wrangler pages deploy dist --project-name=zomieks-pod
 ```
 
-**Important:** The `VITE_API_BASE_URL` env var must be set at build time. The frontend is a static SPA — the API URL is baked into the JS bundle during `vite build`.
-
-After deploying, purge the Cloudflare cache if users report stale content. See [CLOUDFLARE_DEPLOYMENT.md](CLOUDFLARE_DEPLOYMENT.md) for the full guide.
+API calls use `/api` proxy in dev (Vite → localhost:8787). In production, cookies handle auth across `www.zomieks.com` and `api.zomieks.com`.

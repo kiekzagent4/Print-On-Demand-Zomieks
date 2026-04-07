@@ -55,9 +55,12 @@ apps/api/
 │   ├── partner-auth.ts    # Partner authentication
 │   ├── partner-admin.ts   # Admin partner management
 │   └── partner-api.ts     # Partner portal API
-│   ├── auth-routes/       # Auth endpoints (login, register, verify, products)
+│   ├── print-export.ts    # Print file service (R2, partner delivery, placement specs)
+│   ├── cookies.ts         # HttpOnly cookie auth helpers
+│   ├── auth-routes/       # 13 auth-scoped route files
+│   │   └── seller-profile.ts # Seller profile + financial summary (sandbox-aware)
 │   └── __tests__/         # Vitest unit tests
-├── migrations/            # 51 D1 SQL migrations
+├── migrations/            # 58 D1 SQL migrations
 ├── wrangler.toml
 └── package.json
 ```
@@ -69,7 +72,9 @@ apps/api/
 ### JWT Authentication
 - Access tokens: HS256, 1-hour expiry
 - Refresh tokens: 7-day expiry
-- Authorization: `Bearer <token>` header
+- **Primary auth**: HttpOnly cookies (`zomieks_token`, `zomieks_refresh`) — set via `cookies.ts`
+- **Fallback**: `Authorization: Bearer <token>` header
+- Cookie domain: `.zomieks.com` in production, `localhost` in dev
 
 ### Roles: `buyer`, `seller`, `admin`
 
@@ -124,23 +129,41 @@ Themes: `GET /admin/themes` · `PUT /admin/themes/:id`
 Partners: `GET|POST|PUT /admin/partners` · prices · assign-partner · payments · analytics
 Other: `GET /admin/sellers` · `GET /admin/ledger` · `GET /admin/analytics/summary` · `POST /admin/release-pending`
 
-### Partner (7 routes)
-`POST /partner/login` · `POST /partner/contract/sign` · `GET /partner/profile` · `GET /partner/orders` · `PUT /partner/orders/:id/status` · `GET /partner/balance` · `GET /partner/payments`
+### Partner (15+ routes)
+Auth: `POST /partner/login` · `POST /partner/contract/sign` · `GET /partner/my-prices` · `POST /partner/prices/update`
+Orders: `GET /partner/orders` · `GET /partner/orders/:id` · `PUT /partner/orders/:id/status` · `PUT /partner/orders/bulk-accept` · `PUT /partner/orders/:id/shipping` · `GET /partner/orders/:id/print-files`
+Finance: `GET /partner/balance` · `GET /partner/payments` · `POST /partner/withdrawals` · `GET /partner/withdrawals` · `GET /partner/analytics`
+Profile: `GET|PUT /partner/profile`
+
+### Refund System
+Buyer: `POST /refund-requests` (public, no auth — requires phone + bank details)
+Admin: `GET /admin/refund-requests` · `PUT /admin/refund-requests/:id` · `POST /admin/refund-requests/:id/process`
+Track: `GET /orders/track/:ref` includes `refundRequest` data
+
+### Sandbox Demo
+`POST /admin/sandbox` · `GET /admin/sandbox` · `GET|PUT /admin/sandbox/:id` · `POST /admin/sandbox/:id/impersonate` · `POST /admin/sandbox/:id/seed` · `POST /admin/sandbox/:id/reset` · `POST /admin/sandbox/:id/generate-story` · `PUT /admin/sandbox/:id/settings` · `DELETE /admin/sandbox/:id` · `POST /admin/sandbox/:id/duplicate`
+
+### Pro Analytics
+`GET /seller/pro-analytics` (forecast, customer insights, funnel, scorecard, peak hours, competitor pricing)
 
 ---
 
-## Database (37 tables across 30 migrations)
+## Database (50+ tables across 58 migrations)
 
 Core: `sellers` · `products` · `orders` · `payments` · `seller_balances` · `withdrawal_requests`
-Auth: `admin_users` · `kyc_profiles`
+Auth: `admin_users` · `kyc_profiles` · `refresh_tokens`
 Fulfillment: `fulfillment_events` · `seller_subscriptions`
 Store: `storefront_settings` · `storefront_templates` · `theme_catalog` · `seller_theme_purchases`
 Analytics: `page_views` · `checkout_events` · `notifications`
-Templates: `product_templates` · `product_views` · `fabric_palettes` · `template_sizes`
-Partners: `printing_partners` · `partner_product_prices` · `partner_orders` · `partner_payments`
-Finance: `ledger_entries`
-Security: `audit_log` · `webhook_processed`
-Other: `platform_settings` · `platform_policies` · `sys_settings` · `order_events` · `order_notes` · `storefront_audit_log` · `seller_assets`
+Templates: `product_templates` · `product_views` · `fabric_palettes` · `template_sizes` · `template_mockups`
+Bundles: `bundle_assets` · `bundle_generation_jobs` · `template_versions` · `order_template_snapshots`
+Partners: `printing_partners` · `partner_product_prices` · `partner_orders` · `partner_payments` · `partner_withdrawal_requests`
+Design Hub: `design_marketplace` · `design_marketplace_purchases` · `seller_designs` · `seller_design_surfaces`
+AI: `seller_ai_credits` · `ai_generation_log` · `ai_credit_purchases`
+Finance: `ledger_entries` · `refunds` · `refund_requests`
+Sandbox: `sandbox_overrides` · `seller_goals`
+Security: `audit_log` · `webhook_processed` · `rate_limit_log`
+Other: `platform_settings` · `platform_policies` · `sys_settings` · `order_events` · `order_notes` · `competitions` · `competition_entries`
 
 ---
 
@@ -179,7 +202,7 @@ npm run typecheck     # TS verification
 
 ## Deployment
 
-**Live URL:** `https://zomieks-api.example.workers.dev`
+**Live URL:** `https://api.zomieks.com`
 
 ```bash
 cd apps/api
