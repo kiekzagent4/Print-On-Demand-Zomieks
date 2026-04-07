@@ -467,7 +467,7 @@ function SafezoneEditorModal({
               </button>
               <button type="button" className="btn" onClick={onAutoApply} disabled={applyingAll}
                 style={{ fontSize: "0.82rem", padding: "8px 12px", background: "#7c3aed", color: "#fff" }}>
-                {applyingAll ? "Applying…" : "⚡ Apply to All Views"}
+                {applyingAll ? "Applying…" : `⚡ Apply to All ${viewName.charAt(0).toUpperCase() + viewName.slice(1)} Views`}
               </button>
               <button type="button" className="btn btn--ghost" onClick={onClose}
                 style={{ fontSize: "0.82rem", padding: "8px 12px" }}>
@@ -549,22 +549,24 @@ function AddViewModal({
     }
   };
 
-  /** Apply this safezone to ALL existing views of the same template */
+  /** Apply this safezone to all existing views with the same view_name */
   const handleAutoApply = async () => {
-    if (existingViews.length === 0) return;
+    // Only apply to views matching the current view_name (front→fronts, back→backs)
+    const matchingViews = existingViews.filter((v) => v.view_name === viewName);
+    if (matchingViews.length === 0) return;
     setApplyingAll(true);
     setError("");
     setSuccess("");
     try {
       let ok = 0;
-      for (const v of existingViews) {
+      for (const v of matchingViews) {
         const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
           method: "PUT",
           body: JSON.stringify({ safezone }),
         });
         if (res.ok) ok++;
       }
-      setSuccess(`Safezone applied to ${ok} view${ok !== 1 ? "s" : ""}.`);
+      setSuccess(`Safezone applied to ${ok} ${viewName} view${ok !== 1 ? "s" : ""}.`);
       // Refresh parent data after a short delay
       setTimeout(() => onAdded(), 800);
     } catch {
@@ -1062,20 +1064,26 @@ function MockupGrid({
     }
   };
 
-  /* Auto-apply safezone to ALL views of this template */
+  /* Auto-apply safezone to all views with the SAME view_name (front→all fronts, back→all backs) */
   const autoApplyToAllViews = async (sz: Safezone) => {
     setApplyingAll(true);
     setZoneMsg("");
     try {
+      // Determine which view_name we're editing (front or back)
+      const editingView = views.find((v) => v.id === editingViewId);
+      const editingViewName = editingView?.view_name || "";
+
+      // Only apply to views with the same view_name
+      const targetViews = views.filter((v) => v.view_name === editingViewName);
       let ok = 0;
-      for (const v of views) {
+      for (const v of targetViews) {
         const res = await authFetch(`${API_BASE}/admin/templates/${templateId}/views/${v.id}/safezone`, {
           method: "PUT",
           body: JSON.stringify({ safezone: sz }),
         });
         if (res.ok) ok++;
       }
-      setZoneMsg(`⚡ Applied to ${ok}/${views.length} views!`);
+      setZoneMsg(`⚡ Applied to ${ok} ${editingViewName} view${ok !== 1 ? "s" : ""}!`);
       onRefresh();
       setTimeout(() => {
         setEditingViewId(null);
