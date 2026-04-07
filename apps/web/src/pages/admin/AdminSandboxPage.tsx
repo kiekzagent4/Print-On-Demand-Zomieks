@@ -720,29 +720,66 @@ export function AdminSandboxPage() {
               })}
             </div>
 
-            {/* Analytics section */}
-            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "var(--color-primary)" }}>
-              Analytics
+            {/* Live Preview — shows what the seller dashboard looks like */}
+            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#6366f1" }}>
+              👁️ Live Preview
             </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-5)" }}>
-              <NumField label="Total Sales / Revenue (R)" value={analytics.totalRevenue} onChange={(v) => setAnalytics({ ...analytics, totalRevenue: v })} />
-              <NumField label="Total Profit / Earnings (R)" value={analytics.totalEarnings} onChange={(v) => setAnalytics({ ...analytics, totalEarnings: v })} />
-              <NumField label="Total Orders" value={analytics.totalOrders} onChange={(v) => setAnalytics({ ...analytics, totalOrders: v })} />
-              <NumField label="Products Listed" value={analytics.totalProducts} onChange={(v) => setAnalytics({ ...analytics, totalProducts: v })} />
-              <NumField label="Avg Order Value (R)" value={analytics.averageOrderValue} onChange={(v) => setAnalytics({ ...analytics, averageOrderValue: v })} step={0.01} />
-              <NumField label="Conversion Rate (%)" value={analytics.conversionRate} onChange={(v) => setAnalytics({ ...analytics, conversionRate: v })} step={0.01} />
-            </div>
+            {(() => {
+              const R = (n: number) => `R${n.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              const rot = Array.isArray(analytics.revenueOverTime) ? analytics.revenueOverTime : [];
+              const maxRev = Math.max(...rot.map((d: Record<string, unknown>) => Number(d.revenue || 0)), 1);
+              return (
+                <div style={{ background: "#f8f9fb", borderRadius: 12, border: "1px solid #e5e7eb", padding: 16, marginBottom: "var(--space-5)" }}>
+                  {/* KPI preview cards */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 12 }}>
+                    {[
+                      { label: "Revenue", value: R(analytics.totalRevenue), color: "#7c3aed" },
+                      { label: "Earnings", value: R(analytics.totalEarnings), color: "#22c55e" },
+                      { label: "Orders", value: String(analytics.totalOrders), color: "#6366f1" },
+                      { label: "Available", value: R(finances.availableBalance), color: "#10b981" },
+                      { label: "Pending", value: R(finances.pendingBalance), color: "#f59e0b" },
+                      { label: "Conv. Rate", value: `${analytics.conversionRate}%`, color: "#06b6d4" },
+                    ].map((k) => (
+                      <div key={k.label} style={{ background: "#fff", borderRadius: 8, padding: "8px 10px", textAlign: "center" }}>
+                        <div style={{ fontSize: "0.62rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase" }}>{k.label}</div>
+                        <div style={{ fontSize: "0.88rem", fontWeight: 700, color: k.color }}>{k.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                  {/* Mini revenue chart */}
+                  {rot.length > 0 && (
+                    <div style={{ height: 60, display: "flex", alignItems: "flex-end", gap: 1 }}>
+                      {rot.slice(-30).map((d: Record<string, unknown>, i: number) => (
+                        <div key={i} title={`${d.date}: ${R(Number(d.revenue || 0))} (${d.orders} orders)`}
+                          style={{ flex: 1, height: `${Math.max((Number(d.revenue || 0) / maxRev) * 100, 3)}%`, background: "linear-gradient(180deg, #8b5cf6, #6366f1)", borderRadius: "2px 2px 0 0", minWidth: 2 }} />
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ fontSize: "0.65rem", color: "#9ca3af", textAlign: "center", marginTop: 4 }}>Daily revenue chart preview</div>
+                </div>
+              );
+            })()}
 
-            {/* Finances section */}
-            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#16a34a" }}>
-              Finances
-            </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-5)" }}>
-              <NumField label="Available Balance (R)" value={finances.availableBalance} onChange={(v) => setFinances({ ...finances, availableBalance: v })} />
-              <NumField label="Pending Balance (R)" value={finances.pendingBalance} onChange={(v) => setFinances({ ...finances, pendingBalance: v })} />
-              <NumField label="Total Withdrawn (R)" value={finances.totalWithdrawn} onChange={(v) => setFinances({ ...finances, totalWithdrawn: v })} />
-              <NumField label="Lifetime Earnings (R)" value={finances.lifetimeEarnings} onChange={(v) => setFinances({ ...finances, lifetimeEarnings: v })} />
-            </div>
+            {/* Manual Overrides (collapsed by default) */}
+            <details style={{ marginBottom: "var(--space-5)" }}>
+              <summary style={{ fontSize: "0.85rem", fontWeight: 600, color: "#6b7280", cursor: "pointer", marginBottom: "var(--space-3)" }}>
+                ⚙️ Manual Overrides (advanced)
+              </summary>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
+                <NumField label="Revenue (R)" value={analytics.totalRevenue} onChange={(v) => setAnalytics({ ...analytics, totalRevenue: v })} />
+                <NumField label="Earnings (R)" value={analytics.totalEarnings} onChange={(v) => setAnalytics({ ...analytics, totalEarnings: v })} />
+                <NumField label="Orders" value={analytics.totalOrders} onChange={(v) => setAnalytics({ ...analytics, totalOrders: v })} />
+                <NumField label="Products" value={analytics.totalProducts} onChange={(v) => setAnalytics({ ...analytics, totalProducts: v })} />
+                <NumField label="Avg Order Value" value={analytics.averageOrderValue} onChange={(v) => setAnalytics({ ...analytics, averageOrderValue: v })} step={0.01} />
+                <NumField label="Conv. Rate (%)" value={analytics.conversionRate} onChange={(v) => setAnalytics({ ...analytics, conversionRate: v })} step={0.01} />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+                <NumField label="Available Balance" value={finances.availableBalance} onChange={(v) => setFinances({ ...finances, availableBalance: v })} />
+                <NumField label="Pending Balance" value={finances.pendingBalance} onChange={(v) => setFinances({ ...finances, pendingBalance: v })} />
+                <NumField label="Total Withdrawn" value={finances.totalWithdrawn} onChange={(v) => setFinances({ ...finances, totalWithdrawn: v })} />
+                <NumField label="Lifetime Earnings" value={finances.lifetimeEarnings} onChange={(v) => setFinances({ ...finances, lifetimeEarnings: v })} />
+              </div>
+            </details>
 
             <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={saveOverrides} disabled={saving} style={{ flex: 1 }}>

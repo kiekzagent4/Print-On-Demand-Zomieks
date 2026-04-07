@@ -35,14 +35,25 @@ analyticsRouter.get("/seller/analytics", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
-  // Sandbox: return fake analytics
+  // Sandbox: return fake analytics filtered by period
   const sandbox = await getSandboxOverrides(db, user.id);
-  if (sandbox) {
-    return c.json(sandbox.analytics);
-  }
-
   const period = c.req.query("period") || "30d";
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
+  if (sandbox) {
+    const a = { ...sandbox.analytics } as Record<string, unknown>;
+    // Filter revenueOverTime to match requested period
+    if (Array.isArray(a.revenueOverTime)) {
+      const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      const filtered = (a.revenueOverTime as Array<Record<string, unknown>>).filter((d) => String(d.date || "") >= cutoff);
+      a.revenueOverTime = filtered;
+      // Recalculate totals from filtered data
+      a.totalOrders = filtered.reduce((s, d) => s + Number(d.orders || 0), 0);
+      a.totalRevenue = Math.round(filtered.reduce((s, d) => s + Number(d.revenue || 0), 0));
+      a.totalEarnings = Math.round(Number(a.totalRevenue) * 0.47);
+      a.averageOrderValue = Number(a.totalOrders) > 0 ? Math.round(Number(a.totalRevenue) / Number(a.totalOrders) * 100) / 100 : 0;
+    }
+    return c.json(a);
+  }
   const timeMod = `-${days} days`;
 
   // Run all 4 analytics queries in parallel to reduce latency
@@ -136,31 +147,29 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
-  // Sandbox: generate fake daily data from overrides
+  // Sandbox: generate fake daily data from overrides, filtered by days param
   const sandbox = await getSandboxOverrides(db, user.id);
+  const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   if (sandbox) {
     const a = sandbox.analytics;
-    const rot = Array.isArray(a.revenueOverTime) ? a.revenueOverTime : [];
-    const totalOrders = Number(a.totalOrders || 0);
-    const totalViews = Math.round(totalOrders * 42);
+    const allRot = Array.isArray(a.revenueOverTime) ? a.revenueOverTime : [];
+    // Filter to requested number of days
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const rot = (allRot as Array<Record<string, unknown>>).filter((d) => String(d.date || "") >= cutoff);
 
-    // Build views and orders arrays from revenueOverTime
-    const fakeViews = rot.map((d: Record<string, unknown>) => ({
+    const fakeViews = rot.map((d) => ({
       day: String(d.date || ""), views: Math.round(Number(d.orders || 0) * 35 + Math.random() * 20),
     }));
-    const fakeOrders = rot.map((d: Record<string, unknown>) => ({
+    const fakeOrders = rot.map((d) => ({
       day: String(d.date || ""), orders: Number(d.orders || 0), revenue: Number(d.revenue || 0), earnings: Math.round(Number(d.revenue || 0) * 0.47),
     }));
-    // Generate conversion funnel checkout events
     const fakeCheckouts = [
-      ...rot.map((d: Record<string, unknown>) => ({ day: String(d.date || ""), event_type: "add_to_cart", cnt: Math.round(Number(d.orders || 0) * 2.5) })),
-      ...rot.map((d: Record<string, unknown>) => ({ day: String(d.date || ""), event_type: "checkout_start", cnt: Math.round(Number(d.orders || 0) * 1.3) })),
-      ...rot.map((d: Record<string, unknown>) => ({ day: String(d.date || ""), event_type: "purchase", cnt: Number(d.orders || 0) })),
+      ...rot.map((d) => ({ day: String(d.date || ""), event_type: "add_to_cart", cnt: Math.round(Number(d.orders || 0) * 2.5) })),
+      ...rot.map((d) => ({ day: String(d.date || ""), event_type: "checkout_start", cnt: Math.round(Number(d.orders || 0) * 1.3) })),
+      ...rot.map((d) => ({ day: String(d.date || ""), event_type: "purchase", cnt: Number(d.orders || 0) })),
     ];
     return c.json({ views: fakeViews, orders: fakeOrders, checkouts: fakeCheckouts });
   }
-
-  const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   const timeMod = `-${days} days`;
 
   // Run all 3 daily queries in parallel
