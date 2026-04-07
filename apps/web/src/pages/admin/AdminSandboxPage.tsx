@@ -182,11 +182,40 @@ export function AdminSandboxPage() {
 
   return (
     <>
-      <div className="page-header">
-        <h1 className="page-header__title">Sandbox / Demo Accounts</h1>
-        <p className="page-header__subtitle">
-          Create demo seller accounts with fake analytics for social media demos. These accounts don't affect real platform data.
-        </p>
+      <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+        <div>
+          <h1 className="page-header__title">Sandbox / Demo Accounts</h1>
+          <p className="page-header__subtitle">
+            Create demo seller accounts with fake analytics for course recordings. These accounts don't affect real platform data.
+          </p>
+        </div>
+        {/* Quick Switch */}
+        {sellers.length > 0 && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <label style={{ fontSize: "0.78rem", fontWeight: 600, color: "#6b7280", whiteSpace: "nowrap" }}>Quick Switch:</label>
+            <select
+              style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.82rem", cursor: "pointer" }}
+              value=""
+              onChange={async (e) => {
+                const sel = sellers.find((s) => s.id === e.target.value);
+                if (!sel) return;
+                try {
+                  const res = await fetch(`${API}/admin/sandbox/${sel.id}/impersonate`, {
+                    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                    credentials: "include",
+                  });
+                  if (res.ok) window.open(`/dashboard`, "_blank");
+                  else setMessage("Failed to switch");
+                } catch { setMessage("Failed to switch"); }
+              }}
+            >
+              <option value="">Open dashboard as...</option>
+              {sellers.map((s) => (
+                <option key={s.id} value={s.id}>{s.name} ({s.store_slug})</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {message && (
@@ -410,6 +439,47 @@ export function AdminSandboxPage() {
                     });
                   }} />
                 <label htmlFor="sb-kyc-verified" style={{ fontSize: "0.82rem" }}>KYC Approved</label>
+              </div>
+            </div>
+
+            {/* Store Age / Date Control */}
+            <div style={{ marginBottom: "var(--space-4)" }}>
+              <label className="form-label" style={{ fontSize: "0.78rem" }}>Store Age (adjusts all dates in charts)</label>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {[
+                  { label: "1 week", days: 7 },
+                  { label: "1 month", days: 30 },
+                  { label: "3 months", days: 90 },
+                  { label: "6 months", days: 180 },
+                  { label: "1 year", days: 365 },
+                ].map((age) => (
+                  <button key={age.label} type="button"
+                    className="btn-outline" style={{ fontSize: "0.72rem", padding: "4px 10px" }}
+                    onClick={() => {
+                      // Regenerate revenueOverTime with dates spanning the store age
+                      const days = age.days;
+                      const dataPoints = Math.min(days, 30); // max 30 data points
+                      const step = Math.max(1, Math.floor(days / dataPoints));
+                      const totalOrders = analytics.totalOrders || 47;
+                      const totalRevenue = analytics.totalRevenue || 18650;
+                      const avgRevPerDay = totalRevenue / dataPoints;
+                      const avgOrdPerDay = totalOrders / dataPoints;
+                      const rot = Array.from({ length: dataPoints }, (_, i) => {
+                        const d = new Date();
+                        d.setDate(d.getDate() - (dataPoints - 1 - i) * step);
+                        const jitter = 0.6 + Math.random() * 0.8;
+                        return {
+                          date: d.toISOString().slice(0, 10),
+                          revenue: Math.round(avgRevPerDay * jitter),
+                          orders: Math.max(1, Math.round(avgOrdPerDay * jitter)),
+                        };
+                      });
+                      setAnalytics((prev) => ({ ...prev, revenueOverTime: rot }));
+                      setMessage(`Chart dates set to last ${age.label}.`);
+                    }}>
+                    {age.label}
+                  </button>
+                ))}
               </div>
             </div>
 
