@@ -89,6 +89,7 @@ export function AdminSandboxPage() {
   const [finances, setFinances] = useState<SandboxFinances>(DEFAULT_FINANCES);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [previewTab, setPreviewTab] = useState<"overview" | "analytics" | "finances">("overview");
 
   // Dashboard preview
   const [previewSeller, setPreviewSeller] = useState<SandboxSeller | null>(null);
@@ -374,7 +375,7 @@ export function AdminSandboxPage() {
             onClick={(e) => e.stopPropagation()}
             style={{
               background: "#fff", borderRadius: 16, padding: "2rem",
-              width: "100%", maxWidth: 640, maxHeight: "90vh", overflowY: "auto",
+              width: "100%", maxWidth: 820, maxHeight: "90vh", overflowY: "auto",
               boxShadow: "0 20px 60px rgba(0,0,0,0.18)",
             }}
           >
@@ -720,66 +721,142 @@ export function AdminSandboxPage() {
               })}
             </div>
 
-            {/* Live Preview — shows what the seller dashboard looks like */}
-            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#6366f1" }}>
-              👁️ Live Preview
+            {/* Visual Editor — 3 tabs showing exactly what the seller sees */}
+            <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-2)", color: "#6366f1" }}>
+              👁️ Dashboard Preview
             </h3>
+            {/* Tab selector */}
+            <div style={{ display: "flex", gap: 0, marginBottom: 16, borderBottom: "2px solid #e5e7eb" }}>
+              {(["overview", "analytics", "finances"] as const).map((t) => (
+                <button key={t} type="button" onClick={() => setPreviewTab(t)}
+                  style={{
+                    padding: "8px 20px", border: "none", cursor: "pointer", fontSize: "0.82rem", fontWeight: 600,
+                    background: "none", color: previewTab === t ? "#6366f1" : "#6b7280",
+                    borderBottom: previewTab === t ? "2px solid #6366f1" : "2px solid transparent",
+                    marginBottom: -2, textTransform: "capitalize",
+                  }}>
+                  {t === "overview" ? "📊 Overview" : t === "analytics" ? "📈 Analytics" : "💰 Finances"}
+                </button>
+              ))}
+            </div>
+
+            {/* Preview content */}
             {(() => {
               const R = (n: number) => `R${n.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
               const rot = Array.isArray(analytics.revenueOverTime) ? analytics.revenueOverTime : [];
               const maxRev = Math.max(...rot.map((d: Record<string, unknown>) => Number(d.revenue || 0)), 1);
-              return (
-                <div style={{ background: "#f8f9fb", borderRadius: 12, border: "1px solid #e5e7eb", padding: 16, marginBottom: "var(--space-5)" }}>
-                  {/* KPI preview cards */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 12 }}>
-                    {[
-                      { label: "Revenue", value: R(analytics.totalRevenue), color: "#7c3aed" },
-                      { label: "Earnings", value: R(analytics.totalEarnings), color: "#22c55e" },
-                      { label: "Orders", value: String(analytics.totalOrders), color: "#6366f1" },
-                      { label: "Available", value: R(finances.availableBalance), color: "#10b981" },
-                      { label: "Pending", value: R(finances.pendingBalance), color: "#f59e0b" },
-                      { label: "Conv. Rate", value: `${analytics.conversionRate}%`, color: "#06b6d4" },
-                    ].map((k) => (
-                      <div key={k.label} style={{ background: "#fff", borderRadius: 8, padding: "8px 10px", textAlign: "center" }}>
-                        <div style={{ fontSize: "0.62rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase" }}>{k.label}</div>
-                        <div style={{ fontSize: "0.88rem", fontWeight: 700, color: k.color }}>{k.value}</div>
-                      </div>
-                    ))}
+              const cardStyle = (label: string, value: string, color: string) => (
+                <div key={label} style={{ background: "#fff", borderRadius: 10, padding: "12px 14px", border: "1px solid #f3f4f6" }}>
+                  <div style={{ fontSize: "0.68rem", color: "#9ca3af", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</div>
+                  <div style={{ fontSize: "1rem", fontWeight: 700, color, marginTop: 2 }}>{value}</div>
+                </div>
+              );
+
+              if (previewTab === "overview") return (
+                <div style={{ background: "#f8f9fb", borderRadius: 12, border: "1px solid #e5e7eb", padding: 16, marginBottom: 16 }}>
+                  <div style={{ fontSize: "0.72rem", color: "#9ca3af", marginBottom: 10 }}>This is what the seller sees on their Overview page</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 14 }}>
+                    {cardStyle("Page Views (30d)", String(Math.round(analytics.totalOrders * 40)), "#ec4899")}
+                    {cardStyle("Orders (30d)", String(analytics.totalOrders), "#14b8a6")}
+                    {cardStyle("Revenue (30d)", R(analytics.totalRevenue), "#7c3aed")}
+                    {cardStyle("Earnings (30d)", R(analytics.totalEarnings), "#f59e0b")}
+                    {cardStyle("Total Orders", String(analytics.totalOrders), "#3b82f6")}
+                    {cardStyle("Products Listed", String(analytics.totalProducts), "#6366f1")}
                   </div>
-                  {/* Mini revenue chart */}
                   {rot.length > 0 && (
-                    <div style={{ height: 60, display: "flex", alignItems: "flex-end", gap: 1 }}>
-                      {rot.slice(-30).map((d: Record<string, unknown>, i: number) => (
-                        <div key={i} title={`${d.date}: ${R(Number(d.revenue || 0))} (${d.orders} orders)`}
-                          style={{ flex: 1, height: `${Math.max((Number(d.revenue || 0) / maxRev) * 100, 3)}%`, background: "linear-gradient(180deg, #8b5cf6, #6366f1)", borderRadius: "2px 2px 0 0", minWidth: 2 }} />
+                    <>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#374151", marginBottom: 6 }}>Revenue & Orders — Last 30 Days</div>
+                      <div style={{ height: 70, display: "flex", alignItems: "flex-end", gap: 1, marginBottom: 4 }}>
+                        {rot.slice(-30).map((d: Record<string, unknown>, i: number) => (
+                          <div key={i} title={`${d.date}: ${R(Number(d.revenue || 0))} (${d.orders} orders)`}
+                            style={{ flex: 1, height: `${Math.max((Number(d.revenue || 0) / maxRev) * 100, 3)}%`, background: "linear-gradient(180deg, #8b5cf6, #6366f1)", borderRadius: "2px 2px 0 0", minWidth: 2 }} />
+                        ))}
+                      </div>
+                      <div style={{ fontSize: "0.62rem", color: "#9ca3af", textAlign: "center" }}>Daily revenue</div>
+                    </>
+                  )}
+                </div>
+              );
+
+              if (previewTab === "analytics") return (
+                <div style={{ background: "#f8f9fb", borderRadius: 12, border: "1px solid #e5e7eb", padding: 16, marginBottom: 16 }}>
+                  <div style={{ fontSize: "0.72rem", color: "#9ca3af", marginBottom: 10 }}>This is what the seller sees on their Analytics page</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 14 }}>
+                    {cardStyle("Total Revenue", R(analytics.totalRevenue), "#7c3aed")}
+                    {cardStyle("Total Earnings", R(analytics.totalEarnings), "#22c55e")}
+                    {cardStyle("Total Orders", String(analytics.totalOrders), "#6366f1")}
+                    {cardStyle("Avg Order Value", R(analytics.averageOrderValue), "#f59e0b")}
+                    {cardStyle("Conversion Rate", `${analytics.conversionRate}%`, "#06b6d4")}
+                    {cardStyle("Products", String(analytics.totalProducts), "#8b5cf6")}
+                  </div>
+                  {/* Top products */}
+                  {Array.isArray(analytics.topProducts) && analytics.topProducts.length > 0 && (
+                    <div style={{ marginBottom: 12 }}>
+                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#374151", marginBottom: 6 }}>Top Products</div>
+                      {(analytics.topProducts as Array<Record<string, unknown>>).map((p, i) => (
+                        <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: "0.82rem", borderBottom: "1px solid #f3f4f6" }}>
+                          <span>{String(p.name)}</span>
+                          <span style={{ fontWeight: 600, color: "#059669" }}>{Number(p.sales)} sales · {R(Number(p.revenue))}</span>
+                        </div>
                       ))}
                     </div>
                   )}
-                  <div style={{ fontSize: "0.65rem", color: "#9ca3af", textAlign: "center", marginTop: 4 }}>Daily revenue chart preview</div>
+                  {/* Orders by status */}
+                  {Array.isArray(analytics.ordersByStatus) && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {(analytics.ordersByStatus as Array<Record<string, unknown>>).map((s, i) => (
+                        <span key={i} style={{ padding: "3px 10px", borderRadius: 12, fontSize: "0.72rem", fontWeight: 600, background: "#f3f4f6", color: "#374151" }}>
+                          {String(s.status)}: {Number(s.count)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+
+              // Finances tab
+              return (
+                <div style={{ background: "#f8f9fb", borderRadius: 12, border: "1px solid #e5e7eb", padding: 16, marginBottom: 16 }}>
+                  <div style={{ fontSize: "0.72rem", color: "#9ca3af", marginBottom: 10 }}>This is what the seller sees on their Finances page</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 14 }}>
+                    {cardStyle("Available Balance", R(finances.availableBalance), "#10b981")}
+                    {cardStyle("Pending Balance", R(finances.pendingBalance), "#f59e0b")}
+                    {cardStyle("Total Earnings", R(finances.lifetimeEarnings), "#7c3aed")}
+                  </div>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#374151", marginBottom: 6 }}>Monthly Summary</div>
+                  {(() => {
+                    // Build monthly from revenueOverTime
+                    const monthMap: Record<string, { orders: number; rev: number }> = {};
+                    for (const d of rot) {
+                      const m = String((d as Record<string, unknown>).date || "").slice(0, 7);
+                      if (!m) continue;
+                      if (!monthMap[m]) monthMap[m] = { orders: 0, rev: 0 };
+                      monthMap[m].orders += Number((d as Record<string, unknown>).orders || 0);
+                      monthMap[m].rev += Number((d as Record<string, unknown>).revenue || 0);
+                    }
+                    const months = Object.entries(monthMap).sort((a, b) => b[0].localeCompare(a[0]));
+                    return months.length > 0 ? (
+                      <table style={{ width: "100%", fontSize: "0.78rem", borderCollapse: "collapse" }}>
+                        <thead><tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+                          <th style={{ textAlign: "left", padding: 4 }}>Month</th>
+                          <th style={{ textAlign: "right", padding: 4 }}>Orders</th>
+                          <th style={{ textAlign: "right", padding: 4 }}>Revenue</th>
+                          <th style={{ textAlign: "right", padding: 4 }}>Earnings</th>
+                        </tr></thead>
+                        <tbody>{months.map(([m, d]) => (
+                          <tr key={m} style={{ borderBottom: "1px solid #f3f4f6" }}>
+                            <td style={{ padding: 4 }}>{m}</td>
+                            <td style={{ textAlign: "right", padding: 4 }}>{d.orders}</td>
+                            <td style={{ textAlign: "right", padding: 4 }}>{R(d.rev)}</td>
+                            <td style={{ textAlign: "right", padding: 4, color: "#059669", fontWeight: 600 }}>{R(Math.round(d.rev * 0.47))}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    ) : <div style={{ color: "#9ca3af", fontSize: "0.82rem" }}>No data — select a scenario above</div>;
+                  })()}
                 </div>
               );
             })()}
-
-            {/* Manual Overrides (collapsed by default) */}
-            <details style={{ marginBottom: "var(--space-5)" }}>
-              <summary style={{ fontSize: "0.85rem", fontWeight: 600, color: "#6b7280", cursor: "pointer", marginBottom: "var(--space-3)" }}>
-                ⚙️ Manual Overrides (advanced)
-              </summary>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
-                <NumField label="Revenue (R)" value={analytics.totalRevenue} onChange={(v) => setAnalytics({ ...analytics, totalRevenue: v })} />
-                <NumField label="Earnings (R)" value={analytics.totalEarnings} onChange={(v) => setAnalytics({ ...analytics, totalEarnings: v })} />
-                <NumField label="Orders" value={analytics.totalOrders} onChange={(v) => setAnalytics({ ...analytics, totalOrders: v })} />
-                <NumField label="Products" value={analytics.totalProducts} onChange={(v) => setAnalytics({ ...analytics, totalProducts: v })} />
-                <NumField label="Avg Order Value" value={analytics.averageOrderValue} onChange={(v) => setAnalytics({ ...analytics, averageOrderValue: v })} step={0.01} />
-                <NumField label="Conv. Rate (%)" value={analytics.conversionRate} onChange={(v) => setAnalytics({ ...analytics, conversionRate: v })} step={0.01} />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
-                <NumField label="Available Balance" value={finances.availableBalance} onChange={(v) => setFinances({ ...finances, availableBalance: v })} />
-                <NumField label="Pending Balance" value={finances.pendingBalance} onChange={(v) => setFinances({ ...finances, pendingBalance: v })} />
-                <NumField label="Total Withdrawn" value={finances.totalWithdrawn} onChange={(v) => setFinances({ ...finances, totalWithdrawn: v })} />
-                <NumField label="Lifetime Earnings" value={finances.lifetimeEarnings} onChange={(v) => setFinances({ ...finances, lifetimeEarnings: v })} />
-              </div>
-            </details>
 
             <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
               <button type="button" className="btn" onClick={saveOverrides} disabled={saving} style={{ flex: 1 }}>
