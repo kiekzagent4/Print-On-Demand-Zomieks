@@ -388,3 +388,245 @@ sandboxRouter.post("/admin/sandbox/:sellerId/duplicate", async (context) => {
 
   return context.json({ ok: true, seller: { id: newId, name: String(seller.name), email: newEmail, storeSlug: newSlug } }, 201);
 });
+
+/* ------------------------------------------------------------------ */
+/*  PUT /admin/sandbox/:sellerId/settings — Update seller properties   */
+/* ------------------------------------------------------------------ */
+sandboxRouter.put("/admin/sandbox/:sellerId/settings", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const body = await context.req.json<{
+    plan?: string; aiCredits?: number; emailVerified?: boolean; kycStatus?: string;
+  }>();
+
+  // Update subscription plan
+  if (body.plan) {
+    const plans: Record<string, { limit: number; amount: number }> = {
+      free: { limit: 1, amount: 0 },
+      starter: { limit: 5, amount: 99 },
+      pro: { limit: 500, amount: 299 },
+    };
+    const p = plans[body.plan] || plans.pro;
+    await database.prepare(
+      `UPDATE seller_subscriptions SET plan_code = ?1, listing_limit = ?2, amount_zar = ?3, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?4`
+    ).bind(body.plan, p.limit, p.amount, sellerId).run();
+  }
+
+  // Update AI credits
+  if (body.aiCredits !== undefined) {
+    await database.prepare(
+      `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_purchased, total_used, updated_at)
+       VALUES (?1, ?2, 5, ?2, 0, CURRENT_TIMESTAMP)
+       ON CONFLICT(seller_id) DO UPDATE SET balance = ?2, updated_at = CURRENT_TIMESTAMP`
+    ).bind(sellerId, body.aiCredits).run();
+  }
+
+  // Update email verified + KYC
+  const updates: string[] = [];
+  const vals: (string | number)[] = [];
+  let idx = 1;
+  if (body.emailVerified !== undefined) {
+    updates.push(`is_email_verified = ?${idx}`); vals.push(body.emailVerified ? 1 : 0); idx++;
+  }
+  if (body.kycStatus) {
+    updates.push(`kyc_status = ?${idx}`); vals.push(body.kycStatus); idx++;
+  }
+  if (updates.length > 0) {
+    vals.push(sellerId);
+    await database.prepare(`UPDATE sellers SET ${updates.join(", ")} WHERE id = ?${idx}`).bind(...vals).run();
+  }
+
+  return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  POST /admin/sandbox/:sellerId/seed — Seed fake products, orders,   */
+/*  notifications for the sandbox seller                               */
+/* ------------------------------------------------------------------ */
+sandboxRouter.post("/admin/sandbox/:sellerId/seed", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const seller = await database.prepare("SELECT id, name, store_slug, is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  if (!seller?.is_sandbox) return context.json({ error: "Can only seed sandbox sellers." }, 403);
+
+  const results: string[] = [];
+  const now = new Date();
+
+  // Seed 6 fake products
+  const productNames = [
+    { name: "Badass Bikers Tee", color: "#1A1A1A", markup: 80 },
+    { name: "Forex Robot Tee", color: "#FFFFFF", markup: 100 },
+    { name: "Sunset Vibes", color: "#F59E0B", markup: 60 },
+    { name: "Street Art Collection", color: "#2563EB", markup: 90 },
+    { name: "Minimalist Logo Hoodie", color: "#1A1A1A", markup: 120 },
+    { name: "Summer Chill Tee", color: "#FFFFFF", markup: 70 },
+  ];
+
+  const productIds: string[] = [];
+  for (const p of productNames) {
+    const pid = crypto.randomUUID();
+    productIds.push(pid);
+    try {
+      await database.prepare(
+        `INSERT INTO products (id, seller_id, name, base_price, markup, design_text, status, tshirt_color, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 231, ?4, '{}', 'published', ?5, ?6, ?7)`
+      ).bind(pid, sellerId, p.name, p.markup, p.color, new Date(now.getTime() - Math.random() * 30 * 86400000).toISOString(), now.toISOString()).run();
+    } catch { /* ignore duplicates */ }
+  }
+  results.push(`${productNames.length} products seeded`);
+
+  // Seed 18 fake orders across various statuses
+  const statuses = [
+    { status: "paid", fulfillment: "processing", count: 4 },
+    { status: "completed", fulfillment: "delivered", count: 5 },
+    { status: "shipped", fulfillment: "shipped", count: 4 },
+    { status: "delivered", fulfillment: "delivered", count: 3 },
+    { status: "cancelled", fulfillment: "cancelled", count: 2 },
+  ];
+  const sizes = ["S", "M", "L", "XL", "2XL"];
+  const colors = ["#FFFFFF", "#1A1A1A", "#2563EB", "#DC2626"];
+  const firstNames = ["Thabo", "Lerato", "Sipho", "Naledi", "Kagiso", "Zanele", "Mpho", "Lindiwe"];
+  const lastNames = ["Molefe", "Nkosi", "Dlamini", "Mahlangu", "Botha", "Van Wyk", "Pretorius", "Sithole"];
+  const cities = ["Cape Town", "Johannesburg", "Durban", "Pretoria", "Port Elizabeth", "Bloemfontein"];
+
+  let orderIdx = 0;
+  for (const s of statuses) {
+    for (let i = 0; i < s.count; i++) {
+      const oid = crypto.randomUUID();
+      const prodIdx = orderIdx % productIds.length;
+      const basePrice = 231;
+      const markup = productNames[prodIdx].markup;
+      const unitPrice = basePrice + markup;
+      const qty = Math.random() > 0.7 ? 2 : 1;
+      const subtotal = unitPrice * qty;
+      const platformFee = Math.round(markup * qty * 0.15 * 100) / 100;
+      const sellerAmount = Math.round((markup * qty - platformFee) * 100) / 100;
+      const daysAgo = Math.floor(Math.random() * 30);
+      const d = new Date(now.getTime() - daysAgo * 86400000);
+      const fName = firstNames[orderIdx % firstNames.length];
+      const lName = lastNames[orderIdx % lastNames.length];
+      const city = cities[orderIdx % cities.length];
+
+      try {
+        await database.prepare(
+          `INSERT INTO orders (id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address,
+           quantity, unit_price, subtotal, platform_fee, seller_amount, currency, tshirt_color, tshirt_size,
+           shipping_amount, actual_shipping_cost, shipping_markup, vat_amount,
+           status, fulfillment_status, tracking_number, courier, created_at, updated_at)
+           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'ZAR',?14,?15,100,65,35,?16,?17,?18,?19,?20,?21,?22)`
+        ).bind(
+          oid, `ZOM-SB${Date.now().toString(36).toUpperCase().slice(-5)}${orderIdx}`,
+          productIds[prodIdx], sellerId,
+          `${fName.toLowerCase()}@example.com`, `${fName} ${lName}`, `+2712345${String(orderIdx).padStart(4, "0")}`,
+          `${100 + orderIdx} ${lName} Street, ${city}, ${7000 + orderIdx}`,
+          qty, unitPrice, subtotal, platformFee, sellerAmount,
+          colors[orderIdx % colors.length], sizes[orderIdx % sizes.length],
+          Math.round(((subtotal + 100) * 15 / 115) * 100) / 100,
+          s.status, s.fulfillment,
+          s.status === "shipped" || s.status === "delivered" ? `TCG${Date.now().toString(36).toUpperCase().slice(-6)}${orderIdx}` : null,
+          s.status === "shipped" || s.status === "delivered" ? "The Courier Guy" : null,
+          d.toISOString(), now.toISOString(),
+        ).run();
+      } catch { /* ignore */ }
+      orderIdx++;
+    }
+  }
+  results.push(`${orderIdx} orders seeded`);
+
+  // Update seller balance from delivered/completed orders
+  try {
+    const earned = await database.prepare(
+      `SELECT COALESCE(SUM(seller_amount), 0) AS total FROM orders WHERE seller_id = ?1 AND status IN ('completed','delivered')`
+    ).bind(sellerId).first<{ total: number }>();
+    const pending = await database.prepare(
+      `SELECT COALESCE(SUM(seller_amount), 0) AS total FROM orders WHERE seller_id = ?1 AND status IN ('paid','shipped')`
+    ).bind(sellerId).first<{ total: number }>();
+    await database.prepare(
+      `UPDATE seller_balances SET available_amount = ?1, pending_amount = ?2, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?3`
+    ).bind(earned?.total || 0, pending?.total || 0, sellerId).run();
+  } catch { /* ignore */ }
+
+  // Seed 8 fake notifications
+  const notifTypes = [
+    { type: "order", title: "New Order Received!", body: "Order ZOM-SB001 for Badass Bikers Tee has been placed." },
+    { type: "payment", title: "Payment Confirmed", body: "R311.00 received for order ZOM-SB002." },
+    { type: "product", title: "Product Published", body: "Your product 'Street Art Collection' is now live!" },
+    { type: "order", title: "Order Shipped", body: "Order ZOM-SB003 has been shipped via The Courier Guy." },
+    { type: "payment", title: "Withdrawal Processed", body: "R1,500.00 has been sent to your bank account." },
+    { type: "product", title: "Design Sold!", body: "Someone purchased your 'Forex Robot' design on the marketplace." },
+    { type: "system", title: "Welcome to Zomieks!", body: "Your store is live. Start designing and selling!" },
+    { type: "order", title: "5-Star Review", body: "A customer left a 5-star review on Badass Bikers Tee." },
+  ];
+  for (const n of notifTypes) {
+    try {
+      await database.prepare(
+        `INSERT INTO notifications (id, seller_id, type, title, body, read, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)`
+      ).bind(crypto.randomUUID(), sellerId, n.type, n.title, n.body,
+        new Date(now.getTime() - Math.random() * 7 * 86400000).toISOString()
+      ).run();
+    } catch { /* ignore */ }
+  }
+  results.push("8 notifications seeded");
+
+  return context.json({ ok: true, results });
+});
+
+/* ------------------------------------------------------------------ */
+/*  POST /admin/sandbox/:sellerId/reset — Reset all sandbox data       */
+/* ------------------------------------------------------------------ */
+sandboxRouter.post("/admin/sandbox/:sellerId/reset", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const sellerId = context.req.param("sellerId");
+  const seller = await database.prepare("SELECT id, is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
+  if (!seller?.is_sandbox) return context.json({ error: "Can only reset sandbox sellers." }, 403);
+
+  // Delete all seeded data
+  await database.batch([
+    database.prepare("DELETE FROM orders WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM products WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM notifications WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("DELETE FROM ledger_entries WHERE seller_id = ?1").bind(sellerId),
+    database.prepare("UPDATE seller_balances SET available_amount = 0, pending_amount = 0, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1").bind(sellerId),
+  ]);
+
+  // Reset overrides to defaults
+  const defaultAnalytics = {
+    totalRevenue: 18650, totalEarnings: 8715, totalOrders: 47, totalProducts: 12,
+    averageOrderValue: 396.81, conversionRate: 2.4,
+    topProducts: [
+      { name: "Badass Bikers Tee", sales: 18, revenue: 5580 },
+      { name: "Forex Robot Tee", sales: 12, revenue: 4440 },
+      { name: "Sunset Vibes", sales: 9, revenue: 2790 },
+    ],
+    revenueOverTime: [
+      { date: "2026-03-28", revenue: 1240, orders: 4 }, { date: "2026-03-29", revenue: 2100, orders: 6 },
+      { date: "2026-03-30", revenue: 1860, orders: 5 }, { date: "2026-03-31", revenue: 3200, orders: 9 },
+      { date: "2026-04-01", revenue: 2450, orders: 7 }, { date: "2026-04-02", revenue: 4100, orders: 10 },
+      { date: "2026-04-03", revenue: 3700, orders: 6 },
+    ],
+    ordersByStatus: [
+      { status: "paid", count: 12 }, { status: "processing", count: 8 },
+      { status: "shipped", count: 15 }, { status: "delivered", count: 10 }, { status: "cancelled", count: 2 },
+    ],
+  };
+  const defaultFinances = { availableBalance: 4250, pendingBalance: 1380, totalWithdrawn: 3085, lifetimeEarnings: 8715 };
+
+  await database.prepare(
+    `UPDATE sandbox_overrides SET analytics_json = ?1, finances_json = ?2, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?3`
+  ).bind(JSON.stringify(defaultAnalytics), JSON.stringify(defaultFinances), sellerId).run();
+
+  return context.json({ ok: true, message: "Sandbox data reset to defaults." });
+});

@@ -360,31 +360,107 @@ export function AdminSandboxPage() {
             <h3 style={{ fontSize: "0.9rem", fontWeight: 700, margin: "0 0 var(--space-3)", color: "#374151" }}>
               Seller Settings
             </h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-5)" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
               <div>
                 <label className="form-label" style={{ fontSize: "0.78rem" }}>Plan</label>
                 <select className="form-input" style={{ fontSize: "0.88rem" }}
                   defaultValue="pro"
                   onChange={async (e) => {
                     if (!editingSel) return;
-                    await fetch(`${API}/admin/sandbox/${editingSel.id}`, { method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ analytics: { ...analytics, _plan: e.target.value } }) });
+                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                      method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      body: JSON.stringify({ plan: e.target.value }),
+                    });
+                    setMessage("Plan updated.");
                   }}>
                   <option value="free">Free</option>
+                  <option value="starter">Starter</option>
                   <option value="pro">Pro</option>
                 </select>
               </div>
               <div>
                 <label className="form-label" style={{ fontSize: "0.78rem" }}>AI Credits</label>
-                <input className="form-input" type="number" defaultValue={100} style={{ fontSize: "0.88rem" }} />
+                <input className="form-input" type="number" defaultValue={100} style={{ fontSize: "0.88rem" }}
+                  onBlur={async (e) => {
+                    if (!editingSel) return;
+                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                      method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      body: JSON.stringify({ aiCredits: Number(e.target.value) || 0 }),
+                    });
+                  }} />
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="checkbox" defaultChecked id="sb-email-verified" />
+                <input type="checkbox" defaultChecked id="sb-email-verified"
+                  onChange={async (e) => {
+                    if (!editingSel) return;
+                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                      method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      body: JSON.stringify({ emailVerified: e.target.checked }),
+                    });
+                  }} />
                 <label htmlFor="sb-email-verified" style={{ fontSize: "0.82rem" }}>Email Verified</label>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="checkbox" defaultChecked id="sb-kyc-verified" />
+                <input type="checkbox" defaultChecked id="sb-kyc-verified"
+                  onChange={async (e) => {
+                    if (!editingSel) return;
+                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                      method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      body: JSON.stringify({ kycStatus: e.target.checked ? "approved" : "pending" }),
+                    });
+                  }} />
                 <label htmlFor="sb-kyc-verified" style={{ fontSize: "0.82rem" }}>KYC Approved</label>
               </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div style={{ display: "flex", gap: 8, marginBottom: "var(--space-5)", flexWrap: "wrap" }}>
+              <button type="button" className="btn" style={{ fontSize: "0.78rem", padding: "6px 14px", background: "#10b981" }}
+                onClick={async () => {
+                  if (!editingSel) return;
+                  setMessage("Seeding products, orders & notifications...");
+                  const res = await fetch(`${API}/admin/sandbox/${editingSel.id}/seed`, {
+                    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                  });
+                  const data = await res.json() as { results?: string[] };
+                  setMessage(data.results?.join(" · ") || "Seeded!");
+                }}>
+                🌱 Seed Products & Orders
+              </button>
+              <button type="button" className="btn" style={{ fontSize: "0.78rem", padding: "6px 14px", background: "#f59e0b" }}
+                onClick={async () => {
+                  if (!editingSel || !confirm("Reset all sandbox data to defaults?")) return;
+                  await fetch(`${API}/admin/sandbox/${editingSel.id}/reset`, {
+                    method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                  });
+                  setMessage("Sandbox data reset to defaults.");
+                  startEditing(editingSel.id);
+                }}>
+                🔄 Reset to Defaults
+              </button>
+              <button type="button" className="btn-outline" style={{ fontSize: "0.78rem", padding: "6px 14px" }}
+                onClick={() => {
+                  const blob = new Blob([JSON.stringify({ analytics, finances }, null, 2)], { type: "application/json" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a"); a.href = url; a.download = `sandbox-${editingSel?.store_slug || "config"}.json`; a.click();
+                  URL.revokeObjectURL(url);
+                }}>
+                📥 Export Config
+              </button>
+              <label className="btn-outline" style={{ fontSize: "0.78rem", padding: "6px 14px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
+                📤 Import Config
+                <input type="file" accept=".json" style={{ display: "none" }} onChange={async (e) => {
+                  const file = e.target.files?.[0]; if (!file || !editingSel) return;
+                  try {
+                    const text = await file.text();
+                    const data = JSON.parse(text);
+                    if (data.analytics) setAnalytics(data.analytics);
+                    if (data.finances) setFinances(data.finances);
+                    setMessage("Config imported. Click Save to apply.");
+                  } catch { setMessage("Invalid JSON file."); }
+                  e.target.value = "";
+                }} />
+              </label>
             </div>
 
             {/* Smart Sales Dragger */}
