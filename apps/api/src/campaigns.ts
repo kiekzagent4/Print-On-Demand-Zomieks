@@ -227,6 +227,32 @@ campaignsRouter.get("/seller/growth-tools", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
+  // Sandbox: return growth tools from unified blob
+  try {
+    const { getSandboxData } = await import("./sandbox-helpers");
+    const sandbox = await getSandboxData(db, user.id);
+    if (sandbox) {
+      return c.json({
+        ...sandbox.growthTools,
+        productStats: {
+          count: sandbox.analytics.totalProducts,
+          avgMarkup: 80,
+          minMarkup: 60,
+          maxMarkup: 120,
+        },
+        analytics: {
+          views30d: sandbox.summary.views_30d,
+          orders30d: sandbox.summary.orders_30d,
+          revenue30d: sandbox.summary.revenue_30d,
+          conversionRate: sandbox.analytics.conversionRate,
+          viewsGrowth: 15,
+          ordersGrowth: 20,
+        },
+        goal: null,
+      });
+    }
+  } catch { /* fall through */ }
+
   const platformFee = Number(c.env.PLATFORM_FEE_PERCENT || "15");
 
   // Get seller's product data for avg markup

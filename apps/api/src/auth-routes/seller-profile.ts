@@ -190,40 +190,15 @@ sellerProfileRouter.get("/seller/financial-summary", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
   const user = getUserContext(context);
 
-  // Sandbox: return fake financial summary
+  // Sandbox: return financial summary from unified blob
   try {
-    const sbSeller = await database.prepare("SELECT is_sandbox FROM sellers WHERE id = ?1").bind(user.id).first<Record<string, unknown>>();
-    if (sbSeller?.is_sandbox) {
-      const sbOverrides = await database.prepare("SELECT analytics_json, finances_json FROM sandbox_overrides WHERE seller_id = ?1").bind(user.id).first<Record<string, unknown>>();
-      if (sbOverrides?.analytics_json) {
-        const a = JSON.parse(String(sbOverrides.analytics_json)) as Record<string, unknown>;
-        const f = sbOverrides.finances_json ? JSON.parse(String(sbOverrides.finances_json)) as Record<string, number> : {};
-        const rot = Array.isArray(a.revenueOverTime) ? a.revenueOverTime as Array<Record<string, unknown>> : [];
-        // Group revenueOverTime by month
-        const monthMap: Record<string, { orders: number; revenue: number; fees: number; earnings: number }> = {};
-        for (const d of rot) {
-          const month = String(d.date || "").slice(0, 7);
-          if (!month) continue;
-          if (!monthMap[month]) monthMap[month] = { orders: 0, revenue: 0, fees: 0, earnings: 0 };
-          const rev = Number(d.revenue || 0);
-          monthMap[month].orders += Number(d.orders || 0);
-          monthMap[month].revenue += rev;
-          monthMap[month].fees += Math.round(rev * 0.15 * 100) / 100;
-          monthMap[month].earnings += Math.round(rev * 0.85 * 100) / 100;
-        }
-        const summary = Object.entries(monthMap)
-          .sort((a, b) => b[0].localeCompare(a[0]))
-          .map(([month, d]) => ({
-            month, order_count: d.orders,
-            total_revenue: Math.round(d.revenue * 100) / 100,
-            total_fees: Math.round(d.fees * 100) / 100,
-            total_earnings: Math.round(d.earnings * 100) / 100,
-          }));
-        return context.json({
-          summary,
-          marketplace: { totalSales: 0, totalEarned: 0, totalFees: 0, totalRevenue: 0 },
-        });
-      }
+    const { getSandboxData } = await import("../sandbox-helpers");
+    const sandbox = await getSandboxData(database, user.id);
+    if (sandbox) {
+      return context.json({
+        summary: sandbox.financialSummary,
+        marketplace: { totalSales: 0, totalEarned: 0, totalFees: 0, totalRevenue: 0 },
+      });
     }
   } catch { /* fall through to real data */ }
 

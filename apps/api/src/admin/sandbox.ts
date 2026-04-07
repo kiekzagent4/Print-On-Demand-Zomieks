@@ -871,12 +871,75 @@ sandboxRouter.post("/admin/sandbox/:sellerId/generate-story", async (context) =>
     lifetimeEarnings: totalEarnings,
   };
 
-  // Save to sandbox_overrides
+  // Build unified data blob
+  const topProducts = analytics.topProducts;
+  const daily = {
+    views: revenueOverTime.map((d) => ({ day: d.date, views: Math.round(d.orders * 35 + Math.random() * 20) })),
+    orders: revenueOverTime.map((d) => ({ day: d.date, orders: d.orders, revenue: d.revenue, earnings: Math.round(d.revenue * 0.47) })),
+    checkouts: [
+      ...revenueOverTime.map((d) => ({ day: d.date, event_type: "add_to_cart", cnt: Math.round(d.orders * 2.5) })),
+      ...revenueOverTime.map((d) => ({ day: d.date, event_type: "checkout_start", cnt: Math.round(d.orders * 1.3) })),
+      ...revenueOverTime.map((d) => ({ day: d.date, event_type: "purchase", cnt: d.orders })),
+    ],
+  };
+
+  // Build monthly financial summary
+  const monthMap: Record<string, { orders: number; revenue: number }> = {};
+  for (const d of revenueOverTime) {
+    const month = d.date.slice(0, 7);
+    if (!monthMap[month]) monthMap[month] = { orders: 0, revenue: 0 };
+    monthMap[month].orders += d.orders;
+    monthMap[month].revenue += d.revenue;
+  }
+  const financialSummary = Object.entries(monthMap)
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([month, d]) => ({
+      month, order_count: d.orders,
+      total_revenue: Math.round(d.revenue * 100) / 100,
+      total_fees: Math.round(d.revenue * 0.15 * 100) / 100,
+      total_earnings: Math.round(d.revenue * 0.47 * 100) / 100,
+    }));
+
+  const unifiedData = {
+    summary: {
+      views_30d: totalViews, orders_30d: totalOrders, revenue_30d: Math.round(totalRevenue),
+      earnings_30d: totalEarnings, total_orders: totalOrders, total_earnings: totalEarnings,
+      product_count: analytics.totalProducts,
+    },
+    analytics,
+    daily,
+    finances,
+    financialSummary,
+    advanced: {
+      hourlyOrders: Array.from({ length: 24 }, (_, h) => ({
+        hour: h, orders: h >= 8 && h <= 22 ? Math.max(0, Math.round(totalOrders * 0.05 * (1 + Math.sin(h / 3)))) : 0, revenue: 0,
+      })),
+      topPages: [{ path: "/products", views: Math.round(totalViews * 0.4) }, { path: "/", views: Math.round(totalViews * 0.3) }, { path: "/about", views: Math.round(totalViews * 0.1) }],
+      referrers: [{ source: "Direct", views: Math.round(totalViews * 0.4) }, { source: "Instagram", views: Math.round(totalViews * 0.3) }, { source: "TikTok", views: Math.round(totalViews * 0.2) }, { source: "Google", views: Math.round(totalViews * 0.1) }],
+      customers: { unique: Math.round(totalOrders * 0.85), repeat: Math.round(totalOrders * 0.15), newCustomers: Math.round(totalOrders * 0.7), repeatRate: 15 },
+      periodComparison: {
+        current: { revenue: Math.round(totalRevenue), orders: totalOrders, views: totalViews },
+        previous: { revenue: Math.round(totalRevenue * 0.7), orders: Math.round(totalOrders * 0.7), views: Math.round(totalViews * 0.7) },
+      },
+    },
+    growthTools: {
+      platformSettings: { basePrice: 231, shippingFlat: 100, platformFeePercent: 15 },
+      sellerProducts: topProducts.map((p, i) => ({ id: `sandbox-${i}`, name: p.name, basePrice: 231, markup: sc.markup })),
+      tips: totalOrders < 10
+        ? ["Share your store link on social media to get your first sales!", "Add more products — stores with 5+ designs get 3x more views."]
+        : totalOrders < 50
+        ? ["Your store is growing! Consider running an Instagram ad campaign.", "Add lifestyle mockup photos to boost conversions."]
+        : ["Your store is performing well! Consider raising prices slightly.", "Top sellers promote daily on social media."],
+      topProducts: topProducts.map((p) => ({ name: p.name, orderCount: p.sales })),
+    },
+  };
+
+  // Save unified blob + legacy fields
   await database.prepare(
-    `INSERT INTO sandbox_overrides (seller_id, analytics_json, finances_json, updated_at)
-     VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP)
-     ON CONFLICT(seller_id) DO UPDATE SET analytics_json = ?2, finances_json = ?3, updated_at = CURRENT_TIMESTAMP`
-  ).bind(sellerId, JSON.stringify(analytics), JSON.stringify(finances)).run();
+    `INSERT INTO sandbox_overrides (seller_id, analytics_json, finances_json, data_json, updated_at)
+     VALUES (?1, ?2, ?3, ?4, CURRENT_TIMESTAMP)
+     ON CONFLICT(seller_id) DO UPDATE SET analytics_json = ?2, finances_json = ?3, data_json = ?4, updated_at = CURRENT_TIMESTAMP`
+  ).bind(sellerId, JSON.stringify(analytics), JSON.stringify(finances), JSON.stringify(unifiedData)).run();
 
   // Sync seller_balances
   await database.prepare(
@@ -887,7 +950,6 @@ sandboxRouter.post("/admin/sandbox/:sellerId/generate-story", async (context) =>
     ok: true,
     scenario,
     description: sc.description,
-    analytics,
-    finances,
+    data: unifiedData,
   });
 });

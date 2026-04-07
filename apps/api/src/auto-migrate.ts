@@ -222,6 +222,8 @@ const alterStatements: string[] = [
   "ALTER TABLE refund_requests ADD COLUMN buyer_phone TEXT DEFAULT ''",
   // Withdrawals: payment reference tracking
   "ALTER TABLE withdrawal_requests ADD COLUMN payment_reference TEXT DEFAULT NULL",
+  // Sandbox: unified data blob
+  "ALTER TABLE sandbox_overrides ADD COLUMN data_json TEXT DEFAULT NULL",
   // Printing partners: banking details
   "ALTER TABLE printing_partners ADD COLUMN bank_name TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number TEXT",

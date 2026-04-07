@@ -307,21 +307,16 @@ payoutsRouter.get("/seller/balance", async (context) => {
 
   const user = getUserContext(context);
 
-  // Sandbox: return fake balance from overrides
-  const seller = await database.prepare("SELECT is_sandbox FROM sellers WHERE id = ?1").bind(user.id).first<Record<string, unknown>>();
-  if (seller?.is_sandbox) {
-    const overrides = await database.prepare("SELECT finances_json FROM sandbox_overrides WHERE seller_id = ?1").bind(user.id).first<Record<string, unknown>>();
-    if (overrides?.finances_json) {
-      try {
-        const fin = JSON.parse(String(overrides.finances_json)) as Record<string, number>;
-        return context.json({
-          sellerId: user.id,
-          availableAmount: fin.availableBalance ?? 0,
-          pendingAmount: fin.pendingBalance ?? 0,
-          updatedAt: new Date().toISOString(),
-        });
-      } catch { /* fall through to real data */ }
-    }
+  // Sandbox: return balance from unified blob
+  const { getSandboxData: getSB } = await import("./sandbox-helpers");
+  const sandbox = await getSB(database, user.id);
+  if (sandbox) {
+    return context.json({
+      sellerId: user.id,
+      availableAmount: sandbox.finances.availableBalance,
+      pendingAmount: sandbox.finances.pendingBalance,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   const balance = await database

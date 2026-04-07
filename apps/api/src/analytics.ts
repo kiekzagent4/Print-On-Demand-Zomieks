@@ -11,19 +11,7 @@ type Env = {
 
 export const analyticsRouter = new Hono<{ Bindings: Env }>();
 
-/** Check if seller is sandbox and return overrides if so */
-async function getSandboxOverrides(db: D1Database, sellerId: string): Promise<{ analytics: Record<string, unknown>; finances: Record<string, unknown> } | null> {
-  const seller = await db.prepare("SELECT is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
-  if (!seller?.is_sandbox) return null;
-  const row = await db.prepare("SELECT analytics_json, finances_json FROM sandbox_overrides WHERE seller_id = ?1").bind(sellerId).first<Record<string, unknown>>();
-  if (!row) return null;
-  try {
-    return {
-      analytics: row.analytics_json ? JSON.parse(String(row.analytics_json)) : {},
-      finances: row.finances_json ? JSON.parse(String(row.finances_json)) : {},
-    };
-  } catch { return null; }
-}
+import { getSandboxData, filterByDays } from "./sandbox-helpers";
 
 /* ------------------------------------------------------------------ */
 /*  SELLER: Dashboard Analytics Data                                  */
@@ -36,23 +24,22 @@ analyticsRouter.get("/seller/analytics", async (c) => {
   const user = getUserContext(c);
 
   // Sandbox: return fake analytics filtered by period
-  const sandbox = await getSandboxOverrides(db, user.id);
+  const sandbox = await getSandboxData(db, user.id);
   const period = c.req.query("period") || "30d";
   const days = period === "7d" ? 7 : period === "90d" ? 90 : 30;
   if (sandbox) {
-    const a = { ...sandbox.analytics } as Record<string, unknown>;
+    const a = { ...sandbox.analytics };
     // Filter revenueOverTime to match requested period
-    if (Array.isArray(a.revenueOverTime)) {
-      const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-      const filtered = (a.revenueOverTime as Array<Record<string, unknown>>).filter((d) => String(d.date || "") >= cutoff);
-      a.revenueOverTime = filtered;
-      // Recalculate totals from filtered data
-      a.totalOrders = filtered.reduce((s, d) => s + Number(d.orders || 0), 0);
-      a.totalRevenue = Math.round(filtered.reduce((s, d) => s + Number(d.revenue || 0), 0));
-      a.totalEarnings = Math.round(Number(a.totalRevenue) * 0.47);
-      a.averageOrderValue = Number(a.totalOrders) > 0 ? Math.round(Number(a.totalRevenue) / Number(a.totalOrders) * 100) / 100 : 0;
-    }
-    return c.json(a);
+    const filtered = filterByDays(a.revenueOverTime.map((d) => ({ ...d, day: d.date })), days);
+    const filteredRot = filtered.map((d) => ({ date: d.day || d.date, revenue: d.revenue, orders: d.orders }));
+    return c.json({
+      ...a,
+      revenueOverTime: filteredRot,
+      totalOrders: filteredRot.reduce((s, d) => s + (d.orders || 0), 0),
+      totalRevenue: Math.round(filteredRot.reduce((s, d) => s + (d.revenue || 0), 0)),
+      totalEarnings: Math.round(filteredRot.reduce((s, d) => s + (d.revenue || 0), 0) * 0.47),
+      averageOrderValue: filteredRot.length > 0 ? Math.round(filteredRot.reduce((s, d) => s + (d.revenue || 0), 0) / Math.max(filteredRot.reduce((s, d) => s + (d.orders || 0), 0), 1) * 100) / 100 : 0,
+    });
   }
   const timeMod = `-${days} days`;
 
@@ -147,28 +134,15 @@ analyticsRouter.get("/seller/analytics/daily", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
-  // Sandbox: generate fake daily data from overrides, filtered by days param
-  const sandbox = await getSandboxOverrides(db, user.id);
+  // Sandbox: return daily data from unified blob, filtered by days param
+  const sandbox = await getSandboxData(db, user.id);
   const days = Math.min(Math.max(parseInt(c.req.query("days") || "30", 10) || 30, 1), 365);
   if (sandbox) {
-    const a = sandbox.analytics;
-    const allRot = Array.isArray(a.revenueOverTime) ? a.revenueOverTime : [];
-    // Filter to requested number of days
-    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    const rot = (allRot as Array<Record<string, unknown>>).filter((d) => String(d.date || "") >= cutoff);
-
-    const fakeViews = rot.map((d) => ({
-      day: String(d.date || ""), views: Math.round(Number(d.orders || 0) * 35 + Math.random() * 20),
-    }));
-    const fakeOrders = rot.map((d) => ({
-      day: String(d.date || ""), orders: Number(d.orders || 0), revenue: Number(d.revenue || 0), earnings: Math.round(Number(d.revenue || 0) * 0.47),
-    }));
-    const fakeCheckouts = [
-      ...rot.map((d) => ({ day: String(d.date || ""), event_type: "add_to_cart", cnt: Math.round(Number(d.orders || 0) * 2.5) })),
-      ...rot.map((d) => ({ day: String(d.date || ""), event_type: "checkout_start", cnt: Math.round(Number(d.orders || 0) * 1.3) })),
-      ...rot.map((d) => ({ day: String(d.date || ""), event_type: "purchase", cnt: Number(d.orders || 0) })),
-    ];
-    return c.json({ views: fakeViews, orders: fakeOrders, checkouts: fakeCheckouts });
+    return c.json({
+      views: filterByDays(sandbox.daily.views, days),
+      orders: filterByDays(sandbox.daily.orders, days),
+      checkouts: filterByDays(sandbox.daily.checkouts, days),
+    });
   }
   const timeMod = `-${days} days`;
 
@@ -216,21 +190,10 @@ analyticsRouter.get("/seller/analytics/summary", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
-  // Sandbox: return fake summary derived from sandbox overrides
-  const sandbox = await getSandboxOverrides(db, user.id);
+  // Sandbox: return summary from unified blob
+  const sandbox = await getSandboxData(db, user.id);
   if (sandbox) {
-    const a = sandbox.analytics;
-    return c.json({
-      summary: {
-        views_30d: Number(a.totalViews ?? Math.round(Number(a.totalOrders || 0) * 40)),
-        orders_30d: Number(a.totalOrders || 0),
-        revenue_30d: Number(a.totalRevenue || 0),
-        earnings_30d: Number(a.totalEarnings || 0),
-        total_orders: Number(a.totalOrders || 0),
-        total_earnings: Number(a.totalEarnings || 0),
-        product_count: Number(a.totalProducts || 0),
-      },
-    });
+    return c.json({ summary: sandbox.summary });
   }
 
   const kpis = await db
@@ -409,21 +372,10 @@ analyticsRouter.get("/seller/analytics/advanced", async (c) => {
   if (!db) return c.json({ error: "DB not configured" }, 503);
   const user = getUserContext(c);
 
-  // Sandbox: return fake advanced data
-  const sandbox = await getSandboxOverrides(db, user.id);
+  // Sandbox: return advanced data from unified blob
+  const sandbox = await getSandboxData(db, user.id);
   if (sandbox) {
-    const a = sandbox.analytics;
-    const totalOrders = Number(a.totalOrders || 47);
-    return c.json({
-      hourlyOrders: Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: h >= 8 && h <= 21 ? Math.round(totalOrders * 0.07 * (1 + Math.sin(h / 3))) : 0, revenue: 0 })),
-      topPages: [{ path: "/", views: Math.round(totalOrders * 40) }, { path: "/products", views: Math.round(totalOrders * 15) }],
-      referrers: [{ source: "Direct", views: Math.round(totalOrders * 20) }, { source: "Instagram", views: Math.round(totalOrders * 12) }, { source: "TikTok", views: Math.round(totalOrders * 8) }],
-      customers: { unique: Math.round(totalOrders * 0.85), repeat: Math.round(totalOrders * 0.15), newCustomers: Math.round(totalOrders * 0.85), repeatRate: 15 },
-      periodComparison: {
-        current: { revenue: Number(a.totalRevenue || 0), orders: totalOrders, views: Math.round(totalOrders * 40) },
-        previous: { revenue: Math.round(Number(a.totalRevenue || 0) * 0.7), orders: Math.round(totalOrders * 0.7), views: Math.round(totalOrders * 28) },
-      },
-    });
+    return c.json(sandbox.advanced);
   }
 
   const period = c.req.query("period") || "30d";
