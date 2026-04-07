@@ -220,6 +220,8 @@ const alterStatements: string[] = [
   "ALTER TABLE partner_orders ADD COLUMN shipping_amount REAL NOT NULL DEFAULT 0",
   // Refund requests: buyer phone number
   "ALTER TABLE refund_requests ADD COLUMN buyer_phone TEXT DEFAULT ''",
+  // Withdrawals: payment reference tracking
+  "ALTER TABLE withdrawal_requests ADD COLUMN payment_reference TEXT DEFAULT NULL",
   // Printing partners: banking details
   "ALTER TABLE printing_partners ADD COLUMN bank_name TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number TEXT",

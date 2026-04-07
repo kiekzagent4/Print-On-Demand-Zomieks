@@ -485,7 +485,10 @@ payoutsRouter.get("/admin/withdrawals", async (context) => {
 
   let query = `SELECT w.id, w.seller_id, w.amount, w.bank_account_masked, w.status, w.notes,
                       w.created_at, w.updated_at,
-                      s.name AS seller_name, s.email AS seller_email
+                      s.name AS seller_name, s.email AS seller_email,
+                      s.bank_details AS seller_bank_details,
+                      s.kyc_status AS kyc_status,
+                      w.payment_reference
                FROM withdrawal_requests w
                LEFT JOIN sellers s ON s.id = w.seller_id
                WHERE 1=1`;
@@ -520,61 +523,58 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
   if (authError) return authError;
 
   const database = requireDatabase(context);
-  if (!database) {
-    return context.json({ error: "D1 database is not configured." }, 503);
-  }
+  if (!database) return context.json({ error: "D1 database is not configured." }, 503);
 
   const id = context.req.param("id");
   const payload = (await context.req.json()) as {
-    status: "paid" | "rejected";
+    status: "processing" | "paid" | "rejected";
     notes?: string;
+    paymentReference?: string;
   };
 
+  if (!["processing", "paid", "rejected"].includes(payload.status)) {
+    return context.json({ error: "Status must be 'processing', 'paid', or 'rejected'." }, 400);
+  }
+
   const withdrawal = await database
-    .prepare(
-      `
-      SELECT seller_id, amount, status
-      FROM withdrawal_requests
-      WHERE id = ?1
-      `
-    )
+    .prepare("SELECT seller_id, amount, status FROM withdrawal_requests WHERE id = ?1")
     .bind(id)
     .first<Record<string, unknown>>();
 
-  if (!withdrawal) {
-    return context.json({ error: "Withdrawal request not found." }, 404);
+  if (!withdrawal) return context.json({ error: "Withdrawal request not found." }, 404);
+
+  const currentStatus = String(withdrawal.status);
+  // Valid transitions: requested → processing → paid, or requested → rejected, or processing → paid/rejected
+  const validTransitions: Record<string, string[]> = {
+    requested: ["processing", "paid", "rejected"],
+    processing: ["paid", "rejected"],
+  };
+  if (!validTransitions[currentStatus]?.includes(payload.status)) {
+    return context.json({ error: `Cannot transition from '${currentStatus}' to '${payload.status}'.` }, 409);
   }
 
-  // Idempotency: prevent double-processing of already-completed withdrawals
-  if (String(withdrawal.status) !== "requested") {
-    return context.json({ error: `Withdrawal already ${withdrawal.status}. Cannot process again.` }, 409);
+  // KYC gate: require verified KYC before approving (processing or paid)
+  if (payload.status === "processing" || payload.status === "paid") {
+    const kyc = await database
+      .prepare("SELECT kyc_status FROM sellers WHERE id = ?1")
+      .bind(String(withdrawal.seller_id))
+      .first<{ kyc_status: string }>();
+    if (!kyc || (kyc.kyc_status !== "verified" && kyc.kyc_status !== "approved")) {
+      return context.json({ error: "Cannot approve: seller KYC is not verified." }, 400);
+    }
   }
 
-  await database
-    .prepare(
-      `
-      UPDATE withdrawal_requests
-      SET status = ?1,
-          notes = ?2,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?3 AND status = 'requested'
-      `
-    )
-    .bind(payload.status, payload.notes || null, id)
-    .run();
+  // Update withdrawal status + payment reference
+  await database.prepare(
+    `UPDATE withdrawal_requests
+     SET status = ?1, notes = ?2, payment_reference = COALESCE(?3, payment_reference), updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?4`
+  ).bind(payload.status, payload.notes || null, payload.paymentReference || null, id).run();
 
   if (payload.status === "paid") {
-    await database
-      .prepare(
-        `
-        UPDATE seller_balances
-        SET pending_amount = MAX(pending_amount - ?1, 0),
-            updated_at = CURRENT_TIMESTAMP
-        WHERE seller_id = ?2
-        `
-      )
-      .bind(Number(withdrawal.amount), String(withdrawal.seller_id))
-      .run();
+    await database.prepare(
+      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    ).bind(Number(withdrawal.amount), String(withdrawal.seller_id)).run();
 
     await addLedgerEntry(database, {
       sellerId: String(withdrawal.seller_id),
@@ -582,23 +582,14 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
       amount: -Number(withdrawal.amount),
       referenceType: "withdrawal",
       referenceId: id,
-      description: `Withdrawal paid out R${Number(withdrawal.amount).toFixed(2)}`,
+      description: `Withdrawal paid R${Number(withdrawal.amount).toFixed(2)}${payload.paymentReference ? ` (Ref: ${payload.paymentReference})` : ""}`,
     });
   }
 
   if (payload.status === "rejected") {
-    await database
-      .prepare(
-        `
-        UPDATE seller_balances
-        SET pending_amount = MAX(pending_amount - ?1, 0),
-            available_amount = available_amount + ?1,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE seller_id = ?2
-        `
-      )
-      .bind(Number(withdrawal.amount), String(withdrawal.seller_id))
-      .run();
+    await database.prepare(
+      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), available_amount = available_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    ).bind(Number(withdrawal.amount), String(withdrawal.seller_id)).run();
 
     await addLedgerEntry(database, {
       sellerId: String(withdrawal.seller_id),
@@ -611,6 +602,31 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
   }
 
   return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  GET /seller/withdrawal-history — seller's own withdrawal history   */
+/* ------------------------------------------------------------------ */
+payoutsRouter.get("/seller/withdrawal-history", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured." }, 503);
+  const user = getUserContext(context);
+
+  const rows = await database.prepare(
+    `SELECT id, amount, bank_account_masked, status, notes, payment_reference, created_at, updated_at
+     FROM withdrawal_requests WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 50`
+  ).bind(user.id).all();
+
+  return context.json({
+    withdrawals: (rows.results || []).map((r: Record<string, unknown>) => ({
+      id: r.id, amount: Number(r.amount), bankAccountMasked: r.bank_account_masked,
+      status: String(r.status), notes: r.notes ? String(r.notes) : null,
+      paymentReference: r.payment_reference ? String(r.payment_reference) : null,
+      createdAt: String(r.created_at), updatedAt: r.updated_at ? String(r.updated_at) : null,
+    })),
+  });
 });
 
 /* ------------------------------------------------------------------ */

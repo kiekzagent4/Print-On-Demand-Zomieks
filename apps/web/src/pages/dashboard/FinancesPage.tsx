@@ -282,6 +282,9 @@ export function FinancesPage() {
         </div>
       )}
 
+      {/* Withdrawal History */}
+      <WithdrawalHistory />
+
       {/* KYC, Bank Details & Withdrawal */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-4)", marginBottom: "var(--space-6)" }}>
         <div className="card">
@@ -409,5 +412,78 @@ export function FinancesPage() {
 
       {/* Detailed ledger is admin-only at /admin/ledger */}
     </>
+  );
+}
+
+/** Seller's own withdrawal history */
+function WithdrawalHistory() {
+  const [withdrawals, setWithdrawals] = useState<Array<{
+    id: string; amount: number; bankAccountMasked: string; status: string;
+    notes: string | null; paymentReference: string | null; createdAt: string;
+  }>>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    authFetch(`${API_BASE}/seller/withdrawal-history`)
+      .then((r) => r.ok ? r.json() : { withdrawals: [] })
+      .then((d) => setWithdrawals((d as { withdrawals: typeof withdrawals }).withdrawals || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return null;
+  if (withdrawals.length === 0) return null;
+
+  const statusColors: Record<string, { label: string; color: string; bg: string }> = {
+    requested: { label: "Pending", color: "#d97706", bg: "#fef3c7" },
+    processing: { label: "Processing", color: "#2563eb", bg: "#dbeafe" },
+    paid: { label: "Paid", color: "#059669", bg: "#ecfdf5" },
+    completed: { label: "Paid", color: "#059669", bg: "#ecfdf5" },
+    rejected: { label: "Rejected", color: "#dc2626", bg: "#fef2f2" },
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+      <h3 style={{ marginBottom: "var(--space-4)" }}>Withdrawal History</h3>
+      <div style={{ overflowX: "auto" }}>
+        <table className="responsive-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+          <thead>
+            <tr style={{ borderBottom: "2px solid var(--color-border-light)" }}>
+              <th style={{ textAlign: "left", padding: "8px 12px" }}>Date</th>
+              <th style={{ textAlign: "right", padding: "8px 12px" }}>Amount</th>
+              <th style={{ textAlign: "center", padding: "8px 12px" }}>Status</th>
+              <th style={{ textAlign: "left", padding: "8px 12px" }}>Reference</th>
+              <th style={{ textAlign: "left", padding: "8px 12px" }}>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {withdrawals.map((w) => {
+              const sc = statusColors[w.status] || statusColors.requested;
+              return (
+                <tr key={w.id} style={{ borderBottom: "1px solid var(--color-border-light)" }}>
+                  <td style={{ padding: "10px 12px", color: "var(--color-text-muted)" }}>
+                    {new Date(w.createdAt).toLocaleDateString("en-ZA")}
+                  </td>
+                  <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700 }}>
+                    R{w.amount.toFixed(2)}
+                  </td>
+                  <td style={{ padding: "10px 12px", textAlign: "center" }}>
+                    <span style={{ padding: "3px 10px", borderRadius: 12, fontSize: "0.75rem", fontWeight: 600, background: sc.bg, color: sc.color }}>
+                      {sc.label}
+                    </span>
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: "0.82rem", fontFamily: "monospace", color: "var(--color-text-muted)" }}>
+                    {w.paymentReference || "—"}
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: "0.82rem", color: "var(--color-text-muted)", maxWidth: 200 }}>
+                    {w.notes || "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
