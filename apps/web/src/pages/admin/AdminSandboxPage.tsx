@@ -545,11 +545,13 @@ export function AdminSandboxPage() {
             </h3>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
               {[
-                { label: "Starter (10 sales)", orders: 10 },
-                { label: "Growing (30 sales)", orders: 30 },
-                { label: "Popular (50 sales)", orders: 50 },
-                { label: "Top Seller (150 sales)", orders: 150 },
-                { label: "Star (500 sales)", orders: 500 },
+                { label: "🌱 New Seller", orders: 0 },
+                { label: "Starter (10)", orders: 10 },
+                { label: "Growing (30)", orders: 30 },
+                { label: "Popular (50)", orders: 50 },
+                { label: "⭐ Established (100)", orders: 100 },
+                { label: "🏆 Top Seller (150)", orders: 150 },
+                { label: "💎 Star (500)", orders: 500 },
               ].map((p) => {
                 const avgPrice = 310;
                 const markup = 85;
