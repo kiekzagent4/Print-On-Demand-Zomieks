@@ -12,15 +12,18 @@ ZomieksPOD is a South African print-on-demand (POD) e-commerce platform. Sellers
 zomieks-pod/                    # npm workspaces monorepo
 ├── apps/
 │   ├── api/                    # Cloudflare Workers API (Hono framework)
-│   │   ├── src/                # 39 root route files + admin/ + auth-routes/ subdirs
-│   │   │   ├── index.ts        # App entry & route registration
+│   │   ├── src/                # 40 root route/utility files + admin/ + auth-routes/ subdirs
+│   │   │   ├── index.ts        # App entry, middleware chain & route registration
 │   │   │   ├── auth.ts         # JWT middleware (HS256) + cookie-based auth
-│   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP
+│   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP, bot protection
 │   │   │   ├── cookies.ts      # HttpOnly cookie auth (setAuthCookies, clearAuthCookies)
 │   │   │   ├── db.ts           # D1 database helpers
+│   │   │   ├── cache.ts        # Edge cache middleware (Cloudflare Workers Cache API)
+│   │   │   ├── kv-cache.ts     # KV-backed caching layer
 │   │   │   ├── orders.ts       # Checkout, order management, refund requests
 │   │   │   ├── payment-webhooks.ts # Ozow payment & refund webhooks
 │   │   │   ├── ozow.ts         # Ozow payment + refund integration
+│   │   │   ├── ozow-config-cache.ts # Ozow config loaded from D1 on startup
 │   │   │   ├── payouts.ts      # KYC, withdrawals (with KYC gate + payment references)
 │   │   │   ├── storefront.ts   # Store templates & themes
 │   │   │   ├── themes.ts       # Theme management
@@ -30,71 +33,160 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   ├── analytics.ts    # Platform analytics (seller + admin + sandbox overrides)
 │   │   │   ├── billing.ts      # Subscription billing
 │   │   │   ├── campaigns.ts    # Marketing campaigns + growth tools + pro analytics
+│   │   │   ├── collections.ts  # Product collections
 │   │   │   ├── competitions.ts # Design competitions
 │   │   │   ├── fulfillment.ts  # Order fulfillment + print job creation
+│   │   │   ├── insights.ts     # Store insights endpoints
+│   │   │   ├── notifications.ts # In-app notifications
 │   │   │   ├── partner-api.ts  # Partner-facing endpoints (orders, shipping, finances)
 │   │   │   ├── partner-auth.ts # Partner login, contract signing, price management
 │   │   │   ├── partner-admin.ts # Admin partner ops + markup + margin + pricing sync
 │   │   │   ├── print-export.ts # Print file service (R2 storage, partner delivery)
 │   │   │   ├── design-marketplace.ts # Design Hub marketplace
+│   │   │   ├── stock-photos.ts # Pexels stock photo integration
+│   │   │   ├── assets.ts       # R2 asset upload/management
 │   │   │   ├── ledger.ts       # Financial ledger
+│   │   │   ├── logger.ts       # Server-side logging utilities
+│   │   │   ├── pagination.ts   # Pagination helpers
+│   │   │   ├── sandbox-helpers.ts # Sandbox data override helpers
+│   │   │   ├── scheduled.ts    # Cron handler (daily at 2am UTC)
+│   │   │   ├── static-routes.ts # Static/health endpoints
 │   │   │   ├── auto-migrate.ts # Self-healing DB schema (all tables + ALTER + indexes)
 │   │   │   ├── dev-routes.ts   # Dev-only routes (migrate, seed, seed-sales)
 │   │   │   ├── admin/          # 14 admin sub-route files
+│   │   │   │   ├── index.ts    # Admin router aggregator
 │   │   │   │   ├── sandbox.ts  # Sandbox demo system (create, seed, reset, stories)
 │   │   │   │   ├── print-routes.ts # Print file management
 │   │   │   │   ├── templates.ts # Product template CRUD
 │   │   │   │   ├── bundles.ts  # Mockup bundle management
-│   │   │   │   └── ...         # settings, kyc, garment-gen, color-propagation
+│   │   │   │   ├── bundle-storage.ts # Bundle R2 storage
+│   │   │   │   ├── bundle-validation.ts # Bundle validation
+│   │   │   │   ├── bundle-generation.ts # Bundle generation pipeline
+│   │   │   │   ├── products.ts # Admin product management
+│   │   │   │   ├── settings.ts # Platform settings
+│   │   │   │   ├── kyc.ts      # KYC document review
+│   │   │   │   ├── garment-generation.ts # AI garment mockup generation
+│   │   │   │   ├── garment-prompts.ts # Garment generation prompts
+│   │   │   │   └── color-propagation.ts # Color variant propagation
 │   │   │   └── auth-routes/    # 13 auth-scoped route files
-│   │   │       └── seller-profile.ts # Seller profile + financial summary
-│   │   ├── migrations/         # 58 D1 SQL migration files
-│   │   └── wrangler.toml       # Cloudflare bindings (D1, R2, KV, vars)
+│   │   │       ├── index.ts    # Auth router aggregator
+│   │   │       ├── login.ts    # Email/password login
+│   │   │       ├── register.ts # User registration
+│   │   │       ├── google.ts   # Google OAuth / FedCM
+│   │   │       ├── logout.ts   # Session termination
+│   │   │       ├── refresh.ts  # Token refresh
+│   │   │       ├── session.ts  # Session validation
+│   │   │       ├── email-verification.ts # Email verify flow
+│   │   │       ├── password-reset.ts # Password reset flow
+│   │   │       ├── seller-profile.ts # Seller profile + financial summary
+│   │   │       ├── products.ts # Authenticated product endpoints
+│   │   │       ├── admin-ledger.ts # Admin ledger access
+│   │   │       └── types.ts    # Shared auth route types
+│   │   ├── migrations/         # 57 D1 SQL migration files (0001–0057)
+│   │   └── wrangler.toml       # Cloudflare bindings (D1, R2, KV, vars, cron)
 │   │
 │   └── web/                    # React SPA (Vite)
 │       ├── src/
-│       │   ├── App.tsx          # Route definitions (all lazy-loaded)
-│       │   ├── context/         # AuthContext, CartContext, DashboardContext, PartnerAuthContext
-│       │   ├── hooks/           # 54 custom hooks + supporting type/utility files
-│       │   ├── components/      # 34 shared UI components
-│       │   │   ├── EditableValue.tsx    # Double-click edit for sandbox mode
-│       │   │   ├── SandboxChartEditor.tsx # Chart data point editor
-│       │   │   ├── GoogleSignInButton.tsx # Google FedCM sign-in
-│       │   │   └── admin/       # Admin-specific components (wizards, uploaders)
-│       │   ├── pages/           # 112 page components
+│       │   ├── App.tsx          # Route definitions (all lazy-loaded via lazyRetry)
+│       │   ├── context/         # 4 context providers
+│       │   │   ├── AuthContext.tsx      # Cookie-based auth state
+│       │   │   ├── CartContext.tsx      # Shopping cart state
+│       │   │   ├── DashboardContext.tsx # Seller dashboard ViewModel
+│       │   │   └── PartnerAuthContext.tsx # Partner portal auth
+│       │   ├── layouts/         # 3 layout shells
+│       │   │   ├── PublicLayout.tsx
+│       │   │   ├── DashboardLayout.tsx
+│       │   │   └── PartnerDashboardLayout.tsx
+│       │   ├── hooks/           # 55 custom hooks + supporting type/utility files
+│       │   ├── components/      # 46 shared UI components
+│       │   │   ├── (32 root components)  # EditableValue, GoogleSignInButton, Toast, etc.
+│       │   │   ├── admin/       # 5 admin components (wizards, uploaders)
+│       │   │   └── premium-elements/ # 9 storefront premium elements + index.ts
+│       │   ├── pages/           # ~100 page components
+│       │   │   ├── (11 root pages)     # Landing, Login, Register, Error, etc.
 │       │   │   ├── admin/       # 23 admin panel pages
-│       │   │   ├── dashboard/   # Seller dashboard pages
-│       │   │   │   ├── OverviewPage.tsx    # KPI cards + charts + sandbox live visitors
-│       │   │   │   ├── AnalyticsPage.tsx   # Pro analytics (6 features) + ROI calculator
-│       │   │   │   ├── FinancesPage.tsx    # Balance, withdrawals, bank details
-│       │   │   │   ├── competitions/       # Design competition pages
-│       │   │   │   └── website-builder/    # Storefront website builder
-│       │   │   ├── landing/     # Landing & marketing pages
-│       │   │   ├── public/      # Public-facing pages
-│       │   │   │   ├── RefundRequestPage.tsx   # Buyer refund form (phone + bank required)
-│       │   │   │   ├── TrackOrderPage.tsx      # Order tracking + refund status
-│       │   │   │   └── PublicStorefrontPage.tsx # Seller's live store
+│       │   │   ├── dashboard/   # 15 seller dashboard pages
+│       │   │   │   ├── competitions/       # 10 competition sub-components
+│       │   │   │   └── website-builder/    # 5 builder components + panels/ (7)
+│       │   │   ├── landing/     # 14 landing page sections
+│       │   │   ├── public/      # 7 public-facing pages
 │       │   │   └── partner/     # 8 printing partner portal pages
-│       │   └── lib/             # API client, validation, utilities
-│       └── vite.config.ts       # React plugin, API proxy, code splitting
+│       │   └── lib/             # 7 utility files
+│       │       ├── api.ts       # Base API URL + fetch wrapper
+│       │       ├── apiClient.ts # Typed API client
+│       │       ├── validation.ts # Form validation helpers
+│       │       ├── theme.ts     # Theme utilities
+│       │       ├── passwordStrength.ts # Password strength checker
+│       │       ├── generateFinancialReport.ts # PDF report generation
+│       │       └── sw-register.ts # Service worker registration
+│       └── vite.config.ts       # React plugin, API proxy, code splitting, claudeInspector
 │
 ├── packages/
-│   └── design-tool/            # Shared t-shirt design editor
+│   └── design-tool/            # Shared t-shirt design editor (@zomieks/design-tool)
 │       ├── src/
 │       │   ├── DesignToolV2.tsx # Main editor (preflight modal, bundle manifest)
+│       │   ├── index.ts        # Package exports
+│       │   ├── tokens.ts       # Design tokens
+│       │   ├── viewModes.ts    # View mode definitions
 │       │   ├── engine/          # 17-file custom Canvas 2D renderer
 │       │   │   ├── CanvasEngine.ts       # Core renderer (RAF-throttled, dirty-rect)
 │       │   │   ├── BundleCompositor.ts   # 7-step layer compositing pipeline
-│       │   │   ├── printValidation.ts    # Print-ready validation + preflight score
-│       │   │   ├── safezoneDetection.ts  # Auto safezone detection per garment type
-│       │   │   ├── previewPresets.ts     # 7 preview configs (editor, PDP, storefront)
-│       │   │   └── ...                   # renderers, export, hit testing, undo/redo
+│       │   │   ├── ExportManager.ts      # Export orchestration
+│       │   │   ├── SpatialIndex.ts       # Spatial indexing for hit testing
+│       │   │   ├── ShapeRenderer.ts      # Shape drawing
+│       │   │   ├── TextRenderer.ts       # Text rendering
+│       │   │   ├── SelectionRenderer.ts  # Selection UI overlay
+│       │   │   ├── printValidation.ts    # Preflight score (0-100)
+│       │   │   ├── safezoneDetection.ts  # Per-garment-type safezone heuristics
+│       │   │   ├── previewPresets.ts     # 7 preview configs
+│       │   │   ├── displacementMap.ts    # Fabric displacement mapping
+│       │   │   ├── hitTest.ts            # Click/pointer hit detection
+│       │   │   ├── exportSVG.ts          # SVG vector export
+│       │   │   ├── exportWorker.ts       # Web worker export support
+│       │   │   ├── versionHistory.ts     # Undo/redo
+│       │   │   ├── usePointerInteraction.ts # Pointer event handling
+│       │   │   └── types.ts              # Engine type definitions
+│       │   ├── components/      # 5 React UI components
+│       │   ├── controls/        # 18 control panel components
+│       │   ├── canvas/          # 4 canvas interaction files
+│       │   ├── preview/         # 3 preview components (storefront, split-view, mockup)
+│       │   ├── templates/       # 3 product template files
+│       │   ├── renderers/       # 1 t-shirt renderer
+│       │   ├── fonts/           # 2 font files (Google Fonts + pairings)
+│       │   ├── hooks/           # 2 hooks (autoSave, designHistory)
+│       │   ├── clipart/         # 1 clipart library
+│       │   ├── export/          # 2 export files (PNG, PDF)
+│       │   ├── assets/mockups/  # 4 SVG mockup templates
 │       │   └── __tests__/       # 11 test files
 │
+├── customer-worker-1/          # Separate Cloudflare Worker (customer ops)
+│   ├── src/index.js
+│   ├── package.json
+│   └── wrangler.toml
+│
 ├── e2e/                        # Playwright end-to-end tests
+│   ├── playwright.config.ts
+│   ├── tests/                  # 6 spec files + auth.setup.ts
+│   └── helpers/credentials.ts
+│
 ├── docs/                       # Detailed documentation (6 .md files)
+│   ├── ADMIN_PRODUCT_TEMPLATES.md
+│   ├── BACKEND.md
+│   ├── CLOUDFLARE_DEPLOYMENT.md
+│   ├── DESIGN_ASSET_PROMPTS.md
+│   ├── FRONTEND.md
+│   └── USER_TUTORIAL.md
+│
+├── scripts/deploy.sh           # Deployment script
+├── autostart.sh                # Dev environment auto-start
+├── start.sh                    # Production start
+├── restart-dev.sh              # Dev server restart helper
+├── start-dev.py                # Python dev orchestrator
+├── apply_seed.py               # Database seed applier
 ├── package.json                # Monorepo root (workspaces: apps/*, packages/*)
-└── .github/workflows/ci.yml   # GitHub Actions CI
+├── tsconfig.base.json          # Shared TS config (ES2022, strict, react-jsx)
+├── vitest.config.ts            # Vitest project config (api, web, design-tool)
+└── .github/workflows/ci.yml   # GitHub Actions CI (3 jobs)
 ```
 
 ## Quick Reference Commands
@@ -109,9 +201,13 @@ npm run dev:web          # Start web on port 5173 (vite)
 ### Testing
 
 ```bash
-npm run test             # Run all unit tests (Vitest)
-npm run typecheck        # Typecheck all workspaces
+npm run test             # Run all unit tests (Vitest) across 3 workspaces
+npm run test:watch       # Run tests in watch mode
+npm run test:coverage    # Run tests with coverage
+npm run typecheck        # Typecheck all workspaces (strict TS)
 npm run e2e              # Run Playwright E2E tests
+npm run e2e:headed       # E2E with browser visible
+npm run e2e:ui           # Playwright UI mode
 ```
 
 ### Database
@@ -123,35 +219,49 @@ npm run db:seed          # Populate seed data
 npm run db:reset         # Migrate + seed (full reset)
 ```
 
+### Deployment
+
+```bash
+cd apps/api && npx wrangler deploy          # Deploy API → Cloudflare Workers
+cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web → Cloudflare Pages
+```
+
 ## Architecture & Patterns
 
 ### Backend (API)
 
-- **Framework**: Hono with middleware chain: security headers → auth → rate limiting → CORS → routes
+- **Framework**: Hono on Cloudflare Workers
+- **Middleware chain** (in order): request timing → CORS → security headers → content-type validation → edge cache → bot protection/honeypot → auth context extraction → tiered rate limiting → error handler → env var checks → auto-migration → Ozow config from D1 → route handlers
 - **Auth**: JWT (HS256) with HttpOnly cookies; role-based access (`buyer`, `seller`, `admin`) + separate partner auth
-- **Database**: Cloudflare D1 (SQLite); auto-migrate.ts self-heals schema; 58 incremental migrations
-- **Storage**: R2 for file uploads (designs, assets, print files, KYC docs); KV for caching
-- **Payments**: Ozow (SA instant EFT) with webhook idempotency + refund integration
+- **Database**: Cloudflare D1 (SQLite); auto-migrate.ts self-heals schema on first request; 57 incremental migrations
+- **Storage**: R2 (`ASSETS` bucket) for file uploads (designs, assets, print files, KYC docs); KV (`CONFIG_CACHE`) for caching
+- **Payments**: Ozow (SA instant EFT) with webhook idempotency + refund integration; config loaded from D1 on startup (admin panel is single source of truth)
 - **Email**: Resend API with HTML templates (order confirmation, refund, shipping, etc.)
 - **AI**: GPT-image-1 for design generation with transparent backgrounds
+- **Scheduled worker**: Cron trigger daily at 2am UTC (`handleScheduled`)
 - **Print system**: R2-based print file storage, partner webhook delivery, placement specs
 - **Partner system**: Contract-first onboarding, per-product pricing, platform markup, margin tracking
 - **Refund system**: Buyer-initiated requests (phone + bank required), admin approve/reject flow
 - **Withdrawal system**: KYC-gated, status CRUD (requested→processing→paid/rejected), payment references
 - **Sandbox demo**: Story-based scenarios, fake data seeding, impersonate with cookies
 - **Pro analytics**: Revenue forecast, customer insights, conversion funnel, product scorecard, peak hours heatmap
+- **Security**: Bot fingerprinting, known AI scraper blocking, honeypot trap (auto-blocks IPs via KV), X-Robots-Tag on all responses, CSP violation reporting, tiered rate limiting (in-memory for authenticated, KV-backed for anonymous)
 
 ### Frontend (Web)
 
-- **Routing**: React Router v6; all pages lazy-loaded with `React.lazy()` + Suspense
+- **Routing**: React Router v6; all pages lazy-loaded with `lazyRetry()` (auto-recovers from stale chunk failures after deploy)
+- **Layouts**: 3 layout shells — PublicLayout, DashboardLayout, PartnerDashboardLayout
 - **State**: ViewModel pattern via `DashboardContext`; consumers use `useDashboardViewModel()`
-- **Hooks-first**: 54 custom hooks; no class components
+- **Hooks-first**: 55 custom hooks + type/utility files; no class components
 - **Context providers**: Auth (cookie-based), Cart, Dashboard, PartnerAuth (4 contexts)
-- **Animation**: Framer Motion; **Charts**: Recharts (both vendor-chunked)
-- **112 page components** across admin (23), dashboard, landing, public, and partner (8) sections
-- **Website builder**: Drag-and-drop storefront builder with theme system
+- **Animation**: Framer Motion; **Charts**: Recharts (both vendor-chunked in build)
+- **~100 page components** across root (11), admin (23), dashboard (15 + sub-components), landing (14 sections), public (7), and partner (8)
+- **Premium elements**: 9 storefront enhancement components (parallax hero, countdown timer, social proof, etc.)
+- **Website builder**: Drag-and-drop storefront builder with theme system and 7 config panels
 - **Partner portal**: 8 pages (dashboard, orders, order detail, shipping, finances, analytics, settings, contract)
 - **Sandbox mode**: EditableValue double-click editing, SandboxChartEditor, live visitors counter
+- **Build optimization**: Manual chunk splitting (vendor-react, vendor-charts, vendor-motion), CSS code splitting, no source maps in production
+- **Dev tooling**: claudeInspectorPlugin for dev-mode element selection, API proxy to port 8787
 
 ### Design Tool
 
@@ -161,43 +271,91 @@ npm run db:reset         # Migrate + seed (full reset)
 - **Safezone detection**: Per-garment-type heuristics for printable area
 - **Export**: PNG (mockup), SVG (vector), PDF (print-ready 300 DPI) — with web worker support
 - **Zero external canvas libs**: Entirely custom renderer
+- **18 control panels**: AI generate, bulk create, clipart browser, color picker, filters, gradients, history, image editor, layers, print queue, ruler, shapes, shortcuts, stock photos, text controls, toolbar
+- **3 preview modes**: Storefront, split-view, mockup
+
+## Environment Variables
+
+The API expects these bindings/secrets (defined in `wrangler.toml` and `.dev.vars`):
+
+| Variable | Purpose |
+|----------|---------|
+| `DB` | D1 database binding |
+| `ASSETS` | R2 bucket binding |
+| `CONFIG_CACHE` | KV namespace binding |
+| `JWT_SECRET` | JWT signing secret |
+| `RESEND_API_KEY` | Email sending (Resend) |
+| `OZOW_SITE_CODE` | Payment gateway (overridden by D1 config) |
+| `OZOW_PRIVATE_KEY` | Payment signing key (overridden by D1 config) |
+| `OZOW_API_KEY` | Payment API key (overridden by D1 config) |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile CAPTCHA |
+| `PEXELS_API_KEY` | Stock photo integration |
+| `CF_API_TOKEN` | Cloudflare API (for deployments) |
+| `CF_ACCOUNT_ID` | Cloudflare account ID |
+| `PLATFORM_FEE_PERCENT` | Platform fee percentage |
+| `DEFAULT_CURRENCY` | Default currency (ZAR) |
+| `API_BASE_URL` | API domain |
+| `SITE_BASE_URL` | Frontend domain |
 
 ## Key Files to Know
 
 | Purpose | File |
 |---------|------|
-| API entry point | `apps/api/src/index.ts` |
+| API entry + middleware chain | `apps/api/src/index.ts` |
 | Auth middleware + cookies | `apps/api/src/auth.ts`, `apps/api/src/cookies.ts` |
+| Security (bot protection, rate limiting) | `apps/api/src/security.ts` |
 | Database + auto-migrate | `apps/api/src/db.ts`, `apps/api/src/auto-migrate.ts` |
+| Edge caching | `apps/api/src/cache.ts`, `apps/api/src/kv-cache.ts` |
 | Payment + refunds | `apps/api/src/ozow.ts`, `apps/api/src/payment-webhooks.ts` |
 | Orders + refund requests | `apps/api/src/orders.ts`, `apps/api/src/admin-orders.ts` |
 | Withdrawals + KYC | `apps/api/src/payouts.ts` |
 | Partner system | `apps/api/src/partner-api.ts`, `apps/api/src/partner-auth.ts`, `apps/api/src/partner-admin.ts` |
 | Print file system | `apps/api/src/print-export.ts`, `apps/api/src/admin/print-routes.ts` |
 | Analytics + pro features | `apps/api/src/analytics.ts`, `apps/api/src/campaigns.ts` |
-| Sandbox demo | `apps/api/src/admin/sandbox.ts` |
+| Scheduled worker | `apps/api/src/scheduled.ts` |
+| Sandbox demo | `apps/api/src/admin/sandbox.ts`, `apps/api/src/sandbox-helpers.ts` |
 | Frontend routes | `apps/web/src/App.tsx` |
 | Auth context | `apps/web/src/context/AuthContext.tsx` |
 | Dashboard state | `apps/web/src/context/DashboardContext.tsx` |
+| API client | `apps/web/src/lib/apiClient.ts` |
 | Design editor | `packages/design-tool/src/DesignToolV2.tsx` |
 | Canvas engine | `packages/design-tool/src/engine/CanvasEngine.ts` |
-| DB schema | `apps/api/migrations/` (58 files) + `apps/api/src/auto-migrate.ts` |
+| Bundle compositor | `packages/design-tool/src/engine/BundleCompositor.ts` |
+| DB schema | `apps/api/migrations/` (57 files) + `apps/api/src/auto-migrate.ts` |
 
-## Deployment
+## CI/CD Pipeline
 
-- **API**: `cd apps/api && npx wrangler deploy` → Cloudflare Workers
-- **Web**: `cd apps/web && npm run build && npx wrangler pages deploy dist` → Cloudflare Pages
-- **Production**: `www.zomieks.com` (web) / `api.zomieks.com` (API)
+GitHub Actions CI (`.github/workflows/ci.yml`) runs on push/PR to `main` and `develop`:
+
+1. **lint-typecheck**: TypeScript strict checks for API and Web (`tsc --noEmit`)
+2. **test**: Vitest for API, Web, and Design Tool (`vitest run --reporter=verbose`)
+3. **build**: Builds Web app + API type check (depends on jobs 1 & 2 passing)
+
+All jobs use Node 20 on `ubuntu-latest` with npm caching.
+
+## Production
+
+- **Web**: `www.zomieks.com` → Cloudflare Pages
+- **API**: `api.zomieks.com` → Cloudflare Workers (smart placement — runs near D1)
 
 ## Working with This Codebase
 
+### Must-follow rules
+
 1. **Always typecheck** before considering work complete — CI enforces strict TypeScript
 2. **Run relevant tests** after changes — Vitest for unit, Playwright for E2E
-3. **Migrations are incremental** — never modify existing files; auto-migrate.ts handles schema self-healing
-4. **The design tool has no external canvas dependencies** — understand `CanvasEngine.ts` before modifying rendering
-5. **API routes are registered in `index.ts`** — follow existing patterns when adding new endpoints
-6. **All pages must be lazy-loaded** — use `React.lazy()` and add to `App.tsx`
-7. **Partner portal is separate** — partner auth uses `PartnerAuthContext`, not main `AuthContext`
-8. **Cookie-based auth** — all API calls use `credentials: "include"`, not localStorage tokens
+3. **Migrations are incremental** — never modify existing migration files; add new ones. `auto-migrate.ts` handles schema self-healing
+4. **All pages must be lazy-loaded** — use `lazyRetry()` and add to `App.tsx`
+5. **Cookie-based auth** — all API calls use `credentials: "include"`, never localStorage tokens
+6. **API routes are registered in `index.ts`** — import the router and `app.route("/", yourRouter)` following existing patterns
+
+### Key conventions
+
+7. **The design tool has no external canvas dependencies** — understand `CanvasEngine.ts` before modifying rendering
+8. **Partner portal is separate** — partner auth uses `PartnerAuthContext`, not main `AuthContext`
 9. **Sandbox overrides** — analytics/finances/daily endpoints check `getSandboxOverrides()` for demo data
 10. **Print file system** — R2 storage with partner webhook delivery; placement specs from safezone data
+11. **Ozow config from D1** — payment credentials are loaded from `sys_settings` table on startup; admin panel is the single source of truth (overrides wrangler secrets)
+12. **Vite proxy** — dev server proxies `/api` requests to `http://127.0.0.1:8787`; CORS is configured for localhost, Codespaces, Gitpod, and production domains
+13. **Chunk splitting** — vendor-react, vendor-charts, and vendor-motion are manually chunked; keep large dependencies in their own chunks
+14. **Bot protection** — the API blocks known AI scrapers and uses a honeypot trap; public-facing routes (stores, auth, products, checkout) are exempt from bot checks
