@@ -395,6 +395,16 @@ export function DesignTool({
 
   const handleCanvasModified = useCallback(() => {
     pushHistory();
+    // #15: Propagate symbol master changes to instances (after any canvas modification)
+    {
+      const engine = canvasHandle.current?.getEngine();
+      if (engine) {
+        const sel = engine.getSelectedObject();
+        if (sel?.isSymbolMaster && sel.symbolId) {
+          engine.updateSymbolInstances(sel.id);
+        }
+      }
+    }
     // Sync layers panel (only when visible to avoid unnecessary re-renders)
     if (activeTab === "layers") {
       const engine = canvasHandle.current?.getEngine();
@@ -840,6 +850,8 @@ export function DesignTool({
         tshirtColor,
         sellableColors,
         previewColor,
+        comments: comments.length > 0 ? comments : undefined,
+        guides: rulerGuides.length > 0 ? rulerGuides : undefined,
       };
 
       // If enhanced export callback is provided, generate full payload
@@ -1956,15 +1968,58 @@ export function DesignTool({
             );
           })()}
 
-          {/* F16: Universal drop shadow (all element types) */}
+          {/* F16: Universal drop shadow + #4: Inner shadow & Glow */}
           <FilterPanel
             dropShadow={selectedObject.dropShadow}
             onDropShadowChange={(shadow) => {
               const engine = canvasHandle.current?.getEngine();
               if (engine) { engine.updateObject(selectedObject.id, { dropShadow: shadow } as Partial<DesignObject>); handleCanvasModified(); }
             }}
+            innerShadow={selectedObject.innerShadow}
+            onInnerShadowChange={(innerSh) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.updateObject(selectedObject.id, { innerShadow: innerSh } as Partial<DesignObject>); handleCanvasModified(); }
+            }}
+            glowEffect={selectedObject.glowEffect}
+            onGlowEffectChange={(glow) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.updateObject(selectedObject.id, { glowEffect: glow } as Partial<DesignObject>); handleCanvasModified(); }
+            }}
             elementType={selectedObject.type}
           />
+
+          {/* #6: Clip Mask (image + shape) */}
+          {selectedObject.type === "image" && (() => {
+            const imgObj = selectedObject as ImageObject;
+            const eng = canvasHandle.current?.getEngine();
+            if (imgObj.clipMaskId) {
+              return (
+                <button type="button" onClick={() => {
+                  if (eng) { eng.updateObject(imgObj.id, { clipMaskId: undefined } as unknown as Partial<ImageObject>); handleCanvasModified(); }
+                }} style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid rgba(239,68,68,0.2)", background: "rgba(239,68,68,0.05)", cursor: "pointer", fontSize: "0.72rem", fontWeight: 600, color: "#ef4444" }}>
+                  Release Mask
+                </button>
+              );
+            }
+            const shapes = eng?.getObjects().filter(o => o.type === "shape") ?? [];
+            if (shapes.length > 0) {
+              return (
+                <div style={{ display: "grid", gap: 4 }}>
+                  <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Clip Mask</label>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {shapes.map(sh => (
+                      <button key={sh.id} type="button" onClick={() => {
+                        if (eng) { eng.updateObject(imgObj.id, { clipMaskId: sh.id } as unknown as Partial<ImageObject>); handleCanvasModified(); }
+                      }} style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(79,70,229,0.15)", background: "rgba(79,70,229,0.04)", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600, color: "#4f46e5" }}>
+                        Mask to {(sh as ShapeObject).shapeType}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           {!isMobile && <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />}
 
