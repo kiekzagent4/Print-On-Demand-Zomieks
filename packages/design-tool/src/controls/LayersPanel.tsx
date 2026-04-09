@@ -14,6 +14,8 @@ type LayersPanelProps = {
   onToggleLock: (id: string) => void;
   onDelete: (id: string) => void;
   onUpdate?: (id: string, props: Partial<DesignObject>) => void;
+  /** Callback to select all objects in a group (by clicking group header). */
+  onSelectGroup?: (groupId: string) => void;
 };
 
 const layerBtn: React.CSSProperties = {
@@ -129,6 +131,7 @@ export function LayersPanel({
   onToggleLock,
   onDelete,
   onUpdate,
+  onSelectGroup,
 }: LayersPanelProps) {
   // Sort by zIndex descending (top layer first)
   const sorted = [...objects].sort((a, b) => b.zIndex - a.zIndex);
@@ -143,6 +146,18 @@ export function LayersPanel({
   // F15: Search & filter state
   const [search, setSearch] = useState("");
   const [typeFilters, setTypeFilters] = useState<Set<TypeFilter>>(new Set());
+
+  // Layer groups: collapsed state
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+
+  const toggleGroupCollapse = useCallback((groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }, []);
 
   const toggleTypeFilter = (t: TypeFilter) => {
     setTypeFilters((prev) => {
@@ -324,169 +339,254 @@ export function LayersPanel({
         </div>
       )}
 
-      {filtered.map((obj, idx) => {
-        const isSelected = obj.id === selectedId;
-        const isEditing = editingId === obj.id;
-        const dotColor = obj.layerColor ? COLOR_MAP[obj.layerColor] : GRAY_DOT;
-        const isDragging = dragIdx === idx;
-        const isDropTarget = dropIdx === idx;
+      {(() => {
+        // Build render items: group headers + individual layers (with indentation for grouped items)
+        const renderedGroupHeaders = new Set<string>();
+        const items: React.ReactNode[] = [];
 
-        return (
-          <div
-            key={obj.id}
-            role="listitem"
-            draggable
-            onDragStart={(e) => handleDragStart(e, idx)}
-            onDragOver={(e) => handleDragOver(e, idx)}
-            onDragLeave={handleDragLeave}
-            onDrop={(e) => handleDrop(e, idx)}
-            onDragEnd={handleDragEnd}
-            onClick={() => onSelect(obj.id)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "7px 9px",
-              borderRadius: 12,
-              background: isSelected ? "rgba(238,238,255,0.5)" : "transparent",
-              border: isSelected ? "1px solid rgba(199,210,254,0.4)" : "1px solid transparent",
-              cursor: "pointer",
-              fontSize: "0.78rem",
-              transition: "all 0.2s ease",
-              opacity: isDragging ? 0.5 : 1,
-              borderTop: isDropTarget && dragIdx !== null && dragIdx > idx ? "2px solid #3b82f6" : undefined,
-              borderBottom: isDropTarget && dragIdx !== null && dragIdx < idx ? "2px solid #3b82f6" : undefined,
-              position: "relative",
-            }}
-          >
-            {/* F11: Drag handle */}
-            <span
-              style={{
-                cursor: "grab",
-                display: "flex",
-                alignItems: "center",
-                color: "#94a3b8",
-                fontSize: "0.7rem",
-                flexShrink: 0,
-                userSelect: "none",
-                padding: "0 2px",
-              }}
-              title="Drag to reorder"
-              aria-label="Drag handle"
-            >
-              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
-                <circle cx="3" cy="2" r="1.2"/><circle cx="7" cy="2" r="1.2"/>
-                <circle cx="3" cy="5.5" r="1.2"/><circle cx="7" cy="5.5" r="1.2"/>
-                <circle cx="3" cy="9" r="1.2"/><circle cx="7" cy="9" r="1.2"/>
-                <circle cx="3" cy="12.5" r="1.2" opacity="0.5"/><circle cx="7" cy="12.5" r="1.2" opacity="0.5"/>
-              </svg>
-            </span>
-            {/* Visibility toggle */}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onToggleVisibility(obj.id); }}
-              style={{ ...layerBtn, opacity: obj.visible ? 0.8 : 0.3 }}
-              title={obj.visible ? "Hide" : "Show"}
-              aria-label={obj.visible ? "Hide" : "Show"}
-            >
-              {obj.visible ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-              )}
-            </button>
+        for (let idx = 0; idx < filtered.length; idx++) {
+          const obj = filtered[idx];
+          const groupId = obj.groupId;
+          const inGroup = !!groupId;
+          const isCollapsed = groupId ? collapsedGroups.has(groupId) : false;
 
-            {/* Lock toggle */}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onToggleLock(obj.id); }}
-              style={{ ...layerBtn, opacity: obj.locked ? 0.9 : 0.3 }}
-              title={obj.locked ? "Unlock" : "Lock"}
-              aria-label={obj.locked ? "Unlock" : "Lock"}
-            >
-              {obj.locked ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 019.9-1"/></svg>
-              )}
-            </button>
+          // If this object belongs to a group and we haven't rendered the header yet, render it
+          if (groupId && !renderedGroupHeaders.has(groupId)) {
+            renderedGroupHeaders.add(groupId);
+            const groupMembers = filtered.filter((o) => o.groupId === groupId);
+            const anySelected = groupMembers.some((o) => o.id === selectedId);
 
-            {/* F14: Layer color dot */}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); cycleColor(obj); }}
-              title="Cycle layer color"
-              aria-label="Cycle layer color"
-              style={{
-                width: 8,
-                height: 8,
-                minWidth: 8,
-                borderRadius: "50%",
-                background: dotColor,
-                border: "none",
-                cursor: "pointer",
-                padding: 0,
-                flexShrink: 0,
-              }}
-            />
-
-            {/* F13: Layer name (double-click to rename) */}
-            {isEditing ? (
-              <InlineRename
-                value={obj.layerName || getDefaultName(obj)}
-                onSave={(name) => {
-                  setEditingId(null);
-                  if (onUpdate) {
-                    // If name matches default or is empty, clear layerName
-                    const defaultName = getDefaultName(obj);
-                    if (!name || name === defaultName) {
-                      onUpdate(obj.id, { layerName: undefined } as Partial<DesignObject>);
-                    } else {
-                      onUpdate(obj.id, { layerName: name } as Partial<DesignObject>);
-                    }
-                  }
-                }}
-                onCancel={() => setEditingId(null)}
-              />
-            ) : (
-              <span
-                onDoubleClick={(e) => { e.stopPropagation(); setEditingId(obj.id); }}
+            items.push(
+              <div
+                key={`group-header-${groupId}`}
+                onClick={() => onSelectGroup?.(groupId)}
                 style={{
-                  flex: 1,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  color: obj.visible ? (obj.locked ? "#94a3b8" : "#1e293b") : "#94a3b8",
-                  fontWeight: isSelected ? 600 : 400,
-                  fontStyle: obj.locked ? "italic" : "normal",
-                  cursor: "text",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "5px 9px",
+                  borderRadius: 10,
+                  background: anySelected ? "rgba(124,58,237,0.08)" : "rgba(0,0,0,0.02)",
+                  border: anySelected ? "1px solid rgba(124,58,237,0.2)" : "1px solid rgba(0,0,0,0.04)",
+                  cursor: "pointer",
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  color: "#7c3aed",
+                  transition: "all 0.15s ease",
                   userSelect: "none",
                 }}
-                title="Double-click to rename"
               >
-                {getLabel(obj)}
-              </span>
-            )}
+                {/* Collapse toggle */}
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); toggleGroupCollapse(groupId); }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    cursor: "pointer",
+                    padding: "0 2px",
+                    display: "flex",
+                    alignItems: "center",
+                    color: "#7c3aed",
+                    fontSize: "0.7rem",
+                    transition: "transform 0.15s ease",
+                    transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)",
+                  }}
+                  title={isCollapsed ? "Expand group" : "Collapse group"}
+                  aria-label={isCollapsed ? "Expand group" : "Collapse group"}
+                >
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 9l6 6 6-6"/>
+                  </svg>
+                </button>
+                {/* Folder icon */}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
+                </svg>
+                <span style={{ flex: 1 }}>Group</span>
+                <span style={{
+                  background: "rgba(124,58,237,0.1)",
+                  padding: "1px 7px",
+                  borderRadius: 8,
+                  fontSize: "0.65rem",
+                  fontWeight: 600,
+                  color: "#7c3aed",
+                }}>
+                  {groupMembers.length}
+                </span>
+              </div>,
+            );
+          }
 
-            {/* Reorder buttons */}
-            <button type="button" onClick={(e) => { e.stopPropagation(); onReorder(obj.id, "up"); }}
-              style={layerBtn} title="Move up" aria-label="Move up"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="18 15 12 9 6 15"/></svg></button>
-            <button type="button" onClick={(e) => { e.stopPropagation(); onReorder(obj.id, "down"); }}
-              style={layerBtn} title="Move down" aria-label="Move down"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg></button>
+          // Skip rendering grouped children if collapsed
+          if (groupId && isCollapsed) continue;
 
-            {/* Delete */}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onDelete(obj.id); }}
-              style={{ ...layerBtn, color: "#ef4444" }}
-              title="Delete layer"
-              aria-label="Delete layer"
+          const isSelected = obj.id === selectedId;
+          const isEditing = editingId === obj.id;
+          const dotColor = obj.layerColor ? COLOR_MAP[obj.layerColor] : GRAY_DOT;
+          const isDragging = dragIdx === idx;
+          const isDropTarget = dropIdx === idx;
+
+          items.push(
+            <div
+              key={obj.id}
+              role="listitem"
+              draggable
+              onDragStart={(e) => handleDragStart(e, idx)}
+              onDragOver={(e) => handleDragOver(e, idx)}
+              onDragLeave={handleDragLeave}
+              onDrop={(e) => handleDrop(e, idx)}
+              onDragEnd={handleDragEnd}
+              onClick={() => onSelect(obj.id)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "7px 9px",
+                paddingLeft: inGroup ? 25 : 9,
+                borderRadius: 12,
+                background: isSelected ? "rgba(238,238,255,0.5)" : "transparent",
+                border: isSelected ? "1px solid rgba(199,210,254,0.4)" : "1px solid transparent",
+                cursor: "pointer",
+                fontSize: "0.78rem",
+                transition: "all 0.2s ease",
+                opacity: isDragging ? 0.5 : 1,
+                borderTop: isDropTarget && dragIdx !== null && dragIdx > idx ? "2px solid #3b82f6" : undefined,
+                borderBottom: isDropTarget && dragIdx !== null && dragIdx < idx ? "2px solid #3b82f6" : undefined,
+                position: "relative",
+              }}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
-            </button>
-          </div>
-        );
-      })}
+              {/* F11: Drag handle */}
+              <span
+                style={{
+                  cursor: "grab",
+                  display: "flex",
+                  alignItems: "center",
+                  color: "#94a3b8",
+                  fontSize: "0.7rem",
+                  flexShrink: 0,
+                  userSelect: "none",
+                  padding: "0 2px",
+                }}
+                title="Drag to reorder"
+                aria-label="Drag handle"
+              >
+                <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+                  <circle cx="3" cy="2" r="1.2"/><circle cx="7" cy="2" r="1.2"/>
+                  <circle cx="3" cy="5.5" r="1.2"/><circle cx="7" cy="5.5" r="1.2"/>
+                  <circle cx="3" cy="9" r="1.2"/><circle cx="7" cy="9" r="1.2"/>
+                  <circle cx="3" cy="12.5" r="1.2" opacity="0.5"/><circle cx="7" cy="12.5" r="1.2" opacity="0.5"/>
+                </svg>
+              </span>
+              {/* Visibility toggle */}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onToggleVisibility(obj.id); }}
+                style={{ ...layerBtn, opacity: obj.visible ? 0.8 : 0.3 }}
+                title={obj.visible ? "Hide" : "Show"}
+                aria-label={obj.visible ? "Hide" : "Show"}
+              >
+                {obj.visible ? (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                )}
+              </button>
+
+              {/* Lock toggle */}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onToggleLock(obj.id); }}
+                style={{ ...layerBtn, opacity: obj.locked ? 0.9 : 0.3 }}
+                title={obj.locked ? "Unlock" : "Lock"}
+                aria-label={obj.locked ? "Unlock" : "Lock"}
+              >
+                {obj.locked ? (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 019.9-1"/></svg>
+                )}
+              </button>
+
+              {/* F14: Layer color dot */}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); cycleColor(obj); }}
+                title="Cycle layer color"
+                aria-label="Cycle layer color"
+                style={{
+                  width: 8,
+                  height: 8,
+                  minWidth: 8,
+                  borderRadius: "50%",
+                  background: dotColor,
+                  border: "none",
+                  cursor: "pointer",
+                  padding: 0,
+                  flexShrink: 0,
+                }}
+              />
+
+              {/* F13: Layer name (double-click to rename) */}
+              {isEditing ? (
+                <InlineRename
+                  value={obj.layerName || getDefaultName(obj)}
+                  onSave={(name) => {
+                    setEditingId(null);
+                    if (onUpdate) {
+                      // If name matches default or is empty, clear layerName
+                      const defaultName = getDefaultName(obj);
+                      if (!name || name === defaultName) {
+                        onUpdate(obj.id, { layerName: undefined } as Partial<DesignObject>);
+                      } else {
+                        onUpdate(obj.id, { layerName: name } as Partial<DesignObject>);
+                      }
+                    }
+                  }}
+                  onCancel={() => setEditingId(null)}
+                />
+              ) : (
+                <span
+                  onDoubleClick={(e) => { e.stopPropagation(); setEditingId(obj.id); }}
+                  style={{
+                    flex: 1,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    color: obj.visible ? (obj.locked ? "#94a3b8" : "#1e293b") : "#94a3b8",
+                    fontWeight: isSelected ? 600 : 400,
+                    fontStyle: obj.locked ? "italic" : "normal",
+                    cursor: "text",
+                    userSelect: "none",
+                  }}
+                  title="Double-click to rename"
+                >
+                  {getLabel(obj)}
+                </span>
+              )}
+
+              {/* Reorder buttons */}
+              <button type="button" onClick={(e) => { e.stopPropagation(); onReorder(obj.id, "up"); }}
+                style={layerBtn} title="Move up" aria-label="Move up"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="18 15 12 9 6 15"/></svg></button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); onReorder(obj.id, "down"); }}
+                style={layerBtn} title="Move down" aria-label="Move down"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg></button>
+
+              {/* Delete */}
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onDelete(obj.id); }}
+                style={{ ...layerBtn, color: "#ef4444" }}
+                title="Delete layer"
+                aria-label="Delete layer"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+              </button>
+            </div>,
+          );
+        }
+
+        return items;
+      })()}
     </div>
   );
 }

@@ -76,10 +76,18 @@ export type DesignToolbarProps = {
   onDuplicate: () => void;
   showGrid: boolean;
   onToggleGrid: () => void;
+  showRulers?: boolean;
+  onToggleRulers?: () => void;
   cmykPreview: boolean;
   onToggleCmyk: () => void;
   zoom: number;
   onResetZoom: () => void;
+
+  /* Group / Ungroup */
+  canGroup?: boolean;
+  canUngroup?: boolean;
+  onGroup?: () => void;
+  onUngroup?: () => void;
 
   /* Design objects for DPI calculation */
   designObjects?: DesignObject[];
@@ -109,10 +117,16 @@ export function DesignToolbar({
   onDuplicate,
   showGrid,
   onToggleGrid,
+  showRulers,
+  onToggleRulers,
   cmykPreview,
   onToggleCmyk,
   zoom,
   onResetZoom,
+  canGroup,
+  canUngroup,
+  onGroup,
+  onUngroup,
   designObjects,
   panelBg,
   panelBlur,
@@ -184,8 +198,14 @@ export function DesignToolbar({
         onDuplicate={onDuplicate}
         showGrid={showGrid}
         onToggleGrid={onToggleGrid}
+        showRulers={showRulers}
+        onToggleRulers={onToggleRulers}
         zoom={zoom}
         onResetZoom={onResetZoom}
+        canGroup={canGroup}
+        canUngroup={canUngroup}
+        onGroup={onGroup}
+        onUngroup={onUngroup}
       />
 
       {/* DPI Quality Indicator */}

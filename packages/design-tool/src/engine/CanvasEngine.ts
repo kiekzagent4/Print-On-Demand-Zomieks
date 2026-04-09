@@ -1093,7 +1093,16 @@ export class CanvasEngine {
   selectObject(id: string | null): void {
     this.selectedId = id;
     this.selectedIds.clear();
-    if (id) this.selectedIds.add(id);
+    if (id) {
+      this.selectedIds.add(id);
+      // Auto-select all objects in the same group
+      const obj = this.objects.find((o) => o.id === id);
+      if (obj?.groupId) {
+        for (const o of this.objects) {
+          if (o.groupId === obj.groupId) this.selectedIds.add(o.id);
+        }
+      }
+    }
     const obj = id ? this.objects.find((o) => o.id === id) ?? null : null;
     this.onSelectionChange?.(id, obj);
     this.userDirty = true;
@@ -1220,11 +1229,26 @@ export class CanvasEngine {
     return groupId;
   }
 
-  /** Ungroup: remove groupId from selected objects. */
+  /** Ungroup: remove groupId from ALL objects sharing the same group as any selected object. */
   ungroupSelected(): void {
+    // Collect all groupIds from selected objects
+    const groupIds = new Set<string>();
     for (const id of this.selectedIds) {
       const obj = this.objects.find(o => o.id === id);
-      if (obj) delete (obj as any).groupId;
+      if (obj?.groupId) groupIds.add(obj.groupId);
+    }
+    // Also check primary selection
+    if (this.selectedId) {
+      const obj = this.objects.find(o => o.id === this.selectedId);
+      if (obj?.groupId) groupIds.add(obj.groupId);
+    }
+    // Clear groupId on ALL objects that belong to any of these groups
+    if (groupIds.size > 0) {
+      for (const obj of this.objects) {
+        if (obj.groupId && groupIds.has(obj.groupId)) {
+          delete (obj as any).groupId;
+        }
+      }
     }
     this.userDirty = true;
   }

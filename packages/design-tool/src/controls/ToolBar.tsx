@@ -27,6 +27,11 @@ type ToolBarProps = {
   /** C13: Zoom */
   zoom?: number;
   onResetZoom?: () => void;
+  /** F12: Group/Ungroup */
+  canGroup?: boolean;
+  canUngroup?: boolean;
+  onGroup?: () => void;
+  onUngroup?: () => void;
 };
 
 const btnBase: React.CSSProperties = {
@@ -85,6 +90,10 @@ export function ToolBar({
   onToggleRulers,
   zoom = 1,
   onResetZoom,
+  canGroup,
+  canUngroup,
+  onGroup,
+  onUngroup,
 }: ToolBarProps) {
   return (
     <div
@@ -106,6 +115,31 @@ export function ToolBar({
         style={hasSelection ? { ...btnBase, color: "#dc2626" } : btnDisabled}>🗑</button>
       <button type="button" onClick={onDuplicate} disabled={!hasSelection} title="Duplicate (Ctrl+D)"
         style={hasSelection ? { ...btnBase, color: "#16a34a" } : btnDisabled}>⧉</button>
+
+      {/* Group / Ungroup */}
+      {(canGroup || canUngroup) && (
+        <>
+          <span style={separatorStyle} />
+          {canGroup && onGroup && (
+            <button type="button" onClick={onGroup} title="Group (Ctrl+G)"
+              style={{ ...btnBase, color: "#7c3aed" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+              </svg>
+            </button>
+          )}
+          {canUngroup && onUngroup && (
+            <button type="button" onClick={onUngroup} title="Ungroup (Ctrl+Shift+G)"
+              style={{ ...btnBase, color: "#94a3b8" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2">
+                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+              </svg>
+            </button>
+          )}
+        </>
+      )}
 
       <span style={separatorStyle} />
 
@@ -136,6 +170,11 @@ export function ToolBar({
       {onToggleGrid && (
         <button type="button" onClick={onToggleGrid} title={showGrid ? "Hide Grid" : "Show Grid"}
           style={{ ...btnBase, color: showGrid ? "#4f46e5" : "#475569" }}>⊞</button>
+      )}
+
+      {onToggleRulers && (
+        <button type="button" onClick={onToggleRulers} title={showRulers ? "Hide Rulers" : "Show Rulers"}
+          style={{ ...btnBase, color: showRulers ? "#4f46e5" : "#475569", fontSize: "0.75rem", fontWeight: 700 }}>R</button>
       )}
 
       {onResetZoom && (

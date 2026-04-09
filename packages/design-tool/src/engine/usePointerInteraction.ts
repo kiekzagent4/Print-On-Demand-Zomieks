@@ -131,6 +131,21 @@ export function usePointerInteraction(
     }
 
     engine.selectObject(result.objectId);
+
+    // If selectObject expanded to a group (multiple selected) and we're on the body,
+    // start multi-drag immediately so the whole group moves together.
+    const updatedIds = engine.getSelectedIds();
+    const clickedObjCheck = engine.getObject(result.objectId);
+    if (updatedIds.size > 1 && result.handle === "body" && !clickedObjCheck?.locked) {
+      multiDrag.current = true;
+      multiDragStart.current = { x: cx, y: cy };
+      dragging.current = true;
+      engine.beginInteraction();
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
+
     activeObjectId.current = result.objectId;
     activeHandle.current = result.handle;
     dragging.current = true;

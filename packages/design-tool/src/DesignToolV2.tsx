@@ -587,6 +587,34 @@ export function DesignTool({
     syncLayers();
   }, [syncLayers]);
 
+  /* ---- Group / Ungroup -------------------------------------------- */
+
+  const canGroup = useMemo(() => {
+    const engine = canvasHandle.current?.getEngine();
+    return !!(engine && engine.isMultiSelected() && engine.getSelectedIds().size >= 2);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedObject, hasSelection, layerObjects]);
+
+  const canUngroup = useMemo(() => {
+    return !!(selectedObject && selectedObject.groupId);
+  }, [selectedObject]);
+
+  const onGroup = useCallback(() => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine || !engine.isMultiSelected()) return;
+    engine.groupSelected();
+    handleCanvasModified();
+    syncLayers();
+  }, [handleCanvasModified, syncLayers]);
+
+  const onUngroup = useCallback(() => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    engine.ungroupSelected();
+    handleCanvasModified();
+    syncLayers();
+  }, [handleCanvasModified, syncLayers]);
+
   // Initial sync + after view switch
   useEffect(() => {
     const t = setTimeout(syncLayers, 300);
@@ -1091,10 +1119,16 @@ export function DesignTool({
           onDuplicate={onDuplicate}
           showGrid={showGrid}
           onToggleGrid={onToggleGrid}
+          showRulers={showRulers}
+          onToggleRulers={onToggleRulers}
           cmykPreview={cmykPreview}
           onToggleCmyk={() => setCmykPreview((v) => !v)}
           zoom={zoom}
           onResetZoom={onResetZoom}
+          canGroup={canGroup}
+          canUngroup={canUngroup}
+          onGroup={onGroup}
+          onUngroup={onUngroup}
           designObjects={layerObjects}
           panelBg={panelBg}
           panelBlur={panelBlur}
