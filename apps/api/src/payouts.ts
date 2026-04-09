@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
+import { auditLog } from "./security";
 
 type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
@@ -459,6 +460,10 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     description: `Withdrawal request R${payload.amount.toFixed(2)}`,
   });
 
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ua = context.req.header("user-agent") || "";
+  await auditLog(database, user.id, "withdrawal_requested", "withdrawal", withdrawalId, `Amount: R${payload.amount}`, ip, ua).catch(() => {});
+
   return context.json({ id: withdrawalId, status: "requested", etaBusinessDays: "3-5" }, 201);
 });
 
@@ -595,6 +600,11 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
       description: `Withdrawal reversed (rejected) R${Number(withdrawal.amount).toFixed(2)}`,
     });
   }
+
+  const user = getUserContext(context);
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ua = context.req.header("user-agent") || "";
+  await auditLog(database, user.id, `withdrawal_${payload.status}`, "withdrawal", id, `Status: ${currentStatus} → ${payload.status}`, ip, ua).catch(() => {});
 
   return context.json({ ok: true });
 });
@@ -822,6 +832,10 @@ payoutsRouter.put("/bank_details", async (context) => {
     .prepare(`UPDATE sellers SET bank_details = ?1 WHERE id = ?2`)
     .bind(payload.bank_details, user.id)
     .run();
+
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const ua = context.req.header("user-agent") || "";
+  await auditLog(database, user.id, "bank_details_updated", "seller", user.id, "Bank details changed", ip, ua).catch(() => {});
 
   return context.json({ ok: true });
 });

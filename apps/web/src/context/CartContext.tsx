@@ -28,8 +28,10 @@ interface CartContextType {
 
 const CartContext = createContext<CartContextType | null>(null);
 
+const CART_SCHEMA_VERSION = 1;
+
 function getStorageKey(slug: string | null): string {
-  return slug ? `zomieks_cart_${slug}` : "zomieks_cart";
+  return slug ? `zomieks_cart_v${CART_SCHEMA_VERSION}_${slug}` : `zomieks_cart_v${CART_SCHEMA_VERSION}`;
 }
 
 function getStoreSlugFromUrl(): string | null {
@@ -70,6 +72,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [storeSlug, setStoreSlug] = useState<string | null>(getStoreSlugFromUrl);
   const [items, setItems] = useState<CartItem[]>(() => loadCart(getStoreSlugFromUrl()));
   const [isOpen, setIsOpen] = useState(false);
+
+  // One-time migration from old cart keys to versioned keys
+  useEffect(() => {
+    try {
+      const oldKey = storeSlug ? `zomieks_cart_${storeSlug}` : "zomieks_cart";
+      const oldData = localStorage.getItem(oldKey);
+      if (oldData) {
+        const newKey = getStorageKey(storeSlug);
+        if (!localStorage.getItem(newKey)) {
+          localStorage.setItem(newKey, oldData);
+        }
+        localStorage.removeItem(oldKey);
+      }
+    } catch { /* ignore */ }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Update store slug when URL changes
   useEffect(() => {

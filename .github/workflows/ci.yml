@@ -21,6 +21,8 @@ jobs:
         run: cd apps/api && npx tsc --noEmit
       - name: TypeScript Check (Web)
         run: cd apps/web && npx tsc --noEmit
+      - name: TypeScript Check (Design Tool)
+        run: cd packages/design-tool && npx tsc --noEmit
 
   test:
     name: Tests

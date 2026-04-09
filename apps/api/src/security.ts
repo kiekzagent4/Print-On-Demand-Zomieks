@@ -662,14 +662,21 @@ export async function auditLog(
   targetType?: string,
   targetId?: string,
   details?: string,
+  ip?: string,
+  userAgent?: string,
 ): Promise<void> {
   try {
+    const fullDetails = JSON.stringify({
+      ...(details ? { note: details } : {}),
+      ...(ip ? { ip } : {}),
+      ...(userAgent ? { ua: userAgent?.slice(0, 120) } : {}),
+    });
     await db
       .prepare(
         `INSERT INTO audit_log (id, admin_id, action, target_type, target_id, details)
          VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, ?4, ?5)`,
       )
-      .bind(adminId, action, targetType || null, targetId || null, details || null)
+      .bind(adminId, action, targetType || null, targetId || null, fullDetails)
       .run();
   } catch (err) {
     console.error("[AUDIT] Failed to write audit log:", err);
