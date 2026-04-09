@@ -2610,6 +2610,20 @@ export function DesignTool({
         </div>
       )}
     </div>
+
+    {/* #16: Right-click context menu */}
+    <ContextMenu
+      x={contextMenu?.x ?? 0}
+      y={contextMenu?.y ?? 0}
+      visible={!!contextMenu}
+      hasSelection={hasSelection}
+      isLocked={selectedObject?.locked}
+      canGroup={canGroup}
+      canUngroup={canUngroup}
+      hasClipboard={!!clipboardRef.current}
+      onAction={handleCtxAction}
+      onClose={() => setContextMenu(null)}
+    />
     </>
   );
 }
