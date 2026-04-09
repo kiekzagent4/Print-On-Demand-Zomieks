@@ -5,16 +5,32 @@
 import type { TextObject } from "./types";
 
 /**
+ * F8: Apply text transform (visual only — does not modify the original text on the object).
+ */
+function applyTextTransform(text: string, transform?: TextObject["textTransform"]): string {
+  if (!transform || transform === "none") return text;
+  switch (transform) {
+    case "uppercase": return text.toUpperCase();
+    case "lowercase": return text.toLowerCase();
+    case "capitalize": return text.replace(/\b\w/g, (c) => c.toUpperCase());
+    default: return text;
+  }
+}
+
+/**
  * Render straight (non-curved, non-warped) text onto a canvas context.
  * The context should already be translated/rotated/scaled to the object's transform.
  */
 export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
+  /* F8: Text Transform — apply before any measuring/rendering */
+  const displayText = applyTextTransform(obj.text, obj.textTransform);
+
   /* F6: Auto-fit — scale fontSize to fill bounding box width */
   let fontSize = obj.fontSize;
   if (obj.autoFit && obj.width > 0) {
     const testFont = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
     ctx.font = testFont;
-    const lines = obj.text.split("\n");
+    const lines = displayText.split("\n");
     let maxWidth = 0;
     for (const line of lines) {
       const m = ctx.measureText(line);
@@ -41,8 +57,9 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
     (ctx as any).letterSpacing = `${obj.letterSpacing}px`;
   }
 
-  const lines = obj.text.split("\n");
-  const lineHeight = obj.fontSize * 1.25;
+  const lines = displayText.split("\n");
+  const lineHeightMultiplier = obj.lineHeight ?? 1.25;
+  const lineHeight = obj.fontSize * lineHeightMultiplier;
   const totalHeight = lines.length * lineHeight;
   let startY = -totalHeight / 2 + lineHeight / 2;
 
@@ -50,6 +67,32 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
   let alignX = 0;
   if (obj.textAlign === "left") alignX = -obj.width / 2;
   else if (obj.textAlign === "right") alignX = obj.width / 2;
+
+  /* F7: Text Background Box — draw a filled rounded rect behind all text lines */
+  if (obj.textBackground) {
+    const bgPad = obj.textBackground.padding ?? 8;
+    const bgRadius = obj.textBackground.borderRadius ?? 4;
+    // Measure max line width for the background rect
+    let maxLineWidth = 0;
+    for (const line of lines) {
+      const m = ctx.measureText(line);
+      if (m.width > maxLineWidth) maxLineWidth = m.width;
+    }
+    const bgW = maxLineWidth + bgPad * 2;
+    const bgH = totalHeight + bgPad * 2;
+    const bgX = -bgW / 2;
+    const bgY = -totalHeight / 2 - bgPad;
+    ctx.save();
+    ctx.fillStyle = obj.textBackground.color;
+    ctx.beginPath();
+    if (bgRadius > 0 && typeof ctx.roundRect === "function") {
+      ctx.roundRect(bgX, bgY, bgW, bgH, bgRadius);
+    } else {
+      ctx.rect(bgX, bgY, bgW, bgH);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
 
   for (const line of lines) {
     // Shadow
@@ -121,7 +164,7 @@ export function renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject)
   const radius = Math.abs(obj.arcRadius);
   if (radius < 1) return; // Prevent division by zero / near-zero producing Infinity in trig
   const clockwise = obj.arcRadius > 0;
-  const text = obj.text;
+  const text = applyTextTransform(obj.text, obj.textTransform);
   const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
   ctx.font = style;
   ctx.textAlign = "center";
@@ -196,7 +239,7 @@ export function renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject)
 export function renderWarpedText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
   const warpType = obj.warpType ?? "none";
   const intensity = (obj.warpIntensity ?? 50) / 100;
-  const text = obj.text;
+  const text = applyTextTransform(obj.text, obj.textTransform);
   const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
   ctx.font = style;
   ctx.textAlign = "center";

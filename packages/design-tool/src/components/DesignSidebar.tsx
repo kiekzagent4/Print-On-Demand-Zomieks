@@ -78,6 +78,7 @@ export type DesignSidebarProps = {
   onLayerToggleVisibility: (id: string) => void;
   onLayerToggleLock: (id: string) => void;
   onLayerDelete: (id: string) => void;
+  onLayerUpdate?: (id: string, props: Partial<DesignObject>) => void;
 
   /* History */
   historySnapshots: HistorySnapshot[];
@@ -147,6 +148,7 @@ export function DesignSidebar({
   onLayerToggleVisibility,
   onLayerToggleLock,
   onLayerDelete,
+  onLayerUpdate,
   historySnapshots,
   historyIndex,
   onHistoryJumpTo,
@@ -505,6 +507,7 @@ export function DesignSidebar({
               onToggleVisibility={onLayerToggleVisibility}
               onToggleLock={onLayerToggleLock}
               onDelete={onLayerDelete}
+              onUpdate={onLayerUpdate}
             />
           )}
 

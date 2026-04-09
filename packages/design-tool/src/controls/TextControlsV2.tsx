@@ -233,6 +233,39 @@ export function TextControls({
             </button>
           </div>
 
+          {/* F8: Text Transform toggles */}
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b", marginRight: 2 }}>Transform</label>
+            {([
+              { value: "uppercase" as const, label: "AA" },
+              { value: "lowercase" as const, label: "aa" },
+              { value: "capitalize" as const, label: "Aa" },
+            ] as const).map((t) => {
+              const active = (textObj.textTransform ?? "none") === t.value;
+              return (
+                <button key={t.value} type="button"
+                  aria-label={`Text transform ${t.value}`}
+                  aria-pressed={active}
+                  onClick={() => update({ textTransform: active ? "none" : t.value })}
+                  style={{
+                    fontWeight: 700,
+                    background: active ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "rgba(255,255,255,0.5)",
+                    color: active ? "#fff" : "#334155",
+                    border: active ? "none" : "1px solid rgba(0,0,0,0.06)",
+                    borderRadius: 10,
+                    padding: "5px 10px",
+                    cursor: "pointer",
+                    fontSize: "0.78rem",
+                    transition: "all 0.2s ease",
+                    boxShadow: active ? "0 2px 8px rgba(79,70,229,0.2)" : "none",
+                  }}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Text effects — Shadow */}
           <details style={{ fontSize: "0.78rem" }}>
             <summary style={{
@@ -267,24 +300,46 @@ export function TextControls({
               </label>
 
               {textObj.shadow && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: "0.72rem" }}>
-                  <div>
-                    <label style={{ color: "#94a3b8", fontWeight: 500 }}>Blur</label>
-                    <input
-                      type="range" min={0} max={20}
-                      value={textObj.shadow.blur}
-                      onChange={(e) => update({ shadow: { ...textObj.shadow!, blur: Number(e.target.value) } })}
-                      style={{ width: "100%", accentColor: BRAND_COLOR }}
-                    />
+                <div style={{ display: "grid", gap: 6, fontSize: "0.72rem" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                    <div>
+                      <label style={{ color: "#94a3b8", fontWeight: 500 }}>Offset X — {textObj.shadow.offsetX}</label>
+                      <input
+                        type="range" min={-20} max={20} step={1}
+                        value={textObj.shadow.offsetX}
+                        onChange={(e) => update({ shadow: { ...textObj.shadow!, offsetX: Number(e.target.value) } })}
+                        style={{ width: "100%", accentColor: BRAND_COLOR }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ color: "#94a3b8", fontWeight: 500 }}>Offset Y — {textObj.shadow.offsetY}</label>
+                      <input
+                        type="range" min={-20} max={20} step={1}
+                        value={textObj.shadow.offsetY}
+                        onChange={(e) => update({ shadow: { ...textObj.shadow!, offsetY: Number(e.target.value) } })}
+                        style={{ width: "100%", accentColor: BRAND_COLOR }}
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label style={{ color: "#94a3b8", fontWeight: 500 }}>Colour</label>
-                    <input
-                      type="color"
-                      value={textObj.shadow.color}
-                      onChange={(e) => update({ shadow: { ...textObj.shadow!, color: e.target.value } })}
-                      style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer" }}
-                    />
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                    <div>
+                      <label style={{ color: "#94a3b8", fontWeight: 500 }}>Blur</label>
+                      <input
+                        type="range" min={0} max={20}
+                        value={textObj.shadow.blur}
+                        onChange={(e) => update({ shadow: { ...textObj.shadow!, blur: Number(e.target.value) } })}
+                        style={{ width: "100%", accentColor: BRAND_COLOR }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ color: "#94a3b8", fontWeight: 500 }}>Colour</label>
+                      <input
+                        type="color"
+                        value={textObj.shadow.color}
+                        onChange={(e) => update({ shadow: { ...textObj.shadow!, color: e.target.value } })}
+                        style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer" }}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -335,6 +390,68 @@ export function TextControls({
                   style={{ width: "100%", accentColor: BRAND_COLOR }}
                 />
               </div>
+
+              {/* F6: Line Height */}
+              <div style={{ fontSize: "0.72rem" }}>
+                <label style={{ color: "#94a3b8", fontWeight: 500 }}>Line Height — {(textObj.lineHeight ?? 1.25).toFixed(2)}</label>
+                <input
+                  type="range" min={0.8} max={3.0} step={0.05}
+                  value={textObj.lineHeight ?? 1.25}
+                  onChange={(e) => update({ lineHeight: Number(e.target.value) })}
+                  style={{ width: "100%", accentColor: BRAND_COLOR }}
+                />
+              </div>
+            </div>
+          </details>
+
+          {/* F7: Text Background */}
+          <details style={{ fontSize: "0.78rem" }}>
+            <summary style={{
+              cursor: "pointer", color: "#475569", fontWeight: 600,
+              userSelect: "none", padding: "4px 0", listStyleType: "none",
+              display: "flex", alignItems: "center", gap: 6,
+            }}>
+              <span style={{ fontSize: "0.85rem" }}>&#9632;</span> Text Background
+            </summary>
+            <div style={{ display: "grid", gap: 8, marginTop: 8, padding: 12, background: "rgba(255,255,255,0.5)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.4)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={!!textObj.textBackground}
+                  onChange={(e) =>
+                    update({
+                      textBackground: e.target.checked
+                        ? { color: "rgba(0,0,0,0.5)", padding: 8, borderRadius: 4 }
+                        : null,
+                    })
+                  }
+                  style={{ accentColor: BRAND_COLOR }}
+                />
+                Enable Background
+              </label>
+
+              {textObj.textBackground && (
+                <div style={{ display: "grid", gap: 6, fontSize: "0.72rem" }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <label style={{ color: "#94a3b8", fontWeight: 500 }}>Colour</label>
+                    <input
+                      type="color"
+                      value={textObj.textBackground.color}
+                      onChange={(e) => update({ textBackground: { ...textObj.textBackground!, color: e.target.value } })}
+                      style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ color: "#94a3b8", fontWeight: 500 }}>Padding — {textObj.textBackground.padding}px</label>
+                    <input
+                      type="range" min={0} max={20} step={1}
+                      value={textObj.textBackground.padding}
+                      onChange={(e) => update({ textBackground: { ...textObj.textBackground!, padding: Number(e.target.value) } })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </details>
 

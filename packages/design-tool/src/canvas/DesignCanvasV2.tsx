@@ -138,7 +138,7 @@ function InlineTextEditor({
         outline: "none",
         zIndex: 100,
         boxSizing: "border-box",
-        lineHeight: 1.25,
+        lineHeight: obj.lineHeight ?? 1.25,
         transform: `rotate(${obj.rotation}rad)`,
         transformOrigin: "top left",
       }}

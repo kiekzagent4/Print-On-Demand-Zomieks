@@ -1,9 +1,9 @@
 /* ------------------------------------------------------------------ *
- *  FilterPanel — Image filters & blend mode controls                  *
+ *  FilterPanel — Image filters, blend mode & drop shadow controls     *
  * ------------------------------------------------------------------ */
 
 import { useState } from "react";
-import type { ImageFilters } from "../engine/types";
+import type { ImageFilters, BaseObject } from "../engine/types";
 
 const BRAND_COLOR = "#7b2cbf";
 
@@ -20,11 +20,17 @@ const BLEND_MODES = [
 ] as const;
 
 type FilterPanelProps = {
-  filters: ImageFilters;
+  /** Image filters — pass undefined/null when selected element is not an image. */
+  filters?: ImageFilters | null;
   blendMode?: string;
-  onFiltersChange: (filters: ImageFilters) => void;
+  onFiltersChange?: (filters: ImageFilters) => void;
   onBlendModeChange?: (mode: string) => void;
   onRemoveBackground?: () => Promise<void>;
+  /** F16: Drop shadow for ALL element types. */
+  dropShadow?: BaseObject["dropShadow"];
+  onDropShadowChange?: (shadow: BaseObject["dropShadow"]) => void;
+  /** Which element type is selected — controls which sections to show. */
+  elementType?: "text" | "image" | "shape";
 };
 
 export function FilterPanel({
@@ -33,6 +39,9 @@ export function FilterPanel({
   onFiltersChange,
   onBlendModeChange,
   onRemoveBackground,
+  dropShadow,
+  onDropShadowChange,
+  elementType,
 }: FilterPanelProps) {
   const [removingBg, setRemovingBg] = useState(false);
 
@@ -45,17 +54,19 @@ export function FilterPanel({
       setRemovingBg(false);
     }
   };
-  const f = { ...DEFAULT_FILTERS, ...filters };
+
+  const showFilters = !!onFiltersChange && !!filters;
+  const f = showFilters ? { ...DEFAULT_FILTERS, ...filters } : DEFAULT_FILTERS;
 
   const updateFilter = (key: keyof ImageFilters, value: number) => {
-    onFiltersChange({ ...f, [key]: value });
+    if (onFiltersChange) onFiltersChange({ ...f, [key]: value });
   };
 
   const resetAll = () => {
-    onFiltersChange({ ...DEFAULT_FILTERS });
+    if (onFiltersChange) onFiltersChange({ ...DEFAULT_FILTERS });
   };
 
-  const isDefault =
+  const isDefault = showFilters &&
     f.brightness === 100 && f.contrast === 100 && f.saturation === 100 &&
     f.blur === 0 && f.hueRotate === 0;
 
@@ -73,6 +84,17 @@ export function FilterPanel({
     { key: "blur", label: "Blur", min: 0, max: 20, unit: "px" },
     { key: "hueRotate", label: "Hue Rotate", min: 0, max: 360, unit: "°" },
   ];
+
+  /* ---- Drop shadow helpers ---------------------------------------- */
+
+  const shadowEnabled = !!dropShadow;
+  const shadow = dropShadow ?? { offsetX: 3, offsetY: 3, blur: 8, color: "rgba(0,0,0,0.4)" };
+
+  const updateShadow = (updates: Partial<NonNullable<BaseObject["dropShadow"]>>) => {
+    if (onDropShadowChange) {
+      onDropShadowChange({ ...shadow, ...updates });
+    }
+  };
 
   return (
     <div style={{ display: "grid", gap: 8 }}>
@@ -114,7 +136,7 @@ export function FilterPanel({
         </button>
       )}
 
-      {/* Blend Mode */}
+      {/* F19: Blend Mode — shows for ALL element types */}
       {onBlendModeChange && (
         <div>
           <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
@@ -137,8 +159,8 @@ export function FilterPanel({
         </div>
       )}
 
-      {/* Filter Sliders */}
-      {sliders.map(({ key, label, min, max, unit }) => (
+      {/* Filter Sliders (image only) */}
+      {showFilters && sliders.map(({ key, label, min, max, unit }) => (
         <div key={key}>
           <label style={labelStyle}>
             <span>{label}</span>
@@ -155,8 +177,8 @@ export function FilterPanel({
         </div>
       ))}
 
-      {/* Reset */}
-      {!isDefault && (
+      {/* Reset filters (image only) */}
+      {showFilters && !isDefault && (
         <button
           type="button"
           onClick={resetAll}
@@ -169,6 +191,75 @@ export function FilterPanel({
         >
           Reset Filters
         </button>
+      )}
+
+      {/* F16: Drop Shadow — shows for ALL element types */}
+      {onDropShadowChange && (
+        <>
+          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+          <div style={{ display: "grid", gap: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer", fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={shadowEnabled}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    onDropShadowChange({ offsetX: 3, offsetY: 3, blur: 8, color: "rgba(0,0,0,0.4)" });
+                  } else {
+                    onDropShadowChange(null);
+                  }
+                }}
+                style={{ accentColor: BRAND_COLOR }}
+              />
+              Drop Shadow
+            </label>
+
+            {shadowEnabled && (
+              <div style={{ display: "grid", gap: 6, padding: 8, background: "rgba(255,255,255,0.5)", borderRadius: 10, border: "1px solid rgba(255,255,255,0.4)" }}>
+                <div>
+                  <label style={labelStyle}>
+                    <span>X Offset</span>
+                    <span style={{ color: "#64748b", fontWeight: 600 }}>{shadow.offsetX}px</span>
+                  </label>
+                  <input type="range" min={-20} max={20} step={1} value={shadow.offsetX}
+                    onChange={(e) => updateShadow({ offsetX: Number(e.target.value) })}
+                    style={sliderStyle}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>
+                    <span>Y Offset</span>
+                    <span style={{ color: "#64748b", fontWeight: 600 }}>{shadow.offsetY}px</span>
+                  </label>
+                  <input type="range" min={-20} max={20} step={1} value={shadow.offsetY}
+                    onChange={(e) => updateShadow({ offsetY: Number(e.target.value) })}
+                    style={sliderStyle}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>
+                    <span>Blur</span>
+                    <span style={{ color: "#64748b", fontWeight: 600 }}>{shadow.blur}px</span>
+                  </label>
+                  <input type="range" min={0} max={30} step={1} value={shadow.blur}
+                    onChange={(e) => updateShadow({ blur: Number(e.target.value) })}
+                    style={sliderStyle}
+                  />
+                </div>
+                <div>
+                  <label style={{ ...labelStyle, alignItems: "center" }}>
+                    <span>Color</span>
+                    <input type="color"
+                      value={shadow.color.startsWith("rgba") ? "#000000" : shadow.color}
+                      onChange={(e) => updateShadow({ color: e.target.value })}
+                      style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer", padding: 0 }}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

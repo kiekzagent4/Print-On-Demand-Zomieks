@@ -27,10 +27,23 @@ export interface ExportError {
 
 /* ---- Render helpers (duplicated from engine — no DOM dependency) -- */
 
+function applyTextTransform(text: string, transform?: SerializedTextObject["textTransform"]): string {
+  if (!transform || transform === "none") return text;
+  switch (transform) {
+    case "uppercase": return text.toUpperCase();
+    case "lowercase": return text.toLowerCase();
+    case "capitalize": return text.replace(/\b\w/g, (c) => c.toUpperCase());
+    default: return text;
+  }
+}
+
 function renderTextOnCtx(
   ctx: OffscreenCanvasRenderingContext2D,
   obj: SerializedTextObject,
 ): void {
+  /* Apply text transform before any measuring/rendering */
+  const displayText = applyTextTransform(obj.text, obj.textTransform);
+
   const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
   ctx.font = style;
   ctx.textAlign = obj.textAlign;
@@ -40,14 +53,39 @@ function renderTextOnCtx(
     (ctx as any).letterSpacing = `${obj.letterSpacing}px`;
   }
 
-  const lines = obj.text.split("\n");
-  const lineHeight = obj.fontSize * 1.25;
+  const lines = displayText.split("\n");
+  const lineHeight = obj.fontSize * (obj.lineHeight ?? 1.25);
   const totalHeight = lines.length * lineHeight;
   let startY = -totalHeight / 2 + lineHeight / 2;
 
   let alignX = 0;
   if (obj.textAlign === "left") alignX = -obj.width / 2;
   else if (obj.textAlign === "right") alignX = obj.width / 2;
+
+  /* Text background box */
+  if (obj.textBackground) {
+    const bgPad = obj.textBackground.padding ?? 8;
+    const bgRadius = obj.textBackground.borderRadius ?? 4;
+    let maxLineWidth = 0;
+    for (const line of lines) {
+      const m = ctx.measureText(line);
+      if (m.width > maxLineWidth) maxLineWidth = m.width;
+    }
+    const bgW = maxLineWidth + bgPad * 2;
+    const bgH = totalHeight + bgPad * 2;
+    const bgX = -bgW / 2;
+    const bgY = -totalHeight / 2 - bgPad;
+    ctx.save();
+    ctx.fillStyle = obj.textBackground.color;
+    ctx.beginPath();
+    if (bgRadius > 0 && typeof (ctx as any).roundRect === "function") {
+      (ctx as any).roundRect(bgX, bgY, bgW, bgH, bgRadius);
+    } else {
+      ctx.rect(bgX, bgY, bgW, bgH);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
 
   for (const line of lines) {
     if (obj.shadow) {

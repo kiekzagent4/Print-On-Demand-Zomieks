@@ -2,6 +2,7 @@
  *  LayersPanel — Draggable layer reordering for design objects        *
  * ------------------------------------------------------------------ */
 
+import { useState, useRef, useEffect } from "react";
 import type { DesignObject, TextObject, ImageObject, ShapeObject } from "../engine/types";
 
 type LayersPanelProps = {
@@ -12,6 +13,7 @@ type LayersPanelProps = {
   onToggleVisibility: (id: string) => void;
   onToggleLock: (id: string) => void;
   onDelete: (id: string) => void;
+  onUpdate?: (id: string, props: Partial<DesignObject>) => void;
 };
 
 const layerBtn: React.CSSProperties = {
@@ -26,7 +28,28 @@ const layerBtn: React.CSSProperties = {
   transition: "all 0.15s ease",
 };
 
-function getLabel(obj: DesignObject): string {
+/* ---- Layer color constants --------------------------------------- */
+
+const LAYER_COLORS = ["red", "blue", "green", "yellow", "purple"] as const;
+type LayerColor = typeof LAYER_COLORS[number];
+
+const COLOR_MAP: Record<LayerColor, string> = {
+  red: "#ef4444",
+  blue: "#3b82f6",
+  green: "#22c55e",
+  yellow: "#eab308",
+  purple: "#a855f7",
+};
+
+const GRAY_DOT = "#d1d5db";
+
+/* ---- Type filter types ------------------------------------------ */
+
+type TypeFilter = "text" | "image" | "shape";
+
+/* ---- Helper: get default layer name ----------------------------- */
+
+function getDefaultName(obj: DesignObject): string {
   if (obj.type === "text") {
     const t = obj as TextObject;
     const preview = t.text.length > 18 ? t.text.slice(0, 18) + "..." : t.text;
@@ -34,9 +57,67 @@ function getLabel(obj: DesignObject): string {
   }
   if (obj.type === "shape") {
     const s = obj as ShapeObject;
-    return `◆ ${s.shapeType}`;
+    return `${s.shapeType}`;
   }
   return "Image";
+}
+
+function getLabel(obj: DesignObject): string {
+  if (obj.layerName) return obj.layerName;
+  return getDefaultName(obj);
+}
+
+/* ---- Inline rename input ---------------------------------------- */
+
+function InlineRename({
+  value,
+  onSave,
+  onCancel,
+}: {
+  value: string;
+  onSave: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  const [draft, setDraft] = useState(value);
+
+  const commit = () => {
+    const trimmed = draft.trim();
+    onSave(trimmed);
+  };
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { commit(); }
+        if (e.key === "Escape") { onCancel(); }
+      }}
+      onBlur={commit}
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        flex: 1,
+        fontSize: "0.78rem",
+        fontWeight: 600,
+        color: "#1e293b",
+        border: "1px solid #7b2cbf",
+        borderRadius: 4,
+        padding: "1px 4px",
+        outline: "none",
+        background: "#fff",
+        minWidth: 0,
+      }}
+    />
+  );
 }
 
 export function LayersPanel({
@@ -47,9 +128,48 @@ export function LayersPanel({
   onToggleVisibility,
   onToggleLock,
   onDelete,
+  onUpdate,
 }: LayersPanelProps) {
   // Sort by zIndex descending (top layer first)
   const sorted = [...objects].sort((a, b) => b.zIndex - a.zIndex);
+
+  // F13: Layer renaming state
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  // F15: Search & filter state
+  const [search, setSearch] = useState("");
+  const [typeFilters, setTypeFilters] = useState<Set<TypeFilter>>(new Set());
+
+  const toggleTypeFilter = (t: TypeFilter) => {
+    setTypeFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(t)) next.delete(t);
+      else next.add(t);
+      return next;
+    });
+  };
+
+  // F15: Apply search and type filters
+  const filtered = sorted.filter((obj) => {
+    // Type filter
+    if (typeFilters.size > 0 && !typeFilters.has(obj.type)) return false;
+    // Search filter
+    if (search.trim()) {
+      const label = getLabel(obj).toLowerCase();
+      if (!label.includes(search.trim().toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  // F14: Cycle through layer colors
+  const cycleColor = (obj: DesignObject) => {
+    if (!onUpdate) return;
+    const current = obj.layerColor ?? null;
+    const order: Array<LayerColor | null> = [null, "red", "blue", "green", "yellow", "purple"];
+    const idx = order.indexOf(current);
+    const next = order[(idx + 1) % order.length];
+    onUpdate(obj.id, { layerColor: next } as Partial<DesignObject>);
+  };
 
   return (
     <div role="list" aria-label="Design layers" style={{
@@ -90,7 +210,59 @@ export function LayersPanel({
         </span>
       </div>
 
-      {sorted.length === 0 && (
+      {/* F15: Search input */}
+      <input
+        type="text"
+        placeholder="Search layers..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        style={{
+          width: "100%",
+          padding: "5px 8px",
+          fontSize: "0.72rem",
+          border: "1px solid rgba(0,0,0,0.08)",
+          borderRadius: 8,
+          background: "#fff",
+          color: "#1e293b",
+          outline: "none",
+          boxSizing: "border-box",
+        }}
+        onFocus={(e) => { e.currentTarget.style.borderColor = "#7b2cbf"; }}
+        onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
+      />
+
+      {/* F15: Type filter buttons */}
+      <div style={{ display: "flex", gap: 4, padding: "0 2px" }}>
+        {([
+          { key: "text" as TypeFilter, label: "T" },
+          { key: "image" as TypeFilter, label: "Img" },
+          { key: "shape" as TypeFilter, label: "Shape" },
+        ]).map((f) => {
+          const active = typeFilters.has(f.key);
+          return (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => toggleTypeFilter(f.key)}
+              style={{
+                padding: "3px 8px",
+                borderRadius: 6,
+                border: "1px solid rgba(0,0,0,0.06)",
+                background: active ? "#7b2cbf" : "#f1f5f9",
+                color: active ? "#fff" : "#64748b",
+                cursor: "pointer",
+                fontSize: "0.65rem",
+                fontWeight: 600,
+                transition: "all 0.15s ease",
+              }}
+            >
+              {f.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {filtered.length === 0 && (
         <div style={{
           fontSize: "0.78rem",
           color: "#94a3b8",
@@ -100,12 +272,15 @@ export function LayersPanel({
           borderRadius: 12,
           border: "1px dashed rgba(0,0,0,0.08)",
         }}>
-          No layers yet — add text or images
+          {objects.length === 0 ? "No layers yet — add text or images" : "No matching layers"}
         </div>
       )}
 
-      {sorted.map((obj) => {
+      {filtered.map((obj) => {
         const isSelected = obj.id === selectedId;
+        const isEditing = editingId === obj.id;
+        const dotColor = obj.layerColor ? COLOR_MAP[obj.layerColor] : GRAY_DOT;
+
         return (
           <div
             key={obj.id}
@@ -154,18 +329,62 @@ export function LayersPanel({
               )}
             </button>
 
-            {/* Layer name */}
-            <span style={{
-              flex: 1,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              color: obj.visible ? (obj.locked ? "#94a3b8" : "#1e293b") : "#94a3b8",
-              fontWeight: isSelected ? 600 : 400,
-              fontStyle: obj.locked ? "italic" : "normal",
-            }}>
-              {getLabel(obj)}
-            </span>
+            {/* F14: Layer color dot */}
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); cycleColor(obj); }}
+              title="Cycle layer color"
+              aria-label="Cycle layer color"
+              style={{
+                width: 8,
+                height: 8,
+                minWidth: 8,
+                borderRadius: "50%",
+                background: dotColor,
+                border: "none",
+                cursor: "pointer",
+                padding: 0,
+                flexShrink: 0,
+              }}
+            />
+
+            {/* F13: Layer name (double-click to rename) */}
+            {isEditing ? (
+              <InlineRename
+                value={obj.layerName || getDefaultName(obj)}
+                onSave={(name) => {
+                  setEditingId(null);
+                  if (onUpdate) {
+                    // If name matches default or is empty, clear layerName
+                    const defaultName = getDefaultName(obj);
+                    if (!name || name === defaultName) {
+                      onUpdate(obj.id, { layerName: undefined } as Partial<DesignObject>);
+                    } else {
+                      onUpdate(obj.id, { layerName: name } as Partial<DesignObject>);
+                    }
+                  }
+                }}
+                onCancel={() => setEditingId(null)}
+              />
+            ) : (
+              <span
+                onDoubleClick={(e) => { e.stopPropagation(); setEditingId(obj.id); }}
+                style={{
+                  flex: 1,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  color: obj.visible ? (obj.locked ? "#94a3b8" : "#1e293b") : "#94a3b8",
+                  fontWeight: isSelected ? 600 : 400,
+                  fontStyle: obj.locked ? "italic" : "normal",
+                  cursor: "text",
+                  userSelect: "none",
+                }}
+                title="Double-click to rename"
+              >
+                {getLabel(obj)}
+              </span>
+            )}
 
             {/* Reorder buttons */}
             <button type="button" onClick={(e) => { e.stopPropagation(); onReorder(obj.id, "up"); }}

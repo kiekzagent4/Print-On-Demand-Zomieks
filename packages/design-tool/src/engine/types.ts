@@ -65,6 +65,12 @@ export interface BaseObject {
   blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
   /** Group identifier for grouped objects. */
   groupId?: string;
+  /** Layer color tag for visual organization. */
+  layerColor?: "red" | "blue" | "green" | "yellow" | "purple" | null;
+  /** Custom layer name (user-editable). */
+  layerName?: string;
+  /** Drop shadow (universal — works on text, image, and shape). */
+  dropShadow?: { offsetX: number; offsetY: number; blur: number; color: string; opacity?: number } | null;
 }
 
 /* ---- Text warp types -------------------------------------------- */
@@ -99,6 +105,12 @@ export interface TextObject extends BaseObject {
   warpIntensity?: number;
   /** F6: Auto-fit mode — scale text to fill bounding box width. */
   autoFit?: boolean;
+  /** Line height multiplier (default 1.25). */
+  lineHeight?: number;
+  /** Text background box. null = none. */
+  textBackground?: { color: string; padding: number; borderRadius?: number } | null;
+  /** Text transform (visual only — doesn't modify original text). */
+  textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
 }
 
 /* ---- Image filters ----------------------------------------------- */
@@ -126,6 +138,8 @@ export interface ImageObject extends BaseObject {
   naturalHeight: number;
   /** F8: Image filters (non-destructive). */
   filters?: ImageFilters;
+  /** Crop region (relative to natural dimensions, 0-1 range). null = full image. */
+  cropRect?: { x: number; y: number; width: number; height: number } | null;
 }
 
 /* ---- Shape object ------------------------------------------------ */
@@ -224,9 +238,15 @@ export interface SerializedTextObject {
   warpType?: WarpType;
   warpIntensity?: number;
   autoFit?: boolean;
+  lineHeight?: number;
+  textBackground?: TextObject["textBackground"];
+  textTransform?: TextObject["textTransform"];
   groupId?: string;
   visible?: boolean;
   locked?: boolean;
+  layerColor?: BaseObject["layerColor"];
+  layerName?: string;
+  dropShadow?: BaseObject["dropShadow"];
 }
 
 export interface SerializedImageObject {
@@ -240,9 +260,13 @@ export interface SerializedImageObject {
   src: string;
   naturalWidth: number; naturalHeight: number;
   filters?: ImageFilters;
+  cropRect?: ImageObject["cropRect"];
   groupId?: string;
   visible?: boolean;
   locked?: boolean;
+  layerColor?: BaseObject["layerColor"];
+  layerName?: string;
+  dropShadow?: BaseObject["dropShadow"];
 }
 
 export interface SerializedShapeObject {
@@ -267,6 +291,9 @@ export interface SerializedShapeObject {
   groupId?: string;
   visible?: boolean;
   locked?: boolean;
+  layerColor?: BaseObject["layerColor"];
+  layerName?: string;
+  dropShadow?: BaseObject["dropShadow"];
 }
 
 export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;

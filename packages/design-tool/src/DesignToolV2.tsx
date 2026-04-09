@@ -571,6 +571,13 @@ export function DesignTool({
     pushHistory();
   }, [selectedObject, syncLayers, pushHistory]);
 
+  const onLayerUpdate = useCallback((id: string, props: Partial<DesignObject>) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    engine.updateObject(id, props);
+    syncLayers();
+  }, [syncLayers]);
+
   // Initial sync + after view switch
   useEffect(() => {
     const t = setTimeout(syncLayers, 300);
@@ -1026,6 +1033,7 @@ export function DesignTool({
         onLayerToggleVisibility={onLayerToggleVisibility}
         onLayerToggleLock={onLayerToggleLock}
         onLayerDelete={onLayerDelete}
+        onLayerUpdate={onLayerUpdate}
         historySnapshots={historySnapshots}
         historyIndex={historyIndex}
         onHistoryJumpTo={onHistoryJumpTo}
@@ -1641,6 +1649,16 @@ export function DesignTool({
               </div>
             );
           })()}
+
+          {/* F16: Universal drop shadow (all element types) */}
+          <FilterPanel
+            dropShadow={selectedObject.dropShadow}
+            onDropShadowChange={(shadow) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.updateObject(selectedObject.id, { dropShadow: shadow } as Partial<DesignObject>); handleCanvasModified(); }
+            }}
+            elementType={selectedObject.type}
+          />
 
           {!isMobile && <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />}
 

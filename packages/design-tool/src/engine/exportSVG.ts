@@ -22,9 +22,20 @@ function radToDeg(rad: number): number {
   return (rad * 180) / Math.PI;
 }
 
+function applyTextTransform(text: string, transform?: TextObject["textTransform"]): string {
+  if (!transform || transform === "none") return text;
+  switch (transform) {
+    case "uppercase": return text.toUpperCase();
+    case "lowercase": return text.toLowerCase();
+    case "capitalize": return text.replace(/\b\w/g, (c) => c.toUpperCase());
+    default: return text;
+  }
+}
+
 function renderTextSVG(obj: TextObject): string {
-  const lines = obj.text.split("\n");
-  const lineHeight = obj.fontSize * 1.25;
+  const displayText = applyTextTransform(obj.text, obj.textTransform);
+  const lines = displayText.split("\n");
+  const lineHeight = obj.fontSize * (obj.lineHeight ?? 1.25);
   const totalHeight = lines.length * lineHeight;
   let startY = -totalHeight / 2 + lineHeight / 2;
 
@@ -53,7 +64,7 @@ function renderTextSVG(obj: TextObject): string {
     parts.push(`<g transform="${transform}">`);
     parts.push(`  <defs><path id="${pathId}" d="${d}" /></defs>`);
     parts.push(`  <text font-family="${escapeXml(obj.fontFamily)}" font-size="${obj.fontSize}" font-weight="${obj.fontWeight}" font-style="${obj.fontStyle}" fill="${escapeXml(obj.fill)}" text-anchor="${anchor}">`);
-    parts.push(`    <textPath href="#${pathId}" startOffset="50%">${escapeXml(obj.text)}</textPath>`);
+    parts.push(`    <textPath href="#${pathId}" startOffset="50%">${escapeXml(displayText)}</textPath>`);
     parts.push(`  </text>`);
     parts.push(`</g>`);
     return parts.join("\n");

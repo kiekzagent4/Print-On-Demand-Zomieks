@@ -1,15 +1,16 @@
 /* ------------------------------------------------------------------ *
  *  GradientPicker — Visual gradient editor for shape/text fills       *
  *                                                                      *
- *  Features: angle control, color stop editor, preset gradients,      *
- *  linear/radial toggle.                                               *
+ *  Features: angle control with circular dial, color stop editor,     *
+ *  preset gradients, linear/radial toggle, custom presets (localStorage)*
  * ------------------------------------------------------------------ */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import type { GradientFill, GradientStop, Fill } from "../engine/types";
 import { isGradientFill } from "../engine/types";
 
 const BRAND_COLOR = "#7b2cbf";
+const CUSTOM_PRESETS_KEY = "zomieks_custom_gradients";
 
 /* ---- Preset gradients -------------------------------------------- */
 
@@ -56,6 +57,106 @@ const PRESET_GRADIENTS: { name: string; fill: GradientFill }[] = [
   },
 ];
 
+/* ---- Custom preset persistence ----------------------------------- */
+
+function loadCustomPresets(): { name: string; fill: GradientFill }[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as { name: string; fill: GradientFill }[];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomPresets(presets: { name: string; fill: GradientFill }[]) {
+  try {
+    localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
+  } catch { /* quota exceeded — ignore */ }
+}
+
+/* ---- Helper: gradient to CSS string ------------------------------ */
+
+function gradientToCSS(g: GradientFill): string {
+  return g.type === "linear"
+    ? `linear-gradient(${g.angle}deg, ${g.stops.map(s => `${s.color} ${s.offset * 100}%`).join(", ")})`
+    : `radial-gradient(circle, ${g.stops.map(s => `${s.color} ${s.offset * 100}%`).join(", ")})`;
+}
+
+/* ---- Circular angle dial ----------------------------------------- */
+
+function AngleDial({ angle, onChange }: { angle: number; onChange: (a: number) => void }) {
+  const dialRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const calcAngle = useCallback((e: { clientX: number; clientY: number }) => {
+    const el = dialRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    let deg = Math.round(Math.atan2(dy, dx) * (180 / Math.PI) + 90);
+    if (deg < 0) deg += 360;
+    onChange(deg);
+  }, [onChange]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const move = (e: MouseEvent) => calcAngle(e);
+    const up = () => setDragging(false);
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    return () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+  }, [dragging, calcAngle]);
+
+  const rad = (angle - 90) * (Math.PI / 180);
+  const r = 14;
+  const kx = 18 + Math.cos(rad) * r;
+  const ky = 18 + Math.sin(rad) * r;
+
+  return (
+    <div
+      ref={dialRef}
+      onMouseDown={(e) => { e.preventDefault(); setDragging(true); calcAngle(e); }}
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: "50%",
+        border: "2px solid rgba(0,0,0,0.12)",
+        background: "#fff",
+        position: "relative",
+        cursor: "pointer",
+        flexShrink: 0,
+      }}
+      title={`${angle}deg — click & drag to adjust`}
+    >
+      {/* Center dot */}
+      <div style={{
+        position: "absolute",
+        left: 15,
+        top: 15,
+        width: 6,
+        height: 6,
+        borderRadius: "50%",
+        background: "#94a3b8",
+      }} />
+      {/* Direction indicator */}
+      <div style={{
+        position: "absolute",
+        left: kx - 4,
+        top: ky - 4,
+        width: 8,
+        height: 8,
+        borderRadius: "50%",
+        background: BRAND_COLOR,
+        transition: dragging ? "none" : "all 0.1s ease",
+      }} />
+    </div>
+  );
+}
+
 /* ---- Component --------------------------------------------------- */
 
 type GradientPickerProps = {
@@ -71,6 +172,7 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
 
   const [mode, setMode] = useState<"solid" | "gradient">(isGrad ? "gradient" : "solid");
   const [editingStopIdx, setEditingStopIdx] = useState(0);
+  const [customPresets, setCustomPresets] = useState(() => loadCustomPresets());
 
   const handleModeChange = useCallback((newMode: "solid" | "gradient") => {
     setMode(newMode);
@@ -92,7 +194,7 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
   }, [gradient, onChange]);
 
   const addStop = useCallback(() => {
-    if (gradient.stops.length >= 5) return;
+    if (gradient.stops.length >= 10) return;
     const newStop: GradientStop = { offset: 0.5, color: "#ffffff" };
     const stops = [...gradient.stops, newStop].sort((a, b) => a.offset - b.offset);
     onChange({ ...gradient, stops });
@@ -106,11 +208,24 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
     setEditingStopIdx(Math.min(editingStopIdx, stops.length - 1));
   }, [gradient, onChange, editingStopIdx]);
 
+  /* ---- Save custom preset ----------------------------------------- */
+
+  const savePreset = useCallback(() => {
+    const name = `Custom ${customPresets.length + 1}`;
+    const newPresets = [...customPresets, { name, fill: { ...gradient } }];
+    setCustomPresets(newPresets);
+    saveCustomPresets(newPresets);
+  }, [gradient, customPresets]);
+
+  const deleteCustomPreset = useCallback((idx: number) => {
+    const newPresets = customPresets.filter((_, i) => i !== idx);
+    setCustomPresets(newPresets);
+    saveCustomPresets(newPresets);
+  }, [customPresets]);
+
   /* ---- Gradient CSS preview --------------------------------------- */
 
-  const gradientCSS = gradient.type === "linear"
-    ? `linear-gradient(${gradient.angle}deg, ${gradient.stops.map(s => `${s.color} ${s.offset * 100}%`).join(", ")})`
-    : `radial-gradient(circle, ${gradient.stops.map(s => `${s.color} ${s.offset * 100}%`).join(", ")})`;
+  const gradientCSS = gradientToCSS(gradient);
 
   const inputStyle = {
     width: "100%", padding: "5px 8px", fontSize: "0.78rem", fontWeight: 600 as const,
@@ -151,20 +266,18 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
 
       {mode === "gradient" && (
         <>
-          {/* Preview bar */}
+          {/* F20: Visual gradient preview bar */}
           <div style={{
             height: 36, borderRadius: 8, background: gradientCSS,
             border: "1px solid rgba(0,0,0,0.08)", cursor: "pointer",
           }} />
 
-          {/* Presets */}
+          {/* Presets (built-in) */}
           <div>
             <label style={labelStyle}>Presets</label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4, marginTop: 4 }}>
               {PRESET_GRADIENTS.map((preset) => {
-                const css = preset.fill.type === "linear"
-                  ? `linear-gradient(${preset.fill.angle}deg, ${preset.fill.stops.map(s => `${s.color} ${s.offset * 100}%`).join(", ")})`
-                  : `radial-gradient(circle, ${preset.fill.stops.map(s => `${s.color} ${s.offset * 100}%`).join(", ")})`;
+                const css = gradientToCSS(preset.fill);
                 return (
                   <button key={preset.name} type="button" title={preset.name}
                     onClick={() => onChange(preset.fill)}
@@ -178,6 +291,54 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
               })}
             </div>
           </div>
+
+          {/* F20: Custom presets (from localStorage) */}
+          {customPresets.length > 0 && (
+            <div>
+              <label style={labelStyle}>Saved Presets</label>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4, marginTop: 4 }}>
+                {customPresets.map((preset, idx) => {
+                  const css = gradientToCSS(preset.fill);
+                  return (
+                    <div key={idx} style={{ position: "relative" }}>
+                      <button type="button" title={preset.name}
+                        onClick={() => onChange(preset.fill)}
+                        style={{
+                          width: "100%", aspectRatio: "1", borderRadius: 6,
+                          border: "1px solid rgba(0,0,0,0.08)", background: css,
+                          cursor: "pointer", padding: 0,
+                        }}
+                      />
+                      <button type="button" title="Delete preset"
+                        onClick={(e) => { e.stopPropagation(); deleteCustomPreset(idx); }}
+                        style={{
+                          position: "absolute", top: -4, right: -4,
+                          width: 14, height: 14, borderRadius: "50%",
+                          background: "#ef4444", color: "#fff", border: "none",
+                          cursor: "pointer", fontSize: "0.55rem", lineHeight: 1,
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        x
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* F20: Save Preset button */}
+          <button type="button" onClick={savePreset}
+            style={{
+              padding: "5px 10px", borderRadius: 6,
+              border: `1px solid ${BRAND_COLOR}`,
+              background: "rgba(123,44,191,0.06)",
+              cursor: "pointer", fontSize: "0.7rem", fontWeight: 600,
+              color: BRAND_COLOR, textAlign: "center",
+            }}>
+            Save Preset
+          </button>
 
           {/* Type toggle */}
           <div>
@@ -200,22 +361,25 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
             </div>
           </div>
 
-          {/* Angle (for linear only) */}
+          {/* F20: Angle with circular dial (for linear only) */}
           {gradient.type === "linear" && (
             <div>
-              <label style={labelStyle}>Angle — {gradient.angle}°</label>
-              <input type="range" min={0} max={360} step={1} value={gradient.angle}
-                onChange={(e) => updateGradient({ angle: Number(e.target.value) })}
-                style={{ width: "100%", accentColor: BRAND_COLOR }}
-              />
+              <label style={labelStyle}>Angle — {gradient.angle}deg</label>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
+                <AngleDial angle={gradient.angle} onChange={(a) => updateGradient({ angle: a })} />
+                <input type="range" min={0} max={360} step={1} value={gradient.angle}
+                  onChange={(e) => updateGradient({ angle: Number(e.target.value) })}
+                  style={{ flex: 1, accentColor: BRAND_COLOR }}
+                />
+              </div>
             </div>
           )}
 
           {/* Color stops */}
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <label style={labelStyle}>Color Stops</label>
-              {gradient.stops.length < 5 && (
+              <label style={labelStyle}>Color Stops ({gradient.stops.length}/10)</label>
+              {gradient.stops.length < 10 && (
                 <button type="button" onClick={addStop}
                   style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.7rem", color: BRAND_COLOR, fontWeight: 600 }}>
                   + Add
@@ -237,7 +401,7 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
                   {gradient.stops.length > 2 && (
                     <button type="button" onClick={() => removeStop(idx)}
                       style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.85rem", color: "#94a3b8", padding: "0 2px", flexShrink: 0 }}>
-                      ×
+                      x
                     </button>
                   )}
                 </div>

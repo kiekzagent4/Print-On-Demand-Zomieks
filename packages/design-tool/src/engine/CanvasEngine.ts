@@ -644,12 +644,28 @@ export class CanvasEngine {
         ctx.globalCompositeOperation = obj.blendMode;
       }
 
+      // F16: Apply drop shadow on all element types
+      if (obj.dropShadow) {
+        ctx.shadowOffsetX = obj.dropShadow.offsetX;
+        ctx.shadowOffsetY = obj.dropShadow.offsetY;
+        ctx.shadowBlur = obj.dropShadow.blur;
+        ctx.shadowColor = obj.dropShadow.color;
+      }
+
       if (obj.type === "text") {
         _renderTextObject(ctx, obj as TextObject);
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj, unchanged);
       } else if (obj.type === "shape") {
         _renderShape(ctx, obj as ShapeObject);
+      }
+
+      // F16: Reset shadow after rendering
+      if (obj.dropShadow) {
+        ctx.shadowColor = "transparent";
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.shadowBlur = 0;
       }
 
       ctx.restore();
@@ -912,7 +928,17 @@ export class CanvasEngine {
       (ctx as any).letterSpacing = "0px";
     }
 
-    const lines = obj.text.split("\n");
+    // Apply text transform before measuring so bounding box matches rendered text
+    let displayText = obj.text;
+    if (obj.textTransform && obj.textTransform !== "none") {
+      switch (obj.textTransform) {
+        case "uppercase": displayText = displayText.toUpperCase(); break;
+        case "lowercase": displayText = displayText.toLowerCase(); break;
+        case "capitalize": displayText = displayText.replace(/\b\w/g, (c) => c.toUpperCase()); break;
+      }
+    }
+
+    const lines = displayText.split("\n");
     let maxWidth = 0;
     // Include letter spacing in cache key so different spacings don't collide
     const cacheStyle = obj.letterSpacing ? `${style}|ls${obj.letterSpacing}` : style;
@@ -923,7 +949,7 @@ export class CanvasEngine {
     // Restore previous letter spacing
     (ctx as any).letterSpacing = prevLetterSpacing ?? "0px";
 
-    const lineHeight = obj.fontSize * 1.25;
+    const lineHeight = obj.fontSize * (obj.lineHeight ?? 1.25);
     let finalWidth = maxWidth + 4; // small padding
     let finalHeight = lines.length * lineHeight;
 
