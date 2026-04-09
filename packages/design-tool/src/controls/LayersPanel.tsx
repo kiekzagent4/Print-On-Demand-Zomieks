@@ -2,7 +2,7 @@
  *  LayersPanel — Draggable layer reordering for design objects        *
  * ------------------------------------------------------------------ */
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import type { DesignObject, TextObject, ImageObject, ShapeObject } from "../engine/types";
 
 type LayersPanelProps = {
@@ -136,6 +136,10 @@ export function LayersPanel({
   // F13: Layer renaming state
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  // F11: Drag-to-reorder state
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dropIdx, setDropIdx] = useState<number | null>(null);
+
   // F15: Search & filter state
   const [search, setSearch] = useState("");
   const [typeFilters, setTypeFilters] = useState<Set<TypeFilter>>(new Set());
@@ -160,6 +164,50 @@ export function LayersPanel({
     }
     return true;
   });
+
+  // F11: Drag-to-reorder handlers (must be after filtered is defined)
+  const handleDragStart = useCallback((e: React.DragEvent, idx: number) => {
+    setDragIdx(idx);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(idx));
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent, idx: number) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setDropIdx(idx);
+  }, []);
+
+  const handleDragLeave = useCallback(() => {
+    setDropIdx(null);
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent, targetIdx: number) => {
+    e.preventDefault();
+    setDropIdx(null);
+    if (dragIdx === null || dragIdx === targetIdx || !onUpdate) {
+      setDragIdx(null);
+      return;
+    }
+    // Reorder: move item from dragIdx to targetIdx in the filtered (display) list
+    const reordered = [...filtered];
+    const [moved] = reordered.splice(dragIdx, 1);
+    reordered.splice(targetIdx, 0, moved);
+    // Reassign zIndex values: first item in display list gets highest zIndex
+    const maxZ = reordered.length;
+    reordered.forEach((obj, i) => {
+      const newZ = maxZ - i;
+      if (obj.zIndex !== newZ) {
+        onUpdate(obj.id, { zIndex: newZ } as Partial<DesignObject>);
+      }
+    });
+    setDragIdx(null);
+  }, [dragIdx, filtered, onUpdate]);
+
+  const handleDragEnd = useCallback(() => {
+    setDragIdx(null);
+    setDropIdx(null);
+  }, []);
 
   // F14: Cycle through layer colors
   const cycleColor = (obj: DesignObject) => {
@@ -276,15 +324,23 @@ export function LayersPanel({
         </div>
       )}
 
-      {filtered.map((obj) => {
+      {filtered.map((obj, idx) => {
         const isSelected = obj.id === selectedId;
         const isEditing = editingId === obj.id;
         const dotColor = obj.layerColor ? COLOR_MAP[obj.layerColor] : GRAY_DOT;
+        const isDragging = dragIdx === idx;
+        const isDropTarget = dropIdx === idx;
 
         return (
           <div
             key={obj.id}
             role="listitem"
+            draggable
+            onDragStart={(e) => handleDragStart(e, idx)}
+            onDragOver={(e) => handleDragOver(e, idx)}
+            onDragLeave={handleDragLeave}
+            onDrop={(e) => handleDrop(e, idx)}
+            onDragEnd={handleDragEnd}
             onClick={() => onSelect(obj.id)}
             style={{
               display: "flex",
@@ -297,8 +353,34 @@ export function LayersPanel({
               cursor: "pointer",
               fontSize: "0.78rem",
               transition: "all 0.2s ease",
+              opacity: isDragging ? 0.5 : 1,
+              borderTop: isDropTarget && dragIdx !== null && dragIdx > idx ? "2px solid #3b82f6" : undefined,
+              borderBottom: isDropTarget && dragIdx !== null && dragIdx < idx ? "2px solid #3b82f6" : undefined,
+              position: "relative",
             }}
           >
+            {/* F11: Drag handle */}
+            <span
+              style={{
+                cursor: "grab",
+                display: "flex",
+                alignItems: "center",
+                color: "#94a3b8",
+                fontSize: "0.7rem",
+                flexShrink: 0,
+                userSelect: "none",
+                padding: "0 2px",
+              }}
+              title="Drag to reorder"
+              aria-label="Drag handle"
+            >
+              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+                <circle cx="3" cy="2" r="1.2"/><circle cx="7" cy="2" r="1.2"/>
+                <circle cx="3" cy="5.5" r="1.2"/><circle cx="7" cy="5.5" r="1.2"/>
+                <circle cx="3" cy="9" r="1.2"/><circle cx="7" cy="9" r="1.2"/>
+                <circle cx="3" cy="12.5" r="1.2" opacity="0.5"/><circle cx="7" cy="12.5" r="1.2" opacity="0.5"/>
+              </svg>
+            </span>
             {/* Visibility toggle */}
             <button
               type="button"

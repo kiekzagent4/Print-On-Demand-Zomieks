@@ -4,7 +4,7 @@
  * ------------------------------------------------------------------ */
 
 import type { DesignObject, ImageObject, SnapGuide } from "./types";
-import { getCorners, getAABB } from "./hitTest";
+import { getCorners, getMidpoints, getAABB } from "./hitTest";
 import { CANVAS_W } from "../templates/tshirt";
 
 const HANDLE_SIZE = 8;
@@ -40,6 +40,22 @@ export function drawSelection(ctx: CanvasRenderingContext2D, obj: DesignObject):
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.rect(cx - handleR, cy - handleR, HANDLE_SIZE, HANDLE_SIZE);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Edge midpoint handles (smaller rectangles for single-axis resize)
+  const midpoints = getMidpoints(obj);
+  const EDGE_SIZE = 6;
+  const edgeR = EDGE_SIZE / 2;
+  for (const [mx, my] of [
+    midpoints.mt, midpoints.mb, midpoints.ml, midpoints.mr,
+  ]) {
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = "#4f46e5";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.rect(mx - edgeR, my - edgeR, EDGE_SIZE, EDGE_SIZE);
     ctx.fill();
     ctx.stroke();
   }
@@ -132,6 +148,23 @@ export function drawSnapGuides(
   }
 
   ctx.setLineDash([]);
+
+  // Equal-spacing distance labels between objects
+  for (const guide of snapGuides) {
+    if (guide.distanceLabel) {
+      const dl = guide.distanceLabel;
+      ctx.font = "bold 9px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const tw = ctx.measureText(dl.text).width + 6;
+      ctx.fillStyle = "rgba(236, 72, 153, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(dl.x - tw / 2, dl.y - 7, tw, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(dl.text, dl.x, dl.y);
+    }
+  }
 
   // E5: Distance labels — show pixel distance from object edges to safezone
   if (selectedObj) {

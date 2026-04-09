@@ -14,6 +14,7 @@ export type {
   ShapeType,
   GradientFill,
   GradientStop,
+  PatternFill,
   Fill,
   WarpType,
   ImageFilters,

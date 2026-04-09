@@ -6,8 +6,8 @@
  * ------------------------------------------------------------------ */
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import type { GradientFill, GradientStop, Fill } from "../engine/types";
-import { isGradientFill } from "../engine/types";
+import type { GradientFill, GradientStop, Fill, PatternFill } from "../engine/types";
+import { isGradientFill, isPatternFill } from "../engine/types";
 
 const BRAND_COLOR = "#7b2cbf";
 const CUSTOM_PRESETS_KEY = "zomieks_custom_gradients";
@@ -56,6 +56,34 @@ const PRESET_GRADIENTS: { name: string; fill: GradientFill }[] = [
     fill: { type: "radial", angle: 0, stops: [{ offset: 0, color: "#8e2de2" }, { offset: 1, color: "#4a00e0" }] },
   },
 ];
+
+/* ---- Preset patterns --------------------------------------------- */
+
+const PRESET_PATTERNS: { name: string; fill: PatternFill }[] = [
+  { name: "Stripes", fill: { type: "pattern", pattern: "stripes", foreground: "#1e293b", background: "#ffffff", scale: 1, rotation: 0 } },
+  { name: "Dots", fill: { type: "pattern", pattern: "dots", foreground: "#7b2cbf", background: "#faf5ff", scale: 1, rotation: 0 } },
+  { name: "Chevron", fill: { type: "pattern", pattern: "chevron", foreground: "#ef4444", background: "#fff1f2", scale: 1, rotation: 0 } },
+  { name: "Crosshatch", fill: { type: "pattern", pattern: "crosshatch", foreground: "#475569", background: "#f8fafc", scale: 1, rotation: 0 } },
+  { name: "Diagonal", fill: { type: "pattern", pattern: "diagonal", foreground: "#3b82f6", background: "#eff6ff", scale: 1, rotation: 0 } },
+];
+
+/* ---- Helper: pattern to CSS string (approx for preview) ---------- */
+
+function patternToCSS(p: PatternFill): string {
+  const size = Math.round(12 * p.scale);
+  switch (p.pattern) {
+    case "stripes":
+      return `repeating-linear-gradient(${p.rotation}deg, ${p.foreground} 0px, ${p.foreground} ${size / 4}px, ${p.background} ${size / 4}px, ${p.background} ${size}px)`;
+    case "dots":
+      return `radial-gradient(circle ${size / 5}px, ${p.foreground} 99%, ${p.background} 100%)`;
+    case "chevron":
+      return `linear-gradient(${45 + p.rotation}deg, ${p.foreground} 25%, transparent 25%) -${size}px 0, linear-gradient(${-45 + p.rotation}deg, ${p.foreground} 25%, ${p.background} 25%)`;
+    case "crosshatch":
+      return `repeating-linear-gradient(${45 + p.rotation}deg, ${p.foreground} 0px, ${p.foreground} 1px, ${p.background} 1px, ${p.background} ${size}px)`;
+    case "diagonal":
+      return `repeating-linear-gradient(${45 + p.rotation}deg, ${p.foreground} 0px, ${p.foreground} 1px, ${p.background} 1px, ${p.background} ${size}px)`;
+  }
+}
 
 /* ---- Custom preset persistence ----------------------------------- */
 
@@ -166,22 +194,28 @@ type GradientPickerProps = {
 
 export function GradientPicker({ value, onChange }: GradientPickerProps) {
   const isGrad = isGradientFill(value);
+  const isPat = isPatternFill(value);
   const gradient: GradientFill = isGrad
     ? value
     : { type: "linear", angle: 135, stops: [{ offset: 0, color: typeof value === "string" ? value : "#4f46e5" }, { offset: 1, color: "#a855f7" }] };
+  const patternFill: PatternFill = isPat
+    ? value
+    : { type: "pattern", pattern: "stripes", foreground: "#1e293b", background: "#ffffff", scale: 1, rotation: 0 };
 
-  const [mode, setMode] = useState<"solid" | "gradient">(isGrad ? "gradient" : "solid");
+  const [mode, setMode] = useState<"solid" | "gradient" | "pattern">(isGrad ? "gradient" : isPat ? "pattern" : "solid");
   const [editingStopIdx, setEditingStopIdx] = useState(0);
   const [customPresets, setCustomPresets] = useState(() => loadCustomPresets());
 
-  const handleModeChange = useCallback((newMode: "solid" | "gradient") => {
+  const handleModeChange = useCallback((newMode: "solid" | "gradient" | "pattern") => {
     setMode(newMode);
     if (newMode === "solid") {
-      onChange(gradient.stops[0]?.color ?? "#4f46e5");
-    } else {
+      onChange(isGrad ? (gradient.stops[0]?.color ?? "#4f46e5") : isPat ? patternFill.foreground : (typeof value === "string" ? value : "#4f46e5"));
+    } else if (newMode === "gradient") {
       onChange(gradient);
+    } else {
+      onChange(patternFill);
     }
-  }, [gradient, onChange]);
+  }, [gradient, patternFill, onChange, isGrad, isPat, value]);
 
   const updateGradient = useCallback((updates: Partial<GradientFill>) => {
     const newGrad = { ...gradient, ...updates };
@@ -242,7 +276,7 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
     <div style={{ display: "grid", gap: 8 }}>
       {/* Mode toggle */}
       <div style={{ display: "flex", gap: 4, background: "rgba(0,0,0,0.03)", borderRadius: 8, padding: 3 }}>
-        {(["solid", "gradient"] as const).map((m) => (
+        {(["solid", "gradient", "pattern"] as const).map((m) => (
           <button key={m} type="button" onClick={() => handleModeChange(m)}
             style={{
               flex: 1, padding: "5px 8px", borderRadius: 6, border: "none",
@@ -407,6 +441,81 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
                 </div>
               ))}
             </div>
+          </div>
+        </>
+      )}
+
+      {mode === "pattern" && (
+        <>
+          {/* Pattern presets */}
+          <div>
+            <label style={labelStyle}>Pattern Presets</label>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4, marginTop: 4 }}>
+              {PRESET_PATTERNS.map((preset) => {
+                const css = patternToCSS(preset.fill);
+                return (
+                  <button key={preset.name} type="button" title={preset.name}
+                    onClick={() => onChange({ ...preset.fill, foreground: patternFill.foreground, background: patternFill.background })}
+                    style={{
+                      width: "100%", aspectRatio: "1", borderRadius: 6,
+                      border: patternFill.pattern === preset.fill.pattern ? `2px solid ${BRAND_COLOR}` : "1px solid rgba(0,0,0,0.08)",
+                      background: css, backgroundSize: `${Math.round(12 * preset.fill.scale)}px ${Math.round(12 * preset.fill.scale)}px`,
+                      cursor: "pointer", padding: 0,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Preview */}
+          <div style={{
+            height: 36, borderRadius: 8,
+            background: patternToCSS(patternFill),
+            backgroundSize: `${Math.round(12 * patternFill.scale)}px ${Math.round(12 * patternFill.scale)}px`,
+            border: "1px solid rgba(0,0,0,0.08)",
+          }} />
+
+          {/* Foreground color */}
+          <div>
+            <label style={labelStyle}>Foreground</label>
+            <input type="color" value={patternFill.foreground}
+              onChange={(e) => onChange({ ...patternFill, foreground: e.target.value })}
+              style={{ width: "100%", height: 30, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, cursor: "pointer", padding: 2, marginTop: 4 }}
+            />
+          </div>
+
+          {/* Background color */}
+          <div>
+            <label style={labelStyle}>Background</label>
+            <input type="color" value={patternFill.background}
+              onChange={(e) => onChange({ ...patternFill, background: e.target.value })}
+              style={{ width: "100%", height: 30, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, cursor: "pointer", padding: 2, marginTop: 4 }}
+            />
+          </div>
+
+          {/* Scale slider */}
+          <div>
+            <label style={{ ...labelStyle, display: "flex", justifyContent: "space-between" }}>
+              <span>Scale</span>
+              <span style={{ color: "#64748b", fontWeight: 600 }}>{patternFill.scale.toFixed(1)}x</span>
+            </label>
+            <input type="range" min={0.5} max={3.0} step={0.1} value={patternFill.scale}
+              onChange={(e) => onChange({ ...patternFill, scale: Number(e.target.value) })}
+              style={{ width: "100%", accentColor: BRAND_COLOR, marginTop: 4 }}
+            />
+          </div>
+
+          {/* Rotation slider */}
+          <div>
+            <label style={{ ...labelStyle, display: "flex", justifyContent: "space-between" }}>
+              <span>Rotation</span>
+              <span style={{ color: "#64748b", fontWeight: 600 }}>{Math.round(patternFill.rotation)}deg</span>
+            </label>
+            <input type="range" min={0} max={360} step={1} value={patternFill.rotation}
+              onChange={(e) => onChange({ ...patternFill, rotation: Number(e.target.value) })}
+              style={{ width: "100%", accentColor: BRAND_COLOR, marginTop: 4 }}
+            />
           </div>
         </>
       )}

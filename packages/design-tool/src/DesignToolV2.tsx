@@ -15,6 +15,8 @@ import { GradientPicker } from "./controls/GradientPicker";
 import { FilterPanel } from "./controls/FilterPanel";
 import { TextControls } from "./controls/TextControlsV2";
 import { ShortcutsOverlay } from "./controls/ShortcutsOverlay";
+import { TransformPanel } from "./controls/TransformPanel";
+import { RulerOverlay } from "./controls/RulerOverlay";
 import { SplitViewPreview } from "./preview/SplitViewPreview";
 import { getViewportCopy, type EditorViewportMode } from "./viewModes";
 
@@ -144,6 +146,8 @@ export function DesignTool({
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
+  const [showRulers, setShowRulers] = useState(false); // F14: Ruler overlay
+  const [rulerGuides, setRulerGuides] = useState<Array<{ axis: "x" | "y"; position: number }>>([]);
 
   // Preflight modal state
   const [preflightData, setPreflightData] = useState<{
@@ -464,6 +468,11 @@ export function DesignTool({
     setShowGrid(next);
     canvasHandle.current.setShowGrid(next);
   }, [showGrid]);
+
+  /* ---- F14: Ruler toggle ------------------------------------------ */
+  const onToggleRulers = useCallback(() => {
+    setShowRulers((v) => !v);
+  }, []);
 
   const toggleEditorMode = useCallback(() => {
     setEditorMode((mode) => mode === "mockup" ? "focus" : "mockup");
@@ -1113,6 +1122,7 @@ export function DesignTool({
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
           padding: isMobile ? "0" : "8px 4px 0",
           overflow: "hidden",
+          position: "relative",
           touchAction: isMobile ? "none" : undefined,
           filter: cmykPreview ? "saturate(0.82) contrast(0.93) brightness(0.96) hue-rotate(-3deg)" : undefined,
           transition: "filter 0.3s ease",
@@ -1194,6 +1204,31 @@ export function DesignTool({
             onModified={handleCanvasModified}
             onZoomChange={setZoomState}
           />
+
+          {/* F14: Ruler overlay — pixel measurement rulers along canvas edges */}
+          {!isMobile && (
+            <RulerOverlay
+              canvasWidth={(() => {
+                const el = document.querySelector(".dt-canvas-area");
+                return el ? el.clientWidth : 800;
+              })()}
+              canvasHeight={(() => {
+                const el = document.querySelector(".dt-canvas-area");
+                return el ? el.clientHeight : 600;
+              })()}
+              zoom={zoom}
+              panX={canvasHandle.current?.getEngine()?.getPan?.()?.x ?? 0}
+              panY={canvasHandle.current?.getEngine()?.getPan?.()?.y ?? 0}
+              visible={showRulers}
+              guides={rulerGuides}
+              onAddGuide={(axis, position) => {
+                setRulerGuides((prev) => [...prev, { axis, position }]);
+              }}
+              onRemoveGuide={(index) => {
+                setRulerGuides((prev) => prev.filter((_, i) => i !== index));
+              }}
+            />
+          )}
         </div>
 
         {/* BOTTOM BAR — pricing summary + finish (hidden on mobile, replaced by mobile bar) */}
@@ -1290,48 +1325,14 @@ export function DesignTool({
           {/* Collapsible content on mobile */}
           <div style={{ display: isMobile && propsCollapsed ? "none" : "flex", flexDirection: "column", gap: isMobile ? 6 : 12 }}>
 
-          {/* E1: Precision numeric inputs for position/size */}
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr 1fr 1fr" : "1fr 1fr", gap: isMobile ? 4 : 6 }}>
-            {[
-              { label: "X", value: Math.round(selectedObject.x), onChange: (v: number) => {
-                const engine = canvasHandle.current?.getEngine();
-                if (engine) { engine.updateObject(selectedObject.id, { x: v }); handleCanvasModified(); }
-              }},
-              { label: "Y", value: Math.round(selectedObject.y), onChange: (v: number) => {
-                const engine = canvasHandle.current?.getEngine();
-                if (engine) { engine.updateObject(selectedObject.id, { y: v }); handleCanvasModified(); }
-              }},
-              { label: "W", value: Math.round(selectedObject.width * selectedObject.scaleX), onChange: (v: number) => {
-                const engine = canvasHandle.current?.getEngine();
-                if (engine && selectedObject.width > 0) {
-                  engine.updateObject(selectedObject.id, { scaleX: v / selectedObject.width });
-                  handleCanvasModified();
-                }
-              }},
-              { label: "H", value: Math.round(selectedObject.height * selectedObject.scaleY), onChange: (v: number) => {
-                const engine = canvasHandle.current?.getEngine();
-                if (engine && selectedObject.height > 0) {
-                  engine.updateObject(selectedObject.id, { scaleY: v / selectedObject.height });
-                  handleCanvasModified();
-                }
-              }},
-            ].map((field) => (
-              <div key={field.label}>
-                <label style={{ fontSize: "0.6rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>{field.label}</label>
-                <input type="number" value={field.value}
-                  onChange={(e) => { const v = Number(e.target.value); if (isFinite(v)) field.onChange(v); }}
-                  style={{
-                    width: "100%", padding: "5px 8px", fontSize: "0.78rem", fontWeight: 600,
-                    fontVariantNumeric: "tabular-nums", border: "1px solid rgba(0,0,0,0.08)",
-                    borderRadius: 6, background: "#fff", color: "#1e293b", outline: "none",
-                    boxSizing: "border-box",
-                  }}
-                  onFocus={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; }}
-                  onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
-                />
-              </div>
-            ))}
-          </div>
+          {/* E1: Precision numeric transform panel (X, Y, W, H, Rotation, Opacity with aspect ratio lock) */}
+          <TransformPanel
+            selectedObject={selectedObject}
+            onUpdate={(id, props) => {
+              const engine = canvasHandle.current?.getEngine();
+              if (engine) { engine.updateObject(id, props); handleCanvasModified(); }
+            }}
+          />
 
           {/* Rotation + Opacity — 2-col on mobile to save space */}
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr", gap: isMobile ? 4 : 8 }}>

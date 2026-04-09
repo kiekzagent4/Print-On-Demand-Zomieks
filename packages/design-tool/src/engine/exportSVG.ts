@@ -6,7 +6,7 @@
  * ------------------------------------------------------------------ */
 
 import type { DesignObject, TextObject, ImageObject, ShapeObject, Fill } from "./types";
-import { isGradientFill } from "./types";
+import { isGradientFill, isPatternFill } from "./types";
 import { CHEST_SAFEZONE } from "../templates/tshirt";
 
 function escapeXml(str: string): string {
@@ -125,6 +125,7 @@ function renderImageSVG(obj: ImageObject): string {
 }
 
 function fillToSvg(fill: Fill, objId: string, defs: string[]): string {
+  if (isPatternFill(fill)) return escapeXml(fill.foreground);
   if (!isGradientFill(fill)) return escapeXml(fill);
   const id = `grad-${objId}`;
   if (fill.type === "radial") {

@@ -145,9 +145,10 @@ export function usePointerInteraction(
       const angle = Math.atan2(cy - obj.y, cx - obj.x);
       rotateStart.current = { startAngle: angle, objRotation: obj.rotation };
     } else {
-      // Corner resize
+      // Corner or edge resize — store start values
       const dist = Math.hypot(cx - obj.x, cy - obj.y);
       scaleStart.current = { scaleX: obj.scaleX, scaleY: obj.scaleY, dist: dist || 1 };
+      dragStart.current = { x: cx, y: cy, objX: obj.x, objY: obj.y };
     }
 
     canvas.setPointerCapture(e.pointerId);
@@ -231,6 +232,32 @@ export function usePointerInteraction(
       }
 
       engine.rotateObject(obj.id, newRotation);
+    } else if (handle === "mt" || handle === "mb" || handle === "ml" || handle === "mr") {
+      // F12: Skip resize if locked
+      if (obj.locked || obj.lockSize) return;
+      // Edge resize (single-axis)
+      // Transform pointer delta into object's local (un-rotated) frame
+      const cos = Math.cos(-obj.rotation);
+      const sin = Math.sin(-obj.rotation);
+      const rawDx = cx - dragStart.current.x;
+      const rawDy = cy - dragStart.current.y;
+      const localDx = rawDx * cos - rawDy * sin;
+      const localDy = rawDx * sin + rawDy * cos;
+
+      if (handle === "mt" || handle === "mb") {
+        // Vertical edge → change scaleY only
+        const sign = handle === "mb" ? 1 : -1;
+        const halfH = obj.height * scaleStart.current.scaleY / 2;
+        const newHalfH = Math.max(5, halfH + sign * localDy);
+        engine.resizeObject(obj.id, scaleStart.current.scaleX, (newHalfH / halfH) * scaleStart.current.scaleY);
+      } else {
+        // Horizontal edge → change scaleX only
+        const sign = handle === "mr" ? 1 : -1;
+        const halfW = obj.width * scaleStart.current.scaleX / 2;
+        const newHalfW = Math.max(5, halfW + sign * localDx);
+        engine.resizeObject(obj.id, (newHalfW / halfW) * scaleStart.current.scaleX, scaleStart.current.scaleY);
+      }
+      engine.clampScaleToSafezone(obj);
     } else {
       // F12: Skip resize if locked
       if (obj.locked || obj.lockSize) return;

@@ -111,6 +111,14 @@ export function hitTestHandles(
     { type: "br", lx:  hw, ly:  hh },
   ];
 
+  // Edge (midpoint) handles in local space
+  const edges: { type: HandleType; lx: number; ly: number }[] = [
+    { type: "mt", lx: 0,   ly: -hh },  // mid-top
+    { type: "mb", lx: 0,   ly:  hh },  // mid-bottom
+    { type: "ml", lx: -hw, ly: 0 },    // mid-left
+    { type: "mr", lx:  hw, ly: 0 },    // mid-right
+  ];
+
   // Rotation handle = above top-centre
   const rotLocal = { lx: 0, ly: -hh - ROTATE_OFFSET };
 
@@ -125,6 +133,13 @@ export function hitTestHandles(
   for (const c of corners) {
     if (Math.hypot(lx - c.lx, ly - c.ly) <= r) {
       return c.type;
+    }
+  }
+
+  // Check edge handles
+  for (const e of edges) {
+    if (Math.hypot(lx - e.lx, ly - e.ly) <= r) {
+      return e.type;
     }
   }
 
@@ -151,6 +166,27 @@ export function getCorners(obj: DesignObject): {
     bl: rotatePoint(-hw,  hh, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
     br: rotatePoint( hw,  hh, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
     rotateHandle: rotatePoint(0, -hh - ROTATE_OFFSET, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
+  };
+}
+
+/**
+ * Compute the 4 edge midpoint positions of an object in canvas coordinates
+ * (used for drawing edge resize handles).
+ */
+export function getMidpoints(obj: DesignObject): {
+  mt: [number, number];  // mid-top
+  mb: [number, number];  // mid-bottom
+  ml: [number, number];  // mid-left
+  mr: [number, number];  // mid-right
+} {
+  const hw = (obj.width * obj.scaleX) / 2;
+  const hh = (obj.height * obj.scaleY) / 2;
+
+  return {
+    mt: rotatePoint(0, -hh, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
+    mb: rotatePoint(0,  hh, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
+    ml: rotatePoint(-hw, 0, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
+    mr: rotatePoint( hw, 0, 0, 0, obj.rotation).map((v, i) => v + (i === 0 ? obj.x : obj.y)) as [number, number],
   };
 }
 

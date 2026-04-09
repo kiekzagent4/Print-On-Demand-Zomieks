@@ -746,7 +746,8 @@ export class CanvasEngine {
       : "";
     const effectiveZoom = Math.round(this._zoom * 10) / 10;
     const eDpr = this.dpr * this._displayScale;
-    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}|${eDpr}|${effectiveZoom}${filterHash}`;
+    const cropHash = obj.cropRect ? `|crop${obj.cropRect.x}|${obj.cropRect.y}|${obj.cropRect.width}|${obj.cropRect.height}` : "";
+    const cacheKey = `${obj.id}|${Math.round(w)}|${Math.round(h)}|${eDpr}|${effectiveZoom}${filterHash}${cropHash}`;
     const cached = this._scaledBitmapCache.get(cacheKey);
     if (cached && unchanged) {
       ctx.drawImage(cached.canvas, -w / 2, -h / 2, w, h);
@@ -754,8 +755,18 @@ export class CanvasEngine {
       return;
     }
 
-    // Draw normally from original high-res source
-    ctx.drawImage(drawable, -w / 2, -h / 2, w, h);
+    // Draw normally from original high-res source (with optional crop)
+    if (obj.cropRect) {
+      const nw = obj.naturalWidth || (drawable instanceof HTMLImageElement ? drawable.naturalWidth : w);
+      const nh = obj.naturalHeight || (drawable instanceof HTMLImageElement ? drawable.naturalHeight : h);
+      const sx = obj.cropRect.x * nw;
+      const sy = obj.cropRect.y * nh;
+      const sw = obj.cropRect.width * nw;
+      const sh = obj.cropRect.height * nh;
+      ctx.drawImage(drawable, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    } else {
+      ctx.drawImage(drawable, -w / 2, -h / 2, w, h);
+    }
 
     // Reset filter
     if (hasFilters) ctx.filter = "none";
@@ -770,7 +781,17 @@ export class CanvasEngine {
           const octx = oc.getContext("2d")!;
           octx.imageSmoothingEnabled = true;
           octx.imageSmoothingQuality = "high";
-          octx.drawImage(drawable, 0, 0, cw, ch);
+          if (obj.cropRect) {
+            const cnw = obj.naturalWidth || (drawable instanceof HTMLImageElement ? drawable.naturalWidth : w);
+            const cnh = obj.naturalHeight || (drawable instanceof HTMLImageElement ? drawable.naturalHeight : h);
+            const csx = obj.cropRect.x * cnw;
+            const csy = obj.cropRect.y * cnh;
+            const csw = obj.cropRect.width * cnw;
+            const csh = obj.cropRect.height * cnh;
+            octx.drawImage(drawable, csx, csy, csw, csh, 0, 0, cw, ch);
+          } else {
+            octx.drawImage(drawable, 0, 0, cw, ch);
+          }
           // Apply lightweight unsharp mask when image was downscaled significantly
           // This restores perceived sharpness lost during bilinear interpolation
           const srcArea = (drawable instanceof HTMLImageElement ? drawable.naturalWidth * drawable.naturalHeight : w * h);
@@ -805,7 +826,8 @@ export class CanvasEngine {
     if (obj.type === "image") {
       const img = obj as ImageObject;
       const f = img.filters;
-      return `${base}|${img.src}${f ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}` : ""}`;
+      const cr = img.cropRect;
+      return `${base}|${img.src}${f ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}` : ""}${cr ? `|crop${cr.x}|${cr.y}|${cr.width}|${cr.height}` : ""}`;
     }
     if (obj.type === "shape") {
       const s = obj as ShapeObject;
@@ -1563,6 +1585,66 @@ export class CanvasEngine {
         } else if (Math.abs(objBottom - otherTop) < SNAP_THRESHOLD) {
           guides.push({ axis: "y", position: otherTop });
           dy = otherTop - (aabb.y + aabb.height);
+        }
+      }
+    }
+
+    // Equal-spacing detection: when dragged object sits between two others with equal gaps, show distance labels
+    const finalAabb = { x: aabb.x + dx, y: aabb.y + dy, width: aabb.width, height: aabb.height };
+    const others = this.objects
+      .filter((o) => o.id !== obj.id && o.visible && !this.selectedIds.has(o.id))
+      .map((o) => ({ obj: o, aabb: getAABB(o) }));
+
+    // Check horizontal equal spacing (objects arranged left-to-right)
+    for (let i = 0; i < others.length; i++) {
+      const a = others[i];
+      // Gap between a's right edge and dragged object's left edge
+      const gapLeft = finalAabb.x - (a.aabb.x + a.aabb.width);
+      if (gapLeft < 0 || gapLeft > 200) continue;
+      for (let j = 0; j < others.length; j++) {
+        if (j === i) continue;
+        const b = others[j];
+        // Gap between dragged object's right edge and b's left edge
+        const gapRight = b.aabb.x - (finalAabb.x + finalAabb.width);
+        if (gapRight < 0 || gapRight > 200) continue;
+        if (Math.abs(gapLeft - gapRight) < SNAP_THRESHOLD) {
+          const midY = finalAabb.y + finalAabb.height / 2;
+          guides.push({
+            axis: "x",
+            position: a.aabb.x + a.aabb.width + gapLeft / 2,
+            distanceLabel: { text: `${Math.round(gapLeft)}px`, x: a.aabb.x + a.aabb.width + gapLeft / 2, y: midY },
+          });
+          guides.push({
+            axis: "x",
+            position: finalAabb.x + finalAabb.width + gapRight / 2,
+            distanceLabel: { text: `${Math.round(gapRight)}px`, x: finalAabb.x + finalAabb.width + gapRight / 2, y: midY },
+          });
+        }
+      }
+    }
+
+    // Check vertical equal spacing (objects arranged top-to-bottom)
+    for (let i = 0; i < others.length; i++) {
+      const a = others[i];
+      const gapTop = finalAabb.y - (a.aabb.y + a.aabb.height);
+      if (gapTop < 0 || gapTop > 200) continue;
+      for (let j = 0; j < others.length; j++) {
+        if (j === i) continue;
+        const b = others[j];
+        const gapBottom = b.aabb.y - (finalAabb.y + finalAabb.height);
+        if (gapBottom < 0 || gapBottom > 200) continue;
+        if (Math.abs(gapTop - gapBottom) < SNAP_THRESHOLD) {
+          const midX = finalAabb.x + finalAabb.width / 2;
+          guides.push({
+            axis: "y",
+            position: a.aabb.y + a.aabb.height + gapTop / 2,
+            distanceLabel: { text: `${Math.round(gapTop)}px`, x: midX, y: a.aabb.y + a.aabb.height + gapTop / 2 },
+          });
+          guides.push({
+            axis: "y",
+            position: finalAabb.y + finalAabb.height + gapBottom / 2,
+            distanceLabel: { text: `${Math.round(gapBottom)}px`, x: midX, y: finalAabb.y + finalAabb.height + gapBottom / 2 },
+          });
         }
       }
     }

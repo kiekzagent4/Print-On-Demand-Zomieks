@@ -24,12 +24,30 @@ export interface GradientFill {
   angle: number;
 }
 
-/** A fill can be a solid color string or a gradient. */
-export type Fill = string | GradientFill;
+/* ---- Pattern fill ----------------------------------------------- */
+
+export interface PatternFill {
+  type: "pattern";
+  pattern: "stripes" | "dots" | "chevron" | "crosshatch" | "diagonal";
+  foreground: string;
+  background: string;
+  scale: number; // 0.5 - 3.0
+  rotation: number; // degrees
+}
+
+/** A fill can be a solid color string, a gradient, or a pattern. */
+export type Fill = string | GradientFill | PatternFill;
 
 /** Type guard for gradient fills. */
 export function isGradientFill(fill: Fill): fill is GradientFill {
-  return typeof fill === "object" && fill !== null && "type" in fill;
+  if (typeof fill !== "object" || fill === null || !("type" in fill)) return false;
+  const t = (fill as { type: string }).type;
+  return t === "linear" || t === "radial";
+}
+
+/** Type guard for pattern fills. */
+export function isPatternFill(fill: Fill): fill is PatternFill {
+  return typeof fill === "object" && fill !== null && "type" in fill && (fill as PatternFill).type === "pattern";
 }
 
 /* ---- Base object ------------------------------------------------- */
@@ -198,6 +216,7 @@ export type DesignObject = TextObject | ImageObject | ShapeObject;
 /** Which handle of a selected object the pointer is on. */
 export type HandleType =
   | "tl" | "tr" | "bl" | "br"   // corner resize
+  | "mt" | "mb" | "ml" | "mr"   // edge resize (mid-top, mid-bottom, mid-left, mid-right)
   | "rotate"                     // rotation handle
   | "body"                       // drag the object
   | null;                        // not on any handle
@@ -212,6 +231,15 @@ export interface SelectionState {
 export interface SnapGuide {
   axis: "x" | "y";
   position: number; // canvas coordinate
+  /** Optional: distance label info for equal-spacing guides between objects. */
+  distanceLabel?: {
+    /** Text to display (e.g. "24px"). */
+    text: string;
+    /** Midpoint x of the distance marker. */
+    x: number;
+    /** Midpoint y of the distance marker. */
+    y: number;
+  };
 }
 
 /* ---- Serialisable design state ----------------------------------- */

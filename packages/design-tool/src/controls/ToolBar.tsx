@@ -21,6 +21,9 @@ type ToolBarProps = {
   /** C14: Grid */
   showGrid?: boolean;
   onToggleGrid?: () => void;
+  /** F14: Rulers */
+  showRulers?: boolean;
+  onToggleRulers?: () => void;
   /** C13: Zoom */
   zoom?: number;
   onResetZoom?: () => void;
@@ -78,6 +81,8 @@ export function ToolBar({
   onDuplicate,
   showGrid,
   onToggleGrid,
+  showRulers,
+  onToggleRulers,
   zoom = 1,
   onResetZoom,
 }: ToolBarProps) {

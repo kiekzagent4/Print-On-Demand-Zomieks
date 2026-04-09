@@ -2,18 +2,118 @@
  *  ShapeRenderer — extracted shape rendering functions from CanvasEngine *
  * ------------------------------------------------------------------ */
 
-import type { ShapeObject, Fill } from "./types";
-import { isGradientFill } from "./types";
+import type { ShapeObject, Fill, PatternFill } from "./types";
+import { isGradientFill, isPatternFill } from "./types";
 
 /**
- * Create a CanvasGradient or return a solid color string from a Fill value.
+ * Create an offscreen canvas pattern tile for PatternFill.
+ */
+function createPatternCanvas(pf: PatternFill): HTMLCanvasElement {
+  const baseSize = 20;
+  const size = Math.round(baseSize * pf.scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+
+  // Fill background
+  ctx.fillStyle = pf.background;
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = pf.foreground;
+  ctx.strokeStyle = pf.foreground;
+
+  const lw = Math.max(1, Math.round(pf.scale));
+
+  switch (pf.pattern) {
+    case "stripes":
+      // Horizontal stripes
+      ctx.lineWidth = lw;
+      for (let y = lw; y < size; y += Math.max(4, size / 4)) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(size, y);
+        ctx.stroke();
+      }
+      break;
+
+    case "dots": {
+      // Grid of circles
+      const dotR = Math.max(1.5, size * 0.12);
+      const spacing = size / 3;
+      for (let dy = spacing / 2; dy < size; dy += spacing) {
+        for (let dx = spacing / 2; dx < size; dx += spacing) {
+          ctx.beginPath();
+          ctx.arc(dx, dy, dotR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case "chevron": {
+      // V-shapes
+      ctx.lineWidth = lw;
+      const mid = size / 2;
+      const step = size;
+      for (let y = 0; y < size + step; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(mid, y - mid * 0.6);
+        ctx.lineTo(size, y);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case "crosshatch":
+      // Crossed diagonal lines
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(size, size);
+      ctx.moveTo(size, 0);
+      ctx.lineTo(0, size);
+      ctx.stroke();
+      break;
+
+    case "diagonal":
+      // Parallel diagonal lines
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      // Draw diagonal with wrap
+      ctx.moveTo(0, 0);
+      ctx.lineTo(size, size);
+      ctx.moveTo(-size, 0);
+      ctx.lineTo(size, size * 2);
+      ctx.moveTo(0, -size);
+      ctx.lineTo(size * 2, size);
+      ctx.stroke();
+      break;
+  }
+
+  return canvas;
+}
+
+/**
+ * Create a CanvasGradient, CanvasPattern, or return a solid color string from a Fill value.
  */
 export function createFillStyle(
   ctx: CanvasRenderingContext2D,
   fill: Fill,
   w: number,
   h: number,
-): string | CanvasGradient {
+): string | CanvasGradient | CanvasPattern {
+  if (isPatternFill(fill)) {
+    const patternCanvas = createPatternCanvas(fill);
+    // Apply rotation via transform on the pattern
+    const pattern = ctx.createPattern(patternCanvas, "repeat");
+    if (pattern) {
+      const rad = (fill.rotation * Math.PI) / 180;
+      pattern.setTransform(new DOMMatrix().rotate(fill.rotation));
+      return pattern;
+    }
+    return fill.foreground; // fallback
+  }
   if (!isGradientFill(fill)) return fill;
   if (fill.type === "radial") {
     const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h) / 2);
