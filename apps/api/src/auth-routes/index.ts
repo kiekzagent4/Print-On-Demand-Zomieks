@@ -11,6 +11,7 @@ import { adminLedgerRouter } from "./admin-ledger";
 import { emailVerificationRouter } from "./email-verification";
 import { logoutRouter } from "./logout";
 import { googleAuthRouter } from "./google";
+import { dataDeletionRouter } from "./data-deletion";
 
 export const authRoutesRouter = new Hono<AppEnv>();
 
@@ -25,3 +26,4 @@ authRoutesRouter.route("/", adminLedgerRouter);
 authRoutesRouter.route("/", emailVerificationRouter);
 authRoutesRouter.route("/", logoutRouter);
 authRoutesRouter.route("/", googleAuthRouter);
+authRoutesRouter.route("/", dataDeletionRouter);
