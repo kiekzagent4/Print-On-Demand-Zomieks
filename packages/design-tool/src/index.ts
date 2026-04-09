@@ -82,6 +82,11 @@ export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
 export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";
 export type { PrintJob } from "./controls/PrintQueuePanel";
+export { ContextMenu } from "./controls/ContextMenu";
+export type { ContextMenuAction } from "./controls/ContextMenu";
+export { CommentsPanel, createComment } from "./controls/CommentsPanel";
+export { AssetLibrary } from "./controls/AssetLibrary";
+export type { DesignComment, RulerGuide } from "./engine/types";
 
 export { EyedropperTool } from "./controls/EyedropperTool";
 export { MeasureTool } from "./controls/MeasureTool";

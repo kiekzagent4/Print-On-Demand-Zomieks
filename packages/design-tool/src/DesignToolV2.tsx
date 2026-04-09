@@ -154,7 +154,7 @@ export function DesignTool({
   const [exportProgress, setExportProgress] = useState("");
   const [showGrid, setShowGrid] = useState(false); // C14
   const [showRulers, setShowRulers] = useState(false); // F14: Ruler overlay
-  const [rulerGuides, setRulerGuides] = useState<Array<{ axis: "x" | "y"; position: number }>>([]);
+  const [rulerGuides, setRulerGuides] = useState<Array<{ axis: "x" | "y"; position: number }>>(initialState?.guides ?? []);
 
   // Preflight modal state
   const [preflightData, setPreflightData] = useState<{
@@ -1293,6 +1293,65 @@ export function DesignTool({
         aiTokenRefresh={aiTokenRefresh}
         isMobile={isMobile}
       />
+
+      {/* #19: Comments floating panel */}
+      {activeTab === "comments" && !isMobile && (
+        <div style={{
+          position: "absolute", left: 340, top: 44, bottom: 40, width: 280, zIndex: 30,
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(20px)",
+          borderRadius: 14, border: "1px solid rgba(0,0,0,0.06)",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.1)", overflowY: "auto", padding: 14,
+        }}>
+          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "#1e293b", marginTop: 0, marginBottom: 12 }}>Comments</h3>
+          <CommentsPanel
+            comments={comments}
+            onCommentsChange={setComments}
+            isPlacing={commentPlacing}
+            onStartPlacing={() => setCommentPlacing(true)}
+            onCancelPlacing={() => setCommentPlacing(false)}
+          />
+        </div>
+      )}
+
+      {/* #17: Asset Library floating panel */}
+      {activeTab === "assets" && !isMobile && (
+        <div style={{
+          position: "absolute", left: 340, top: 44, bottom: 40, width: 280, zIndex: 30,
+          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(20px)",
+          borderRadius: 14, border: "1px solid rgba(0,0,0,0.06)",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.1)", overflowY: "auto", padding: 14,
+        }}>
+          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "#1e293b", marginTop: 0, marginBottom: 12 }}>My Design Templates</h3>
+          <AssetLibrary
+            getCurrentState={() => {
+              if (!canvasHandle.current) return null;
+              viewsRef.current[currentView] = canvasHandle.current.toJSON();
+              const frontJson = viewsRef.current["front"];
+              const backJson = viewsRef.current["back"];
+              const frontObjects = JSON.parse(frontJson).objects ?? [];
+              const backObjects = JSON.parse(backJson).objects ?? [];
+              return {
+                objects: frontObjects,
+                objects_back: backObjects,
+                tshirtColor,
+                sellableColors,
+                previewColor,
+                comments: comments.length > 0 ? comments : undefined,
+                guides: rulerGuides.length > 0 ? rulerGuides : undefined,
+              };
+            }}
+            onLoadTemplate={(state) => {
+              if (!canvasHandle.current) return;
+              const stateStr = JSON.stringify({ objects: state.objects ?? [] });
+              canvasHandle.current.loadFromJSON(stateStr);
+              if (state.tshirtColor) setTshirtColor(state.tshirtColor);
+              if (state.comments) setComments(state.comments);
+              if (state.guides) setRulerGuides(state.guides);
+              pushHistory();
+            }}
+          />
+        </div>
+      )}
 
       {/* ========== CENTER — Canvas area (fills remaining space) ========== */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", position: "relative", minWidth: 0 }}>

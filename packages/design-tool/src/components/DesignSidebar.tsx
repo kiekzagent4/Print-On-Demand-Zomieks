@@ -778,7 +778,24 @@ export function DesignSidebar({
             />
           )}
 
+          {/* #19: Comments panel */}
+          {activeTab === "comments" && (
+            <div style={{ padding: "0 2px" }}>
+              <div style={{ textAlign: "center", padding: 16, color: "#94a3b8", fontSize: "0.78rem" }}>
+                Open the Comments panel from the sidebar to add and manage design comments.
+                Comments are placed directly on the canvas.
+              </div>
+            </div>
+          )}
 
+          {/* #17: Asset Library / Saved Templates */}
+          {activeTab === "assets" && (
+            <div style={{ padding: "0 2px" }}>
+              <div style={{ textAlign: "center", padding: 16, color: "#94a3b8", fontSize: "0.78rem" }}>
+                Open the Asset Library from the sidebar to save and load design templates.
+              </div>
+            </div>
+          )}
 
 
         </div>
