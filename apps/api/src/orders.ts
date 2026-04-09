@@ -429,6 +429,7 @@ ordersRouter.post("/seller/sample-order", async (context) => {
     buyerPhone?: string;
     shippingAddress?: string;
     bank?: string;
+    idempotencyKey?: string;
   };
 
   if (!payload.buyerEmail || !isValidEmail(payload.buyerEmail.trim())) {
@@ -436,6 +437,21 @@ ordersRouter.post("/seller/sample-order", async (context) => {
   }
   if (payload.shippingAddress && payload.shippingAddress.length > 500) {
     return context.json({ error: "Shipping address is too long (max 500 characters)." }, 400);
+  }
+
+  // Idempotency: prevent duplicate sample orders within 60 seconds for same seller+product
+  const recentDupe = await database
+    .prepare(
+      `SELECT order_ref FROM orders
+       WHERE seller_id = ?1 AND product_id = ?2 AND order_type = 'sample'
+         AND created_at > datetime('now', '-60 seconds')
+       LIMIT 1`
+    )
+    .bind(user.id, payload.productId)
+    .first<{ order_ref: string }>();
+
+  if (recentDupe) {
+    return context.json({ error: "A sample order for this product was just placed. Please wait before ordering again.", orderRef: recentDupe.order_ref }, 409);
   }
 
   // Fetch product — must belong to this seller

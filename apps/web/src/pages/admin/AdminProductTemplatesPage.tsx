@@ -1820,7 +1820,7 @@ export function AdminProductTemplatesPage() {
                   <div style={{ marginTop: "var(--space-5)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--color-border)" }}>
                     <BundleManager
                       templateId={tpl.id}
-                      colors={(tpl.colors || []).map((c: any) => ({ id: c.id, colorName: c.color_name, hexCode: c.hex_code }))}
+                      colors={(tpl.colors || []).map((c: { id: string; color_name: string; hex_code: string }) => ({ id: c.id, colorName: c.color_name, hexCode: c.hex_code }))}
                     />
                   </div>
 

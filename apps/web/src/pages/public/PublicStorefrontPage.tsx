@@ -134,7 +134,7 @@ function normalizeSettings(raw: Record<string, any> | null | undefined): Normali
   if (raw.menu) {
     if (Array.isArray(raw.menu.links)) menuLinks = raw.menu.links;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    else if (Array.isArray(raw.menu.items)) menuLinks = raw.menu.items.map((item: any) => typeof item === "string" ? item : item?.label || "Link");
+    else if (Array.isArray(raw.menu.items)) menuLinks = raw.menu.items.map((item: unknown) => typeof item === "string" ? item : (item as Record<string, string>)?.label || "Link");
     if (raw.menu.title) menuTitle = raw.menu.title;
   }
 

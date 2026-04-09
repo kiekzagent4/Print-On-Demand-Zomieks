@@ -53,7 +53,7 @@ export function ProductsPage() {
   }, []);
 
   // Filter-aware product list for selection and display
-  const filteredProducts = vm.products.filter((p: any) => {
+  const filteredProducts = vm.products.filter((p: Record<string, unknown>) => {
     if (sourceFilter === "all") return true;
     if (sourceFilter === "original") return (p.source || "original") === "original";
     return p.source === "marketplace";
@@ -166,7 +166,7 @@ export function ProductsPage() {
             style={{ fontSize: "0.82rem", fontWeight: sourceFilter === key ? 700 : 500 }}>
             {label}
             {key !== "all" && (() => {
-              const count = vm.products.filter((p: any) => key === "original" ? (p.source || "original") === "original" : (p.source === "marketplace")).length;
+              const count = vm.products.filter((p: Record<string, unknown>) => key === "original" ? (p.source || "original") === "original" : (p.source === "marketplace")).length;
               return count > 0 ? ` (${count})` : "";
             })()}
           </button>
@@ -209,7 +209,7 @@ export function ProductsPage() {
         </motion.div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {vm.products.filter((p: any) => {
+          {vm.products.filter((p: Record<string, unknown>) => {
             if (sourceFilter === "all") return true;
             if (sourceFilter === "original") return (p.source || "original") === "original";
             return p.source === "marketplace";

@@ -198,7 +198,7 @@ export function usePlatformStats() {
     fetch(`${API_BASE}/public/stats`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data && !cancelled) setStats(data); })
-      .catch(() => {});
+      .catch((err) => { console.error("[landing] stats fetch failed:", err); });
     return () => { cancelled = true; };
   }, []);
   return stats;

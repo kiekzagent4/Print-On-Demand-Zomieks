@@ -465,7 +465,7 @@ export function DesignPage() {
             >
               {/* Mockup preview — prefer per-color front mockup, fall back to view reference */}
               {(() => {
-                const frontColorMockup = t.mockups?.find((m: any) => m.viewName === "front");
+                const frontColorMockup = t.mockups?.find((m: { viewName?: string; mockupUrl?: string }) => m.viewName === "front");
                 const imgUrl = frontColorMockup?.mockupUrl
                   ? `${API}${frontColorMockup.mockupUrl}`
                   : t.views[0]?.mockupUrl

@@ -112,11 +112,12 @@ export function WebsiteBuilderPage() {
       .then(async (res) => {
         if (!res.ok) return;
         const data = await res.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const products = (data.products || []).slice(0, 8).map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          price: p.salePrice ?? p.basePrice ?? 0,
-          imageUrl: p.mockupImageUrlFront || p.designImageUrl || null,
+          id: p.id as string,
+          name: p.name as string,
+          price: (p.salePrice ?? p.basePrice ?? 0) as number,
+          imageUrl: (p.mockupImageUrlFront || p.designImageUrl || null) as string | null,
           sellableColors: p.sellableColors,
           isNew: p.createdAt && Date.now() - new Date(p.createdAt).getTime() < 7 * 86400000,
         }));

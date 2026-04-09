@@ -15,8 +15,7 @@ function isSandboxUser(): boolean {
 type DataPoint = { date: string; views?: number; orders?: number; revenue?: number; earnings?: number };
 
 type Props = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  children: any;
+  children: React.ReactNode;
   /** Current chart data points */
   data: DataPoint[];
   /** Called after save with updated data */
