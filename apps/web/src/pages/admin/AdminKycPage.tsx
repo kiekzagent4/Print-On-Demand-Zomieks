@@ -27,7 +27,7 @@ function AuthImage({ src, alt, style, user }: { src: string; alt: string; style?
 
   useEffect(() => {
     let cancelled = false;
-    fetch(src, { headers: getAuthHeaders(user) })
+    fetch(src, { headers: getAuthHeaders(user), credentials: "include" })
       .then((r) => {
         if (!r.ok) throw new Error("Failed to fetch");
         return r.blob();

@@ -436,8 +436,8 @@ export function orderShippedEmail(orderRef: string, productName: string, buyerNa
     ? infoCard(`
         <p style="margin:0 0 12px;font-size:14px;font-weight:700;color:#5a189a;text-transform:uppercase;letter-spacing:0.5px;">📦 Tracking Details</p>
         <table cellpadding="0" cellspacing="0" border="0" width="100%">
-          ${courier ? `<tr><td style="padding:4px 0;font-size:13px;color:#6b7581;width:40%;">Courier</td><td style="font-size:14px;color:#0e1318;font-weight:700;">${courier}</td></tr>` : ""}
-          <tr><td style="padding:4px 0;font-size:13px;color:#6b7581;width:40%;">Tracking No.</td><td style="font-size:14px;color:#7b2cbf;font-weight:800;font-family:monospace;">${trackingNumber}</td></tr>
+          ${courier ? `<tr><td style="padding:4px 0;font-size:13px;color:#6b7581;width:40%;">Courier</td><td style="font-size:14px;color:#0e1318;font-weight:700;">${escHtml(courier)}</td></tr>` : ""}
+          <tr><td style="padding:4px 0;font-size:13px;color:#6b7581;width:40%;">Tracking No.</td><td style="font-size:14px;color:#7b2cbf;font-weight:800;font-family:monospace;">${escHtml(trackingNumber)}</td></tr>
         </table>
       `, "rgba(123,44,191,0.06)", "#7b2cbf")
     : "";
@@ -613,7 +613,7 @@ export function orderRefundedEmail(orderRef: string, productName: string, buyerN
           </tr>
           <tr>
             <td style="padding:4px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Reason</td>
-            <td style="padding:4px 0;font-size:14px;color:#0e1318;text-align:right;">${reason}</td>
+            <td style="padding:4px 0;font-size:14px;color:#0e1318;text-align:right;">${escHtml(reason)}</td>
           </tr>
         </table>
       </div>
@@ -907,7 +907,7 @@ export function partnerOrderAssignedEmail(partnerName: string, orderRef: string,
         <p style="margin:0;font-size:15px;color:#6b7581;">A new order has been assigned to you.</p>
       </div>
 
-      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${partnerName || "Partner"}</strong>, you have a new print order ready for production:</p>
+      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${escHtml(partnerName || "Partner")}</strong>, you have a new print order ready for production:</p>
 
       <div style="background:linear-gradient(135deg,rgba(99,102,241,0.08),rgba(67,56,202,0.05));border:1px solid rgba(99,102,241,0.2);border-radius:12px;padding:20px 24px;margin:0 0 24px;">
         <table cellpadding="0" cellspacing="0" border="0" width="100%">
@@ -928,7 +928,7 @@ export function partnerOrderAssignedEmail(partnerName: string, orderRef: string,
           <tr><td colspan="2" style="padding:2px 0;"><div style="height:1px;background:rgba(99,102,241,0.15);"></div></td></tr>
           <tr>
             <td style="padding:6px 0;font-size:13px;color:#6b7581;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Color / Size</td>
-            <td style="padding:6px 0;font-size:14px;color:#0e1318;text-align:right;">${tshirtColor} / ${tshirtSize}</td>
+            <td style="padding:6px 0;font-size:14px;color:#0e1318;text-align:right;">${escHtml(tshirtColor)} / ${escHtml(tshirtSize)}</td>
           </tr>
         </table>
       </div>

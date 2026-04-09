@@ -44,7 +44,8 @@ export function AdminLedgerPage() {
         }
         setNextCursor(data.nextCursor || null);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("[AdminLedger] fetch failed:", err);
         if (!cursor) setEntries([]);
         setNextCursor(null);
       })

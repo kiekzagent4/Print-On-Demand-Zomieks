@@ -56,32 +56,40 @@ export function PartnerOrdersPage() {
       if (res.status === 401) { logout(); navigate("/partner/login"); return; }
       const data = await res.json();
       setOrders(data.orders || []);
-    } catch { /* silent */ }
+    } catch (err) { console.error("[partner] orders fetch failed:", err); }
     finally { setLoading(false); }
   }, [partnerToken, getHeaders, logout, navigate]);
 
   useEffect(() => { fetchOrders(); }, [fetchOrders]);
 
   const updateStatus = async (orderId: string, status: string) => {
-    await fetch(`${API_BASE}/partner/orders/${orderId}/status`, {
-      method: "PUT", headers: getHeaders(), body: JSON.stringify({ status }),
-    });
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+    try {
+      const res = await fetch(`${API_BASE}/partner/orders/${orderId}/status`, {
+        method: "PUT", headers: getHeaders(), body: JSON.stringify({ status }),
+        credentials: "include",
+      });
+      if (res.status === 401) { logout(); navigate("/partner/login"); return; }
+      if (!res.ok) { console.error("[partner] status update failed:", res.status); return; }
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+    } catch (err) { console.error("[partner] status update error:", err); }
   };
 
   const bulkAccept = async () => {
     if (selectedIds.size === 0) return;
     setBulkLoading(true);
     try {
-      await fetch(`${API_BASE}/partner/orders/bulk-accept`, {
+      const res = await fetch(`${API_BASE}/partner/orders/bulk-accept`, {
         method: "PUT", headers: getHeaders(),
         body: JSON.stringify({ orderIds: Array.from(selectedIds) }),
+        credentials: "include",
       });
+      if (res.status === 401) { logout(); navigate("/partner/login"); return; }
+      if (!res.ok) { console.error("[partner] bulk accept failed:", res.status); return; }
       setOrders((prev) => prev.map((o) =>
         selectedIds.has(o.id) && o.status === "assigned" ? { ...o, status: "accepted" } : o
       ));
       setSelectedIds(new Set());
-    } catch { /* silent */ }
+    } catch (err) { console.error("[partner] bulk accept error:", err); }
     finally { setBulkLoading(false); }
   };
 

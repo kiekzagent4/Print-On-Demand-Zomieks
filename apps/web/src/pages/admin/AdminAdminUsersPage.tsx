@@ -47,6 +47,14 @@ export function AdminAdminUsersPage() {
       setMessage("Email and passphrase are required.");
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(formEmail.trim())) {
+      setMessage("Please enter a valid email address.");
+      return;
+    }
+    if (formPassphrase.trim().length < 12) {
+      setMessage("Passphrase must be at least 12 characters for admin accounts.");
+      return;
+    }
     setSaving(true);
     setMessage("");
     try {
