@@ -45,13 +45,13 @@ refreshRouter.post("/auth/refresh", async (context) => {
       .prepare("UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ?1 AND revoked_at IS NULL")
       .bind(payload.sub)
       .run();
-    console.warn("[auth:refresh] Revoked token reuse detected — revoking all tokens for user:", payload.sub);
+    console.warn("[auth:refresh] Revoked token reuse detected — revoking all tokens for user");
     return context.json({ error: "Session has been revoked. Please log in again." }, 401);
   }
 
   if (!storedToken) {
     // Grace period: token not in DB (pre-migration) — accept but log warning
-    console.warn("[auth:refresh] Token not in DB (pre-migration?) — accepting with grace for user:", payload.sub);
+    console.warn("[auth:refresh] Token not in DB (pre-migration?) — accepting with grace");
   } else {
     // Revoke the old token (rotation)
     await database

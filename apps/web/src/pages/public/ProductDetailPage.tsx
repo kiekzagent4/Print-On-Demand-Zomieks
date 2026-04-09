@@ -192,7 +192,8 @@ export function ProductDetailPage() {
           // Track recently viewed
           try {
             const key = "zomieks_recently_viewed";
-            const existing: StoreProduct[] = JSON.parse(localStorage.getItem(key) || "[]");
+            let existing: StoreProduct[] = [];
+            try { existing = JSON.parse(localStorage.getItem(key) || "[]"); } catch { existing = []; }
             const filtered = existing.filter((p) => p.id !== found.id).slice(0, 7);
             localStorage.setItem(key, JSON.stringify([found, ...filtered]));
             setRecentlyViewed(filtered.slice(0, 4));

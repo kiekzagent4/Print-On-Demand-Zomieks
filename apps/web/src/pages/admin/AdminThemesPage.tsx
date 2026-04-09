@@ -28,7 +28,7 @@ export function AdminThemesPage() {
     fetch(`${API}/admin/themes`, { headers })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => setThemes(data.themes || []))
-      .catch(() => {})
+      .catch((err) => console.error("[AdminThemes] themes fetch failed:", err))
       .finally(() => setLoading(false));
   }, [user]);
 

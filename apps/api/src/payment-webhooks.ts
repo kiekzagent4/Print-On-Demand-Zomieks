@@ -130,6 +130,12 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   }
 
   // Process all paid orders in this transaction (batched for atomicity)
+  // Collect ALL batch operations across all orders, then execute a single database.batch()
+  const allBatchOps: D1PreparedStatement[] = [];
+  const ledgerEntries: Array<{ sellerId: string; orderRef: string; amount: number; orderId: string }> = [];
+  const printJobOrderIds: string[] = [];
+  const isDesignMarketplace = norm.optional3 === "design_marketplace";
+
   for (const pRow of paymentRows) {
     const orderId = String(pRow.order_id);
     const order = await database
@@ -142,67 +148,73 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     const sellerAmount = Number(order.seller_amount);
     const sellerId = String(order.seller_id);
 
-    // Design marketplace orders: skip seller balance credit here —
-    // completeDesignMarketplacePurchase handles it with available_amount (no fulfillment needed)
-    const isDesignMarketplace = norm.optional3 === "design_marketplace";
+    // Collect batch ops: update order status + record fulfillment event
+    allBatchOps.push(
+      database
+        .prepare("UPDATE orders SET status = 'paid', fulfillment_status = ?1, ozow_transaction_id = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?3")
+        .bind(isDesignMarketplace ? "completed" : "processing", ozowTransactionId, orderId),
+      database
+        .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'ozow', ?3, 'submitted', ?4)")
+        .bind(fulfillmentId, orderId, transactionReference, rawJson),
+    );
 
-    // Batch: update order status + credit seller balance + record fulfillment event
+    // Only credit seller pending balance for physical product orders (not design marketplace)
+    if (!isDesignMarketplace) {
+      // Ensure seller_balances row exists (safety net if checkout didn't create it)
+      allBatchOps.push(
+        database
+          .prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)")
+          .bind(sellerId),
+        database
+          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .bind(sellerAmount, sellerId),
+      );
+
+      // Collect ledger entries + print job IDs to process after the atomic batch
+      ledgerEntries.push({ sellerId, orderRef: String(order.order_ref), amount: sellerAmount, orderId });
+      printJobOrderIds.push(orderId);
+    }
+  }
+
+  // Execute ALL operations atomically in a single batch
+  if (allBatchOps.length > 0) {
     try {
-      const batchOps = [
-        database
-          .prepare("UPDATE orders SET status = 'paid', fulfillment_status = ?1, ozow_transaction_id = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?3")
-          .bind(isDesignMarketplace ? "completed" : "processing", ozowTransactionId, orderId),
-        database
-          .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'ozow', ?3, 'submitted', ?4)")
-          .bind(fulfillmentId, orderId, transactionReference, rawJson),
-      ];
-
-      // Only credit seller pending balance for physical product orders (not design marketplace)
-      if (!isDesignMarketplace) {
-        // Ensure seller_balances row exists (safety net if checkout didn't create it)
-        batchOps.push(
-          database
-            .prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)")
-            .bind(sellerId),
-        );
-        batchOps.push(
-          database
-            .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
-            .bind(sellerAmount, sellerId),
-        );
-      }
-
-      await database.batch(batchOps);
-
-      if (!isDesignMarketplace) {
-        await addLedgerEntry(database, {
-          sellerId,
-          type: "order_earning",
-          amount: sellerAmount,
-          referenceType: "order",
-          referenceId: orderId,
-          description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
-        });
-      }
+      await database.batch(allBatchOps);
     } catch (err) {
-      console.error("[payment-webhooks] batch/ledger failed for order", orderId, ":", (err as Error)?.message || err);
+      console.error("[payment-webhooks] atomic batch failed:", (err as Error)?.message || err);
       return context.json({ error: "Processing failed" }, 500);
     }
+  }
 
-    // Feature 9: Auto-create print job on payment (non-blocking)
-    if (!isDesignMarketplace) {
-      context.executionCtx.waitUntil(
-        (async () => {
-          try {
-            const { createPrintJob } = await import("./print-export");
-            await createPrintJob(orderId, database);
-            console.log(`[payment-webhooks] Print job created for order ${orderId}`);
-          } catch (err) {
-            console.warn("[payment-webhooks] Print job creation failed (non-critical):", (err as Error)?.message);
-          }
-        })()
-      );
+  // Record ledger entries after the atomic batch succeeds
+  for (const entry of ledgerEntries) {
+    try {
+      await addLedgerEntry(database, {
+        sellerId: entry.sellerId,
+        type: "order_earning",
+        amount: entry.amount,
+        referenceType: "order",
+        referenceId: entry.orderId,
+        description: `Order ${entry.orderRef} — earning (held pending delivery)`,
+      });
+    } catch (err) {
+      console.error("[payment-webhooks] ledger entry failed for order", entry.orderId, ":", (err as Error)?.message || err);
     }
+  }
+
+  // Feature 9: Auto-create print jobs on payment (non-blocking)
+  for (const orderId of printJobOrderIds) {
+    context.executionCtx.waitUntil(
+      (async () => {
+        try {
+          const { createPrintJob } = await import("./print-export");
+          await createPrintJob(orderId, database);
+          console.log(`[payment-webhooks] Print job created for order ${orderId}`);
+        } catch (err) {
+          console.warn("[payment-webhooks] Print job creation failed (non-critical):", (err as Error)?.message);
+        }
+      })()
+    );
   }
 
 

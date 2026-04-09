@@ -109,10 +109,10 @@ registerRouter.post("/auth/register", async (context) => {
   // 6-digit verification code (easier UX than click-link)
   const emailVerificationToken = String(Math.floor(100000 + Math.random() * 900000));
 
-  // Log verification code in dev for easy testing
+  // Log that a verification code was sent (never log the actual code)
   const siteUrl = String(context.env.SITE_BASE_URL || "");
   if (!siteUrl.includes("zomieks.com")) {
-    console.log(`[DEV] Verification code for ${email}: ${emailVerificationToken}`);
+    console.log(`[DEV] Verification code sent for ${email} (check email or DB)`);
   }
 
   // Batch all registration inserts atomically — prevents orphaned records if any fails

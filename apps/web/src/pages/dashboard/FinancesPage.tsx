@@ -427,7 +427,7 @@ function WithdrawalHistory() {
     authFetch(`${API_BASE}/seller/withdrawal-history`)
       .then((r) => r.ok ? r.json() : { withdrawals: [] })
       .then((d) => setWithdrawals((d as { withdrawals: typeof withdrawals }).withdrawals || []))
-      .catch(() => {})
+      .catch((err) => console.error("[FinancesPage] withdrawal history fetch failed:", err))
       .finally(() => setLoading(false));
   }, []);
 

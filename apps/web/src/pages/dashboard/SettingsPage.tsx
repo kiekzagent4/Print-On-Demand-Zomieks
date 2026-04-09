@@ -48,12 +48,12 @@ export function SettingsPage() {
     authFetch(`${API_BASE}/seller/profile`)
       .then((r) => r.json())
       .then((data) => { if (data.profile?.name) setName(data.profile.name); })
-      .catch(() => {});
+      .catch((err) => console.error("[SettingsPage] profile fetch failed:", err));
     // Load custom domain
     authFetch(`${API_BASE}/seller/custom-domain`)
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data?.customDomain) setCustomDomain(data.customDomain); })
-      .catch(() => {});
+      .catch((err) => console.error("[SettingsPage] custom domain fetch failed:", err));
   }, [user]);
 
   const saveProfile = async () => {

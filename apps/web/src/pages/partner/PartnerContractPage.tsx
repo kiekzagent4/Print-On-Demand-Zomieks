@@ -31,10 +31,8 @@ export function PartnerContractPage() {
 
   // Load existing prices if the partner already started filling them
   useEffect(() => {
-    const token = localStorage.getItem("partner_token");
-    if (!token) return;
     fetch(`${API_BASE}/partner/my-prices`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     })
       .then((r) => (r.ok ? r.json() : { prices: [] }))
       .then((data) => {
@@ -70,13 +68,12 @@ export function PartnerContractPage() {
     }));
 
     try {
-      const token = localStorage.getItem("partner_token");
       const res = await fetch(`${API_BASE}/partner/contract/sign`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
+        credentials: "include",
         body: JSON.stringify({
           agreedNda: true,
           agreedTerms: true,

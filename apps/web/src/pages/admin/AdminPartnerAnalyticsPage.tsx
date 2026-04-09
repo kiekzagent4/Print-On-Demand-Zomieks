@@ -157,7 +157,7 @@ export function AdminPartnerAnalyticsPage() {
         setRecentOrders(data.recentOrders || []);
         setRecentPayments(data.recentPayments || []);
       })
-      .catch(() => {})
+      .catch((err) => console.error("[AdminPartnerAnalytics] analytics fetch failed:", err))
       .finally(() => setLoading(false));
   }, [user]);
 

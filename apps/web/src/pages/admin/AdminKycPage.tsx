@@ -79,7 +79,7 @@ export function AdminKycPage() {
     fetch(`${API}/admin/kyc`, { headers: getAuthHeaders(user) })
       .then((r) => r.json())
       .then((data) => setSubmissions(data.submissions ?? []))
-      .catch(() => {})
+      .catch((err) => console.error("[AdminKyc] submissions fetch failed:", err))
       .finally(() => setLoading(false));
   }, [user]);
 

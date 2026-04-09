@@ -21,48 +21,43 @@ type PartnerAuthContextValue = {
   loading: boolean;
   login: (token: string, data: PartnerData) => void;
   logout: () => void;
+  /** @deprecated Auth is now cookie-based. Use credentials: "include" instead. */
   getHeaders: () => Record<string, string>;
 };
 
 const PartnerAuthContext = createContext<PartnerAuthContextValue | null>(null);
 
+// Legacy keys — kept for migration cleanup only
 const PARTNER_TOKEN_KEY = "partner_token";
 const PARTNER_NAME_KEY = "partner_name";
 const PARTNER_ID_KEY = "partner_id";
 
 export function PartnerAuthProvider({ children }: { children: ReactNode }) {
-  const [partnerToken, setPartnerToken] = useState<string | null>(
-    () => localStorage.getItem(PARTNER_TOKEN_KEY),
-  );
+  const [partnerToken, setPartnerToken] = useState<string | null>("cookie");
   const [partnerData, setPartnerData] = useState<PartnerData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Validate token on mount by calling the partner profile endpoint
+  // Validate session on mount via cookie-authenticated endpoint
   useEffect(() => {
-    const token = localStorage.getItem(PARTNER_TOKEN_KEY);
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+    // Clean up any legacy localStorage tokens (migration to cookies)
+    localStorage.removeItem(PARTNER_TOKEN_KEY);
+    localStorage.removeItem(PARTNER_NAME_KEY);
+    localStorage.removeItem(PARTNER_ID_KEY);
 
     fetch(`${API_BASE}/partner/profile`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     })
       .then((res) => {
         if (!res.ok) {
-          // Token is invalid — clear everything
-          console.warn("[PartnerAuth] Token validation failed. Clearing session.");
           setPartnerToken(null);
           setPartnerData(null);
-          localStorage.removeItem(PARTNER_TOKEN_KEY);
-          localStorage.removeItem(PARTNER_NAME_KEY);
-          localStorage.removeItem(PARTNER_ID_KEY);
           return;
         }
         return res.json();
       })
       .then((data) => {
         if (data?.partner) {
+          setPartnerToken("cookie");
           setPartnerData({
             id: data.partner.id,
             name: data.partner.name,
@@ -71,33 +66,34 @@ export function PartnerAuthProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        // Network error — keep stored session for now
+        // Network error — keep session for now
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback((token: string, data: PartnerData) => {
-    localStorage.setItem(PARTNER_TOKEN_KEY, token);
-    localStorage.setItem(PARTNER_NAME_KEY, data.name);
-    localStorage.setItem(PARTNER_ID_KEY, data.id);
-    setPartnerToken(token);
+  const login = useCallback((_token: string, data: PartnerData) => {
+    // Token is now set as HttpOnly cookie by the API — just update local state
+    setPartnerToken("cookie");
     setPartnerData(data);
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(PARTNER_TOKEN_KEY);
-    localStorage.removeItem(PARTNER_NAME_KEY);
-    localStorage.removeItem(PARTNER_ID_KEY);
+  const logout = useCallback(async () => {
+    try {
+      await fetch(`${API_BASE}/partner/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // Best-effort — clear local state regardless
+    }
     setPartnerToken(null);
     setPartnerData(null);
   }, []);
 
+  /** @deprecated Auth is now cookie-based. Use credentials: "include" instead. */
   const getHeaders = useCallback((): Record<string, string> => {
-    if (partnerToken) {
-      return { Authorization: `Bearer ${partnerToken}`, "Content-Type": "application/json" };
-    }
     return { "Content-Type": "application/json" };
-  }, [partnerToken]);
+  }, []);
 
   const value = useMemo<PartnerAuthContextValue>(
     () => ({ partnerToken, partnerData, loading, login, logout, getHeaders }),

@@ -52,7 +52,15 @@ function getStoreSlugFromUrl(): string | null {
 function loadCart(slug: string | null): CartItem[] {
   try {
     const stored = localStorage.getItem(getStorageKey(slug));
-    return stored ? JSON.parse(stored) : [];
+    if (!stored) return [];
+    const parsed = JSON.parse(stored);
+    // Validate structure: must be an array of items with required fields
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item: unknown) =>
+        typeof item === "object" && item !== null &&
+        "productId" in item && "price" in item && "quantity" in item,
+    ) as CartItem[];
   } catch {
     return [];
   }

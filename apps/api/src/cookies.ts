@@ -62,3 +62,24 @@ export function getAccessTokenFromCookie(context: Context): string | undefined {
 export function getRefreshTokenFromCookie(context: Context): string | undefined {
   return parseCookie(context.req.header("cookie"), REFRESH_COOKIE);
 }
+
+/* ------------------------------------------------------------------ */
+/* Partner auth cookies                                                */
+/* ------------------------------------------------------------------ */
+
+const PARTNER_COOKIE = "zomieks_partner";
+const PARTNER_MAX_AGE = 60 * 60; // 1 hour (matches JWT expiry)
+
+export function setPartnerCookie(context: Context, token: string): void {
+  const env = context.env as Record<string, unknown>;
+  context.header("Set-Cookie", `${PARTNER_COOKIE}=${token}; ${cookieOptions(env, PARTNER_MAX_AGE)}`, { append: true });
+}
+
+export function clearPartnerCookie(context: Context): void {
+  const env = context.env as Record<string, unknown>;
+  context.header("Set-Cookie", `${PARTNER_COOKIE}=; ${cookieOptions(env, 0)}`, { append: true });
+}
+
+export function getPartnerTokenFromCookie(context: Context): string | undefined {
+  return parseCookie(context.req.header("cookie"), PARTNER_COOKIE);
+}

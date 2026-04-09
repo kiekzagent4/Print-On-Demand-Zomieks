@@ -239,7 +239,31 @@ ordersRouter.post("/checkout", async (context) => {
       }
     }
   } catch (err) {
-    console.warn("[orders] Template snapshot creation failed (non-critical):", (err as Error)?.message);
+    console.warn("[orders] Template snapshot creation failed, creating fallback snapshot:", (err as Error)?.message);
+    // Create a minimal fallback snapshot with current product data so print file generation has something to work with
+    try {
+      const fallbackSnapshotId = crypto.randomUUID();
+      await database
+        .prepare(
+          `INSERT OR IGNORE INTO order_template_snapshots
+           (id, order_id, template_id, template_version_id, variant_color, variant_size, surface_snapshot_json, geometry_snapshot_json, asset_refs_json, created_at)
+           VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, NULL, NULL, datetime('now'))`
+        )
+        .bind(
+          fallbackSnapshotId, orderId,
+          payload.tshirtColor || null,
+          tshirtSize || null,
+          JSON.stringify({
+            fallback: true,
+            product_name: productName,
+            base_price: basePrice,
+            sell_price: unitPrice,
+          }),
+        )
+        .run();
+    } catch (fallbackErr) {
+      console.error("[orders] Fallback snapshot creation also failed:", (fallbackErr as Error)?.message);
+    }
   }
 
   // Look up seller's store name and theme colors for branded email
@@ -658,6 +682,10 @@ ordersRouter.post("/cart/checkout", async (context) => {
   }
   if (payload.items.length > 20) {
     return context.json({ error: "Maximum 20 items per order." }, 400);
+  }
+  const totalQty = payload.items.reduce((sum, i) => sum + (i.quantity || 1), 0);
+  if (totalQty > 200) {
+    return context.json({ error: "Maximum 200 total items per order." }, 400);
   }
 
   const settingsRows = await database

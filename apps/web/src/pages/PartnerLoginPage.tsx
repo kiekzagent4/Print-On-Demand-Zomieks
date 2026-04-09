@@ -19,14 +19,11 @@ export function PartnerLoginPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
+        credentials: "include",
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
-
-      localStorage.setItem("partner_token", data.token);
-      localStorage.setItem("partner_name", data.name || "");
-      localStorage.setItem("partner_id", data.partnerId || "");
 
       if (!data.contractSigned) {
         navigate("/partner/contract");

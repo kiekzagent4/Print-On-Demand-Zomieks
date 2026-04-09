@@ -60,13 +60,13 @@ export function CheckoutPage() {
     setSampleLoading(true);
     fetch(`${API}/products`, { credentials: "include" })
       .then((r) => r.ok ? r.json() : null)
-      .then((data: any) => {
-        const p = data?.products?.find((prod: any) => prod.id === sampleProductId);
+      .then((data: { products?: Array<{ id: string; name: string; basePrice: number; mockupImageUrlFront?: string; designImageUrl?: string }> } | null) => {
+        const p = data?.products?.find((prod) => prod.id === sampleProductId);
         if (p) {
           setSampleProduct({ name: p.name, basePrice: p.basePrice, imageUrl: p.mockupImageUrlFront || p.designImageUrl });
         }
       })
-      .catch(() => {})
+      .catch((err) => { console.error("[checkout] Failed to load sample product:", err); })
       .finally(() => setSampleLoading(false));
   }, [isSample, sampleProductId]);
 
@@ -99,7 +99,7 @@ export function CheckoutPage() {
         if (data?.shippingFlat !== undefined) setShippingAmount(data.shippingFlat);
         if (data?.vatRatePercent !== undefined) setVatRatePercent(data.vatRatePercent);
       })
-      .catch(() => {});
+      .catch((err) => { console.error("[checkout] Failed to load pricing settings:", err); });
   }, []);
 
   const checkoutTotal = subtotal + shippingAmount;

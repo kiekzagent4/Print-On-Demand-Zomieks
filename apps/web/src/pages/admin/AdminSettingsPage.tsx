@@ -100,7 +100,7 @@ export function AdminSettingsPage() {
     fetch(`${API}/admin/settings`, { headers })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => setSettings(data.settings || settings))
-      .catch(() => {})
+      .catch((err) => console.error("[AdminSettings] settings fetch failed:", err))
       .finally(() => setLoading(false));
   }, [user]);
 

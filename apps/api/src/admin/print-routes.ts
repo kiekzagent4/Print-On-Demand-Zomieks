@@ -192,20 +192,30 @@ printRoutes.get("/admin/orders/:id/placement-spec", async (context) => {
     .bind(String(order.product_id))
     .first<Record<string, unknown>>();
 
-  // Get safezone from template or default
+  // Get safezone and product type from template or default
   let safezone = { x: 170, y: 110, width: 160, height: 226 };
+  let productType = "tshirt";
   if (product?.template_id) {
-    const view = await database
-      .prepare("SELECT safezone_json FROM product_views WHERE template_id = ?1 AND view_name = 'front'")
-      .bind(String(product.template_id))
-      .first<Record<string, unknown>>();
+    const [view, template] = await Promise.all([
+      database
+        .prepare("SELECT safezone_json FROM product_views WHERE template_id = ?1 AND view_name = 'front'")
+        .bind(String(product.template_id))
+        .first<Record<string, unknown>>(),
+      database
+        .prepare("SELECT category FROM product_templates WHERE id = ?1")
+        .bind(String(product.template_id))
+        .first<Record<string, unknown>>(),
+    ]);
     if (view?.safezone_json) {
       try { safezone = JSON.parse(String(view.safezone_json)); } catch { /* ignore */ }
+    }
+    if (template?.category) {
+      productType = String(template.category);
     }
   }
 
   const spec = generatePlacementSpec(
-    "tshirt", // TODO: get from template category
+    productType,
     String(order.tshirt_color || "#FFFFFF"),
     String(order.tshirt_size || "M"),
     safezone,

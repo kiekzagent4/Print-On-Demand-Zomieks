@@ -73,7 +73,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           credentials: "include",
         });
         if (!res.ok) {
-          console.warn("Auto-refresh failed. Session may have expired.");
           setUser(null);
         }
       } catch {
@@ -175,6 +174,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("zomieks_refresh_token");
     localStorage.removeItem("zomieks_admin_token");
     localStorage.removeItem("zomieks_admin_auth");
+    // Clear session storage (pending checkout, etc.)
+    sessionStorage.removeItem("zomieks_pending_checkout");
+    sessionStorage.removeItem("zomieks_chunk_retry");
   }, []);
 
   const markEmailVerified = useCallback(() => {

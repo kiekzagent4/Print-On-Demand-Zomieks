@@ -191,7 +191,7 @@ export function AdminOrdersPage() {
           .then((data) => {
             setPartners((data.partners || []).filter((p: {isActive: boolean}) => p.isActive).map((p: {id: string; name: string; companyName: string | null}) => ({ id: p.id, name: p.name, company_name: p.companyName })));
           })
-          .catch(() => {});
+          .catch((err) => console.error("[AdminOrders] fallback partners fetch failed:", err));
       });
   }, []);
 
@@ -205,7 +205,7 @@ export function AdminOrdersPage() {
         }
         setAssignedPartners(map);
       })
-      .catch(() => {});
+      .catch((err) => console.error("[AdminOrders] partner assignments fetch failed:", err));
   }, []);
 
   useEffect(() => { loadPartners(); loadAssignments(); }, [loadPartners, loadAssignments]);
@@ -254,7 +254,7 @@ export function AdminOrdersPage() {
     authFetch(`${API}/admin/refund-requests?status=pending`)
       .then((r) => r.ok ? r.json() : { requests: [] })
       .then((data) => setPendingRefundCount((data.requests || []).length))
-      .catch(() => {});
+      .catch((err) => console.error("[AdminOrders] refund requests count fetch failed:", err));
   }, []);
 
   const processRefundRequest = async (reqId: string, action: "approve" | "reject", notes?: string) => {
@@ -1083,7 +1083,7 @@ export function AdminOrdersPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
       // Mark order as downloaded
-      authFetch(`${API}/admin/orders/${order.id}/mark-downloaded`, { method: "POST" }).catch(() => {});
+      authFetch(`${API}/admin/orders/${order.id}/mark-downloaded`, { method: "POST" }).catch((err) => console.error("[AdminOrders] mark-downloaded failed:", err));
       load();
     } catch {
       alert("ZIP generation failed.");
@@ -1308,7 +1308,7 @@ export function AdminOrdersPage() {
     navigator.clipboard.writeText(text).then(() => {
       setCopiedDetails(true);
       setTimeout(() => setCopiedDetails(false), 1500);
-    }).catch(() => {});
+    }).catch((err) => console.error("[AdminOrders] clipboard copy failed:", err));
   };
 
   const downloadMockup = (order: AdminOrder, side: "front" | "back") => {

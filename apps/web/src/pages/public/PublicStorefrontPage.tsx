@@ -302,7 +302,7 @@ export function PublicStorefrontPage() {
           fetch(`${API_BASE}/competitions/badge/${data.sellerId}`)
             .then(r => r.json())
             .then(d => { if (!cancelled && d.hasBadge) setHasCompBadge(true); })
-            .catch(() => {});
+            .catch((err) => console.error("[PublicStorefront] competition badge fetch failed:", err));
         }
       } catch (err: unknown) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load store");

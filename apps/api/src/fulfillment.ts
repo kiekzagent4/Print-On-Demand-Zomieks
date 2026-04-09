@@ -136,43 +136,50 @@ fulfillmentRouter.post("/trigger", async (context) => {
     } catch (err) {
       console.error("Webhook delivery failed:", err);
 
-      // Single retry after 5 seconds
-      try {
-        await new Promise(r => setTimeout(r, 5000));
-        const retryHeaders: Record<string, string> = {
-          "Content-Type": "application/json",
-        };
-        if (webhookSecret) {
-          retryHeaders["X-Webhook-Secret"] = webhookSecret;
+      // Retry with escalating delays: 1s then 3s
+      const retryDelays = [1000, 3000];
+      for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+        try {
+          await new Promise(r => setTimeout(r, retryDelays[attempt]));
+          const retryHeaders: Record<string, string> = {
+            "Content-Type": "application/json",
+          };
+          if (webhookSecret) {
+            retryHeaders["X-Webhook-Secret"] = webhookSecret;
+          }
+
+          const retryRes = await fetch(webhookUrl, {
+            method: "POST",
+            headers: retryHeaders,
+            body: JSON.stringify(printPayload),
+          });
+
+          // Retry succeeded — update order status
+          await database
+            .prepare(
+              `UPDATE orders SET fulfillment_status = 'submitted', updated_at = CURRENT_TIMESTAMP WHERE id = ?1`
+            )
+            .bind(orderId)
+            .run();
+
+          return context.json({
+            success: true,
+            webhook_status: retryRes.status,
+            fulfillment_status: "submitted",
+            retried: true,
+            retry_attempt: attempt + 1,
+          });
+        } catch (retryErr) {
+          console.error(`[fulfillment:webhook] retry attempt ${attempt + 1} failed:`, retryErr);
+          if (attempt === retryDelays.length - 1) {
+            return context.json({
+              success: false,
+              error: "Webhook delivery failed",
+              fulfillment_status: "processing",
+            }, 502);
+          }
+          // Continue to next retry attempt
         }
-
-        const retryRes = await fetch(webhookUrl, {
-          method: "POST",
-          headers: retryHeaders,
-          body: JSON.stringify(printPayload),
-        });
-
-        // Retry succeeded — update order status
-        await database
-          .prepare(
-            `UPDATE orders SET fulfillment_status = 'submitted', updated_at = CURRENT_TIMESTAMP WHERE id = ?1`
-          )
-          .bind(orderId)
-          .run();
-
-        return context.json({
-          success: true,
-          webhook_status: retryRes.status,
-          fulfillment_status: "submitted",
-          retried: true,
-        });
-      } catch (retryErr) {
-        console.error("[fulfillment:webhook] retry failed:", retryErr);
-        return context.json({
-          success: false,
-          error: "Webhook delivery failed",
-          fulfillment_status: "processing",
-        }, 502);
       }
     }
   }

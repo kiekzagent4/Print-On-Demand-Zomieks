@@ -14,12 +14,12 @@ export function registerServiceWorker() {
           newWorker.addEventListener("statechange", () => {
             if (newWorker.state === "activated" && navigator.serviceWorker.controller) {
               // New version available — could show a toast here
-              console.log("[SW] New version available. Refresh to update.");
+              if (import.meta.env.DEV) console.log("[SW] New version available. Refresh to update.");
             }
           });
         });
       } catch (err) {
-        console.log("[SW] Registration failed:", err);
+        if (import.meta.env.DEV) console.log("[SW] Registration failed:", err);
       }
     });
   }

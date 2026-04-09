@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Context, Next } from "hono";
 import { verifyPassword, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
 import { requireDatabase } from "./db";
+import { setPartnerCookie, clearPartnerCookie, getPartnerTokenFromCookie } from "./cookies";
 
 type PartnerVars = { Variables: { partner: { id: string; email: string; name: string } } };
 const partnerAuthRouter = new Hono<PartnerVars>();
@@ -16,12 +17,12 @@ export async function requirePartner(c: Context, next: Next) {
     return c.json({ error: "Server misconfiguration: JWT_SECRET is not set." }, 500);
   }
 
+  // Accept token from HttpOnly cookie (preferred) or Authorization header (legacy)
   const authHeader = c.req.header("authorization");
-  if (!authHeader?.startsWith("Bearer ")) {
+  const token = getPartnerTokenFromCookie(c) || (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined);
+  if (!token) {
     return c.json({ error: "Unauthorized: missing token." }, 401);
   }
-
-  const token = authHeader.slice(7);
   const payload: JWTPayload | null = await verifyJWT(token, jwtSecret);
   if (!payload || payload.role !== "partner") {
     return c.json({ error: "Unauthorized: invalid partner token." }, 401);
@@ -95,6 +96,9 @@ partnerAuthRouter.post("/partner/login", async (c) => {
     jwtSecret,
   );
 
+  // Set HttpOnly cookie for secure auth
+  setPartnerCookie(c, token);
+
   return c.json({
     token,
     partner: {
@@ -104,6 +108,15 @@ partnerAuthRouter.post("/partner/login", async (c) => {
       contractSigned: !!partner.contract_signed_at,
     },
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /partner/logout                                                */
+/* ------------------------------------------------------------------ */
+
+partnerAuthRouter.post("/partner/logout", async (c) => {
+  clearPartnerCookie(c);
+  return c.json({ ok: true });
 });
 
 /* ------------------------------------------------------------------ */

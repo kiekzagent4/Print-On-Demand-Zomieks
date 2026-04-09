@@ -50,7 +50,7 @@ export function CompetitionModal() {
           setIsOpen(true);
         }
       })
-      .catch(() => {});
+      .catch((err) => console.error("[CompetitionModal] active competition fetch failed:", err));
   }, []);
 
   const close = useCallback(() => {

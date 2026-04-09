@@ -353,7 +353,7 @@ export function OverviewPage() {
         setDailyRaw({ views: dailyData.views || [], orders: dailyData.orders || [] });
         setSummary(summaryData.summary || {});
       })
-      .catch(() => {})
+      .catch((err) => console.error("[OverviewPage] analytics fetch failed:", err))
       .finally(() => setLoading(false));
   }, [user]);
 

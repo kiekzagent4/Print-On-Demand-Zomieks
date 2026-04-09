@@ -26,7 +26,21 @@ function lazyRetry(factory: () => Promise<{ default: React.ComponentType<any> }>
       } else {
         sessionStorage.removeItem(key);
       }
-      return { default: (() => null) as React.FC };
+      // Show error UI instead of rendering nothing
+      const ChunkError: React.FC = () =>
+        React.createElement("div", {
+          style: { padding: "2rem", textAlign: "center" as const },
+        },
+          React.createElement("h2", null, "Page failed to load"),
+          React.createElement("p", { style: { color: "#6b7280", marginBottom: "1rem" } },
+            "This page could not be loaded. Please reload to try again."
+          ),
+          React.createElement("button", {
+            onClick: () => { sessionStorage.removeItem(key); window.location.reload(); },
+            style: { padding: "0.5rem 1rem", borderRadius: 8, border: "1px solid #d1d5db", cursor: "pointer" },
+          }, "Reload Page"),
+        );
+      return { default: ChunkError };
     })
   );
 }

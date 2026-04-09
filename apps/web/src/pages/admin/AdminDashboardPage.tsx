@@ -51,7 +51,7 @@ export function AdminDashboardPage() {
         }
         setDaily([...map.values()].sort((a, b) => a.day.localeCompare(b.day)));
       })
-      .catch(() => {})
+      .catch((err) => console.error("[AdminDashboard] analytics fetch failed:", err))
       .finally(() => setLoading(false));
   }, [user]);
 

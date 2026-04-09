@@ -303,6 +303,18 @@ export function getRateLimitTier(path: string, method: string): { key: string; m
     return { key: "upload", max: 10 };
   }
 
+  // KYC submissions: 5/min
+  if (path.startsWith("/kyc/submit") || path.startsWith("/seller/kyc")) {
+    if (method === "POST" || method === "PUT") {
+      return { key: "kyc", max: 5 };
+    }
+  }
+
+  // KYC document uploads: 10/min
+  if (path.startsWith("/kyc/upload")) {
+    return { key: "kyc_upload", max: 10 };
+  }
+
   // Admin endpoints: 300/min
   if (path.startsWith("/admin")) {
     return { key: "admin", max: 300 };
@@ -340,9 +352,9 @@ export function sanitizeText(input: string): string {
   return input.replace(/<[^>]*>/g, "").trim();
 }
 
-/** Validate email format */
+/** Validate email format (requires TLD of at least 2 chars) */
 export function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
 }
 
 /* ------------------------------------------------------------------ */

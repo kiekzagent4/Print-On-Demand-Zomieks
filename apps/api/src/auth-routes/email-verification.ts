@@ -47,10 +47,10 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     .bind(code, user.id)
     .run();
 
-  // Log verification code to console in dev for easy testing
+  // Log that a verification code was sent (never log the actual code)
   const siteUrl = String(context.env.SITE_BASE_URL || "");
   if (!siteUrl.includes("zomieks.com")) {
-    console.log(`[DEV] Verification code for ${seller.email}: ${code}`);
+    console.log(`[DEV] Verification code sent for ${seller.email} (check email or DB)`);
   }
 
   const emailPayload = emailVerificationCodeEmail(seller.name || "there", code);
@@ -160,6 +160,6 @@ emailVerificationRouter.post("/auth/dev-verify", async (context) => {
     .bind(user.id)
     .run();
 
-  console.log(`[DEV] Auto-verified email for user ${user.id}`);
+  console.log("[DEV] Auto-verified email for user");
   return context.json({ ok: true, emailVerified: "success" });
 });

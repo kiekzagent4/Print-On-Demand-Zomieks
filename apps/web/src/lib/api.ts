@@ -66,9 +66,14 @@ export async function authFetch(
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type") && init?.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
 
-  const res = await fetch(url, { ...init, headers, credentials: "include" });
+  // Add request timeout (30 seconds) to prevent hanging requests
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const res = await fetch(url, { ...init, headers, credentials: "include", signal: init?.signal || controller.signal });
+    clearTimeout(timeoutId);
 
-  if (res.status !== 403) return res;
+    if (res.status !== 403) return res;
 
   // 403 — try to refresh the token via cookie (deduplicate concurrent refreshes)
   if (!_refreshPromise) {
@@ -96,4 +101,7 @@ export async function authFetch(
   const retryHeaders = new Headers(init?.headers);
   if (!retryHeaders.has("Content-Type") && init?.body) retryHeaders.set("Content-Type", "application/json");
   return fetch(url, { ...init, headers: retryHeaders, credentials: "include" });
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
