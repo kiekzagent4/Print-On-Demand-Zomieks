@@ -615,6 +615,18 @@ export function DesignTool({
     syncLayers();
   }, [handleCanvasModified, syncLayers]);
 
+  const onSelectGroup = useCallback((groupId: string) => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+    // Find the first object in the group and use selectGroup
+    const obj = engine.getObjects().find((o) => o.groupId === groupId);
+    if (obj) {
+      engine.selectGroup(obj.id);
+      setSelectedObject({ ...obj });
+      setHasSelection(true);
+    }
+  }, []);
+
   // Initial sync + after view switch
   useEffect(() => {
     const t = setTimeout(syncLayers, 300);
@@ -1071,6 +1083,7 @@ export function DesignTool({
         onLayerToggleLock={onLayerToggleLock}
         onLayerDelete={onLayerDelete}
         onLayerUpdate={onLayerUpdate}
+        onSelectGroup={onSelectGroup}
         historySnapshots={historySnapshots}
         historyIndex={historyIndex}
         onHistoryJumpTo={onHistoryJumpTo}
