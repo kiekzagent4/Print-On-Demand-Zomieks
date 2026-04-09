@@ -37,7 +37,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai"
+  | "preview" | "ai" | "comments" | "assets"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -208,6 +208,8 @@ export function DesignSidebar({
     { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
     { id: "settings", icon: "\u2699", label: "Settings" },
     { id: "preview", icon: "\u{1F441}", label: "Preview" },
+    { id: "comments", icon: "\u{1F4AC}", label: "Comments" },
+    { id: "assets", icon: "\u{1F4E6}", label: "My Assets" },
   ];
 
   /* ---- Styling constants -------------------------------------------- */
