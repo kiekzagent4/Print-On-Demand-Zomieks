@@ -73,7 +73,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>(() => loadCart(getStoreSlugFromUrl()));
   const [isOpen, setIsOpen] = useState(false);
 
-  // One-time migration from old cart keys to versioned keys
+  // One-time migration from old cart keys to versioned keys.
+  // Intentionally uses empty deps — runs once on mount only. Re-running on
+  // storeSlug changes would re-migrate already-migrated data.
   useEffect(() => {
     try {
       const oldKey = storeSlug ? `zomieks_cart_${storeSlug}` : "zomieks_cart";

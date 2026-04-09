@@ -11,6 +11,7 @@ import { CartDrawer } from "./components/CartDrawer";
 import { PartnerAuthProvider } from "./context/PartnerAuthContext";
 import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PartnerProtectedRoute } from "./components/PartnerProtectedRoute";
 
 /* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -160,15 +161,19 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/verify-email-required" element={<VerifyEmailRequiredPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
-          <Route path="/partner/contract" element={<PartnerAuthProvider><PartnerContractPage /></PartnerAuthProvider>} />
-          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerDashboardLayout /></PartnerAuthProvider>}>
-            <Route index element={<PartnerDashboardPage />} />
-            <Route path="orders" element={<PartnerOrdersPage />} />
-            <Route path="orders/:orderId" element={<PartnerOrderDetailPage />} />
-            <Route path="shipping" element={<PartnerShippingPage />} />
-            <Route path="finances" element={<PartnerFinancesPage />} />
-            <Route path="analytics" element={<PartnerAnalyticsPage />} />
-            <Route path="settings" element={<PartnerSettingsPage />} />
+          <Route path="/partner" element={<PartnerAuthProvider><PartnerProtectedRoute /></PartnerAuthProvider>}>
+            <Route path="contract" element={<PartnerContractPage />} />
+          </Route>
+          <Route path="/partner/dashboard" element={<PartnerAuthProvider><PartnerProtectedRoute /></PartnerAuthProvider>}>
+            <Route element={<PartnerDashboardLayout />}>
+              <Route index element={<PartnerDashboardPage />} />
+              <Route path="orders" element={<PartnerOrdersPage />} />
+              <Route path="orders/:orderId" element={<PartnerOrderDetailPage />} />
+              <Route path="shipping" element={<PartnerShippingPage />} />
+              <Route path="finances" element={<PartnerFinancesPage />} />
+              <Route path="analytics" element={<PartnerAnalyticsPage />} />
+              <Route path="settings" element={<PartnerSettingsPage />} />
+            </Route>
           </Route>
 
           {/* ---- Seller Dashboard (protected) --------------------- */}

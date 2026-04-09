@@ -340,9 +340,7 @@ export function OverviewPage() {
   const [loading, setLoading] = useState(true);
   const uid = user?.id;
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid)));
-  const isSandboxMode = useMemo(() => {
-    try { const a = localStorage.getItem("zomieks_auth"); return a ? !!(JSON.parse(a) as Record<string, unknown>).isSandbox : false; } catch { return false; }
-  }, []);
+  const isSandboxMode = !!user?.isSandbox;
 
   useEffect(() => {
     Promise.all([
@@ -679,17 +677,8 @@ export function OverviewPage() {
 /** Fake live visitors counter — only renders for sandbox users */
 function SandboxLiveVisitors() {
   const [visitors, setVisitors] = useState(0);
-  const [isSandbox, setIsSandbox] = useState(false);
-
-  useEffect(() => {
-    try {
-      const auth = localStorage.getItem("zomieks_auth");
-      if (auth) {
-        const parsed = JSON.parse(auth);
-        if (parsed?.isSandbox) setIsSandbox(true);
-      }
-    } catch { /* ignore */ }
-  }, []);
+  const { user: authUser } = useAuth();
+  const isSandbox = !!authUser?.isSandbox;
 
   useEffect(() => {
     if (!isSandbox) return;

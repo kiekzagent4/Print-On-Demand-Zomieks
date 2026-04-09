@@ -68,15 +68,10 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     }
   };
 
+  // Auth is now cookie-based (credentials: "include") — no Authorization header needed.
+  // Kept for backward compatibility with any callers expecting this shape.
   const sessionHeaders = useMemo<SessionHeaders>(
-    (): SessionHeaders => {
-      // S1-fix: Use JWT Bearer token from localStorage (legacy headers removed from API)
-      const token = localStorage.getItem("zomieks_token");
-      if (token) {
-        return { Authorization: `Bearer ${token}` };
-      }
-      return {};
-    },
+    (): SessionHeaders => ({}),
     [session.id, session.role]
   );
 

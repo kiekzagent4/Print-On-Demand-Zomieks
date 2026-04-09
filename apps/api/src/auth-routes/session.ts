@@ -9,22 +9,24 @@ sessionRouter.get("/auth/session", async (context) => {
 
   // Validate the seller still exists in DB (catches stale sessions after DB reset)
   let isEmailVerified = false;
+  let isSandbox = false;
   if (user.role === "seller" && user.id !== "guest-user") {
     const database = requireDatabase(context);
     if (database) {
       const sellerRow = await database
-        .prepare("SELECT id, is_email_verified FROM sellers WHERE id = ?1")
+        .prepare("SELECT id, is_email_verified, is_sandbox FROM sellers WHERE id = ?1")
         .bind(user.id)
         .first<Record<string, unknown>>();
       if (!sellerRow) {
         return context.json({ error: "Account no longer exists. Please log out and register again.", valid: false }, 404);
       }
       isEmailVerified = !!sellerRow.is_email_verified;
+      isSandbox = !!sellerRow.is_sandbox;
     }
   }
 
   return context.json({
-    user: { ...user, isEmailVerified },
+    user: { ...user, isEmailVerified, isSandbox },
     valid: true,
     saOnly: true
   });
@@ -38,22 +40,24 @@ sessionRouter.get("/auth/me", async (context) => {
   }
 
   let isEmailVerified = false;
+  let isSandboxMe = false;
   if (user.role === "seller") {
     const database = requireDatabase(context);
     if (database) {
       const sellerRow = await database
-        .prepare("SELECT id, is_email_verified FROM sellers WHERE id = ?1")
+        .prepare("SELECT id, is_email_verified, is_sandbox FROM sellers WHERE id = ?1")
         .bind(user.id)
         .first<Record<string, unknown>>();
       if (!sellerRow) {
         return context.json({ user: null }, 200);
       }
       isEmailVerified = !!sellerRow.is_email_verified;
+      isSandboxMe = !!sellerRow.is_sandbox;
     }
   }
 
   return context.json({
-    user: { ...user, isEmailVerified },
+    user: { ...user, isEmailVerified, isSandbox: isSandboxMe },
   });
 });
 

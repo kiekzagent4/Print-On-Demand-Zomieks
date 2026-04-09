@@ -70,6 +70,9 @@ ordersRouter.post("/checkout", async (context) => {
   if (payload.buyerName && payload.buyerName.length > 100) {
     return context.json({ error: "Buyer name is too long (max 100 characters)." }, 400);
   }
+  if (payload.buyerPhone && payload.buyerPhone.length > 20) {
+    return context.json({ error: "Phone number is too long (max 20 characters)." }, 400);
+  }
 
   const rawQty = payload.quantity && payload.quantity > 0 ? Math.floor(payload.quantity) : 1;
   if (rawQty > 50) {
@@ -438,6 +441,9 @@ ordersRouter.post("/seller/sample-order", async (context) => {
   if (payload.shippingAddress && payload.shippingAddress.length > 500) {
     return context.json({ error: "Shipping address is too long (max 500 characters)." }, 400);
   }
+  if (payload.buyerPhone && payload.buyerPhone.length > 20) {
+    return context.json({ error: "Phone number is too long (max 20 characters)." }, 400);
+  }
 
   // Idempotency: prevent duplicate sample orders within 60 seconds for same seller+product
   const recentDupe = await database
@@ -692,6 +698,9 @@ ordersRouter.post("/cart/checkout", async (context) => {
   }
   if (payload.buyerName && payload.buyerName.length > 100) {
     return context.json({ error: "Buyer name is too long (max 100 characters)." }, 400);
+  }
+  if (payload.buyerPhone && payload.buyerPhone.length > 20) {
+    return context.json({ error: "Phone number is too long (max 20 characters)." }, 400);
   }
   if (!payload.items || !Array.isArray(payload.items) || payload.items.length === 0) {
     return context.json({ error: "At least one item is required." }, 400);
@@ -1052,6 +1061,9 @@ ordersRouter.post("/refund-requests", async (context) => {
   }
   if (!body.buyerPhone?.trim()) {
     return context.json({ error: "A phone number is required so we can contact you." }, 400);
+  }
+  if (body.buyerPhone.length > 20) {
+    return context.json({ error: "Phone number is too long (max 20 characters)." }, 400);
   }
   if (!body.bankName?.trim() || !body.accountHolder?.trim() || !body.accountNumber?.trim()) {
     return context.json({ error: "Banking details (bank name, account holder, and account number) are required." }, 400);

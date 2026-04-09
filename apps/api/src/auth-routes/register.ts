@@ -106,8 +106,10 @@ registerRouter.post("/auth/register", async (context) => {
   const passwordHash = await hashPassword(body.password);
 
   const id = crypto.randomUUID();
-  // 6-digit verification code (easier UX than click-link)
-  const emailVerificationToken = String(Math.floor(100000 + Math.random() * 900000));
+  // 6-digit verification code using CSPRNG
+  const codeBuf = new Uint32Array(1);
+  crypto.getRandomValues(codeBuf);
+  const emailVerificationToken = String(100000 + (codeBuf[0] % 900000));
 
   // Log that a verification code was sent (never log the actual code)
   const siteUrl = String(context.env.SITE_BASE_URL || "");

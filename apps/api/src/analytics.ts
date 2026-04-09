@@ -829,7 +829,11 @@ analyticsRouter.patch("/seller/sandbox-override", async (c) => {
   const body = await c.req.json<{ section: "analytics" | "finances"; key: string; value: unknown }>().catch(() => ({} as { section?: string; key?: string; value?: unknown }));
   if (!body.section || !body.key) return c.json({ error: "section and key are required." }, 400);
 
-  const col = body.section === "finances" ? "finances_json" : "analytics_json";
+  // Explicit whitelist for SQL column name — never interpolate user input directly
+  const ALLOWED_COLUMNS: Record<string, string> = { finances: "finances_json", analytics: "analytics_json" };
+  const col = ALLOWED_COLUMNS[body.section];
+  if (!col) return c.json({ error: "section must be 'analytics' or 'finances'." }, 400);
+
   const row = await db.prepare(`SELECT ${col} FROM sandbox_overrides WHERE seller_id = ?1`).bind(user.id).first<Record<string, unknown>>();
   const existing = row?.[col] ? JSON.parse(String(row[col])) : {};
   existing[body.key] = body.value;

@@ -221,7 +221,9 @@ payoutsRouter.get("/admin/kyc/:sellerId/document/:type", async (context) => {
     return context.json({ error: "Type must be 'id_document' or 'selfie'." }, 400);
   }
 
-  const column = docType === "id_document" ? "id_document_key" : "selfie_key";
+  // Explicit whitelist for SQL column name — never interpolate user input directly
+  const COLUMN_MAP: Record<string, string> = { id_document: "id_document_key", selfie: "selfie_key" };
+  const column = COLUMN_MAP[docType];
   const profile = await database
     .prepare(`SELECT ${column} FROM kyc_profiles WHERE seller_id = ?1`)
     .bind(sellerId)

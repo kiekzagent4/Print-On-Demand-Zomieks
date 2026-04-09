@@ -180,16 +180,26 @@ dataDeletionRouter.post("/auth/delete-account", async (context) => {
   // storefront_settings, storefront_templates, seller_theme_purchases,
   // seller_template_purchases, notifications, seller_goals,
   // competition_entries, and more via ON DELETE CASCADE.
-  await database
-    .prepare("DELETE FROM sellers WHERE id = ?1")
-    .bind(user.id)
-    .run();
+  try {
+    await database
+      .prepare("DELETE FROM sellers WHERE id = ?1")
+      .bind(user.id)
+      .run();
+  } catch (err) {
+    console.error("[GDPR] Critical: seller deletion failed:", (err as Error)?.message);
+    return context.json({ error: "Account deletion failed. Please contact support." }, 500);
+  }
 
   // ── Phase 6: Audit log + clear cookies ──────────────────────────────
+  const warnings: string[] = [];
+  if (r2 && r2KeysToDelete.length > 0) {
+    // R2 deletions were best-effort; can't verify individual failures after the fact
+  }
+
   await auditLog(
     database, user.id, "account_deleted", "seller", user.id,
     `GDPR deletion. R2 files: ${r2KeysToDelete.length}`, ip, ua,
-  ).catch(() => {});
+  ).catch((err) => { warnings.push(`Audit log failed: ${(err as Error)?.message}`); });
 
   clearAuthCookies(context);
 
@@ -197,5 +207,6 @@ dataDeletionRouter.post("/auth/delete-account", async (context) => {
     ok: true,
     message: "Your account and all associated data have been permanently deleted.",
     r2FilesDeleted: r2KeysToDelete.length,
+    ...(warnings.length > 0 ? { warnings } : {}),
   });
 });

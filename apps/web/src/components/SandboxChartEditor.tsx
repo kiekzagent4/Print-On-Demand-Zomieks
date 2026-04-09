@@ -4,13 +4,7 @@
  */
 import { useState, useEffect } from "react";
 import { API_BASE, authFetch } from "../lib/api";
-
-function isSandboxUser(): boolean {
-  try {
-    const u = JSON.parse(localStorage.getItem("zomieks_auth") || "{}");
-    return u.isSandbox === true;
-  } catch { return false; }
-}
+import { useAuth } from "../context/AuthContext";
 
 type DataPoint = { date: string; views?: number; orders?: number; revenue?: number; earnings?: number };
 
@@ -28,7 +22,8 @@ export function SandboxChartEditor({ children, data, onSaved, label = "Chart Dat
   const [editing, setEditing] = useState(false);
   const [rows, setRows] = useState<DataPoint[]>([]);
   const [saving, setSaving] = useState(false);
-  const sandbox = isSandboxUser();
+  const { user } = useAuth();
+  const sandbox = !!user?.isSandbox;
 
   useEffect(() => { if (editing) setRows(data && data.length > 0 ? [...data] : generateDefaultDays()); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -5,13 +5,7 @@
  */
 import { useState, useEffect, useRef, useCallback } from "react";
 import { API_BASE, authFetch } from "../lib/api";
-
-function isSandboxUser(): boolean {
-  try {
-    const u = JSON.parse(localStorage.getItem("zomieks_auth") || "{}");
-    return u.isSandbox === true;
-  } catch { return false; }
-}
+import { useAuth } from "../context/AuthContext";
 
 type Props = {
   /** The display value (formatted string like "R18,650" or "47") */
@@ -31,7 +25,8 @@ export function EditableValue({ children, section, field, value, onSaved }: Prop
   const [text, setText] = useState(String(value));
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const sandbox = isSandboxUser();
+  const { user: authUser } = useAuth();
+  const sandbox = !!authUser?.isSandbox;
 
   useEffect(() => { setText(String(value)); }, [value]);
   useEffect(() => { if (editing && inputRef.current) inputRef.current.select(); }, [editing]);

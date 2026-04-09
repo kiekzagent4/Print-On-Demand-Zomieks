@@ -39,8 +39,10 @@ emailVerificationRouter.post("/auth/resend-verification", async (context) => {
     return context.json({ error: "Email is already verified." }, 400);
   }
 
-  // Generate 6-digit code
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  // Generate 6-digit code using CSPRNG
+  const codeBuf = new Uint32Array(1);
+  crypto.getRandomValues(codeBuf);
+  const code = String(100000 + (codeBuf[0] % 900000));
 
   await database
     .prepare("UPDATE sellers SET email_verification_token = ?1 WHERE id = ?2")
