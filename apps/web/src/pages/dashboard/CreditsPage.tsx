@@ -284,13 +284,8 @@ export function CreditsPage() {
 
   return (
     <div style={{ maxWidth: 960, margin: "0 auto", padding: "0 20px 60px" }}>
-      {/* CSS animations */}
+      {/* Animations (fadeUp, scaleIn, shimmer, pulse, float) defined in animations.css */}
       <style>{`
-        @keyframes fadeUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes scaleIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
-        @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
-        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         .credits-card:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 20px 40px rgba(124,58,237,0.18) !important; }
         .model-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.1) !important; }
       `}</style>

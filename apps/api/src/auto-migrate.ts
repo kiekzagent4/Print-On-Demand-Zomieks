@@ -383,10 +383,16 @@ const seedInserts: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_campaigns_status ON seller_campaigns(seller_id, status)`,
   `CREATE TABLE IF NOT EXISTS seller_goals (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, month TEXT NOT NULL, revenue_target_zar REAL DEFAULT 0, orders_target INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')))`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_goals_seller_month ON seller_goals(seller_id, month)`,
+  // Composite indexes for common query patterns
+  `CREATE INDEX IF NOT EXISTS idx_product_views_template_view ON product_views(template_id, view_name)`,
+  `CREATE INDEX IF NOT EXISTS idx_refund_requests_ref_status ON refund_requests(order_ref, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_partner_wd_partner_status ON partner_withdrawal_requests(partner_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_dmp_buyer_template ON design_marketplace_purchases(buyer_id, template_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_orders_seller_status ON orders(seller_id, status)`,
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v39";
+const MIGRATION_VERSION = "v40";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.

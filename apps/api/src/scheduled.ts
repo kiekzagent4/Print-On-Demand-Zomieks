@@ -51,7 +51,7 @@ export async function handleScheduled(env: Env): Promise<void> {
 
   for (const table of BACKUP_TABLES) {
     try {
-      const result = await db.prepare(`SELECT * FROM ${table} LIMIT 50000`).all();
+      const result = await db.prepare(`SELECT * FROM ${table} LIMIT 5000`).all();
       backupData[table] = result.results || [];
       totalRows += backupData[table].length;
     } catch (e) {
@@ -128,40 +128,23 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
       const daysLeft = Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
       if (daysLeft <= 0) {
-        // Expired — downgrade subscription
-        await db
-          .prepare(
-            `UPDATE seller_subscriptions SET status = 'expired', listing_limit = 5, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1`,
-          )
-          .bind(row.seller_id)
-          .run();
-
-        // Auto-draft excess products beyond the free plan limit of 5
-        // Keep the 5 most recently updated products published
-        const publishedCount = await db
-          .prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND status = 'published'`)
-          .bind(row.seller_id)
-          .first<Record<string, unknown>>();
+        // Expired — batch the read queries first
+        const [publishedCount, existingNotif] = await db.batch([
+          db.prepare(`SELECT COUNT(*) as count FROM products WHERE seller_id = ?1 AND status = 'published'`).bind(row.seller_id),
+          db.prepare(`SELECT id FROM notifications WHERE seller_id = ?1 AND type = 'subscription_expired' AND DATE(created_at) = ?2`).bind(row.seller_id, today),
+        ]);
 
         let autoDraftedCount = 0;
-        const totalPublished = Number(publishedCount?.count || 0);
-        if (totalPublished > 5) {
-          autoDraftedCount = totalPublished - 5;
-          await db
-            .prepare(
-              `UPDATE products SET status = 'draft', auto_drafted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-               WHERE seller_id = ?1 AND status = 'published'
-                 AND id NOT IN (SELECT id FROM products WHERE seller_id = ?1 AND status = 'published' ORDER BY updated_at DESC LIMIT 5)`,
-            )
-            .bind(row.seller_id)
-            .run();
-        }
+        const totalPublished = Number((publishedCount.results?.[0] as Record<string, unknown>)?.count || 0);
 
-        // Disable custom domain (preserves the value for re-enabling on renewal)
-        // Save premium theme and revert to free 'starter' theme
-        // Premium themes are only available to active Pro subscribers
-        await db
-          .prepare(
+        // Batch all write operations together
+        const writeOps: D1PreparedStatement[] = [
+          // Downgrade subscription
+          db.prepare(
+            `UPDATE seller_subscriptions SET status = 'expired', listing_limit = 5, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?1`,
+          ).bind(row.seller_id),
+          // Disable custom domain + save/revert premium theme
+          db.prepare(
             `UPDATE sellers SET
               custom_domain_disabled = 1,
               saved_template_id = CASE
@@ -176,26 +159,34 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
               END,
               updated_at = CURRENT_TIMESTAMP
             WHERE id = ?1`,
-          )
-          .bind(row.seller_id)
-          .run();
+          ).bind(row.seller_id),
+        ];
 
-        // Check dedup: don't send multiple expired notifications same day
-        const existing = await db
-          .prepare(
-            `SELECT id FROM notifications WHERE seller_id = ?1 AND type = 'subscription_expired' AND DATE(created_at) = ?2`,
-          )
-          .bind(row.seller_id, today)
-          .first();
+        // Auto-draft excess products beyond the free plan limit of 5
+        if (totalPublished > 5) {
+          autoDraftedCount = totalPublished - 5;
+          writeOps.push(
+            db.prepare(
+              `UPDATE products SET status = 'draft', auto_drafted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+               WHERE seller_id = ?1 AND status = 'published'
+                 AND id NOT IN (SELECT id FROM products WHERE seller_id = ?1 AND status = 'published' ORDER BY updated_at DESC LIMIT 5)`,
+            ).bind(row.seller_id)
+          );
+        }
 
-        if (!existing) {
-          await db
-            .prepare(
+        // Add notification insert if no duplicate exists today
+        if (!existingNotif.results?.length) {
+          writeOps.push(
+            db.prepare(
               `INSERT INTO notifications (seller_id, type, title, body) VALUES (?1, 'subscription_expired', 'Pro Plan Expired', 'Your Pro plan has expired. Renew to restore your features.')`,
-            )
-            .bind(row.seller_id)
-            .run();
+            ).bind(row.seller_id)
+          );
+        }
 
+        await db.batch(writeOps);
+
+        // Send email outside the batch (external API call)
+        if (!existingNotif.results?.length) {
           const email = subscriptionExpiredEmail(row.name || "there", autoDraftedCount);
           email.to = row.email;
           await sendEmail(email, resendApiKey).catch((err) => console.error("[scheduled:expired] email failed:", err?.message || err));
@@ -204,26 +195,24 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
       } else if (daysLeft <= 7) {
         // Warning — expiring soon
         const notifType = daysLeft <= 1 ? "subscription_urgent" : "subscription_warning";
+        const title = daysLeft <= 1 ? "Pro Plan Expires Tomorrow!" : `Pro Plan Expires in ${daysLeft} Days`;
+        const notifBody = daysLeft <= 1
+          ? "Your Pro plan expires tomorrow. Renew now to avoid losing features."
+          : `Your Pro plan expires in ${daysLeft} days. Renew to keep your features.`;
 
-        const existing = await db
-          .prepare(
+        // Batch: check for existing notification, then conditionally insert
+        const [existingRes] = await db.batch([
+          db.prepare(
             `SELECT id FROM notifications WHERE seller_id = ?1 AND type = ?2 AND DATE(created_at) = ?3`,
-          )
-          .bind(row.seller_id, notifType, today)
-          .first();
+          ).bind(row.seller_id, notifType, today),
+        ]);
 
-        if (!existing) {
-          const title = daysLeft <= 1 ? "Pro Plan Expires Tomorrow!" : `Pro Plan Expires in ${daysLeft} Days`;
-          const body = daysLeft <= 1
-            ? "Your Pro plan expires tomorrow. Renew now to avoid losing features."
-            : `Your Pro plan expires in ${daysLeft} days. Renew to keep your features.`;
-
-          await db
-            .prepare(
+        if (!existingRes.results?.length) {
+          await db.batch([
+            db.prepare(
               `INSERT INTO notifications (seller_id, type, title, body) VALUES (?1, ?2, ?3, ?4)`,
-            )
-            .bind(row.seller_id, notifType, title, body)
-            .run();
+            ).bind(row.seller_id, notifType, title, notifBody),
+          ]);
 
           const email = subscriptionExpiringEmail(row.name || "there", daysLeft);
           email.to = row.email;

@@ -42,6 +42,19 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     });
   }
   const timeMod = `-${days} days`;
+  const kv = c.env.CONFIG_CACHE as KVNamespace | undefined;
+  const cacheKey = `analytics:${user.id}:${days}d`;
+
+  // Cache analytics for 5 minutes to reduce D1 load on repeated dashboard visits
+  const cached = await kvCacheGet<null>(kv, cacheKey, 300, async () => null).catch(() => null);
+  // kvCacheGet returns the result directly — we need a slightly different approach
+  // since the result is a complex object. Use direct KV get/put:
+  if (kv) {
+    const raw = await kv.get(cacheKey);
+    if (raw) {
+      try { return c.json(JSON.parse(raw)); } catch { /* stale cache — recompute */ }
+    }
+  }
 
   // Run all 4 analytics queries in parallel to reduce latency
   const [kpis, statusCounts, revTime, topProds] = await Promise.all([
@@ -110,7 +123,7 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     }
   } catch { /* design_marketplace table might not exist */ }
 
-  return c.json({
+  const result = {
     totalRevenue,
     totalEarnings,
     totalOrders,
@@ -121,7 +134,14 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     revenueOverTime: revTime.results || [],
     ordersByStatus: statusCounts.results || [],
     marketplace,
-  });
+  };
+
+  // Cache result for 5 minutes
+  if (kv) {
+    kv.put(cacheKey, JSON.stringify(result), { expirationTtl: 300 }).catch(() => {});
+  }
+
+  return c.json(result);
 });
 
 /* ------------------------------------------------------------------ */

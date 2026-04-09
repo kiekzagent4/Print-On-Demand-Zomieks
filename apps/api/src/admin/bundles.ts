@@ -251,7 +251,7 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
 
   // Load all draft assets
   const assetsRes = await database
-    .prepare("SELECT * FROM bundle_assets WHERE template_id = ?1")
+    .prepare("SELECT * FROM bundle_assets WHERE template_id = ?1 LIMIT 500")
     .bind(templateId)
     .all();
   const assets = (assetsRes.results || []) as Array<Record<string, unknown>>;
@@ -272,10 +272,10 @@ bundlesRouter.post("/admin/templates/:id/bundle/publish", async (context) => {
 
   // Load related data early (needed for geometry validation)
   const [viewsRes, colorsRes, sizesRes, surfacesRes] = await Promise.all([
-    database.prepare("SELECT * FROM product_views WHERE template_id = ?1").bind(templateId).all(),
-    database.prepare("SELECT * FROM fabric_palettes WHERE template_id = ?1").bind(templateId).all(),
-    database.prepare("SELECT * FROM template_sizes WHERE template_id = ?1 ORDER BY sort_order").bind(templateId).all(),
-    database.prepare("SELECT * FROM product_surfaces WHERE template_id = ?1").bind(templateId).all(),
+    database.prepare("SELECT * FROM product_views WHERE template_id = ?1 LIMIT 500").bind(templateId).all(),
+    database.prepare("SELECT * FROM fabric_palettes WHERE template_id = ?1 LIMIT 500").bind(templateId).all(),
+    database.prepare("SELECT * FROM template_sizes WHERE template_id = ?1 ORDER BY sort_order LIMIT 500").bind(templateId).all(),
+    database.prepare("SELECT * FROM product_surfaces WHERE template_id = ?1 LIMIT 500").bind(templateId).all(),
   ]);
 
   // Build geometry lookup from product_views (safezone_json) and product_surfaces

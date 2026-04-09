@@ -451,18 +451,15 @@ partnerApiRouter.put("/partner/orders/bulk-accept", async (c) => {
   }
 
   const now = new Date().toISOString();
-  let accepted = 0;
 
-  for (const orderId of body.orderIds) {
-    const result = await db
-      .prepare(
-        `UPDATE partner_orders SET status = 'accepted', accepted_at = ?1
-         WHERE id = ?2 AND partner_id = ?3 AND status = 'assigned'`,
-      )
-      .bind(now, orderId, partner.id)
-      .run();
-    if (result.meta?.changes && result.meta.changes > 0) accepted++;
-  }
+  const updateOps = body.orderIds.map((orderId) =>
+    db.prepare(
+      `UPDATE partner_orders SET status = 'accepted', accepted_at = ?1
+       WHERE id = ?2 AND partner_id = ?3 AND status = 'assigned'`,
+    ).bind(now, orderId, partner.id)
+  );
+  const results = await db.batch(updateOps);
+  const accepted = results.reduce((sum, r) => sum + (r.meta?.changes || 0), 0);
 
   return c.json({ ok: true, accepted });
 });

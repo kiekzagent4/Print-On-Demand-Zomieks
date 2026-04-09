@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_BASE as API, authFetch } from "../../lib/api";
-import JSZip from "jszip";
+// JSZip is lazy-loaded when needed (large library, only used for export)
+const getJSZip = () => import("jszip").then((m) => m.default);
 
 type PrintWarning = {
   type: "low_resolution" | "outside_safezone" | "low_contrast" | "small_text";
@@ -990,6 +991,7 @@ export function AdminOrdersPage() {
       setZipProgress(label);
     };
 
+    const JSZip = await getJSZip();
     const zip = new JSZip();
     const ref = order.order_ref;
     const slug = (order.product_name || "design").replace(/\s+/g, "-");
@@ -1101,7 +1103,8 @@ export function AdminOrdersPage() {
     if (selectedIds.size === 0) return;
     setDownloadingZip(true);
     try {
-      const zip = new JSZip();
+      const JSZip = await getJSZip();
+    const zip = new JSZip();
       const selectedOrders = orders.filter(o => selectedIds.has(o.id));
 
       for (const order of selectedOrders) {

@@ -215,22 +215,17 @@ collectionsRouter.post("/seller/collections/:id/items", async (c) => {
     .all();
   const validIds = new Set((verifiedProducts.results || []).map((r: Record<string, unknown>) => String(r.id)));
 
-  let added = 0;
-  for (const productId of body.productIds) {
-    if (!validIds.has(productId)) continue;
-    try {
-      await db
-        .prepare(
-          `INSERT INTO product_collection_items (id, collection_id, product_id, sort_order, created_at)
-           VALUES (?1, ?2, ?3, ?4, CURRENT_TIMESTAMP)`
-        )
-        .bind(crypto.randomUUID(), collectionId, productId, sortOrder++)
-        .run();
-      added++;
-    } catch {
-      // UNIQUE constraint violation — product already in collection, skip
-    }
-  }
+  const validProductIds = body.productIds.filter((id) => validIds.has(id));
+  if (validProductIds.length === 0) return c.json({ added: 0 });
+
+  const insertOps = validProductIds.map((productId, i) =>
+    db.prepare(
+      `INSERT OR IGNORE INTO product_collection_items (id, collection_id, product_id, sort_order, created_at)
+       VALUES (?1, ?2, ?3, ?4, CURRENT_TIMESTAMP)`
+    ).bind(crypto.randomUUID(), collectionId, productId, sortOrder + i)
+  );
+  const results = await db.batch(insertOps);
+  const added = results.reduce((sum, r) => sum + (r.meta?.changes || 0), 0);
 
   return c.json({ added });
 });

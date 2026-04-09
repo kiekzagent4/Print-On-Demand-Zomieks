@@ -3,7 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE, authFetch } from "../../lib/api";
-import { generateFinancialReport } from "../../lib/generateFinancialReport";
+// Lazy-load jsPDF (~2MB) — only needed when user clicks "Download Report"
+const lazyGenerateFinancialReport = async (...args: Parameters<typeof import("../../lib/generateFinancialReport").generateFinancialReport>) => {
+  const { generateFinancialReport } = await import("../../lib/generateFinancialReport");
+  return generateFinancialReport(...args);
+};
 
 interface BankDetails {
   bank_name: string;
@@ -138,7 +142,7 @@ export function FinancesPage() {
             style={{ whiteSpace: "nowrap" }}
             disabled={loadingSummary || summary.length === 0}
             onClick={() =>
-              generateFinancialReport({
+              lazyGenerateFinancialReport({
                 sellerName: user?.name || "Seller",
                 summary,
                 availableBalance: vm.availableBalance,
