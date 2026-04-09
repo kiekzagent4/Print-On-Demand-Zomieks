@@ -2,17 +2,6 @@ import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { API_BASE } from "../lib/api";
 
-function updateStoredEmailVerified() {
-  try {
-    const raw = localStorage.getItem("zomieks_auth");
-    if (raw) {
-      const u = JSON.parse(raw);
-      u.isEmailVerified = true;
-      localStorage.setItem("zomieks_auth", JSON.stringify(u));
-    }
-  } catch { /* ignore */ }
-}
-
 /**
  * /verify-email?token=xxx
  * Calls the API verification endpoint and shows the result.
@@ -37,10 +26,10 @@ export function VerifyEmailPage() {
         const data = (await res.json()) as { ok?: boolean; error?: string; emailVerified?: string };
 
         if (data.emailVerified === "success") {
-          updateStoredEmailVerified();
+          // Auth state (isEmailVerified) will be refreshed from /auth/me on next mount
           setStatus("success");
         } else if (data.emailVerified === "already") {
-          updateStoredEmailVerified();
+          // Auth state (isEmailVerified) will be refreshed from /auth/me on next mount
           setStatus("already");
         } else {
           setStatus("error");

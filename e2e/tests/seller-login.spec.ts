@@ -59,17 +59,19 @@ test.describe("Seller Login", () => {
     await expect(page).toHaveURL(/\/register/);
   });
 
-  test("stores auth token in localStorage after login", async ({ page }) => {
+  test("auth works via cookies after login", async ({ page }) => {
     await page.fill("#email", SELLER.email);
     await page.fill("#password", SELLER.password);
     await page.getByRole("button", { name: /sign in/i }).click();
 
     await page.waitForURL("**/dashboard**", { timeout: 15_000 });
 
-    const token = await page.evaluate(() =>
-      localStorage.getItem("zomieks_token"),
-    );
-    expect(token).toBeTruthy();
-    expect(token!.split(".")).toHaveLength(3); // JWT has 3 parts
+    // Verify auth works by checking cookies are set (HttpOnly cookies
+    // aren't readable from JS, so we verify via an authenticated API call)
+    const res = await page.request.get(`${API_BASE}/auth/me`);
+    expect(res.ok()).toBeTruthy();
+    const data = await res.json();
+    expect(data.user).toBeTruthy();
+    expect(data.user.role).toBe("seller");
   });
 });

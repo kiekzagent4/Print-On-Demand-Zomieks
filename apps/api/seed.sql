@@ -23,6 +23,9 @@ VALUES (
 -- The login handler will hash it and clear the plaintext column.
 UPDATE sellers SET password_hash = NULL WHERE id = 'seed-seller-001';
 
+-- Mark demo seller email as verified (required for dashboard access)
+UPDATE sellers SET is_email_verified = 1 WHERE id = 'seed-seller-001';
+
 -- Set seller theme columns
 UPDATE sellers SET
   primary_color = '#7b2cbf',

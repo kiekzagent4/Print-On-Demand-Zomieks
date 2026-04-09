@@ -48,10 +48,11 @@ export default defineConfig({
       grep: /@admin-setup/,
     },
 
-    /* ---- Desktop Chrome ------------------------------------------- */
+    /* ---- Desktop Chrome (unauthenticated tests only) --------------- */
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
+      testIgnore: /seller-dashboard|admin-dashboard/,
     },
 
     /* ---- Authenticated seller tests ------------------------------- */

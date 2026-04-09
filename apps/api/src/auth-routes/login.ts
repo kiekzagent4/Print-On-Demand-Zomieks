@@ -23,9 +23,10 @@ loginRouter.post("/auth/login", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Rate limit: 5 login attempts per IP per 15 minutes
+  // Rate limit: 5 login attempts per IP per 15 minutes (relaxed in dev for E2E tests)
   const ip = context.req.header("cf-connecting-ip") || context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || context.req.header("x-real-ip") || "unknown";
-  if (!(await checkRateLimit(`login:${ip}`, 5, 15 * 60 * 1000, context.env.CONFIG_CACHE))) {
+  const isDevMode = context.env.ENABLE_DEV_HTTP_ROUTES === "true";
+  if (!(await checkRateLimit(`login:${ip}`, isDevMode ? 50 : 5, 15 * 60 * 1000, context.env.CONFIG_CACHE))) {
     return context.json({ error: "Too many login attempts. Please wait 15 minutes." }, 429);
   }
 
@@ -119,9 +120,10 @@ loginRouter.post("/admin/auth/login", async (context) => {
     return context.json({ error: "D1 database is not configured." }, 503);
   }
 
-  // Rate limit: 5 admin login attempts per IP per minute
+  // Rate limit: 5 admin login attempts per IP per minute (relaxed in dev for E2E tests)
   const ip = context.req.header("cf-connecting-ip") || context.req.header("x-forwarded-for")?.split(",")[0]?.trim() || context.req.header("x-real-ip") || "unknown";
-  if (!(await checkRateLimit(`admin-login:${ip}`, 5, 60_000, context.env.CONFIG_CACHE))) {
+  const isDevMode = context.env.ENABLE_DEV_HTTP_ROUTES === "true";
+  if (!(await checkRateLimit(`admin-login:${ip}`, isDevMode ? 50 : 5, 60_000, context.env.CONFIG_CACHE))) {
     return context.json({ error: "Too many login attempts. Please wait." }, 429);
   }
 
