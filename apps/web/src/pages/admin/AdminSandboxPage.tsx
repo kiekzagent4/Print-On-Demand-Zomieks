@@ -2,6 +2,541 @@ import { useState, useEffect, useCallback } from "react";
 import { useAuth, getAuthHeaders } from "../../context/AuthContext";
 import { API_BASE as API } from "../../lib/api";
 
+type WizardScenario = "week1" | "month1" | "established";
+
+interface WizardData {
+  sellerName: string;
+  email: string;
+  storeSlug: string;
+  password: string;
+  productName: string;
+  productPrice: number;
+  scenario: WizardScenario | null;
+}
+
+const SCENARIOS: {
+  key: WizardScenario;
+  title: string;
+  subtitle: string;
+  description: string;
+  orders: number;
+  revenue: string;
+  views: string;
+  accent: string;
+  icon: string;
+}[] = [
+  {
+    key: "week1",
+    title: "New Seller",
+    subtitle: "Week 1",
+    description: "Just launched their store, first few sales trickling in. Excited but still learning the ropes.",
+    orders: 3,
+    revenue: "R900",
+    views: "120",
+    accent: "#16a34a",
+    icon: "\uD83C\uDF31",
+  },
+  {
+    key: "month1",
+    title: "Growing",
+    subtitle: "Month 1",
+    description: "Building momentum with consistent sales. Starting to understand what sells and optimizing listings.",
+    orders: 25,
+    revenue: "R7,500",
+    views: "2,400",
+    accent: "#3b82f6",
+    icon: "\uD83D\uDCC8",
+  },
+  {
+    key: "established",
+    title: "Established",
+    subtitle: "3+ months",
+    description: "A proven store with loyal customers, strong reviews, and steady monthly revenue.",
+    orders: 150,
+    revenue: "R62,000",
+    views: "18,000",
+    accent: "#7c3aed",
+    icon: "\uD83C\uDFC6",
+  },
+];
+
+function SandboxWizard({
+  onClose,
+  onCreated,
+  apiBase,
+  headers,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+  apiBase: string;
+  headers: Record<string, string>;
+}) {
+  const [step, setStep] = useState(1);
+  const [data, setData] = useState<WizardData>(() => ({
+    sellerName: "",
+    email: `demo-${Date.now()}@sandbox.zomieks.com`,
+    storeSlug: "",
+    password: "demo123",
+    productName: "Custom Street Tee",
+    productPrice: 350,
+    scenario: null,
+  }));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const autoSlug = (name: string) => name.toLowerCase().replace(/\s+/g, "-");
+  const autoEmail = (name: string) => {
+    const base = name.toLowerCase().replace(/\s+/g, "-");
+    return base ? `${base}@sandbox.zomieks.com` : `demo-${Date.now()}@sandbox.zomieks.com`;
+  };
+
+  const updateName = (name: string) => {
+    const slug = autoSlug(name);
+    const email = autoEmail(name);
+    setData((d) => {
+      const prevAutoEmail = autoEmail(d.sellerName);
+      const isAutoEmail = d.email === prevAutoEmail || (d.email.startsWith("demo-") && d.email.endsWith("@sandbox.zomieks.com"));
+      return {
+        ...d,
+        sellerName: name,
+        storeSlug: d.storeSlug === autoSlug(d.sellerName) || !d.storeSlug ? slug : d.storeSlug,
+        email: isAutoEmail ? email : d.email,
+      };
+    });
+  };
+
+  const canNext1 = data.sellerName.trim() && data.email.trim() && data.storeSlug.trim() && data.password.trim() && data.productName.trim() && data.productPrice > 0;
+  const canNext2 = data.scenario !== null;
+
+  const handleLaunch = async (openDashboard: boolean) => {
+    setLoading(true);
+    setError("");
+    try {
+      // Step 1: Create the seller
+      const createRes = await fetch(`${apiBase}/admin/sandbox`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: data.sellerName,
+          email: data.email,
+          password: data.password,
+          storeSlug: data.storeSlug,
+          product: { name: data.productName, price: data.productPrice },
+        }),
+      });
+      const createData = await createRes.json() as { seller?: { id: string }; error?: string };
+      if (!createRes.ok) throw new Error(createData.error || "Failed to create seller");
+      const sellerId = createData.seller?.id;
+      if (!sellerId) throw new Error("No seller ID returned");
+
+      // Step 2: Generate story with scenario
+      if (data.scenario) {
+        const storyRes = await fetch(`${apiBase}/admin/sandbox/${sellerId}/generate-story`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ scenario: data.scenario }),
+        });
+        if (!storyRes.ok) {
+          const storyData = await storyRes.json().catch(() => ({})) as { error?: string };
+          console.warn("Story generation failed:", storyData.error);
+        }
+      }
+
+      // Step 3: Optionally impersonate and open dashboard
+      if (openDashboard) {
+        const impRes = await fetch(`${apiBase}/admin/sandbox/${sellerId}/impersonate`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          credentials: "include",
+        });
+        if (impRes.ok) {
+          window.open("/dashboard", "_blank");
+        }
+      }
+
+      onCreated();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    }
+    setLoading(false);
+  };
+
+  const overlayStyle: React.CSSProperties = {
+    position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)",
+    display: "flex", alignItems: "center", justifyContent: "center",
+    zIndex: 300, backdropFilter: "blur(4px)",
+  };
+
+  const modalStyle: React.CSSProperties = {
+    background: "#fff", borderRadius: 16, padding: 0,
+    width: "100%", maxWidth: 680, maxHeight: "90vh", overflowY: "auto",
+    boxShadow: "0 20px 60px rgba(0,0,0,0.18)",
+  };
+
+  const headerStyle: React.CSSProperties = {
+    background: "linear-gradient(135deg, #7c3aed, #6366f1)",
+    borderRadius: "16px 16px 0 0", padding: "20px 28px",
+    display: "flex", justifyContent: "space-between", alignItems: "center",
+  };
+
+  const bodyStyle: React.CSSProperties = { padding: "24px 28px" };
+
+  const stepIndicatorStyle: React.CSSProperties = {
+    display: "flex", justifyContent: "center", gap: 8, marginBottom: 24,
+  };
+
+  const stepDot = (n: number): React.CSSProperties => ({
+    width: 32, height: 32, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+    fontSize: "0.78rem", fontWeight: 700,
+    background: step === n ? "#7c3aed" : step > n ? "#a78bfa" : "#e5e7eb",
+    color: step >= n ? "#fff" : "#9ca3af",
+    transition: "all 0.2s",
+  });
+
+  const stepLine: React.CSSProperties = {
+    width: 40, height: 2, alignSelf: "center",
+    background: step > 1 ? "#a78bfa" : "#e5e7eb",
+    borderRadius: 1,
+  };
+
+  const stepLine2: React.CSSProperties = {
+    width: 40, height: 2, alignSelf: "center",
+    background: step > 2 ? "#a78bfa" : "#e5e7eb",
+    borderRadius: 1,
+  };
+
+  const labelStyle: React.CSSProperties = { fontSize: "0.78rem", fontWeight: 600, color: "#374151", marginBottom: 4, display: "block" };
+  const inputStyle: React.CSSProperties = {
+    width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db",
+    fontSize: "0.88rem", outline: "none", boxSizing: "border-box",
+    transition: "border-color 0.15s",
+  };
+
+  const btnPrimary: React.CSSProperties = {
+    padding: "10px 24px", borderRadius: 10, border: "none", background: "#7c3aed",
+    color: "#fff", fontWeight: 700, fontSize: "0.88rem", cursor: "pointer",
+    opacity: 1, transition: "all 0.15s",
+  };
+
+  const btnOutline: React.CSSProperties = {
+    padding: "10px 24px", borderRadius: 10, border: "1px solid #d1d5db", background: "#fff",
+    color: "#374151", fontWeight: 600, fontSize: "0.88rem", cursor: "pointer",
+    transition: "all 0.15s",
+  };
+
+  return (
+    <div style={overlayStyle} onClick={onClose}>
+      <div style={modalStyle} onClick={(e) => e.stopPropagation()}>
+        {/* Header */}
+        <div style={headerStyle}>
+          <div>
+            <div style={{ color: "#fff", fontSize: "1.1rem", fontWeight: 800 }}>Create Demo Seller</div>
+            <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.78rem" }}>
+              Step {step} of 3 — {step === 1 ? "Seller & Product" : step === 2 ? "Pick Scenario" : "Preview & Launch"}
+            </div>
+          </div>
+          <button type="button" onClick={onClose} style={{ background: "rgba(255,255,255,0.2)", border: "none", borderRadius: 8, color: "#fff", padding: "6px 16px", cursor: "pointer", fontWeight: 600, fontSize: "0.82rem" }}>
+            Close
+          </button>
+        </div>
+
+        <div style={bodyStyle}>
+          {/* Step indicators */}
+          <div style={stepIndicatorStyle}>
+            <div style={stepDot(1)}>1</div>
+            <div style={stepLine} />
+            <div style={stepDot(2)}>2</div>
+            <div style={stepLine2} />
+            <div style={stepDot(3)}>3</div>
+          </div>
+
+          {error && (
+            <div style={{ padding: "10px 14px", marginBottom: 16, borderRadius: 8, background: "#fee2e2", color: "#dc2626", fontSize: "0.85rem", fontWeight: 500 }}>
+              {error}
+              <button type="button" onClick={() => setError("")} style={{ float: "right", background: "none", border: "none", cursor: "pointer", fontWeight: 700, color: "#dc2626" }}>x</button>
+            </div>
+          )}
+
+          {/* Step 1: Seller + Product */}
+          {step === 1 && (
+            <div>
+              <h3 style={{ margin: "0 0 16px", fontSize: "1rem", fontWeight: 700, color: "#111827" }}>Seller Details</h3>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+                <div>
+                  <label style={labelStyle}>Seller Name</label>
+                  <input
+                    style={inputStyle}
+                    value={data.sellerName}
+                    onChange={(e) => updateName(e.target.value)}
+                    placeholder="e.g. Thabo's Streetwear"
+                    onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onBlur={(e) => { e.currentTarget.style.borderColor = "#d1d5db"; }}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Email</label>
+                  <input
+                    style={inputStyle}
+                    type="email"
+                    value={data.email}
+                    onChange={(e) => setData((d) => ({ ...d, email: e.target.value }))}
+                    placeholder="demo@sandbox.zomieks.com"
+                    onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onBlur={(e) => { e.currentTarget.style.borderColor = "#d1d5db"; }}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Store URL Slug</label>
+                  <input
+                    style={inputStyle}
+                    value={data.storeSlug}
+                    onChange={(e) => setData((d) => ({ ...d, storeSlug: e.target.value }))}
+                    placeholder="thabos-streetwear"
+                    onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onBlur={(e) => { e.currentTarget.style.borderColor = "#d1d5db"; }}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Password</label>
+                  <input
+                    style={inputStyle}
+                    type="text"
+                    value={data.password}
+                    onChange={(e) => setData((d) => ({ ...d, password: e.target.value }))}
+                    placeholder="demo123"
+                    onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onBlur={(e) => { e.currentTarget.style.borderColor = "#d1d5db"; }}
+                  />
+                </div>
+              </div>
+
+              <h3 style={{ margin: "20px 0 12px", fontSize: "1rem", fontWeight: 700, color: "#111827" }}>Product Details</h3>
+              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 14 }}>
+                <div>
+                  <label style={labelStyle}>Product Name</label>
+                  <input
+                    style={inputStyle}
+                    value={data.productName}
+                    onChange={(e) => setData((d) => ({ ...d, productName: e.target.value }))}
+                    placeholder="Custom Street Tee"
+                    onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onBlur={(e) => { e.currentTarget.style.borderColor = "#d1d5db"; }}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>Price (ZAR)</label>
+                  <input
+                    style={inputStyle}
+                    type="number"
+                    min={0}
+                    value={data.productPrice}
+                    onChange={(e) => setData((d) => ({ ...d, productPrice: Number(e.target.value) || 0 }))}
+                    placeholder="350"
+                    onFocus={(e) => { e.currentTarget.style.borderColor = "#7c3aed"; }}
+                    onBlur={(e) => { e.currentTarget.style.borderColor = "#d1d5db"; }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 24 }}>
+                <button
+                  type="button"
+                  disabled={!canNext1}
+                  onClick={() => setStep(2)}
+                  style={{ ...btnPrimary, opacity: canNext1 ? 1 : 0.5, cursor: canNext1 ? "pointer" : "not-allowed" }}
+                >
+                  Next: Pick Scenario
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Step 2: Pick Scenario */}
+          {step === 2 && (
+            <div>
+              <h3 style={{ margin: "0 0 6px", fontSize: "1rem", fontWeight: 700, color: "#111827" }}>Pick a Scenario</h3>
+              <p style={{ margin: "0 0 20px", fontSize: "0.82rem", color: "#6b7280" }}>
+                Choose the story that best fits your demo. This determines the analytics data, sales history, and dashboard metrics.
+              </p>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, marginBottom: 24 }}>
+                {SCENARIOS.map((sc) => {
+                  const selected = data.scenario === sc.key;
+                  return (
+                    <button
+                      key={sc.key}
+                      type="button"
+                      onClick={() => setData((d) => ({ ...d, scenario: sc.key }))}
+                      style={{
+                        padding: "18px 16px", borderRadius: 14,
+                        border: `2px solid ${selected ? sc.accent : `${sc.accent}30`}`,
+                        background: selected ? `${sc.accent}10` : `${sc.accent}05`,
+                        cursor: "pointer", textAlign: "left", transition: "all 0.2s",
+                        transform: selected ? "translateY(-2px)" : "none",
+                        boxShadow: selected ? `0 4px 16px ${sc.accent}25` : "none",
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!selected) {
+                          e.currentTarget.style.borderColor = `${sc.accent}80`;
+                          e.currentTarget.style.transform = "translateY(-2px)";
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!selected) {
+                          e.currentTarget.style.borderColor = `${sc.accent}30`;
+                          e.currentTarget.style.transform = "none";
+                        }
+                      }}
+                    >
+                      <div style={{ fontSize: "1.8rem", marginBottom: 8 }}>{sc.icon}</div>
+                      <div style={{ fontWeight: 800, fontSize: "0.92rem", color: "#111827", marginBottom: 2 }}>{sc.title}</div>
+                      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: sc.accent, marginBottom: 8 }}>{sc.subtitle}</div>
+                      <div style={{ fontSize: "0.75rem", color: "#6b7280", lineHeight: 1.45, marginBottom: 12 }}>{sc.description}</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem" }}>
+                          <span style={{ color: "#9ca3af" }}>Orders</span>
+                          <span style={{ fontWeight: 700, color: "#374151" }}>{sc.orders}</span>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem" }}>
+                          <span style={{ color: "#9ca3af" }}>Revenue</span>
+                          <span style={{ fontWeight: 700, color: "#374151" }}>{sc.revenue}</span>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem" }}>
+                          <span style={{ color: "#9ca3af" }}>Views</span>
+                          <span style={{ fontWeight: 700, color: "#374151" }}>{sc.views}</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <button type="button" onClick={() => setStep(1)} style={btnOutline}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={!canNext2}
+                  onClick={() => setStep(3)}
+                  style={{ ...btnPrimary, opacity: canNext2 ? 1 : 0.5, cursor: canNext2 ? "pointer" : "not-allowed" }}
+                >
+                  Next: Preview
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Step 3: Preview + Launch */}
+          {step === 3 && (
+            <div>
+              <h3 style={{ margin: "0 0 6px", fontSize: "1rem", fontWeight: 700, color: "#111827" }}>Review & Launch</h3>
+              <p style={{ margin: "0 0 20px", fontSize: "0.82rem", color: "#6b7280" }}>
+                Everything looks good? Hit launch to create the demo seller.
+              </p>
+
+              <div style={{ background: "#f8f9fb", borderRadius: 12, border: "1px solid #e5e7eb", padding: "20px 24px", marginBottom: 20 }}>
+                {/* Seller summary */}
+                <div style={{ marginBottom: 16 }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Seller</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "#6b7280" }}>Name</div>
+                      <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "#111827" }}>{data.sellerName}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "#6b7280" }}>Email</div>
+                      <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "#111827", wordBreak: "break-all" }}>{data.email}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "#6b7280" }}>Store Slug</div>
+                      <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "#7c3aed", fontFamily: "monospace" }}>/{data.storeSlug}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Product summary */}
+                <div style={{ marginBottom: 16, paddingTop: 16, borderTop: "1px solid #e5e7eb" }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Product</div>
+                  <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "#6b7280" }}>Name</div>
+                      <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "#111827" }}>{data.productName}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "#6b7280" }}>Price</div>
+                      <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "#111827" }}>R{data.productPrice.toLocaleString()}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Scenario summary */}
+                {data.scenario && (() => {
+                  const sc = SCENARIOS.find((s) => s.key === data.scenario);
+                  if (!sc) return null;
+                  return (
+                    <div style={{ paddingTop: 16, borderTop: "1px solid #e5e7eb" }}>
+                      <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>Scenario</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div style={{ fontSize: "2rem" }}>{sc.icon}</div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#111827" }}>{sc.title} <span style={{ fontSize: "0.75rem", fontWeight: 500, color: sc.accent }}>({sc.subtitle})</span></div>
+                          <div style={{ fontSize: "0.78rem", color: "#6b7280", marginTop: 2 }}>{sc.description}</div>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 16, marginTop: 12 }}>
+                        <div style={{ textAlign: "center" }}>
+                          <div style={{ fontSize: "1.1rem", fontWeight: 800, color: sc.accent }}>{sc.orders}</div>
+                          <div style={{ fontSize: "0.68rem", color: "#9ca3af" }}>Orders</div>
+                        </div>
+                        <div style={{ textAlign: "center" }}>
+                          <div style={{ fontSize: "1.1rem", fontWeight: 800, color: sc.accent }}>{sc.revenue}</div>
+                          <div style={{ fontSize: "0.68rem", color: "#9ca3af" }}>Revenue</div>
+                        </div>
+                        <div style={{ textAlign: "center" }}>
+                          <div style={{ fontSize: "1.1rem", fontWeight: 800, color: sc.accent }}>{sc.views}</div>
+                          <div style={{ fontSize: "0.68rem", color: "#9ca3af" }}>Views</div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                <button type="button" onClick={() => setStep(2)} disabled={loading} style={{ ...btnOutline, opacity: loading ? 0.5 : 1 }}>
+                  Back
+                </button>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleLaunch(false)}
+                    style={{ ...btnOutline, opacity: loading ? 0.5 : 1 }}
+                  >
+                    {loading ? "Creating..." : "Create Only"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleLaunch(true)}
+                    style={{ ...btnPrimary, opacity: loading ? 0.5 : 1 }}
+                  >
+                    {loading ? "Creating..." : "Create & Open Dashboard"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface SandboxSeller {
   id: string;
   name: string;
@@ -75,13 +610,8 @@ export function AdminSandboxPage() {
   const [sellers, setSellers] = useState<SandboxSeller[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Create form
-  const [showCreate, setShowCreate] = useState(false);
-  const [createName, setCreateName] = useState("");
-  const [createEmail, setCreateEmail] = useState("");
-  const [createPassword, setCreatePassword] = useState("");
-  const [createSlug, setCreateSlug] = useState("");
-  const [creating, setCreating] = useState(false);
+  // Wizard
+  const [showWizard, setShowWizard] = useState(false);
 
   // Edit form
   const [editingSeller, setEditingSeller] = useState<string | null>(null);
@@ -100,7 +630,7 @@ export function AdminSandboxPage() {
 
   const fetchSellers = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/admin/sandbox`, { headers });
+      const res = await fetch(`${API}/admin/sandbox`, { headers, credentials: "include" });
       const data = await res.json();
       setSellers(data.sellers ?? []);
     } catch { /* ignore */ }
@@ -111,7 +641,7 @@ export function AdminSandboxPage() {
 
   const openDashboardPreview = async (seller: SandboxSeller) => {
     try {
-      const res = await fetch(`${API}/admin/sandbox/${seller.id}`, { headers });
+      const res = await fetch(`${API}/admin/sandbox/${seller.id}`, { headers, credentials: "include" });
       const data = await res.json() as { analytics?: SandboxAnalytics; finances?: SandboxFinances };
       const a = (data.analytics || {}) as Partial<SandboxAnalytics>;
       setPreviewAnalytics({
@@ -128,31 +658,10 @@ export function AdminSandboxPage() {
     }
   };
 
-  const handleCreate = async () => {
-    if (!createName || !createEmail || !createPassword || !createSlug) return;
-    setCreating(true);
-    try {
-      const res = await fetch(`${API}/admin/sandbox`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ name: createName, email: createEmail, password: createPassword, storeSlug: createSlug }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed");
-      setShowCreate(false);
-      setCreateName(""); setCreateEmail(""); setCreatePassword(""); setCreateSlug("");
-      fetchSellers();
-      setMessage("Sandbox seller created successfully!");
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Failed to create");
-    }
-    setCreating(false);
-  };
-
   const startEditing = async (sellerId: string) => {
     setEditingSeller(sellerId);
     try {
-      const res = await fetch(`${API}/admin/sandbox/${sellerId}`, { headers });
+      const res = await fetch(`${API}/admin/sandbox/${sellerId}`, { headers, credentials: "include" });
       const data = await res.json();
       setAnalytics({ ...DEFAULT_ANALYTICS, ...(data.analytics || {}) });
       setFinances({ ...DEFAULT_FINANCES, ...(data.finances || {}) });
@@ -169,6 +678,7 @@ export function AdminSandboxPage() {
       await fetch(`${API}/admin/sandbox/${editingSeller}`, {
         method: "PUT",
         headers: { ...headers, "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ analytics, finances }),
       });
       setMessage("Sandbox data saved!");
@@ -233,37 +743,19 @@ export function AdminSandboxPage() {
 
       {/* Create button */}
       <div style={{ marginBottom: "var(--space-4)" }}>
-        <button type="button" className="btn" onClick={() => setShowCreate(!showCreate)}>
-          {showCreate ? "Cancel" : "+ Create Sandbox Seller"}
+        <button type="button" className="btn" onClick={() => setShowWizard(true)}>
+          + Create Demo Seller
         </button>
       </div>
 
-      {/* Create form */}
-      {showCreate && (
-        <div className="card" style={{ marginBottom: "var(--space-6)", maxWidth: 500 }}>
-          <h3 style={{ margin: "0 0 var(--space-4)" }}>New Sandbox Seller</h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-            <div>
-              <label className="form-label">Name</label>
-              <input className="form-input" value={createName} onChange={(e) => setCreateName(e.target.value)} placeholder="Demo Store" />
-            </div>
-            <div>
-              <label className="form-label">Email</label>
-              <input className="form-input" type="email" value={createEmail} onChange={(e) => setCreateEmail(e.target.value)} placeholder="demo@zomieks.com" />
-            </div>
-            <div>
-              <label className="form-label">Password</label>
-              <input className="form-input" type="text" value={createPassword} onChange={(e) => setCreatePassword(e.target.value)} placeholder="DemoPass123!" />
-            </div>
-            <div>
-              <label className="form-label">Store Slug</label>
-              <input className="form-input" value={createSlug} onChange={(e) => setCreateSlug(e.target.value)} placeholder="demo-store" />
-            </div>
-            <button type="button" className="btn" onClick={handleCreate} disabled={creating}>
-              {creating ? "Creating..." : "Create Sandbox Seller"}
-            </button>
-          </div>
-        </div>
+      {/* Sandbox Wizard */}
+      {showWizard && (
+        <SandboxWizard
+          onClose={() => setShowWizard(false)}
+          onCreated={() => { fetchSellers(); setMessage("Sandbox seller created successfully!"); }}
+          apiBase={API}
+          headers={headers}
+        />
       )}
 
       {/* Sandbox sellers list */}
@@ -335,7 +827,7 @@ export function AdminSandboxPage() {
                         <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#6366f1", cursor: "pointer" }}
                           onClick={async () => {
                             try {
-                              const res = await fetch(`${API}/admin/sandbox/${s.id}/duplicate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" } });
+                              const res = await fetch(`${API}/admin/sandbox/${s.id}/duplicate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, credentials: "include" });
                               if (res.ok) { setMessage("Seller duplicated!"); fetchSellers(); } else { const d = await res.json().catch(() => ({})); setMessage((d as {error?:string}).error || "Failed"); }
                             } catch { setMessage("Failed to duplicate."); }
                           }}>
@@ -345,7 +837,7 @@ export function AdminSandboxPage() {
                           onClick={async () => {
                             if (!window.confirm(`Delete sandbox seller "${s.name}"? This cannot be undone.`)) return;
                             try {
-                              await fetch(`${API}/admin/sandbox/${s.id}`, { method: "DELETE", headers });
+                              await fetch(`${API}/admin/sandbox/${s.id}`, { method: "DELETE", headers, credentials: "include" });
                               setMessage("Seller deleted."); fetchSellers();
                             } catch { setMessage("Failed to delete."); }
                           }}>
@@ -401,6 +893,7 @@ export function AdminSandboxPage() {
                   try {
                     const res = await fetch(`${API}/admin/sandbox/${editingSel.id}/generate-story`, {
                       method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                      credentials: "include",
                       body: JSON.stringify({ scenario: sc.key }),
                     });
                     const data = await res.json() as { ok?: boolean; analytics?: Record<string, unknown>; finances?: Record<string, number>; description?: string };
@@ -440,6 +933,7 @@ export function AdminSandboxPage() {
                     if (!editingSel) return;
                     await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      credentials: "include",
                       body: JSON.stringify({ plan: e.target.value }),
                     });
                     setMessage("Plan updated.");
@@ -456,6 +950,7 @@ export function AdminSandboxPage() {
                     if (!editingSel) return;
                     await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      credentials: "include",
                       body: JSON.stringify({ aiCredits: Number(e.target.value) || 0 }),
                     });
                   }} />
@@ -466,6 +961,7 @@ export function AdminSandboxPage() {
                     if (!editingSel) return;
                     await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      credentials: "include",
                       body: JSON.stringify({ emailVerified: e.target.checked }),
                     });
                   }} />
@@ -477,6 +973,7 @@ export function AdminSandboxPage() {
                     if (!editingSel) return;
                     await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
+                      credentials: "include",
                       body: JSON.stringify({ kycStatus: e.target.checked ? "approved" : "pending" }),
                     });
                   }} />
@@ -533,6 +1030,7 @@ export function AdminSandboxPage() {
                   setMessage("Seeding products, orders & notifications...");
                   const res = await fetch(`${API}/admin/sandbox/${editingSel.id}/seed`, {
                     method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                    credentials: "include",
                   });
                   const data = await res.json() as { results?: string[] };
                   setMessage(data.results?.join(" · ") || "Seeded!");
@@ -544,6 +1042,7 @@ export function AdminSandboxPage() {
                   if (!editingSel || !confirm("Reset all sandbox data to defaults?")) return;
                   await fetch(`${API}/admin/sandbox/${editingSel.id}/reset`, {
                     method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+                    credentials: "include",
                   });
                   setMessage("Sandbox data reset to defaults.");
                   startEditing(editingSel.id);
