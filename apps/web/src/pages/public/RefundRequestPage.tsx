@@ -43,7 +43,9 @@ export function RefundRequestPage() {
         });
         if (!res.ok) throw new Error("Upload failed");
         const data = await res.json() as { url?: string };
-        if (data.url) uploaded.push(data.url);
+        if (data.url && (data.url.startsWith("/") || data.url.startsWith("https://"))) {
+          uploaded.push(data.url);
+        }
       }
       setImageUrls((prev) => [...prev, ...uploaded]);
     } catch {

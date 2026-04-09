@@ -556,7 +556,7 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
       `SELECT ce.seller_id, ce.total_referrals, ce.bonus_social_share, ce.bonus_sale, ce.bonus_kyc,
               s.name
        FROM competition_entries ce
-       JOIN sellers s ON s.id = ce.seller_id
+       JOIN sellers s ON s.id = ce.seller_id AND s.id IS NOT NULL
        WHERE ce.competition_id = ?1 AND ce.is_qualified = 1`,
     )
     .bind(compId)

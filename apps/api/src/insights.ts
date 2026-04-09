@@ -40,6 +40,7 @@ insightsRouter.get("/seller/products/insights", async (context) => {
       WHERE p.seller_id = ?1
       GROUP BY p.id, p.name, p.base_price, p.markup
       ORDER BY p.updated_at DESC
+      LIMIT 200
       `
     )
     .bind(user.id)

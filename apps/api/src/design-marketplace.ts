@@ -954,6 +954,21 @@ designMarketplaceRouter.post("/seller/marketplace/collections", async (context) 
   if (!Array.isArray(payload.designIds) || payload.designIds.length < 2) {
     return context.json({ error: "A collection needs at least 2 designs." }, 400);
   }
+  if (payload.designIds.length > 100) {
+    return context.json({ error: "A collection can have at most 100 designs." }, 400);
+  }
+
+  // Verify all designs belong to this seller
+  const placeholders = payload.designIds.map((_, i) => `?${i + 1}`).join(",");
+  const ownedResult = await database
+    .prepare(`SELECT id FROM design_marketplace WHERE id IN (${placeholders}) AND seller_id = ?${payload.designIds.length + 1}`)
+    .bind(...payload.designIds, user.id)
+    .all();
+  const ownedIds = new Set((ownedResult.results || []).map((r: Record<string, unknown>) => r.id));
+  const unauthorized = payload.designIds.filter((did) => !ownedIds.has(did));
+  if (unauthorized.length > 0) {
+    return context.json({ error: "Some designs do not belong to you or do not exist." }, 403);
+  }
 
   const id = crypto.randomUUID();
   await database.prepare(

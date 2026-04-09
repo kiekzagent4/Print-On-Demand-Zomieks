@@ -90,6 +90,7 @@ export function MarketplacePage() {
   }, [sort, category, search, fetchDesigns]);
 
   const handlePurchase = useCallback(async (item: MarketplaceItem) => {
+    if (purchasing) return; // Block concurrent purchases
     setPurchasing(item.id);
     try {
       const res = await authFetch(`${API}/marketplace/designs/${item.id}/purchase`, {
@@ -109,7 +110,7 @@ export function MarketplacePage() {
     } finally {
       setPurchasing(null);
     }
-  }, [addToast]);
+  }, [addToast, purchasing]);
 
   // Infinite scroll
   const sentinelRef = useRef<HTMLDivElement>(null);

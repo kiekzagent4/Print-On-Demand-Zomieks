@@ -354,8 +354,8 @@ sandboxRouter.post("/admin/sandbox/:sellerId/duplicate", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const sellerId = context.req.param("sellerId");
-  const seller = await database.prepare("SELECT name, email, store_slug, password_hash, is_sandbox FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
-  if (!seller?.is_sandbox) return context.json({ error: "Can only duplicate sandbox sellers." }, 403);
+  const seller = await database.prepare("SELECT name, email, store_slug, password_hash FROM sellers WHERE id = ?1 AND is_sandbox = 1").bind(sellerId).first<Record<string, unknown>>();
+  if (!seller) return context.json({ error: "Can only duplicate sandbox sellers." }, 403);
 
   const newId = crypto.randomUUID();
   const suffix = Date.now().toString(36).slice(-4);

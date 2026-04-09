@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { API_BASE, authFetch } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
@@ -235,7 +235,10 @@ export function CreditsPage() {
   }, []);
 
   /* ---------- Purchase ---------- */
+  const purchasingRef = useRef(false);
   const handlePurchase = async (packId: string) => {
+    if (purchasingRef.current) return; // Prevent double-submit
+    purchasingRef.current = true;
     setPurchasing(packId);
     setError("");
     try {
@@ -246,6 +249,12 @@ export function CreditsPage() {
       const data = await res.json();
       if (!res.ok) { setError(data.error || "Purchase failed"); return; }
       if (data.method === "form_post" && data.action && data.fields) {
+        // Validate payment URL — only allow Ozow domains
+        const isValidOzowUrl = (url: string) =>
+          url.startsWith("https://pay.ozow.com") || url.startsWith("https://paytest.ozow.com") || url.startsWith("https://stagingpay.ozow.com");
+        if (!isValidOzowUrl(data.action)) {
+          setError("Invalid payment URL."); setPurchasing(null); purchasingRef.current = false; return;
+        }
         const form = document.createElement("form");
         form.method = "POST";
         form.action = data.action;
@@ -269,6 +278,7 @@ export function CreditsPage() {
       setError("Network error. Please try again.");
     } finally {
       setPurchasing(null);
+      purchasingRef.current = false;
     }
   };
 

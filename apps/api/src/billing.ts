@@ -164,9 +164,10 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     });
   }
 
-  // Production guard: block simulated payments in production
+  // Production guard: block simulated payments unless explicitly in dev mode
   const siteUrl = context.env.SITE_BASE_URL || "";
-  if (siteUrl.includes("zomieks.com")) {
+  const isDevMode = siteUrl.includes("localhost") || siteUrl.includes("127.0.0.1") || siteUrl.includes(".gitpod.io") || siteUrl.includes(".github.dev");
+  if (!isDevMode) {
     return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
 
@@ -317,9 +318,10 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     });
   }
 
-  // Production guard: block simulated payments in production
+  // Production guard: block simulated payments unless explicitly in dev mode
   const siteUrl = context.env.SITE_BASE_URL || "";
-  if (siteUrl.includes("zomieks.com")) {
+  const isDevMode = siteUrl.includes("localhost") || siteUrl.includes("127.0.0.1") || siteUrl.includes(".gitpod.io") || siteUrl.includes(".github.dev");
+  if (!isDevMode) {
     return context.json({ error: "Payment gateway not configured. Please contact support." }, 503);
   }
 
