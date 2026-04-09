@@ -25,6 +25,8 @@ import type {
   SnapGuide,
   SerializedObject,
   ShapeType,
+  DesignComment,
+  RulerGuide,
 } from "./types";
 import { uid } from "./types";
 import { getAABB } from "./hitTest";
@@ -136,6 +138,19 @@ export class CanvasEngine {
 
   /* ---- Export worker (A1) ---------------------------------------- */
   private _exportWorker: Worker | null = null;
+
+  /* ---- Ruler guides (#8) ------------------------------------------ */
+  private _rulerGuides: RulerGuide[] = [];
+
+  /* ---- Comment pins (#19) ---------------------------------------- */
+  private _comments: DesignComment[] = [];
+
+  /* ---- Freehand draw mode (#13) ----------------------------------- */
+  private _toolMode: "select" | "draw" = "select";
+  private _drawingPoints: { x: number; y: number }[] = [];
+  private _isDrawing = false;
+  private _drawColor = "#000000";
+  private _drawStrokeWidth = 2;
 
   /* ---- Selection -------------------------------------------------- */
   private selectedId: string | null = null;
@@ -535,6 +550,24 @@ export class CanvasEngine {
     const sz = this.getActiveSafezone();
     ctx.save();
 
+    // #9: Bleed area — 15px outside the safezone, light red translucent overlay
+    const bleed = 15;
+    ctx.fillStyle = "rgba(255, 0, 0, 0.05)";
+    // Top bleed strip
+    ctx.fillRect(sz.x - bleed, sz.y - bleed, sz.width + bleed * 2, bleed);
+    // Bottom bleed strip
+    ctx.fillRect(sz.x - bleed, sz.y + sz.height, sz.width + bleed * 2, bleed);
+    // Left bleed strip
+    ctx.fillRect(sz.x - bleed, sz.y, bleed, sz.height);
+    // Right bleed strip
+    ctx.fillRect(sz.x + sz.width, sz.y, bleed, sz.height);
+    // Bleed outline
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = "rgba(255, 0, 0, 0.2)";
+    ctx.lineWidth = 0.75;
+    ctx.strokeRect(sz.x - bleed, sz.y - bleed, sz.width + bleed * 2, sz.height + bleed * 2);
+    ctx.setLineDash([]);
+
     // Dashed border — guideline only, no background fill
     ctx.setLineDash([6, 4]);
     ctx.strokeStyle = "rgba(79, 70, 229, 0.55)";
@@ -644,28 +677,108 @@ export class CanvasEngine {
         ctx.globalCompositeOperation = obj.blendMode;
       }
 
-      // F16: Apply drop shadow on all element types
-      if (obj.dropShadow) {
+      // #4 Glow effect: apply BEFORE rendering so glow appears behind the object
+      if (obj.glowEffect) {
+        ctx.shadowBlur = obj.glowEffect.blur;
+        ctx.shadowColor = obj.glowEffect.color;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        if (obj.glowEffect.opacity !== undefined && obj.glowEffect.opacity < 1) {
+          // Approximate opacity via multiple passes or color alpha
+          const c = obj.glowEffect.color;
+          const alpha = obj.glowEffect.opacity;
+          // Adjust shadow color alpha
+          if (c.startsWith("#")) {
+            ctx.shadowColor = `${c}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+          } else {
+            ctx.shadowColor = c.replace(/[\d.]+\)$/, `${alpha})`);
+          }
+        }
+      }
+
+      // F16: Apply drop shadow on all element types (only if no glow already set)
+      if (obj.dropShadow && !obj.glowEffect) {
         ctx.shadowOffsetX = obj.dropShadow.offsetX;
         ctx.shadowOffsetY = obj.dropShadow.offsetY;
         ctx.shadowBlur = obj.dropShadow.blur;
         ctx.shadowColor = obj.dropShadow.color;
       }
 
+      // #6 Clipping Mask: if image has clipMaskId, clip to the shape's path
+      if (obj.type === "image" && (obj as ImageObject).clipMaskId) {
+        const clipShape = this.objects.find(o => o.id === (obj as ImageObject).clipMaskId && o.type === "shape") as ShapeObject | undefined;
+        if (clipShape) {
+          // Undo current object transform and apply clip shape transform
+          ctx.restore(); // pop obj transform
+          ctx.save();
+          ctx.translate(clipShape.x, clipShape.y);
+          ctx.rotate(clipShape.rotation);
+          ctx.scale(clipShape.scaleX, clipShape.scaleY);
+          // Build shape clip path
+          this.buildShapeClipPath(ctx, clipShape);
+          ctx.clip();
+          // Re-apply image transform for drawing
+          ctx.translate(obj.x - clipShape.x, obj.y - clipShape.y);
+          // Undo clip shape scale/rotation, apply image's
+          ctx.rotate(-clipShape.rotation + obj.rotation);
+          const invSX = obj.scaleX / clipShape.scaleX;
+          const invSY = obj.scaleY / clipShape.scaleY;
+          ctx.scale(invSX, invSY);
+          if (obj.opacity !== undefined && obj.opacity < 1) {
+            ctx.globalAlpha = Math.max(0, Math.min(1, obj.opacity));
+          }
+          this.renderImage(ctx, obj as ImageObject, unchanged);
+          ctx.restore();
+          continue; // skip normal rendering flow
+        }
+      }
+
       if (obj.type === "text") {
         _renderTextObject(ctx, obj as TextObject);
       } else if (obj.type === "image") {
-        this.renderImage(ctx, obj, unchanged);
+        this.renderImage(ctx, obj as ImageObject, unchanged);
       } else if (obj.type === "shape") {
         _renderShape(ctx, obj as ShapeObject);
       }
 
       // F16: Reset shadow after rendering
-      if (obj.dropShadow) {
+      if (obj.dropShadow || obj.glowEffect) {
         ctx.shadowColor = "transparent";
         ctx.shadowOffsetX = 0;
         ctx.shadowOffsetY = 0;
         ctx.shadowBlur = 0;
+      }
+
+      // #4 Inner shadow: draw after rendering, clip to object bounds, draw shadow from outside
+      if (obj.innerShadow) {
+        ctx.save();
+        ctx.beginPath();
+        const hw = obj.width / 2;
+        const hh = obj.height / 2;
+        ctx.rect(-hw, -hh, obj.width, obj.height);
+        ctx.clip();
+        // Draw a large rect outside the bounds with shadow pointing inward
+        ctx.shadowOffsetX = -obj.innerShadow.offsetX;
+        ctx.shadowOffsetY = -obj.innerShadow.offsetY;
+        ctx.shadowBlur = obj.innerShadow.blur;
+        ctx.shadowColor = obj.innerShadow.color;
+        ctx.fillStyle = "rgba(0,0,0,0)";
+        // Draw a rect that is outside the clip area so only the shadow bleeds in
+        const pad = Math.max(obj.innerShadow.blur, 20) + Math.max(Math.abs(obj.innerShadow.offsetX), Math.abs(obj.innerShadow.offsetY)) + 100;
+        ctx.beginPath();
+        // Outer rect (big) with a hole cut out for the object
+        ctx.rect(-hw - pad, -hh - pad, obj.width + pad * 2, obj.height + pad * 2);
+        ctx.rect(-hw, -hh, obj.width, obj.height);
+        // Use evenodd to create a frame shape
+        ctx.fillStyle = obj.innerShadow.color;
+        ctx.globalCompositeOperation = "source-atop";
+        ctx.fill("evenodd");
+        ctx.globalCompositeOperation = "source-over";
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.restore();
       }
 
       ctx.restore();
@@ -704,6 +817,15 @@ export class CanvasEngine {
     if (this._snapAngleLabel) {
       _drawSnapAngleTooltip(ctx, this._snapAngleLabel, this._snapAnglePos);
     }
+
+    // #8: Render ruler guide lines
+    this.renderRulerGuides(ctx);
+
+    // #19: Render comment pins
+    this.renderCommentPins(ctx);
+
+    // #13: Render freehand drawing stroke in progress
+    this.renderDrawingStroke(ctx);
 
     ctx.restore(); // pop zoom/pan
   }
@@ -771,6 +893,13 @@ export class CanvasEngine {
     // Reset filter
     if (hasFilters) ctx.filter = "none";
 
+    // Image stroke border
+    if (obj.stroke && obj.strokeWidth && obj.strokeWidth > 0) {
+      ctx.strokeStyle = obj.stroke;
+      ctx.lineWidth = obj.strokeWidth;
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+    }
+
     // DT-5: Cache the rendered result at zoom-aware resolution for future frames
     try {
       if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
@@ -821,13 +950,13 @@ export class CanvasEngine {
     const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}`;
     if (obj.type === "text") {
       const t = obj as TextObject;
-      return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}|${t.warpType ?? ""}|${t.warpIntensity ?? ""}`;
+      return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}|${t.warpType ?? ""}|${t.warpIntensity ?? ""}|${t.pathType ?? ""}|${t.pathAmplitude ?? ""}|${t.pathFrequency ?? ""}|${t.customPath ?? ""}`;
     }
     if (obj.type === "image") {
       const img = obj as ImageObject;
       const f = img.filters;
       const cr = img.cropRect;
-      return `${base}|${img.src}${f ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}` : ""}${cr ? `|crop${cr.x}|${cr.y}|${cr.width}|${cr.height}` : ""}`;
+      return `${base}|${img.src}${f ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}` : ""}${cr ? `|crop${cr.x}|${cr.y}|${cr.width}|${cr.height}` : ""}|${img.stroke ?? ""}|${img.strokeWidth ?? 0}`;
     }
     if (obj.type === "shape") {
       const s = obj as ShapeObject;
@@ -1417,6 +1546,7 @@ export class CanvasEngine {
   /** Dimensional text props that require re-measurement. */
   private static readonly TEXT_MEASURE_KEYS: ReadonlySet<string> = new Set([
     "text", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "arcRadius",
+    "pathType", "pathAmplitude", "pathFrequency", "customPath",
   ]);
 
   updateTextProps(id: string, props: Partial<Omit<TextObject, "id" | "type">>): void {
@@ -1550,6 +1680,34 @@ export class CanvasEngine {
     if (Math.abs(aabb.y + aabb.height - (sz.y + sz.height)) < SNAP_THRESHOLD) {
       guides.push({ axis: "y", position: sz.y + sz.height });
       dy = (sz.y + sz.height) - (aabb.y + aabb.height);
+    }
+
+    // #8: Snap to ruler guides
+    for (const guide of this._rulerGuides) {
+      if (guide.axis === "x" && !dx) {
+        if (Math.abs(obj.x - guide.position) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: guide.position });
+          dx = guide.position - obj.x;
+        } else if (Math.abs(aabb.x - guide.position) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: guide.position });
+          dx = guide.position - aabb.x;
+        } else if (Math.abs(aabb.x + aabb.width - guide.position) < SNAP_THRESHOLD) {
+          guides.push({ axis: "x", position: guide.position });
+          dx = guide.position - (aabb.x + aabb.width);
+        }
+      }
+      if (guide.axis === "y" && !dy) {
+        if (Math.abs(obj.y - guide.position) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: guide.position });
+          dy = guide.position - obj.y;
+        } else if (Math.abs(aabb.y - guide.position) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: guide.position });
+          dy = guide.position - aabb.y;
+        } else if (Math.abs(aabb.y + aabb.height - guide.position) < SNAP_THRESHOLD) {
+          guides.push({ axis: "y", position: guide.position });
+          dy = guide.position - (aabb.y + aabb.height);
+        }
+      }
     }
 
     // F4: Object-to-object snapping
@@ -2036,6 +2194,459 @@ export class CanvasEngine {
   /** Get the DPR this engine is using. */
   getDpr(): number {
     return this.dpr;
+  }
+
+  /* ================================================================ *
+   *  #6: CLIPPING MASK — build shape clip path                        *
+   * ================================================================ */
+
+  /** Build a clipping path for a shape object (used by clip mask rendering). */
+  private buildShapeClipPath(ctx: CanvasRenderingContext2D, shape: ShapeObject): void {
+    const hw = shape.width / 2;
+    const hh = shape.height / 2;
+
+    ctx.beginPath();
+
+    if (shape.svgPath) {
+      // SVG path: scale from viewBox 0 0 100 100
+      const path = new Path2D(shape.svgPath);
+      ctx.save();
+      ctx.translate(-hw, -hh);
+      ctx.scale(shape.width / 100, shape.height / 100);
+      // We need to trace the path onto the context for clip
+      // Path2D can't be used directly with ctx.clip() after transform in all browsers
+      // so we use a workaround: create a region
+      ctx.restore();
+      // Fallback: use rect for SVG paths (clip uses Path2D)
+      ctx.rect(-hw, -hh, shape.width, shape.height);
+      return;
+    }
+
+    switch (shape.shapeType) {
+      case "rectangle":
+        if (shape.cornerRadius > 0) {
+          const r = Math.min(shape.cornerRadius, hw, hh);
+          ctx.moveTo(-hw + r, -hh);
+          ctx.lineTo(hw - r, -hh);
+          ctx.quadraticCurveTo(hw, -hh, hw, -hh + r);
+          ctx.lineTo(hw, hh - r);
+          ctx.quadraticCurveTo(hw, hh, hw - r, hh);
+          ctx.lineTo(-hw + r, hh);
+          ctx.quadraticCurveTo(-hw, hh, -hw, hh - r);
+          ctx.lineTo(-hw, -hh + r);
+          ctx.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+          ctx.closePath();
+        } else {
+          ctx.rect(-hw, -hh, shape.width, shape.height);
+        }
+        break;
+      case "circle":
+        ctx.ellipse(0, 0, hw, hh, 0, 0, Math.PI * 2);
+        break;
+      case "triangle":
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw, hh);
+        ctx.lineTo(-hw, hh);
+        ctx.closePath();
+        break;
+      case "diamond":
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw, 0);
+        ctx.lineTo(0, hh);
+        ctx.lineTo(-hw, 0);
+        ctx.closePath();
+        break;
+      case "hexagon": {
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI * 2 * i) / 6 - Math.PI / 2;
+          const px = Math.cos(angle) * hw;
+          const py = Math.sin(angle) * hh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+      case "star": {
+        const pts = shape.points || 5;
+        const outerR = Math.min(hw, hh);
+        const innerR = outerR * 0.4;
+        for (let i = 0; i < pts * 2; i++) {
+          const angle = (Math.PI * i) / pts - Math.PI / 2;
+          const r = i % 2 === 0 ? outerR : innerR;
+          const px = Math.cos(angle) * r;
+          const py = Math.sin(angle) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+      case "heart":
+        ctx.moveTo(0, hh * 0.4);
+        ctx.bezierCurveTo(-hw, -hh * 0.2, -hw, -hh * 0.9, 0, -hh * 0.4);
+        ctx.bezierCurveTo(hw, -hh * 0.9, hw, -hh * 0.2, 0, hh * 0.4);
+        ctx.closePath();
+        break;
+      case "pentagon": {
+        for (let i = 0; i < 5; i++) {
+          const angle = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+          const px = Math.cos(angle) * hw;
+          const py = Math.sin(angle) * hh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+      case "octagon": {
+        for (let i = 0; i < 8; i++) {
+          const angle = (Math.PI * 2 * i) / 8 - Math.PI / 2;
+          const px = Math.cos(angle) * hw;
+          const py = Math.sin(angle) * hh;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        break;
+      }
+      default:
+        // Fallback: rectangle
+        ctx.rect(-hw, -hh, shape.width, shape.height);
+        break;
+    }
+  }
+
+  /* ================================================================ *
+   *  #8: RULER GUIDES                                                 *
+   * ================================================================ */
+
+  setRulerGuides(guides: RulerGuide[]): void {
+    this._rulerGuides = guides;
+    this.userDirty = true;
+  }
+
+  getRulerGuides(): RulerGuide[] {
+    return this._rulerGuides;
+  }
+
+  /* ================================================================ *
+   *  #19: COMMENT PINS                                                *
+   * ================================================================ */
+
+  setComments(comments: DesignComment[]): void {
+    this._comments = comments;
+    this.userDirty = true;
+  }
+
+  getComments(): DesignComment[] {
+    return this._comments;
+  }
+
+  /** Render comment pin markers on the canvas. */
+  private renderCommentPins(ctx: CanvasRenderingContext2D): void {
+    if (this._comments.length === 0) return;
+    const unresolvedComments = this._comments.filter(c => !c.resolved);
+    for (let i = 0; i < unresolvedComments.length; i++) {
+      const comment = unresolvedComments[i];
+      const radius = 12;
+      ctx.save();
+      // Yellow circle
+      ctx.beginPath();
+      ctx.arc(comment.x, comment.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(250, 204, 21, 0.9)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.3)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Number label
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "bold 10px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${i + 1}`, comment.x, comment.y);
+      ctx.restore();
+    }
+  }
+
+  /** Render ruler guide lines across the canvas. */
+  private renderRulerGuides(ctx: CanvasRenderingContext2D): void {
+    if (this._rulerGuides.length === 0) return;
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "rgba(236, 72, 153, 0.6)";
+    ctx.lineWidth = 1;
+    for (const guide of this._rulerGuides) {
+      ctx.beginPath();
+      if (guide.axis === "x") {
+        ctx.moveTo(guide.position, 0);
+        ctx.lineTo(guide.position, CANVAS_H);
+      } else {
+        ctx.moveTo(0, guide.position);
+        ctx.lineTo(CANVAS_W, guide.position);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /* ================================================================ *
+   *  #13: FREEHAND DRAW MODE                                          *
+   * ================================================================ */
+
+  getToolMode(): "select" | "draw" { return this._toolMode; }
+
+  setToolMode(mode: "select" | "draw"): void {
+    this._toolMode = mode;
+    if (mode === "draw") {
+      this._drawingPoints = [];
+      this._isDrawing = false;
+    }
+  }
+
+  setDrawColor(color: string): void { this._drawColor = color; }
+  getDrawColor(): string { return this._drawColor; }
+  setDrawStrokeWidth(w: number): void { this._drawStrokeWidth = w; }
+  getDrawStrokeWidth(): number { return this._drawStrokeWidth; }
+
+  isDrawing(): boolean { return this._isDrawing; }
+
+  startDraw(x: number, y: number): void {
+    this._isDrawing = true;
+    this._drawingPoints = [{ x, y }];
+    this.userDirty = true;
+  }
+
+  continueDraw(x: number, y: number): void {
+    if (!this._isDrawing) return;
+    this._drawingPoints.push({ x, y });
+    this.userDirty = true;
+  }
+
+  endDraw(): ShapeObject | null {
+    if (!this._isDrawing || this._drawingPoints.length < 2) {
+      this._isDrawing = false;
+      this._drawingPoints = [];
+      return null;
+    }
+    this._isDrawing = false;
+
+    // Simplify points using Douglas-Peucker algorithm
+    const simplified = this.douglasPeucker(this._drawingPoints, 2);
+
+    // Convert to SVG path
+    const pathParts: string[] = [];
+    for (let i = 0; i < simplified.length; i++) {
+      const p = simplified[i];
+      if (i === 0) pathParts.push(`M ${p.x} ${p.y}`);
+      else pathParts.push(`L ${p.x} ${p.y}`);
+    }
+    const rawPath = pathParts.join(" ");
+
+    // Compute bounding box
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of simplified) {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+    const bw = Math.max(maxX - minX, 1);
+    const bh = Math.max(maxY - minY, 1);
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+
+    // Normalize path to 0-100 viewBox
+    const normalizedParts: string[] = [];
+    for (let i = 0; i < simplified.length; i++) {
+      const p = simplified[i];
+      const nx = ((p.x - minX) / bw) * 100;
+      const ny = ((p.y - minY) / bh) * 100;
+      if (i === 0) normalizedParts.push(`M ${nx.toFixed(1)} ${ny.toFixed(1)}`);
+      else normalizedParts.push(`L ${nx.toFixed(1)} ${ny.toFixed(1)}`);
+    }
+    const svgPath = normalizedParts.join(" ");
+
+    this._drawingPoints = [];
+
+    const obj = this.addShape("freehand", {
+      fill: "transparent",
+      stroke: this._drawColor,
+      strokeWidth: this._drawStrokeWidth,
+      width: bw,
+      height: bh,
+      svgPath,
+    });
+    // Position at the center of the drawn area
+    obj.x = cx;
+    obj.y = cy;
+    this.userDirty = true;
+    return obj;
+  }
+
+  /** Douglas-Peucker line simplification. */
+  private douglasPeucker(points: { x: number; y: number }[], epsilon: number): { x: number; y: number }[] {
+    if (points.length <= 2) return points;
+
+    let maxDist = 0;
+    let maxIdx = 0;
+    const start = points[0];
+    const end = points[points.length - 1];
+
+    for (let i = 1; i < points.length - 1; i++) {
+      const d = this.perpendicularDist(points[i], start, end);
+      if (d > maxDist) {
+        maxDist = d;
+        maxIdx = i;
+      }
+    }
+
+    if (maxDist > epsilon) {
+      const left = this.douglasPeucker(points.slice(0, maxIdx + 1), epsilon);
+      const right = this.douglasPeucker(points.slice(maxIdx), epsilon);
+      return [...left.slice(0, -1), ...right];
+    }
+
+    return [start, end];
+  }
+
+  /** Perpendicular distance from point to line segment. */
+  private perpendicularDist(point: { x: number; y: number }, start: { x: number; y: number }, end: { x: number; y: number }): number {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(point.x - start.x, point.y - start.y);
+    return Math.abs(dy * point.x - dx * point.y + end.x * start.y - end.y * start.x) / Math.sqrt(lenSq);
+  }
+
+  /** Render the current freehand drawing stroke in progress. */
+  private renderDrawingStroke(ctx: CanvasRenderingContext2D): void {
+    if (!this._isDrawing || this._drawingPoints.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = this._drawColor;
+    ctx.lineWidth = this._drawStrokeWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(this._drawingPoints[0].x, this._drawingPoints[0].y);
+    for (let i = 1; i < this._drawingPoints.length; i++) {
+      ctx.lineTo(this._drawingPoints[i].x, this._drawingPoints[i].y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ================================================================ *
+   *  #15: SMART OBJECTS (REUSABLE SYMBOLS)                             *
+   * ================================================================ */
+
+  /**
+   * Create a symbol from a single object. Marks it as the master.
+   * Returns the generated symbolId.
+   */
+  createSymbol(objectId: string): string | null {
+    const obj = this.objects.find((o) => o.id === objectId);
+    if (!obj) return null;
+    // Already a symbol? Don't overwrite.
+    if (obj.symbolId) return obj.symbolId;
+    const sid = uid();
+    obj.symbolId = sid;
+    obj.isSymbolMaster = true;
+    this.userDirty = true;
+    this.onModified?.();
+    return sid;
+  }
+
+  /**
+   * Create an instance (clone) of a symbol master.
+   * The instance shares the symbolId but is not a master.
+   * Offset position by 20px right and 20px down.
+   */
+  createInstance(symbolId: string): DesignObject | null {
+    const master = this.objects.find((o) => o.symbolId === symbolId && o.isSymbolMaster);
+    if (!master) return null;
+
+    // Deep clone via serialization round-trip
+    const json = this.toJSON();
+    const parsed = JSON.parse(json);
+    const serialized = (parsed.objects as SerializedObject[]).find((o) => o.id === master.id);
+    if (!serialized) return null;
+
+    const newId = uid();
+    const cloned = { ...serialized, id: newId, x: serialized.x + 20, y: serialized.y + 20, zIndex: this.nextZIndex++ };
+    // Mark as instance, not master
+    cloned.symbolId = symbolId;
+    cloned.isSymbolMaster = false;
+
+    if (cloned.type === "text") {
+      const tObj: TextObject = {
+        ...(cloned as any),
+        visible: true,
+        locked: false,
+      };
+      this.measureText(tObj);
+      this.objects.push(tObj);
+      this.selectObject(newId);
+      this.userDirty = true;
+      this.onModified?.();
+      return tObj;
+    } else if (cloned.type === "image") {
+      const imgObj: ImageObject = {
+        ...(cloned as any),
+        visible: true,
+        locked: false,
+        bitmap: (master as ImageObject).bitmap ?? null,
+        imageElement: (master as ImageObject).imageElement ?? null,
+      };
+      this.objects.push(imgObj);
+      this.selectObject(newId);
+      this.userDirty = true;
+      this.onModified?.();
+      return imgObj;
+    } else if (cloned.type === "shape") {
+      const shapeObj: ShapeObject = {
+        ...(cloned as any),
+        visible: true,
+        locked: false,
+      };
+      this.objects.push(shapeObj);
+      this.selectObject(newId);
+      this.userDirty = true;
+      this.onModified?.();
+      return shapeObj;
+    }
+    return null;
+  }
+
+  /**
+   * Propagate visual properties from a symbol master to all its instances.
+   * Keeps each instance's position, rotation, and scale (so they stay where placed).
+   */
+  updateSymbolInstances(masterId: string): void {
+    const master = this.objects.find((o) => o.id === masterId);
+    if (!master || !master.symbolId || !master.isSymbolMaster) return;
+
+    const instances = this.objects.filter(
+      (o) => o.symbolId === master.symbolId && o.id !== masterId,
+    );
+    if (instances.length === 0) return;
+
+    // Properties to preserve on instances (position/transform)
+    const keepKeys = new Set(["id", "x", "y", "rotation", "scaleX", "scaleY", "zIndex", "isSymbolMaster"]);
+
+    for (const inst of instances) {
+      // Copy all properties from master except position/transform/id
+      for (const key of Object.keys(master) as (keyof DesignObject)[]) {
+        if (keepKeys.has(key)) continue;
+        (inst as any)[key] = (master as any)[key];
+      }
+      // Ensure instance keeps its own identity
+      inst.isSymbolMaster = false;
+      // Re-measure text if needed
+      if (inst.type === "text") this.measureText(inst as TextObject);
+    }
+    this.userDirty = true;
   }
 
   /* ---- Cleanup --------------------------------------------------- */

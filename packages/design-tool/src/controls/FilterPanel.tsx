@@ -5,6 +5,9 @@
 import { useState } from "react";
 import type { ImageFilters, BaseObject } from "../engine/types";
 
+type InnerShadow = NonNullable<BaseObject["innerShadow"]>;
+type GlowEffect = NonNullable<BaseObject["glowEffect"]>;
+
 const BRAND_COLOR = "#7b2cbf";
 
 const DEFAULT_FILTERS: ImageFilters = {
@@ -29,6 +32,12 @@ type FilterPanelProps = {
   /** F16: Drop shadow for ALL element types. */
   dropShadow?: BaseObject["dropShadow"];
   onDropShadowChange?: (shadow: BaseObject["dropShadow"]) => void;
+  /** #4: Inner shadow effect. */
+  innerShadow?: BaseObject["innerShadow"];
+  onInnerShadowChange?: (shadow: BaseObject["innerShadow"]) => void;
+  /** #4: Glow effect. */
+  glowEffect?: BaseObject["glowEffect"];
+  onGlowEffectChange?: (glow: BaseObject["glowEffect"]) => void;
   /** Which element type is selected — controls which sections to show. */
   elementType?: "text" | "image" | "shape";
 };
@@ -41,6 +50,10 @@ export function FilterPanel({
   onRemoveBackground,
   dropShadow,
   onDropShadowChange,
+  innerShadow,
+  onInnerShadowChange,
+  glowEffect,
+  onGlowEffectChange,
   elementType,
 }: FilterPanelProps) {
   const [removingBg, setRemovingBg] = useState(false);
@@ -258,6 +271,146 @@ export function FilterPanel({
                 </div>
               </div>
             )}
+          </div>
+        </>
+      )}
+
+      {/* #4: Inner Shadow */}
+      {onInnerShadowChange && (
+        <>
+          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+          <div style={{ display: "grid", gap: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer", fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={!!innerShadow}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    onInnerShadowChange({ offsetX: 2, offsetY: 2, blur: 6, color: "rgba(0,0,0,0.4)" });
+                  } else {
+                    onInnerShadowChange(null);
+                  }
+                }}
+                style={{ accentColor: BRAND_COLOR }}
+              />
+              Inner Shadow
+            </label>
+
+            {innerShadow && (() => {
+              const is: InnerShadow = innerShadow;
+              const updateIS = (updates: Partial<InnerShadow>) => {
+                onInnerShadowChange({ ...is, ...updates });
+              };
+              return (
+                <div style={{ display: "grid", gap: 6, padding: 8, background: "rgba(255,255,255,0.5)", borderRadius: 10, border: "1px solid rgba(255,255,255,0.4)" }}>
+                  <div>
+                    <label style={labelStyle}>
+                      <span>X Offset</span>
+                      <span style={{ color: "#64748b", fontWeight: 600 }}>{is.offsetX}px</span>
+                    </label>
+                    <input type="range" min={-20} max={20} step={1} value={is.offsetX}
+                      onChange={(e) => updateIS({ offsetX: Number(e.target.value) })}
+                      style={sliderStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>
+                      <span>Y Offset</span>
+                      <span style={{ color: "#64748b", fontWeight: 600 }}>{is.offsetY}px</span>
+                    </label>
+                    <input type="range" min={-20} max={20} step={1} value={is.offsetY}
+                      onChange={(e) => updateIS({ offsetY: Number(e.target.value) })}
+                      style={sliderStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>
+                      <span>Blur</span>
+                      <span style={{ color: "#64748b", fontWeight: 600 }}>{is.blur}px</span>
+                    </label>
+                    <input type="range" min={0} max={30} step={1} value={is.blur}
+                      onChange={(e) => updateIS({ blur: Number(e.target.value) })}
+                      style={sliderStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ ...labelStyle, alignItems: "center" }}>
+                      <span>Color</span>
+                      <input type="color"
+                        value={is.color.startsWith("rgba") ? "#000000" : is.color}
+                        onChange={(e) => updateIS({ color: e.target.value })}
+                        style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer", padding: 0 }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </>
+      )}
+
+      {/* #4: Glow Effect */}
+      {onGlowEffectChange && (
+        <>
+          <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
+          <div style={{ display: "grid", gap: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "0.75rem", color: "#475569", cursor: "pointer", fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={!!glowEffect}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    onGlowEffectChange({ blur: 15, color: "#facc15", opacity: 0.8 });
+                  } else {
+                    onGlowEffectChange(null);
+                  }
+                }}
+                style={{ accentColor: BRAND_COLOR }}
+              />
+              Outer Glow
+            </label>
+
+            {glowEffect && (() => {
+              const ge: GlowEffect = glowEffect;
+              const updateGE = (updates: Partial<GlowEffect>) => {
+                onGlowEffectChange({ ...ge, ...updates });
+              };
+              return (
+                <div style={{ display: "grid", gap: 6, padding: 8, background: "rgba(255,255,255,0.5)", borderRadius: 10, border: "1px solid rgba(255,255,255,0.4)" }}>
+                  <div>
+                    <label style={labelStyle}>
+                      <span>Blur</span>
+                      <span style={{ color: "#64748b", fontWeight: 600 }}>{ge.blur}px</span>
+                    </label>
+                    <input type="range" min={0} max={40} step={1} value={ge.blur}
+                      onChange={(e) => updateGE({ blur: Number(e.target.value) })}
+                      style={sliderStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ ...labelStyle, alignItems: "center" }}>
+                      <span>Color</span>
+                      <input type="color"
+                        value={ge.color.startsWith("rgba") ? "#facc15" : ge.color}
+                        onChange={(e) => updateGE({ color: e.target.value })}
+                        style={{ width: 28, height: 22, border: "2px solid #e2e8f0", borderRadius: 4, cursor: "pointer", padding: 0 }}
+                      />
+                    </label>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>
+                      <span>Opacity</span>
+                      <span style={{ color: "#64748b", fontWeight: 600 }}>{Math.round((ge.opacity ?? 1) * 100)}%</span>
+                    </label>
+                    <input type="range" min={0} max={100} step={1} value={Math.round((ge.opacity ?? 1) * 100)}
+                      onChange={(e) => updateGE({ opacity: Number(e.target.value) / 100 })}
+                      style={sliderStyle}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </>
       )}

@@ -244,6 +244,46 @@ export function ImageEditor({ image, onUpdate, onClose }: ImageEditorProps) {
           )}
         </div>
 
+        {/* #5: Image Border */}
+        <div style={{ display: "grid", gap: 8, marginBottom: 16 }}>
+          <label style={{ ...labelStyle, justifyContent: "flex-start" }}>Border</label>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              type="color"
+              value={image.stroke || "#000000"}
+              onChange={(e) => onUpdate({ stroke: e.target.value, strokeWidth: image.strokeWidth || 2 })}
+              style={{ width: 36, height: 30, border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, cursor: "pointer", padding: 2 }}
+            />
+            <div style={{ flex: 1 }}>
+              <label style={{ ...labelStyle, fontSize: "0.55rem" }}>
+                <span>Width</span>
+                <span style={{ color: "#64748b", fontWeight: 600 }}>{image.strokeWidth ?? 0}px</span>
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={10}
+                step={0.5}
+                value={image.strokeWidth ?? 0}
+                onChange={(e) => {
+                  const w = Number(e.target.value);
+                  onUpdate({ strokeWidth: w, stroke: w > 0 ? (image.stroke || "#000000") : "" });
+                }}
+                style={{ width: "100%", accentColor: BRAND_COLOR }}
+              />
+            </div>
+            {image.stroke && (image.strokeWidth ?? 0) > 0 && (
+              <button type="button" onClick={() => onUpdate({ stroke: "", strokeWidth: 0 })}
+                style={{
+                  padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(0,0,0,0.06)",
+                  background: "#fff", cursor: "pointer", fontSize: "0.65rem", color: "#94a3b8",
+                }}>
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Adjustment sliders */}
         <div style={{ display: "grid", gap: 10 }}>
           <label style={{ ...labelStyle, justifyContent: "flex-start" }}>Adjustments</label>

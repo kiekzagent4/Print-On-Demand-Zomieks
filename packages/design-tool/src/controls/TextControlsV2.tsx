@@ -6,6 +6,8 @@
 import { useState } from "react";
 import type { DesignObject, TextObject, WarpType } from "../engine/types";
 import { DESIGN_FONT_OPTIONS } from "../fonts/googleFonts";
+import { useColorHistory } from "../hooks/useColorHistory";
+import { HslColorPicker } from "./HslColorPicker";
 
 import { BRAND_COLOR } from "../tokens";
 const FONT_CATEGORIES = ["all", "sans", "serif", "display", "handwriting", "mono"] as const;
@@ -25,6 +27,7 @@ export function TextControls({
 }: TextControlsProps) {
   const isText = selectedObject?.type === "text";
   const textObj = isText ? (selectedObject as TextObject) : null;
+  const { colors: colorHistory, addColor } = useColorHistory();
 
   const update = (props: Partial<Omit<TextObject, "id" | "type">>) => {
     if (!textObj) return;
@@ -132,7 +135,7 @@ export function TextControls({
             <input
               type="color"
               value={textObj.fill ?? "#1a1a1a"}
-              onChange={(e) => update({ fill: e.target.value })}
+              onChange={(e) => { update({ fill: e.target.value }); addColor(e.target.value); }}
               style={{
                 width: 32,
                 height: 28,
@@ -261,6 +264,69 @@ export function TextControls({
                   }}
                 >
                   {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* #2: Recent Color Swatches */}
+          {colorHistory.length > 0 && (
+            <div style={{ display: "flex", gap: 3, flexWrap: "wrap", alignItems: "center" }}>
+              <label style={{ fontSize: "0.6rem", fontWeight: 600, color: "#94a3b8", marginRight: 2, width: "100%" }}>Recent Colors</label>
+              {colorHistory.map((c, i) => (
+                <button
+                  key={`${c}-${i}`}
+                  type="button"
+                  title={c}
+                  onClick={() => { update({ fill: c }); }}
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: 4,
+                    border: textObj.fill === c ? `2px solid ${BRAND_COLOR}` : "1px solid rgba(0,0,0,0.1)",
+                    background: c,
+                    cursor: "pointer",
+                    padding: 0,
+                    flexShrink: 0,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* #3: HSL Color Picker */}
+          <HslColorPicker
+            color={textObj.fill ?? "#1a1a1a"}
+            onChange={(hex) => { update({ fill: hex }); addColor(hex); }}
+          />
+
+          {/* #18: List type toggles (bullet / numbered) */}
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <label style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b", marginRight: 2 }}>List</label>
+            {([
+              { value: "bullet" as const, label: "\u2022 List" },
+              { value: "numbered" as const, label: "1. List" },
+            ]).map((lt) => {
+              const active = (textObj.listType ?? "none") === lt.value;
+              return (
+                <button key={lt.value} type="button"
+                  aria-label={`List type ${lt.value}`}
+                  aria-pressed={active}
+                  onClick={() => update({ listType: active ? "none" : lt.value })}
+                  style={{
+                    fontWeight: 700,
+                    background: active ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "rgba(255,255,255,0.5)",
+                    color: active ? "#fff" : "#334155",
+                    border: active ? "none" : "1px solid rgba(0,0,0,0.06)",
+                    borderRadius: 10,
+                    padding: "5px 10px",
+                    cursor: "pointer",
+                    fontSize: "0.72rem",
+                    transition: "all 0.2s ease",
+                    boxShadow: active ? "0 2px 8px rgba(79,70,229,0.2)" : "none",
+                  }}
+                >
+                  {lt.label}
                 </button>
               );
             })}
@@ -401,6 +467,114 @@ export function TextControls({
                   style={{ width: "100%", accentColor: BRAND_COLOR }}
                 />
               </div>
+            </div>
+          </details>
+
+          {/* #12: Text Path */}
+          <details style={{ fontSize: "0.78rem" }}>
+            <summary style={{
+              cursor: "pointer", color: "#475569", fontWeight: 600,
+              userSelect: "none", padding: "4px 0", listStyleType: "none",
+              display: "flex", alignItems: "center", gap: 6,
+            }}>
+              <span style={{ fontSize: "0.85rem" }}>&#10548;</span> Text Path
+            </summary>
+            <div style={{ display: "grid", gap: 8, marginTop: 8, padding: 12, background: "rgba(255,255,255,0.5)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.4)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 4 }}>
+                {(["none", "circle", "wave", "custom"] as const).map((pt) => (
+                  <button key={pt} type="button"
+                    onClick={() => {
+                      const updates: Partial<TextObject> = { pathType: pt };
+                      // When switching to a path type, clear conflicting warp settings
+                      if (pt !== "none") {
+                        updates.warpType = "none";
+                      }
+                      // Set sensible defaults
+                      if (pt === "circle" && !textObj.pathAmplitude) {
+                        updates.pathAmplitude = 150;
+                      }
+                      if (pt === "wave") {
+                        if (!textObj.pathAmplitude) updates.pathAmplitude = 20;
+                        if (!textObj.pathFrequency) updates.pathFrequency = 2;
+                      }
+                      update(updates);
+                    }}
+                    style={{
+                      padding: "5px 4px", borderRadius: 6,
+                      border: `1px solid ${(textObj.pathType ?? "none") === pt ? BRAND_COLOR : "rgba(0,0,0,0.06)"}`,
+                      background: (textObj.pathType ?? "none") === pt ? "rgba(123,44,191,0.08)" : "#fff",
+                      cursor: "pointer", fontSize: "0.65rem", fontWeight: 600,
+                      color: (textObj.pathType ?? "none") === pt ? BRAND_COLOR : "#64748b",
+                      textTransform: "capitalize",
+                    }}>
+                    {pt}
+                  </button>
+                ))}
+              </div>
+
+              {/* Circle: radius slider */}
+              {textObj.pathType === "circle" && (
+                <div>
+                  <label style={{ fontSize: "0.65rem", color: "#94a3b8", fontWeight: 500 }}>
+                    Radius — {textObj.pathAmplitude ?? 150}px
+                  </label>
+                  <input type="range" min={50} max={500} step={5}
+                    value={textObj.pathAmplitude ?? 150}
+                    onChange={(e) => update({ pathAmplitude: Number(e.target.value) })}
+                    style={{ width: "100%", accentColor: BRAND_COLOR }}
+                  />
+                </div>
+              )}
+
+              {/* Wave: amplitude + frequency sliders */}
+              {textObj.pathType === "wave" && (
+                <>
+                  <div>
+                    <label style={{ fontSize: "0.65rem", color: "#94a3b8", fontWeight: 500 }}>
+                      Amplitude — {textObj.pathAmplitude ?? 20}px
+                    </label>
+                    <input type="range" min={5} max={50} step={1}
+                      value={textObj.pathAmplitude ?? 20}
+                      onChange={(e) => update({ pathAmplitude: Number(e.target.value) })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "0.65rem", color: "#94a3b8", fontWeight: 500 }}>
+                      Frequency — {textObj.pathFrequency ?? 2} cycles
+                    </label>
+                    <input type="range" min={1} max={5} step={0.5}
+                      value={textObj.pathFrequency ?? 2}
+                      onChange={(e) => update({ pathFrequency: Number(e.target.value) })}
+                      style={{ width: "100%", accentColor: BRAND_COLOR }}
+                    />
+                  </div>
+                </>
+              )}
+
+              {/* Custom: SVG path text input */}
+              {textObj.pathType === "custom" && (
+                <div>
+                  <label style={{ fontSize: "0.65rem", color: "#94a3b8", fontWeight: 500 }}>
+                    SVG Path (M, L, C commands)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="M 0 50 C 50 0, 150 100, 200 50"
+                    value={textObj.customPath ?? ""}
+                    onChange={(e) => update({ customPath: e.target.value })}
+                    style={{
+                      width: "100%", padding: "6px 8px", fontSize: "0.72rem",
+                      border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8,
+                      background: "rgba(255,255,255,0.6)", boxSizing: "border-box",
+                      fontFamily: "monospace",
+                    }}
+                  />
+                  <p style={{ fontSize: "0.6rem", color: "#94a3b8", margin: "4px 0 0", fontStyle: "italic" }}>
+                    Supports M (move), L (line), C (cubic bezier) commands
+                  </p>
+                </div>
+              )}
             </div>
           </details>
 

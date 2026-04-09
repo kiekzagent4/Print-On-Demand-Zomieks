@@ -527,6 +527,30 @@ export function LayersPanel({
                 }}
               />
 
+              {/* #15: Symbol badge — diamond icon for symbols, M for master, I for instance */}
+              {obj.symbolId && (
+                <span
+                  title={obj.isSymbolMaster ? "Symbol Master" : "Symbol Instance"}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 16,
+                    height: 16,
+                    minWidth: 16,
+                    borderRadius: 3,
+                    background: obj.isSymbolMaster ? "rgba(124,58,237,0.15)" : "rgba(59,130,246,0.12)",
+                    color: obj.isSymbolMaster ? "#7c3aed" : "#3b82f6",
+                    fontSize: "0.55rem",
+                    fontWeight: 800,
+                    lineHeight: 1,
+                    flexShrink: 0,
+                  }}
+                >
+                  {obj.isSymbolMaster ? "M" : "I"}
+                </span>
+              )}
+
               {/* F13: Layer name (double-click to rename) */}
               {isEditing ? (
                 <InlineRename

@@ -89,6 +89,12 @@ export type DesignToolbarProps = {
   onGroup?: () => void;
   onUngroup?: () => void;
 
+  /* #15: Symbols */
+  canCreateSymbol?: boolean;
+  canAddInstance?: boolean;
+  onCreateSymbol?: () => void;
+  onAddInstance?: () => void;
+
   /* Design objects for DPI calculation */
   designObjects?: DesignObject[];
 
@@ -127,6 +133,10 @@ export function DesignToolbar({
   canUngroup,
   onGroup,
   onUngroup,
+  canCreateSymbol,
+  canAddInstance,
+  onCreateSymbol,
+  onAddInstance,
   designObjects,
   panelBg,
   panelBlur,
@@ -206,6 +216,10 @@ export function DesignToolbar({
         canUngroup={canUngroup}
         onGroup={onGroup}
         onUngroup={onUngroup}
+        canCreateSymbol={canCreateSymbol}
+        canAddInstance={canAddInstance}
+        onCreateSymbol={onCreateSymbol}
+        onAddInstance={onAddInstance}
       />
 
       {/* DPI Quality Indicator */}

@@ -32,6 +32,11 @@ type ToolBarProps = {
   canUngroup?: boolean;
   onGroup?: () => void;
   onUngroup?: () => void;
+  /** #15: Symbols */
+  canCreateSymbol?: boolean;
+  canAddInstance?: boolean;
+  onCreateSymbol?: () => void;
+  onAddInstance?: () => void;
 };
 
 const btnBase: React.CSSProperties = {
@@ -94,6 +99,10 @@ export function ToolBar({
   canUngroup,
   onGroup,
   onUngroup,
+  canCreateSymbol,
+  canAddInstance,
+  onCreateSymbol,
+  onAddInstance,
 }: ToolBarProps) {
   return (
     <div
@@ -136,6 +145,31 @@ export function ToolBar({
                 <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
                 <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
               </svg>
+            </button>
+          )}
+        </>
+      )}
+
+      {/* #15: Symbol / Instance */}
+      {(canCreateSymbol || canAddInstance) && (
+        <>
+          <span style={separatorStyle} />
+          {canCreateSymbol && onCreateSymbol && (
+            <button type="button" onClick={onCreateSymbol} title="Create Symbol"
+              style={{ ...btnBase, color: "#7c3aed", fontSize: "0.7rem", fontWeight: 700, padding: "4px 8px" }}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: 3 }}>
+                <path d="M12 2L22 12L12 22L2 12Z"/>
+              </svg>
+              Sym
+            </button>
+          )}
+          {canAddInstance && onAddInstance && (
+            <button type="button" onClick={onAddInstance} title="Add Instance"
+              style={{ ...btnBase, color: "#3b82f6", fontSize: "0.7rem", fontWeight: 700, padding: "4px 8px" }}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 3 }}>
+                <path d="M12 2L22 12L12 22L2 12Z"/>
+              </svg>
+              +Inst
             </button>
           )}
         </>

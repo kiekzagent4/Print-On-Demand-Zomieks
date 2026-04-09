@@ -89,6 +89,14 @@ export interface BaseObject {
   layerName?: string;
   /** Drop shadow (universal — works on text, image, and shape). */
   dropShadow?: { offsetX: number; offsetY: number; blur: number; color: string; opacity?: number } | null;
+  /** Inner shadow effect. */
+  innerShadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
+  /** Outer glow effect (large blur + bright color). */
+  glowEffect?: { blur: number; color: string; opacity?: number } | null;
+  /** Symbol/smart object: master ID for linked instances. */
+  symbolId?: string;
+  /** Whether this object is the symbol master (true) or an instance (false/undefined). */
+  isSymbolMaster?: boolean;
 }
 
 /* ---- Text warp types -------------------------------------------- */
@@ -129,6 +137,16 @@ export interface TextObject extends BaseObject {
   textBackground?: { color: string; padding: number; borderRadius?: number } | null;
   /** Text transform (visual only — doesn't modify original text). */
   textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
+  /** List type for bullet/numbered lists. */
+  listType?: "none" | "bullet" | "numbered";
+  /** Text path type for text-on-path rendering. */
+  pathType?: "none" | "circle" | "wave" | "custom";
+  /** Wave path amplitude (pixels). */
+  pathAmplitude?: number;
+  /** Wave path frequency (cycles across text width). */
+  pathFrequency?: number;
+  /** Custom SVG path string for pathType: "custom". */
+  customPath?: string;
 }
 
 /* ---- Image filters ----------------------------------------------- */
@@ -158,6 +176,12 @@ export interface ImageObject extends BaseObject {
   filters?: ImageFilters;
   /** Crop region (relative to natural dimensions, 0-1 range). null = full image. */
   cropRect?: { x: number; y: number; width: number; height: number } | null;
+  /** Image border stroke color. Empty string = no stroke. */
+  stroke?: string;
+  /** Image border stroke width in pixels. */
+  strokeWidth?: number;
+  /** Clipping mask: ID of a ShapeObject to clip this image to. */
+  clipMaskId?: string;
 }
 
 /* ---- Shape object ------------------------------------------------ */
@@ -182,7 +206,8 @@ export type ShapeType =
   | "speech-bubble"
   | "ribbon"
   | "burst"
-  | "spiral";
+  | "spiral"
+  | "freehand";
 
 export interface ShapeObject extends BaseObject {
   type: "shape";
@@ -269,12 +294,18 @@ export interface SerializedTextObject {
   lineHeight?: number;
   textBackground?: TextObject["textBackground"];
   textTransform?: TextObject["textTransform"];
+  pathType?: TextObject["pathType"];
+  pathAmplitude?: number;
+  pathFrequency?: number;
+  customPath?: string;
   groupId?: string;
   visible?: boolean;
   locked?: boolean;
   layerColor?: BaseObject["layerColor"];
   layerName?: string;
   dropShadow?: BaseObject["dropShadow"];
+  symbolId?: string;
+  isSymbolMaster?: boolean;
 }
 
 export interface SerializedImageObject {
@@ -295,6 +326,8 @@ export interface SerializedImageObject {
   layerColor?: BaseObject["layerColor"];
   layerName?: string;
   dropShadow?: BaseObject["dropShadow"];
+  symbolId?: string;
+  isSymbolMaster?: boolean;
 }
 
 export interface SerializedShapeObject {
@@ -322,9 +355,26 @@ export interface SerializedShapeObject {
   layerColor?: BaseObject["layerColor"];
   layerName?: string;
   dropShadow?: BaseObject["dropShadow"];
+  symbolId?: string;
+  isSymbolMaster?: boolean;
 }
 
 export type SerializedObject = SerializedTextObject | SerializedImageObject | SerializedShapeObject;
+
+export interface DesignComment {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  author: string;
+  timestamp: string;
+  resolved: boolean;
+}
+
+export interface RulerGuide {
+  axis: "x" | "y";
+  position: number;
+}
 
 export interface DesignState {
   objects: SerializedObject[];
@@ -332,6 +382,8 @@ export interface DesignState {
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
+  comments?: DesignComment[];
+  guides?: RulerGuide[];
 }
 
 /** Full export payload with front/back print areas and HD mockup previews. */

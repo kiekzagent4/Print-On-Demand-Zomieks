@@ -255,6 +255,62 @@ function drawNeutralBackground(
 }
 
 /* ================================================================ *
+ *  PRINT TRIM MARKS (#10)                                           *
+ * ================================================================ */
+
+/**
+ * Draw L-shaped trim marks at each corner of the print area.
+ * Marks extend 10px outward from the corner with 0.5px black lines.
+ * The scaleX parameter compensates for the export transform.
+ */
+function drawTrimMarks(
+  ctx: CanvasRenderingContext2D,
+  exportW: number,
+  exportH: number,
+  exportScale: number,
+): void {
+  ctx.save();
+  // Reset transform to work in pixel coordinates
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const markLen = 10 * exportScale; // 10px in output space, scaled
+  const offset = 2 * exportScale;  // small gap between mark and edge
+  ctx.strokeStyle = "#000000";
+  ctx.lineWidth = 0.5 * exportScale;
+  ctx.lineCap = "butt";
+
+  // Top-left corner
+  ctx.beginPath();
+  ctx.moveTo(0, offset + markLen);
+  ctx.lineTo(0, offset);
+  ctx.lineTo(offset + markLen, offset);
+  ctx.stroke();
+
+  // Top-right corner
+  ctx.beginPath();
+  ctx.moveTo(exportW, offset + markLen);
+  ctx.lineTo(exportW, offset);
+  ctx.lineTo(exportW - offset - markLen, offset);
+  ctx.stroke();
+
+  // Bottom-left corner
+  ctx.beginPath();
+  ctx.moveTo(0, exportH - offset - markLen);
+  ctx.lineTo(0, exportH - offset);
+  ctx.lineTo(offset + markLen, exportH - offset);
+  ctx.stroke();
+
+  // Bottom-right corner
+  ctx.beginPath();
+  ctx.moveTo(exportW, exportH - offset - markLen);
+  ctx.lineTo(exportW, exportH - offset);
+  ctx.lineTo(exportW - offset - markLen, exportH - offset);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/* ================================================================ *
  *  EXPORT FUNCTIONS                                                 *
  * ================================================================ */
 
@@ -296,6 +352,9 @@ export async function exportPrintAreaMainThread(
   ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
 
   renderUserObjects(ctx as CanvasRenderingContext2D, objects, renderImageFn);
+
+  // #10: Print trim marks — L-shaped corner marks at each corner of the print area
+  drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
 
   if (canvas instanceof OffscreenCanvas) {
     return canvas.convertToBlob({ type: "image/png" });

@@ -27,6 +27,13 @@ import { DesignToolbar } from "./components/DesignToolbar";
 import { RadialMenu, type RadialMenuItem } from "./components/RadialMenu";
 import { MobileQuickActions } from "./components/MobileBottomSheet";
 import { DesignToolErrorBoundary } from "./components/ErrorBoundary";
+import { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
+import { MeasureTool } from "./controls/MeasureTool";
+import { EyedropperTool } from "./controls/EyedropperTool";
+import { ContextMenu, type ContextMenuAction } from "./controls/ContextMenu";
+import { CommentsPanel, createComment } from "./controls/CommentsPanel";
+import { AssetLibrary } from "./controls/AssetLibrary";
+import type { DesignComment } from "./engine/types";
 
 import { BRAND_COLOR } from "./tokens";
 
@@ -165,10 +172,28 @@ export function DesignTool({
   const [showShortcuts, setShowShortcuts] = useState(false);
   /* ---- F11: Copy/paste clipboard ----------------------------------- */
   const clipboardRef = useRef<string | null>(null);
+  /* ---- #14: Eraser mode ---------------------------------------------- */
+  const [eraserMode, setEraserMode] = useState(false);
+  /* ---- #11: Measure tool --------------------------------------------- */
+  const [measureActive, setMeasureActive] = useState(false);
+  /* ---- #1: Eyedropper tool ------------------------------------------- */
+  const [eyedropperActive, setEyedropperActive] = useState(false);
+  /* ---- #20: Onboarding tour ------------------------------------------ */
+  const [showTour, setShowTour] = useState(false);
   /* ---- F27/F29: Preview state --------------------------------------- */
   const [splitViewVisible, setSplitViewVisible] = useState(false);
   const [previewDesignUrl, setPreviewDesignUrl] = useState<string | null>(null);
   const previewTickRef = useRef(0);
+
+  /* ---- #16: Context menu state -------------------------------------- */
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+
+  /* ---- #19: Comments state ------------------------------------------ */
+  const [comments, setComments] = useState<DesignComment[]>(initialState?.comments ?? []);
+  const [commentPlacing, setCommentPlacing] = useState(false);
+
+  /* ---- #13: Freehand draw mode ------------------------------------- */
+  const [drawMode, setDrawMode] = useState(false);
 
   /* ---- Mobile detection ------------------------------------------- */
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
@@ -346,6 +371,17 @@ export function DesignTool({
 
   const handleSelectionChange = useCallback(
     (_has: boolean, obj: DesignObject | null) => {
+      // #14: Eraser mode — clicking an object deletes it immediately
+      if (eraserMode && _has && obj) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.deleteById(obj.id);
+          pushHistory();
+        }
+        setHasSelection(false);
+        setSelectedObject(null);
+        return;
+      }
       setHasSelection(_has);
       setSelectedObject(obj);
       // UX: On mobile, close sidebar panel when an object is selected to avoid overlap
@@ -354,7 +390,7 @@ export function DesignTool({
         try { navigator.vibrate?.(10); } catch {}
       }
     },
-    [isMobile],
+    [isMobile, eraserMode, pushHistory],
   );
 
   const handleCanvasModified = useCallback(() => {
@@ -502,6 +538,11 @@ export function DesignTool({
       const engine = canvasHandle.current?.getEngine();
       if (!engine) return;
       engine.updateTextProps(id, props);
+      // #15: Propagate changes to symbol instances if this is a master
+      const obj = engine.getObject(id);
+      if (obj?.isSymbolMaster && obj.symbolId) {
+        engine.updateSymbolInstances(id);
+      }
       // Re-fetch selected object for React state
       const updated = engine.getObject(id);
       if (updated) setSelectedObject({ ...updated });
@@ -627,11 +668,89 @@ export function DesignTool({
     }
   }, []);
 
+  /* ---- #15: Symbols (Smart Objects) -------------------------------- */
+
+  const canCreateSymbol = useMemo(() => {
+    return !!(selectedObject && !selectedObject.symbolId && hasSelection);
+  }, [selectedObject, hasSelection]);
+
+  const canAddInstance = useMemo(() => {
+    return !!(selectedObject && selectedObject.symbolId && selectedObject.isSymbolMaster);
+  }, [selectedObject]);
+
+  const onCreateSymbol = useCallback(() => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine || !selectedObject) return;
+    engine.createSymbol(selectedObject.id);
+    const updated = engine.getObject(selectedObject.id);
+    if (updated) setSelectedObject({ ...updated });
+    handleCanvasModified();
+    syncLayers();
+  }, [selectedObject, handleCanvasModified, syncLayers]);
+
+  const onAddInstance = useCallback(() => {
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine || !selectedObject?.symbolId) return;
+    engine.createInstance(selectedObject.symbolId);
+    handleCanvasModified();
+    syncLayers();
+  }, [selectedObject, handleCanvasModified, syncLayers]);
+
   // Initial sync + after view switch
   useEffect(() => {
     const t = setTimeout(syncLayers, 300);
     return () => clearTimeout(t);
   }, [currentView, syncLayers]);
+
+  // #8: Sync ruler guides to engine
+  useEffect(() => {
+    const eng = canvasHandle.current?.getEngine();
+    if (eng) eng.setRulerGuides(rulerGuides);
+  }, [rulerGuides]);
+
+  // #19: Sync comments to engine
+  useEffect(() => {
+    const eng = canvasHandle.current?.getEngine();
+    if (eng) eng.setComments(comments);
+  }, [comments]);
+
+  // #13: Sync draw mode to engine
+  useEffect(() => {
+    const eng = canvasHandle.current?.getEngine();
+    if (eng) eng.setToolMode(drawMode ? "draw" : "select");
+  }, [drawMode]);
+
+  // #16: Context menu action handler
+  const handleCtxAction = useCallback((action: ContextMenuAction) => {
+    const eng = canvasHandle.current?.getEngine();
+    if (!eng) return;
+    if (action === "cut" && selectedObject) { clipboardRef.current = JSON.stringify(selectedObject); onDelete(); }
+    else if (action === "copy" && selectedObject) { clipboardRef.current = JSON.stringify(selectedObject); }
+    else if (action === "paste" && clipboardRef.current) {
+      try { const o = JSON.parse(clipboardRef.current); o.id = Math.random().toString(36).slice(2, 10); o.x += 15; o.y += 15; eng.addObjectDirect(o); handleCanvasModified(); } catch { /* noop */ }
+    }
+    else if (action === "duplicate") { onDuplicate(); }
+    else if (action === "delete") { onDelete(); }
+    else if (action === "group") { onGroup(); }
+    else if (action === "ungroup") { onUngroup(); }
+    else if (action === "bringToFront" && selectedObject) { eng.bringToFront(); handleCanvasModified(); }
+    else if (action === "sendToBack" && selectedObject) { eng.sendToBack(); handleCanvasModified(); }
+    else if ((action === "lock" || action === "unlock") && selectedObject) { eng.updateObject(selectedObject.id, { locked: !selectedObject.locked }); const u = eng.getObject(selectedObject.id); if (u) setSelectedObject({ ...u }); handleCanvasModified(); }
+    else if (action === "flipH" && selectedObject) { eng.updateObject(selectedObject.id, { scaleX: -selectedObject.scaleX }); handleCanvasModified(); }
+    else if (action === "flipV" && selectedObject) { eng.updateObject(selectedObject.id, { scaleY: -selectedObject.scaleY }); handleCanvasModified(); }
+  }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
+
+  // #19: Comment placement handler
+  const handleCanvasClickForComment = useCallback((e: React.MouseEvent) => {
+    if (!commentPlacing) return;
+    const eng = canvasHandle.current?.getEngine();
+    if (!eng) return;
+    const [cx, cy] = eng.canvasCoord(e.clientX, e.clientY);
+    const text = prompt("Enter comment:");
+    if (!text?.trim()) { setCommentPlacing(false); return; }
+    setComments((prev) => [...prev, createComment(cx, cy, text.trim(), "Designer")]);
+    setCommentPlacing(false);
+  }, [commentPlacing]);
 
   /* ---- Color change ----------------------------------------------- */
 
@@ -821,11 +940,17 @@ export function DesignTool({
           onDelete();
         }
       }
-      // F11: Escape — deselect
+      // F11: Escape — deselect + cancel modes
       if (e.key === "Escape") {
         const engine = canvasHandle.current?.getEngine();
         if (engine) { engine.clearSelection(); setSelectedObject(null); setHasSelection(false); }
         setShowShortcuts(false);
+        setEraserMode(false);
+        setMeasureActive(false);
+        setEyedropperActive(false);
+        setDrawMode(false);
+        setCommentPlacing(false);
+        setContextMenu(null);
       }
       // F11: Copy (Ctrl+C)
       if ((e.ctrlKey || e.metaKey) && e.key === "c" && hasSelection && selectedObject) {
@@ -951,6 +1076,52 @@ export function DesignTool({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [onUndo, onRedo, onDelete, onDuplicate, onBringForward, onSendBackward, hasSelection, selectedObject, handleCanvasModified]);
+
+  // #13: Freehand draw pointer handlers
+  useEffect(() => {
+    if (!drawMode) return;
+    const canvasEl = document.querySelector(".dt-canvas-area canvas:last-child") as HTMLCanvasElement | null;
+    if (!canvasEl) return;
+    const engine = canvasHandle.current?.getEngine();
+    if (!engine) return;
+
+    const onDown = (e: PointerEvent) => {
+      if (engine.getToolMode() !== "draw") return;
+      const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+      engine.startDraw(cx, cy);
+      canvasEl.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!engine.isDrawing()) return;
+      const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+      engine.continueDraw(cx, cy);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!engine.isDrawing()) return;
+      const result = engine.endDraw();
+      canvasEl.releasePointerCapture(e.pointerId);
+      if (result) {
+        pushHistory();
+        setDrawMode(false);
+        engine.setToolMode("select");
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    canvasEl.addEventListener("pointerdown", onDown, { capture: true });
+    canvasEl.addEventListener("pointermove", onMove, { capture: true });
+    canvasEl.addEventListener("pointerup", onUp, { capture: true });
+    return () => {
+      canvasEl.removeEventListener("pointerdown", onDown, { capture: true } as EventListenerOptions);
+      canvasEl.removeEventListener("pointermove", onMove, { capture: true } as EventListenerOptions);
+      canvasEl.removeEventListener("pointerup", onUp, { capture: true } as EventListenerOptions);
+    };
+  }, [drawMode, pushHistory]);
 
   /* ---- History panel callbacks ------------------------------------ */
 
@@ -1142,6 +1313,10 @@ export function DesignTool({
           canUngroup={canUngroup}
           onGroup={onGroup}
           onUngroup={onUngroup}
+          canCreateSymbol={canCreateSymbol}
+          canAddInstance={canAddInstance}
+          onCreateSymbol={onCreateSymbol}
+          onAddInstance={onAddInstance}
           designObjects={layerObjects}
           panelBg={panelBg}
           panelBlur={panelBlur}
@@ -1149,6 +1324,80 @@ export function DesignTool({
           panelBorder={panelBorder}
           panelShadow={panelShadow}
         />
+
+        {/* #14/#11/#1/#20: Floating tools bar — eraser, measure, eyedropper, help */}
+        {!isMobile && (
+          <div style={{
+            position: "absolute", top: 48, right: 12, zIndex: 20,
+            display: "flex", gap: 4, alignItems: "center",
+            padding: "3px 6px",
+            background: panelBg, backdropFilter: panelBlur,
+            borderRadius: 10, border: panelBorder, boxShadow: panelShadow,
+          }}>
+            {/* #14: Eraser mode toggle */}
+            <button
+              type="button"
+              title={eraserMode ? "Eraser active — click objects to delete (ESC to cancel)" : "Eraser tool — click to delete objects"}
+              aria-pressed={eraserMode}
+              onClick={() => { setEraserMode((v) => !v); setMeasureActive(false); setEyedropperActive(false); }}
+              style={{
+                padding: "4px 10px", borderRadius: 6, border: "none",
+                background: eraserMode ? "rgba(239,68,68,0.15)" : "rgba(0,0,0,0.04)",
+                color: eraserMode ? "#dc2626" : "#64748b",
+                cursor: "pointer", fontSize: "0.68rem", fontWeight: 700,
+                whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 4,
+                transition: "all 0.15s",
+              }}
+            >
+              <span style={{ fontSize: "0.8rem" }}>&#10060;</span>
+              Eraser
+            </button>
+            {/* #11: Measure tool */}
+            <MeasureTool
+              active={measureActive}
+              onToggle={() => { setMeasureActive((v) => !v); setEraserMode(false); setEyedropperActive(false); }}
+            />
+            {/* #1: Eyedropper tool */}
+            <EyedropperTool
+              active={eyedropperActive}
+              onToggle={() => { setEyedropperActive((v) => !v); setEraserMode(false); setMeasureActive(false); }}
+              onColorPicked={(hex) => {
+                // Apply picked color to selected object
+                const engine = canvasHandle.current?.getEngine();
+                if (engine && selectedObject) {
+                  if (selectedObject.type === "text") {
+                    engine.updateTextProps(selectedObject.id, { fill: hex });
+                  } else if (selectedObject.type === "shape") {
+                    engine.updateObject(selectedObject.id, { fill: hex });
+                  }
+                  handleCanvasModified();
+                  const updated = engine.getObject(selectedObject.id);
+                  if (updated) setSelectedObject({ ...updated });
+                }
+              }}
+            />
+            {/* #13: Draw tool toggle */}
+            <button
+              type="button"
+              title={drawMode ? "Drawing mode active (ESC to cancel)" : "Freehand draw tool"}
+              aria-pressed={drawMode}
+              onClick={() => { setDrawMode((v) => !v); setEraserMode(false); setMeasureActive(false); setEyedropperActive(false); }}
+              style={{
+                padding: "4px 10px", borderRadius: 6, border: "none",
+                background: drawMode ? "rgba(79,70,229,0.15)" : "rgba(0,0,0,0.04)",
+                color: drawMode ? "#4f46e5" : "#64748b",
+                cursor: "pointer", fontSize: "0.68rem", fontWeight: 700,
+                whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 4,
+                transition: "all 0.15s",
+              }}
+            >
+              <span style={{ fontSize: "0.8rem" }}>&#9998;</span>
+              Draw
+            </button>
+            {/* #20: Help / Tour button */}
+            <TourHelpButton onClick={() => setShowTour(true)} />
+          </div>
+        )}
 
         {/* F29: Split-view live preview */}
         <SplitViewPreview
@@ -1171,13 +1420,22 @@ export function DesignTool({
           overflow: "hidden",
           position: "relative",
           touchAction: isMobile ? "none" : undefined,
+          cursor: drawMode ? "crosshair" : commentPlacing ? "crosshair" : eraserMode ? "not-allowed" : undefined,
           filter: cmykPreview ? "saturate(0.82) contrast(0.93) brightness(0.96) hue-rotate(-3deg)" : undefined,
           transition: "filter 0.3s ease",
           userSelect: "none",
         }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu({ x: e.clientX, y: e.clientY });
+          }}
           onClick={(e) => {
+            // #19: Comment placement
+            if (commentPlacing) { handleCanvasClickForComment(e); return; }
             // Click on canvas background → close sidebar panel + close FAB
             if (e.target === e.currentTarget) { setActiveTab(null); setFabOpen(false); }
+            // Close context menu on click
+            if (contextMenu) setContextMenu(null);
           }}
           onTouchStart={(e) => {
             if (!isMobile) return;
@@ -2035,6 +2293,9 @@ export function DesignTool({
 
       {/* F11: Shortcuts overlay */}
       {showShortcuts && <ShortcutsOverlay onClose={() => setShowShortcuts(false)} />}
+
+      {/* #20: Onboarding tour */}
+      <OnboardingTour forceShow={showTour} onClose={() => setShowTour(false)} />
 
       {/* Mobile radial context menu (triggered by long-press) */}
       {isMobile && radialMenu && (() => {

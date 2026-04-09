@@ -83,3 +83,9 @@ export { SplitViewPreview } from "./preview/SplitViewPreview";
 export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";
 export type { PrintJob } from "./controls/PrintQueuePanel";
 
+export { EyedropperTool } from "./controls/EyedropperTool";
+export { MeasureTool } from "./controls/MeasureTool";
+export { HslColorPicker } from "./controls/HslColorPicker";
+export { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
+export { useColorHistory } from "./hooks/useColorHistory";
+

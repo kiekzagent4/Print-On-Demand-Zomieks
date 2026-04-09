@@ -192,6 +192,57 @@ export function RulerOverlay({
         }}
       />
 
+      {/* Guide lines rendered as overlays */}
+      {guides.map((guide, index) => {
+        if (guide.axis === "x") {
+          const sx = guide.position * zoom + panX + RULER_SIZE;
+          return (
+            <div
+              key={`guide-x-${index}`}
+              style={{
+                position: "absolute",
+                top: RULER_SIZE,
+                left: sx - 1,
+                width: 2,
+                height: canvasHeight - RULER_SIZE,
+                background: "rgba(236,72,153,0.4)",
+                zIndex: 39,
+                pointerEvents: "auto",
+                cursor: "col-resize",
+              }}
+              title={`Guide at x=${guide.position} — right-click to delete`}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onRemoveGuide?.(index);
+              }}
+            />
+          );
+        } else {
+          const sy = guide.position * zoom + panY + RULER_SIZE;
+          return (
+            <div
+              key={`guide-y-${index}`}
+              style={{
+                position: "absolute",
+                top: sy - 1,
+                left: RULER_SIZE,
+                width: canvasWidth - RULER_SIZE,
+                height: 2,
+                background: "rgba(236,72,153,0.4)",
+                zIndex: 39,
+                pointerEvents: "auto",
+                cursor: "row-resize",
+              }}
+              title={`Guide at y=${guide.position} — right-click to delete`}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onRemoveGuide?.(index);
+              }}
+            />
+          );
+        }
+      })}
+
       {/* Corner square */}
       <div style={{
         position: "absolute", top: 0, left: 0,
