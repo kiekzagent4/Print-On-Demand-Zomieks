@@ -3,6 +3,7 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { auditLog } from "./security";
+import { getSandboxData } from "./sandbox-helpers";
 
 type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
@@ -620,6 +621,19 @@ payoutsRouter.get("/seller/withdrawal-history", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured." }, 503);
   const user = getUserContext(context);
+
+  // Sandbox: return fake withdrawal history
+  const sandbox = await getSandboxData(database, user.id);
+  if (sandbox?.withdrawalHistory?.length) {
+    return context.json({
+      withdrawals: sandbox.withdrawalHistory.map((w) => ({
+        id: w.id, amount: w.amount, bankAccountMasked: w.bank_account_masked,
+        status: w.status, notes: null,
+        paymentReference: w.payment_reference || null,
+        createdAt: w.created_at, updatedAt: w.created_at,
+      })),
+    });
+  }
 
   const rows = await database.prepare(
     `SELECT id, amount, bank_account_masked, status, notes, payment_reference, created_at, updated_at

@@ -1,10 +1,10 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
-import { API_BASE as API } from "../../lib/api";
+import { API_BASE as API, authFetch } from "../../lib/api";
 
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626" };
@@ -26,6 +26,31 @@ export function ProductsPage() {
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
   const [shippingFlat, setShippingFlat] = useState(100);
   const [vatRatePercent, setVatRatePercent] = useState(15);
+
+  const isSandbox = !!user?.isSandbox;
+
+  // Sandbox: fetch top product stats from analytics
+  const [sandboxTopProducts, setSandboxTopProducts] = useState<Array<{ name: string; sales: number; revenue: number }>>([]);
+  useEffect(() => {
+    if (!isSandbox) return;
+    authFetch(`${API}/seller/analytics`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (data?.topProducts && Array.isArray(data.topProducts)) {
+          setSandboxTopProducts(data.topProducts);
+        }
+      })
+      .catch(() => { /* ignore */ });
+  }, [isSandbox]);
+
+  const sandboxStatsMap = useMemo(() => {
+    if (!isSandbox || sandboxTopProducts.length === 0) return null;
+    const map = new Map<string, { sales: number; revenue: number; isTop: boolean }>();
+    sandboxTopProducts.forEach((p, i) => {
+      map.set(p.name, { sales: p.sales, revenue: p.revenue, isTop: i === 0 });
+    });
+    return map;
+  }, [isSandbox, sandboxTopProducts]);
 
   // Sample order modal state
   const [sampleProduct, setSampleProduct] = useState<any | null>(null);
@@ -292,6 +317,34 @@ export function ProductsPage() {
                       )}
                     </div>
                   </div>
+
+                  {/* Sandbox sales stats */}
+                  {sandboxStatsMap && (() => {
+                    const stats = sandboxStatsMap.get(product.name);
+                    if (!stats) return null;
+                    return (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexShrink: 0 }}>
+                        <span style={{
+                          fontSize: "0.72rem", fontWeight: 600, padding: "2px 8px",
+                          borderRadius: 999, background: "rgba(37,99,235,0.08)", color: "#2563eb",
+                        }}>
+                          {stats.sales} orders
+                        </span>
+                        <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#059669" }}>
+                          R{stats.revenue.toLocaleString()}
+                        </span>
+                        {stats.isTop && (
+                          <span style={{
+                            fontSize: "0.65rem", fontWeight: 700, padding: "1px 6px",
+                            borderRadius: 999, background: "rgba(245,158,11,0.1)", color: "#b45309",
+                            border: "1px solid rgba(245,158,11,0.2)",
+                          }}>
+                            Top Seller
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Sale price */}
                   <div style={{ textAlign: "right", flexShrink: 0 }}>

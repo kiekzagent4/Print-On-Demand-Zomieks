@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE, authFetch } from "../../lib/api";
+import { EditableValue } from "../../components/EditableValue";
 // Lazy-load jsPDF (~2MB) — only needed when user clicks "Download Report"
 const lazyGenerateFinancialReport = async (...args: Parameters<typeof import("../../lib/generateFinancialReport").generateFinancialReport>) => {
   const { generateFinancialReport } = await import("../../lib/generateFinancialReport");
@@ -41,9 +42,11 @@ interface MonthlySummary {
 export function FinancesPage() {
   const vm = useDashboard();
   const { user } = useAuth();
+  const isSandbox = !!user?.isSandbox;
   const navigate = useNavigate();
   const [summary, setSummary] = useState<MonthlySummary[]>([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
+  const [totalWithdrawn, setTotalWithdrawn] = useState(0);
   const [marketplaceEarnings, setMarketplaceEarnings] = useState<{ totalSales: number; totalEarned: number; totalFees: number; totalRevenue: number } | null>(null);
 
   // Bank details
@@ -121,6 +124,18 @@ export function FinancesPage() {
         setSummaryError("Failed to load financial summary");
       })
       .finally(() => setLoadingSummary(false));
+
+    // Compute total withdrawn from withdrawal history (sum of paid/completed)
+    authFetch(`${API_BASE}/seller/withdrawal-history`)
+      .then((r) => r.ok ? r.json() : { withdrawals: [] })
+      .then((d: { withdrawals?: Array<{ amount: number; status: string }> }) => {
+        const ws = d.withdrawals || [];
+        const total = ws
+          .filter((w) => w.status === "paid" || w.status === "completed")
+          .reduce((sum, w) => sum + w.amount, 0);
+        setTotalWithdrawn(total);
+      })
+      .catch(() => { /* ignore */ });
   }, [user]);
 
   const formatMonth = (m: string) => {
@@ -170,21 +185,41 @@ export function FinancesPage() {
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-card__label">Available Balance</div>
-          <div className="stat-card__value" style={{ color: "#22c55e" }}>R{vm.availableBalance.toFixed(2)}</div>
+          <div className="stat-card__value" style={{ color: "#22c55e" }}>
+            <EditableValue section="finances" field="availableBalance" value={vm.availableBalance}>
+              R{vm.availableBalance.toFixed(2)}
+            </EditableValue>
+          </div>
           <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginTop: "var(--space-1)" }}>
             Ready to withdraw
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card__label">Pending Balance</div>
-          <div className="stat-card__value" style={{ color: "#f59e0b" }}>R{vm.pendingBalance.toFixed(2)}</div>
+          <div className="stat-card__value" style={{ color: "#f59e0b" }}>
+            <EditableValue section="finances" field="pendingBalance" value={vm.pendingBalance}>
+              R{vm.pendingBalance.toFixed(2)}
+            </EditableValue>
+          </div>
           <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)", marginTop: "var(--space-1)" }}>
             Held for 14 days after each sale
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card__label">Total Earnings</div>
-          <div className="stat-card__value">R{vm.analytics.sellerEarnings.toFixed(2)}</div>
+          <div className="stat-card__value">
+            <EditableValue section="finances" field="lifetimeEarnings" value={vm.analytics.sellerEarnings}>
+              R{vm.analytics.sellerEarnings.toFixed(2)}
+            </EditableValue>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">Total Withdrawn</div>
+          <div className="stat-card__value" style={{ color: "#6366f1" }}>
+            <EditableValue section="finances" field="totalWithdrawn" value={totalWithdrawn}>
+              R{totalWithdrawn.toFixed(2)}
+            </EditableValue>
+          </div>
         </div>
       </div>
 

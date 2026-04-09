@@ -32,6 +32,8 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
     email: string;
     password: string;
     storeSlug: string;
+    product?: { name: string; price: number };
+    scenario?: "week1" | "month1" | "established";
   }>();
 
   if (!body.name || !body.email || !body.password || !body.storeSlug) {
@@ -84,6 +86,21 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
       .bind(id, defaultMenu, defaultBanner, defaultProducts, defaultFooter)
       .run();
 
+    // Create hero product if provided
+    const productId = crypto.randomUUID();
+    const productName = body.product?.name || "Custom T-Shirt";
+    const productPrice = body.product?.price || 350;
+    const productMarkup = Math.round(productPrice - 231); // base cost ~231 ZAR
+    if (body.product?.name) {
+      await database
+        .prepare(
+          `INSERT INTO products (id, seller_id, name, base_price, markup, status, created_at)
+           VALUES (?1, ?2, ?3, 231, ?4, 'published', ?5)`
+        )
+        .bind(productId, id, productName, productMarkup, now)
+        .run();
+    }
+
     // Create sandbox overrides with default fake data matching /seller/analytics response
     const defaultAnalytics = {
       totalRevenue: 18650,
@@ -93,8 +110,8 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
       averageOrderValue: 396.81,
       conversionRate: 2.4,
       topProducts: [
-        { name: "Badass Bikers Tee", sales: 18, revenue: 5580 },
-        { name: "Forex Robot Tee", sales: 12, revenue: 4440 },
+        { name: productName, sales: 18, revenue: 5580 },
+        { name: "Summer Collection Tee", sales: 12, revenue: 4440 },
         { name: "Sunset Vibes", sales: 9, revenue: 2790 },
       ],
       revenueOverTime: [
@@ -133,6 +150,7 @@ sandboxRouter.post("/admin/sandbox", async (context) => {
     return context.json({
       ok: true,
       seller: { id, name: body.name, email: body.email, storeSlug: body.storeSlug },
+      product: body.product ? { id: productId, name: productName, price: productPrice } : null,
     }, 201);
   } catch (err: unknown) {
     if (err instanceof Error && err.message?.includes("UNIQUE constraint")) {
@@ -840,18 +858,28 @@ sandboxRouter.post("/admin/sandbox/:sellerId/generate-story", async (context) =>
   const totalViews = Math.round(totalOrders * 40 + Math.random() * 200);
   const convRate = totalViews > 0 ? Math.round((totalOrders / totalViews) * 10000) / 100 : 2.4;
 
+  // Use real product names if the seller has any, otherwise use defaults
+  const sellerProducts = await database
+    .prepare("SELECT name FROM products WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 3")
+    .bind(sellerId)
+    .all();
+  const productNames = (sellerProducts.results || []).map((r: Record<string, unknown>) => String(r.name));
+  const tp1 = productNames[0] || "Custom T-Shirt";
+  const tp2 = productNames[1] || "Street Art Collection";
+  const tp3 = productNames[2] || "Sunset Vibes";
+
   const analytics = {
     totalRevenue: Math.round(totalRevenue),
     totalEarnings,
     totalOrders,
-    totalProducts: scenario === "week1" ? 3 : scenario === "month1" ? 6 : 12,
+    totalProducts: Math.max(productNames.length, scenario === "week1" ? 1 : scenario === "month1" ? 3 : 6),
     totalViews,
     averageOrderValue: totalOrders > 0 ? Math.round((totalRevenue / totalOrders) * 100) / 100 : sc.avgPrice,
     conversionRate: convRate,
     topProducts: [
-      { name: "Badass Bikers Tee", sales: Math.round(totalOrders * 0.35), revenue: Math.round(totalRevenue * 0.35) },
-      { name: "Street Art Collection", sales: Math.round(totalOrders * 0.25), revenue: Math.round(totalRevenue * 0.25) },
-      { name: "Sunset Vibes", sales: Math.round(totalOrders * 0.2), revenue: Math.round(totalRevenue * 0.2) },
+      { name: tp1, sales: Math.round(totalOrders * 0.35), revenue: Math.round(totalRevenue * 0.35) },
+      { name: tp2, sales: Math.round(totalOrders * 0.25), revenue: Math.round(totalRevenue * 0.25) },
+      { name: tp3, sales: Math.round(totalOrders * 0.2), revenue: Math.round(totalRevenue * 0.2) },
     ],
     revenueOverTime,
     ordersByStatus: [
@@ -910,6 +938,11 @@ sandboxRouter.post("/admin/sandbox/:sellerId/generate-story", async (context) =>
     daily,
     finances,
     financialSummary,
+    withdrawalHistory: withdrawn > 0 ? [
+      { id: "wd-story-1", amount: Math.round(withdrawn * 0.6), status: "paid", bank_account_masked: "FNB ****4521", created_at: new Date(Date.now() - 14 * 86400000).toISOString(), payment_reference: "PAY-" + crypto.randomUUID().slice(0, 8).toUpperCase() },
+      { id: "wd-story-2", amount: Math.round(withdrawn * 0.4), status: "paid", bank_account_masked: "FNB ****4521", created_at: new Date(Date.now() - 5 * 86400000).toISOString(), payment_reference: "PAY-" + crypto.randomUUID().slice(0, 8).toUpperCase() },
+    ] : [],
+    productOverrides: Object.fromEntries(topProducts.map((p, i) => [`story-prod-${i}`, { orderCount: p.sales, revenue: p.revenue, avgRating: 4.2 + Math.random() * 0.7, reviewCount: Math.max(1, Math.round(p.sales * 0.3)) }])),
     advanced: {
       hourlyOrders: Array.from({ length: 24 }, (_, h) => ({
         hour: h, orders: h >= 8 && h <= 22 ? Math.max(0, Math.round(totalOrders * 0.05 * (1 + Math.sin(h / 3)))) : 0, revenue: 0,

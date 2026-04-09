@@ -45,6 +45,20 @@ export interface SandboxData {
     total_fees: number;
     total_earnings: number;
   }>;
+  withdrawalHistory: Array<{
+    id: string;
+    amount: number;
+    status: string;
+    bank_account_masked: string;
+    created_at: string;
+    payment_reference?: string;
+  }>;
+  productOverrides: Record<string, {
+    orderCount: number;
+    revenue: number;
+    avgRating: number;
+    reviewCount: number;
+  }>;
   advanced: {
     hourlyOrders: Array<{ hour: number; orders: number; revenue: number }>;
     topPages: Array<{ path: string; views: number }>;
@@ -158,6 +172,11 @@ export async function getSandboxData(db: D1Database, sellerId: string): Promise<
         totalWithdrawn: f.totalWithdrawn ?? 0,
       },
       financialSummary,
+      withdrawalHistory: (f.totalWithdrawn ?? 0) > 0 ? [
+        { id: "wd-sandbox-1", amount: Math.round((f.totalWithdrawn ?? 0) * 0.6), status: "paid", bank_account_masked: "FNB ****4521", created_at: new Date(Date.now() - 14 * 86400000).toISOString(), payment_reference: "PAY-" + Math.random().toString(36).slice(2, 8).toUpperCase() },
+        { id: "wd-sandbox-2", amount: Math.round((f.totalWithdrawn ?? 0) * 0.4), status: "paid", bank_account_masked: "FNB ****4521", created_at: new Date(Date.now() - 7 * 86400000).toISOString(), payment_reference: "PAY-" + Math.random().toString(36).slice(2, 8).toUpperCase() },
+      ] : [],
+      productOverrides: Object.fromEntries(topProducts.map((p, i) => [`sandbox-prod-${i}`, { orderCount: p.sales, revenue: p.revenue, avgRating: 4.2 + Math.random() * 0.7, reviewCount: Math.max(1, Math.round(p.sales * 0.3)) }])),
       advanced: {
         hourlyOrders: Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: h >= 8 && h <= 22 ? Math.floor(Math.random() * 3) : 0, revenue: 0 })),
         topPages: [{ path: "/products", views: Math.round(totalViews * 0.4) }, { path: "/", views: Math.round(totalViews * 0.3) }],
