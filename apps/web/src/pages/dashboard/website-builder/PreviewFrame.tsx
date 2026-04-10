@@ -199,7 +199,8 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
         </div>
         <div style={{
           display: products.layout === "list" ? "flex" : "grid",
-          gridTemplateColumns: products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))"),
+          gridTemplateColumns: products.layout === "list" ? '1fr' : (viewport === 'mobile' ? "1fr 1fr" : "repeat(auto-fill, minmax(240px, 320px))"),
+          justifyContent: "center",
           flexDirection: "column",
           gap: "2rem",
           maxWidth: '1200px',
