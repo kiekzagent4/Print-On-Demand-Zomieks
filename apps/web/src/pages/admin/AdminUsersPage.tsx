@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
-import { API_BASE } from "../../lib/api";
+import { useAuth } from "../../context/AuthContext";
+import { API_BASE, authFetch } from "../../lib/api";
 
 interface Seller {
   id: string;
@@ -56,8 +56,8 @@ export function AdminUsersPage() {
       const params = new URLSearchParams();
       if (query) params.set("q", query);
       if (cursor) params.set("cursor", cursor);
-      const res = await fetch(`${API_BASE}/admin/sellers?${params}`, {
-        headers: getAuthHeaders(user),
+      const res = await authFetch(`${API_BASE}/admin/sellers?${params}`, {
+        
       });
       if (res.ok) {
         const data = await res.json();
@@ -83,9 +83,9 @@ export function AdminUsersPage() {
     setCreditError(null);
     const balance = Math.max(0, Math.round(Number(creditInput) || 0));
     try {
-      const res = await fetch(`${API_BASE}/admin/sellers/${sellerId}/credits`, {
+      const res = await authFetch(`${API_BASE}/admin/sellers/${sellerId}/credits`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ balance }),
       });
       if (!res.ok) {
@@ -102,9 +102,9 @@ export function AdminUsersPage() {
 
   const handleSuspend = async (sellerId: string, suspended: boolean) => {
     if (!user) return;
-    await fetch(`${API_BASE}/admin/sellers/${sellerId}/suspend`, {
+    await authFetch(`${API_BASE}/admin/sellers/${sellerId}/suspend`, {
       method: "PUT",
-      headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ suspended }),
     });
     fetchSellers();
@@ -113,9 +113,9 @@ export function AdminUsersPage() {
   const handleDelete = async (sellerId: string, email: string) => {
     if (!user) return;
     if (!window.confirm(`Permanently delete seller "${email}" and ALL their data? This cannot be undone.`)) return;
-    await fetch(`${API_BASE}/admin/sellers/${sellerId}`, {
+    await authFetch(`${API_BASE}/admin/sellers/${sellerId}`, {
       method: "DELETE",
-      headers: getAuthHeaders(user),
+      headers: { "Content-Type": "application/json" },
     });
     fetchSellers();
   };
@@ -124,9 +124,9 @@ export function AdminUsersPage() {
 
   const handleVerifyEmail = async (sellerId: string) => {
     if (!user) return;
-    const res = await fetch(`${API_BASE}/admin/sellers/${sellerId}/verify-email`, {
+    const res = await authFetch(`${API_BASE}/admin/sellers/${sellerId}/verify-email`, {
       method: "PUT",
-      headers: getAuthHeaders(user),
+      headers: { "Content-Type": "application/json" },
     });
     if (res.ok) {
       flash("ok", "Email verified");
@@ -136,9 +136,9 @@ export function AdminUsersPage() {
 
   const handleKycAction = async (sellerId: string, status: string, rejectionReason?: string) => {
     if (!user) return;
-    const res = await fetch(`${API_BASE}/admin/sellers/${sellerId}/kyc`, {
+    const res = await authFetch(`${API_BASE}/admin/sellers/${sellerId}/kyc`, {
       method: "PUT",
-      headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, rejectionReason }),
     });
     if (res.ok) {
@@ -153,9 +153,9 @@ export function AdminUsersPage() {
     if (!user || !resetTarget) return;
     if (newPassword.length < 8) { flash("err", "Password must be at least 8 characters"); return; }
     setResetLoading(true);
-    const res = await fetch(`${API_BASE}/admin/sellers/${resetTarget.id}/password`, {
+    const res = await authFetch(`${API_BASE}/admin/sellers/${resetTarget.id}/password`, {
       method: "PUT",
-      headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: newPassword }),
     });
     setResetLoading(false);
@@ -172,9 +172,9 @@ export function AdminUsersPage() {
   const handleAddSeller = async () => {
     if (!user) return;
     setAddLoading(true);
-    const res = await fetch(`${API_BASE}/admin/sellers`, {
+    const res = await authFetch(`${API_BASE}/admin/sellers`, {
       method: "POST",
-      headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(addForm),
     });
     setAddLoading(false);
