@@ -58,21 +58,14 @@ export function OnboardingTour({ forceShow, onClose }: OnboardingTourProps) {
   const [visible, setVisible] = useState(false);
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
 
-  // Check if tour has been done
+  // Only show tour when explicitly triggered via Help button (forceShow)
+  // Auto-show was blocking the entire design tool for new users
   useEffect(() => {
     if (forceShow) {
       setVisible(true);
       setStep(0);
-      return;
-    }
-    try {
-      if (!localStorage.getItem(STORAGE_KEY)) {
-        // Delay to let the editor fully render
-        const timer = setTimeout(() => setVisible(true), 1500);
-        return () => clearTimeout(timer);
-      }
-    } catch {
-      // localStorage not available — skip
+    } else {
+      setVisible(false);
     }
   }, [forceShow]);
 

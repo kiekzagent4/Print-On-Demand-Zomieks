@@ -8,10 +8,11 @@ type ViewportTransform = {
   panY: number;
 };
 
-const SAFEZONE_FIT_PADDING = 0.92;
+const SAFEZONE_FIT_PADDING = 0.82;
 
-/** Extra space above safezone for the "A4 PRINT AREA" label + dimensions text */
+/** Extra space above/below safezone for the "A4 PRINT AREA" label + dimensions text */
 const LABEL_SPACE_ABOVE = 28;
+const LABEL_SPACE_BELOW = 16;
 
 export function getViewportTransform(
   mode: EditorViewportMode,
@@ -26,7 +27,7 @@ export function getViewportTransform(
 
   // Include the label text above the safezone in the effective area so
   // the zoom fits everything (label + dashed rect) within the canvas.
-  const effectiveHeight = safezone.height + LABEL_SPACE_ABOVE;
+  const effectiveHeight = safezone.height + LABEL_SPACE_ABOVE + LABEL_SPACE_BELOW;
   const effectiveCenterY = (safezone.y - LABEL_SPACE_ABOVE) + effectiveHeight / 2;
 
   const zoom = Math.max(
