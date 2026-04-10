@@ -106,6 +106,7 @@ export function DesignPage() {
   const [designMarkup, setDesignMarkup] = useState(editProduct?.markup ?? 60);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
 
   /* ---- Product name/description (declared before auto-save useEffect) ---- */
   const [productName, setProductName] = useState(editProduct?.name ?? "");
@@ -422,7 +423,8 @@ export function DesignPage() {
 
         // Clear auto-save on successful save
         try { localStorage.removeItem(AUTO_SAVE_KEY); } catch { /* ignore */ }
-        navigate("/dashboard/products");
+        // Show success with sample option instead of immediate redirect
+        setSaveSuccess(true);
       } catch (err) {
         console.error("confirmListing failed:", err);
         setSaveError(err instanceof Error ? err.message : "Failed to save your design. Please try again.");
@@ -622,6 +624,36 @@ export function DesignPage() {
       )}
 
       {/* ---- Enhanced Listing dialog --------------------------------- */}
+      {/* Save success with sample option */}
+      {saveSuccess && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+          <div style={{ background: "#fff", borderRadius: 20, padding: "32px 28px", maxWidth: 420, width: "90%", textAlign: "center" }}>
+            <div style={{ fontSize: "3rem", marginBottom: 12 }}>&#10003;</div>
+            <h2 style={{ margin: "0 0 8px", fontSize: "1.3rem", fontWeight: 800, color: "#111827" }}>Product Saved!</h2>
+            <p style={{ color: "#6b7280", fontSize: "0.88rem", marginBottom: 24 }}>
+              Your design has been saved and is ready to sell.
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <button type="button" onClick={() => navigate("/dashboard/products")}
+                style={{ width: "100%", padding: "12px", borderRadius: 10, border: "none", background: "linear-gradient(135deg, #7c3aed, #6366f1)", color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+                View My Products
+              </button>
+              <button type="button" onClick={() => {
+                setSaveSuccess(false);
+                navigate(`/dashboard/products?sample=${resolvedEditId || ""}`);
+              }}
+                style={{ width: "100%", padding: "12px", borderRadius: 10, border: "2px solid #7c3aed", background: "#fff", color: "#7c3aed", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+                Order a Sample
+              </button>
+              <button type="button" onClick={() => setSaveSuccess(false)}
+                style={{ background: "none", border: "none", color: "#9ca3af", fontSize: "0.82rem", cursor: "pointer", marginTop: 4 }}>
+                Continue Editing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showListingDialog && (
         <div
           style={{

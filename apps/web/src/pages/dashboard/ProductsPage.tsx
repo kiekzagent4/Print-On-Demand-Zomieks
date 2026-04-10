@@ -22,7 +22,7 @@ export function ProductsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [sourceFilter, setSourceFilter] = useState<"all" | "original" | "marketplace">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "original" | "marketplace" | "samples">("all");
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
   const [shippingFlat, setShippingFlat] = useState(100);
   const [vatRatePercent, setVatRatePercent] = useState(15);
@@ -52,6 +52,14 @@ export function ProductsPage() {
     return map;
   }, [isSandbox, sandboxTopProducts]);
 
+  // Sample orders tracking
+  const [sampleOrders, setSampleOrders] = useState<Array<Record<string, unknown>>>([]);
+  useEffect(() => {
+    if (sourceFilter === "samples") {
+      authFetch(`${API}/seller/sample-orders`).then((r) => r.ok ? r.json() : { orders: [] }).then((d) => setSampleOrders((d as { orders: Array<Record<string, unknown>> }).orders || [])).catch(() => {});
+    }
+  }, [sourceFilter]);
+
   // Sample order modal state
   const [sampleProduct, setSampleProduct] = useState<any | null>(null);
   const [sampleSize, setSampleSize] = useState("M");
@@ -79,7 +87,7 @@ export function ProductsPage() {
 
   // Filter-aware product list for selection and display
   const filteredProducts = vm.products.filter((p: Record<string, unknown>) => {
-    if (sourceFilter === "all") return true;
+    if (sourceFilter === "all" || sourceFilter === "samples") return true;
     if (sourceFilter === "original") return (p.source || "original") === "original";
     return p.source === "marketplace";
   });
@@ -185,7 +193,7 @@ export function ProductsPage() {
 
       {/* Source filter tabs */}
       <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
-        {([["all", "All"], ["original", "My Designs"], ["marketplace", "Purchased"]] as const).map(([key, label]) => (
+        {([["all", "All"], ["original", "My Designs"], ["marketplace", "Purchased"], ["samples", "Samples"]] as const).map(([key, label]) => (
           <button key={key} type="button" onClick={() => setSourceFilter(key)}
             className={sourceFilter === key ? "btn btn-sm" : "btn-ghost btn-sm"}
             style={{ fontSize: "0.82rem", fontWeight: sourceFilter === key ? 700 : 500 }}>
@@ -204,7 +212,53 @@ export function ProductsPage() {
       </div>
 
       {/* Product List — Accordion */}
-      {vm.loadingProducts ? (
+      {/* Samples tab — show sample orders instead of products */}
+      {sourceFilter === "samples" ? (
+        <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+          {sampleOrders.length === 0 ? (
+            <div style={{ padding: "3rem", textAlign: "center", color: "#9ca3af" }}>
+              <div style={{ fontSize: "2.5rem", marginBottom: 8 }}>📦</div>
+              <h3 style={{ fontWeight: 700, color: "#374151", marginBottom: 4 }}>No sample orders yet</h3>
+              <p style={{ fontSize: "0.85rem" }}>Order a sample from your Products tab to test print quality.</p>
+            </div>
+          ) : (
+            <div>
+              <div style={{ padding: "12px 16px", borderBottom: "1px solid #e5e7eb", fontWeight: 600, fontSize: "0.85rem", color: "#374151" }}>
+                Your Sample Orders ({sampleOrders.length})
+              </div>
+              {sampleOrders.map((o) => (
+                <div key={String(o.id)} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: "1px solid #f3f4f6" }}>
+                  <div style={{ width: 48, height: 48, borderRadius: 8, background: String(o.tshirt_color || "#f3f4f6"), flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {o.mockup_image_url_front ? <img src={String(o.mockup_image_url_front)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 8 }} /> : "👕"}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>{String(o.product_name || "Sample")}</div>
+                    <div style={{ fontSize: "0.75rem", color: "#6b7280" }}>
+                      Size: {String(o.tshirt_size || "M")} · {String(o.order_ref)} · {new Date(String(o.created_at)).toLocaleDateString("en-ZA")}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right", flexShrink: 0 }}>
+                    <span style={{
+                      fontSize: "0.72rem", fontWeight: 600, padding: "2px 8px", borderRadius: 99,
+                      background: String(o.fulfillment_status) === "delivered" ? "#dcfce7" : String(o.fulfillment_status) === "shipped" ? "#cffafe" : "#fef3c7",
+                      color: String(o.fulfillment_status) === "delivered" ? "#166534" : String(o.fulfillment_status) === "shipped" ? "#0e7490" : "#92400e",
+                    }}>
+                      {String(o.fulfillment_status || o.status || "pending")}
+                    </span>
+                    {o.tracking_number ? <div style={{ fontSize: "0.7rem", color: "#6b7280", marginTop: 2 }}>Track: {String(o.tracking_number)}</div> : null}
+                  </div>
+                  <button type="button" onClick={() => {
+                    const product = vm.products.find((p: Record<string, unknown>) => p.id === o.product_id);
+                    if (product) { setSampleProduct(product); setSampleSize(String(o.tshirt_size || "M")); setSampleColor(String(o.tshirt_color || "#1A1A1A")); }
+                  }} style={{ fontSize: "0.72rem", padding: "4px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#7c3aed", cursor: "pointer", fontWeight: 600, flexShrink: 0 }}>
+                    Reorder
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : vm.loadingProducts ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           {[1, 2, 3].map((i) => (
             <div key={i} style={{ height: 72, borderRadius: "var(--radius-lg)", background: "linear-gradient(90deg, var(--color-border-light) 25%, var(--color-surface-hover) 50%, var(--color-border-light) 75%)", backgroundSize: "200% 100%", animation: "ana-shimmer 1.5s infinite" }} />

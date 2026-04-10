@@ -432,6 +432,7 @@ ordersRouter.post("/seller/sample-order", async (context) => {
     buyerPhone?: string;
     shippingAddress?: string;
     bank?: string;
+    rush?: boolean;
     idempotencyKey?: string;
   };
 
@@ -502,11 +503,14 @@ ordersRouter.post("/seller/sample-order", async (context) => {
   const sellerId = String(productResult.seller_id);
   const basePrice = Number(productResult.base_price);
 
+  // Rush delivery: +R50 for 1-2 business day delivery
+  const rushFee = payload.rush ? 50 : 0;
+
   // Sample pricing: base cost only — no markup, no platform fee, no seller payout
   const quantity = 1;
   const unitPrice = basePrice;
   const subtotal = unitPrice * quantity;
-  const checkoutTotal = subtotal + shippingAmount;
+  const checkoutTotal = subtotal + shippingAmount + rushFee;
   const platformFee = 0;
   const sellerAmount = 0;
   const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
@@ -1196,4 +1200,33 @@ ordersRouter.put("/admin/refund-requests/:id", async (context) => {
     .run();
 
   return context.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/*  GET /seller/sample-orders — List seller's sample orders             */
+/* ------------------------------------------------------------------ */
+ordersRouter.get("/seller/sample-orders", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const result = await database
+    .prepare(
+      `SELECT o.id, o.order_ref, o.product_id, p.name AS product_name,
+              o.tshirt_size, o.tshirt_color, o.quantity, o.subtotal,
+              o.shipping_amount, o.status, o.fulfillment_status,
+              o.tracking_number, o.courier, o.created_at,
+              p.mockup_image_url_front, p.design_image_url
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       WHERE o.seller_id = ?1 AND o.order_type = 'sample'
+       ORDER BY o.created_at DESC
+       LIMIT 50`
+    )
+    .bind(user.id)
+    .all();
+
+  return context.json({ orders: result.results || [] });
 });
