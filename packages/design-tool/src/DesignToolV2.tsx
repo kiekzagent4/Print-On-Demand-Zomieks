@@ -1487,8 +1487,9 @@ export function DesignTool({
           onDragStart={(e) => e.preventDefault()}
           style={{
           flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-          padding: isMobile ? "0" : "8px 4px 0",
+          padding: isMobile ? "0" : "4px 4px 4px",
           overflow: "hidden",
+          minHeight: 0,
           position: "relative",
           touchAction: isMobile ? "none" : undefined,
           cursor: drawMode ? "crosshair" : commentPlacing ? "crosshair" : eraserMode ? "not-allowed" : undefined,
