@@ -162,7 +162,14 @@ export async function deserializeObjects(
     }
   }
 
-  // A2: Load all images in parallel
+  // A2: Load all images in parallel — resolve relative /assets/ URLs through API
+  const resolveUrl = (url: string): string => {
+    if (!url || url.startsWith("http") || url.startsWith("data:") || url.startsWith("blob:")) return url;
+    // In production, relative /assets/ paths need the API origin
+    const apiBase = typeof window !== "undefined" && window.location.hostname !== "localhost"
+      ? "https://api.zomieks.com" : "/api";
+    return `${apiBase}${url.startsWith("/") ? "" : "/"}${url}`;
+  };
   const imageLoadResults = await Promise.allSettled(
     imageEntries.map(async ({ s }) => {
       const img = new Image();
@@ -170,7 +177,7 @@ export async function deserializeObjects(
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
         img.onerror = () => reject();
-        img.src = s.src;
+        img.src = resolveUrl(s.src);
       });
       let bitmap: ImageBitmap | null = null;
       try { bitmap = await createImageBitmap(img); } catch { /* ok */ }

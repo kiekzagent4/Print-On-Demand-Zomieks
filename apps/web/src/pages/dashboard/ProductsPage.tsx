@@ -672,8 +672,9 @@ export function ProductsPage() {
                           onClick={() => setSampleSize(size)}
                           style={{
                             padding: "0.35rem 0.75rem", fontSize: "0.82rem", borderRadius: "var(--radius-sm)",
-                            border: sampleSize === size ? "2px solid var(--color-primary, #2563EB)" : "1px solid var(--color-border)",
-                            background: sampleSize === size ? "rgba(37,99,235,0.08)" : "transparent",
+                            border: sampleSize === size ? "2px solid var(--color-primary, #2563EB)" : "1px solid #d1d5db",
+                            background: sampleSize === size ? "rgba(37,99,235,0.08)" : "#f9fafb",
+                            color: "#374151",
                             fontWeight: sampleSize === size ? 700 : 400,
                             cursor: "pointer",
                           }}
