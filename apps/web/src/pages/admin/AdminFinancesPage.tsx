@@ -2,7 +2,8 @@ import { useEffect, useState, useMemo } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 interface FinancesData {
@@ -83,8 +84,8 @@ export function AdminFinancesPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const headers = getAuthHeaders(user);
-    fetch(`${API}/admin/finances`, { headers })
+    // Auth handled by authFetch cookies
+    authFetch(`${API}/admin/finances`, {})
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((d) => setData(d))
       .catch(() => setData(null))

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 interface Policies {
@@ -27,7 +28,7 @@ export function AdminPoliciesPage() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch(`${API}/admin/policies`, { headers: getAuthHeaders(user) });
+        const res = await authFetch(`${API}/admin/policies`, {  });
         if (res.ok) {
           const data = await res.json() as { policies: Policies };
           if (data.policies) setPolicies(data.policies);
@@ -42,9 +43,9 @@ export function AdminPoliciesPage() {
     setSaving(true);
     setSaved(false);
     try {
-      const res = await fetch(`${API}/admin/policies`, {
+      const res = await authFetch(`${API}/admin/policies`, {
         method: "PUT",
-        headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(policies),
       });
       if (res.ok) setSaved(true);

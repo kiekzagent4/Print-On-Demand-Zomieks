@@ -3,7 +3,8 @@ import {
   BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 /* ------------------------------------------------------------------ */
@@ -147,8 +148,8 @@ export function AdminPartnerAnalyticsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const headers = getAuthHeaders(user);
-    fetch(`${API}/admin/partner-analytics`, { headers })
+    // Auth handled by authFetch cookies
+    authFetch(`${API}/admin/partner-analytics`, {})
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => {
         setSummary(data.summary || EMPTY_SUMMARY);

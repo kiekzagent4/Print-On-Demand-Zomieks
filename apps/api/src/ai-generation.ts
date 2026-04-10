@@ -1002,6 +1002,9 @@ aiGenerationRouter.post("/seller/ai/credits/purchase", async (c) => {
   const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
+  if (!(await checkRateLimit(`ai-purchase:${user.id}`, 5))) {
+    return c.json({ error: "Too many purchase attempts. Please wait." }, 429);
+  }
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 
@@ -1121,6 +1124,9 @@ aiGenerationRouter.post("/seller/ai/credits/activate", async (c) => {
   const user = getUserContext(c);
   const roleErr = requireRole(c, ["seller", "admin"]);
   if (roleErr) return roleErr;
+  if (!(await checkRateLimit(`ai-activate:${user.id}`, 10))) {
+    return c.json({ error: "Too many activation attempts. Please wait." }, 429);
+  }
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database not configured" }, 503);
 

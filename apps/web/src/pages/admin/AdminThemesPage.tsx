@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 interface ThemeItem {
@@ -24,8 +25,8 @@ export function AdminThemesPage() {
   const [msg, setMsg] = useState("");
 
   const load = useCallback(() => {
-    const headers = getAuthHeaders(user);
-    fetch(`${API}/admin/themes`, { headers })
+    // Auth handled by authFetch cookies
+    authFetch(`${API}/admin/themes`, {})
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => setThemes(data.themes || []))
       .catch((err) => console.error("[AdminThemes] themes fetch failed:", err))
@@ -50,8 +51,8 @@ export function AdminThemesPage() {
     setSaving(true);
     setMsg("");
     try {
-      const headers = { ...getAuthHeaders(user), "Content-Type": "application/json" };
-      const res = await fetch(`${API}/admin/themes/${editingId}`, {
+      const headers = { "Content-Type": "application/json" };
+      const res = await authFetch(`${API}/admin/themes/${editingId}`, {
         method: "PUT",
         headers,
         body: JSON.stringify({

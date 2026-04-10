@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 interface PlatformSettings {
@@ -96,8 +97,9 @@ export function AdminSettingsPage() {
   }, [settings, simulator]);
 
   const load = useCallback(() => {
-    const headers = getAuthHeaders(user);
-    fetch(`${API}/admin/settings`, { headers })
+    // Auth handled by authFetch cookies
+    const headers: Record<string, string> = {};
+    authFetch(`${API}/admin/settings`, {})
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => setSettings(data.settings || settings))
       .catch((err) => console.error("[AdminSettings] settings fetch failed:", err))
@@ -110,8 +112,8 @@ export function AdminSettingsPage() {
     setSaving(true);
     setMsg("");
     try {
-      const headers = { ...getAuthHeaders(user), "Content-Type": "application/json" };
-      const res = await fetch(`${API}/admin/settings`, {
+      const headers = { "Content-Type": "application/json" };
+      const res = await authFetch(`${API}/admin/settings`, {
         method: "PUT",
         headers,
         body: JSON.stringify(settings),

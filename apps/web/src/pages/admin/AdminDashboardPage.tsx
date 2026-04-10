@@ -3,7 +3,8 @@ import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 interface DailyStat {
@@ -24,10 +25,11 @@ export function AdminDashboardPage() {
   const [releasing, setReleasing] = useState(false);
 
   useEffect(() => {
-    const headers = getAuthHeaders(user);
+    // Auth handled by authFetch cookies
+    const headers: Record<string, string> = {};
     Promise.all([
-      fetch(`${API}/admin/analytics/summary`, { headers }).then((r) => r.json()),
-      fetch(`${API}/admin/analytics/daily?days=30`, { headers }).then((r) => r.json()),
+      authFetch(`${API}/admin/analytics/summary`, {}).then((r) => r.json()),
+      authFetch(`${API}/admin/analytics/daily?days=30`, {}).then((r) => r.json()),
     ])
       .then(([summaryData, dailyData]) => {
         setSummary(summaryData.summary || {});
@@ -59,8 +61,8 @@ export function AdminDashboardPage() {
     setReleasing(true);
     setReleaseMsg("");
     try {
-      const headers = { ...getAuthHeaders(user), "Content-Type": "application/json" };
-      const res = await fetch(`${API}/admin/release-pending`, { method: "POST", headers });
+      const headers = { "Content-Type": "application/json" };
+      const res = await authFetch(`${API}/admin/release-pending`, { method: "POST", headers });
       const data = await res.json();
       if (res.ok) {
         setReleaseMsg(`Released ${data.releasedOrders} orders, R${data.totalAmount.toFixed(2)} moved to available.`);

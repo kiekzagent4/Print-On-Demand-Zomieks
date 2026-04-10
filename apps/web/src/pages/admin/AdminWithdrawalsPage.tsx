@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 type Withdrawal = {
@@ -62,15 +63,15 @@ export function AdminWithdrawalsPage() {
   const [actionRef, setActionRef] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  const headers = useCallback(() => getAuthHeaders(user), [user]);
-  const jsonHeaders = useCallback(() => ({ ...getAuthHeaders(user), "Content-Type": "application/json" }), [user]);
+  const headers = useCallback(() => ({}), []);
+  const jsonHeaders = useCallback(() => ({ "Content-Type": "application/json" }), []);
 
   const fetchWithdrawals = useCallback(async (cursor?: string | null) => {
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.set("status", statusFilter === "pending" ? "requested" : statusFilter);
     if (cursor) params.set("cursor", cursor);
     params.set("limit", "50");
-    const res = await fetch(`${API}/admin/withdrawals?${params}`, { headers: headers() });
+    const res = await authFetch(`${API}/admin/withdrawals?${params}`, { headers: headers() });
     if (!res.ok) return { withdrawals: [], nextCursor: null };
     return res.json() as Promise<{ withdrawals: Withdrawal[]; nextCursor: string | null }>;
   }, [statusFilter, headers]);
@@ -102,7 +103,7 @@ export function AdminWithdrawalsPage() {
     if (!detailW || !actionStatus) return;
     setProcessing(true);
     try {
-      const res = await fetch(`${API}/admin/withdrawals/${detailW.id}/process`, {
+      const res = await authFetch(`${API}/admin/withdrawals/${detailW.id}/process`, {
         method: "POST", headers: jsonHeaders(),
         body: JSON.stringify({
           status: actionStatus,

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders, type AuthUser } from "../../context/AuthContext";
+import { useAuth, type AuthUser } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 type KycSubmission = {
@@ -27,7 +28,7 @@ function AuthImage({ src, alt, style, user }: { src: string; alt: string; style?
 
   useEffect(() => {
     let cancelled = false;
-    fetch(src, { headers: getAuthHeaders(user), credentials: "include" })
+    fetch(src, { credentials: "include" })
       .then((r) => {
         if (!r.ok) throw new Error("Failed to fetch");
         return r.blob();
@@ -76,7 +77,7 @@ export function AdminKycPage() {
   const [rejectionReason, setRejectionReason] = useState("");
 
   useEffect(() => {
-    fetch(`${API}/admin/kyc`, { headers: getAuthHeaders(user) })
+    authFetch(`${API}/admin/kyc`, {  })
       .then((r) => r.json())
       .then((data) => setSubmissions(data.submissions ?? []))
       .catch((err) => console.error("[AdminKyc] submissions fetch failed:", err))
@@ -84,9 +85,9 @@ export function AdminKycPage() {
   }, [user]);
 
   const updateStatus = useCallback(async (sellerId: string, status: string, reason?: string) => {
-    await fetch(`${API}/admin/kyc/${sellerId}`, {
+    await authFetch(`${API}/admin/kyc/${sellerId}`, {
       method: "PUT",
-      headers: { ...getAuthHeaders(user), "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, rejectionReason: reason })
     });
     setSubmissions((prev) =>

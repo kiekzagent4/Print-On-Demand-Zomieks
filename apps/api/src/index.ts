@@ -122,6 +122,15 @@ app.use("*", securityHeaders());
 
 // Content-Type validation: reject POST/PUT/PATCH without proper Content-Type
 // (skip multipart form-data for file uploads and webhook endpoints)
+// Request payload size limit (5MB max — prevents DoS via oversized uploads)
+app.use("*", async (context, next) => {
+  const contentLength = parseInt(context.req.header("content-length") || "0", 10);
+  if (contentLength > 5 * 1024 * 1024) {
+    return context.json({ error: "Request body too large (max 5MB)." }, 413);
+  }
+  return next();
+});
+
 app.use("*", async (context, next) => {
   const method = context.req.method;
   if (method === "POST" || method === "PUT" || method === "PATCH") {

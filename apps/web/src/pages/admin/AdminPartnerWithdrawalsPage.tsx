@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 type PartnerWithdrawal = {
@@ -29,8 +30,9 @@ export function AdminPartnerWithdrawalsPage() {
   const [rejectionNotes, setRejectionNotes] = useState("");
   const [processing, setProcessing] = useState<string | null>(null);
 
-  const headers = useCallback(() => getAuthHeaders(user), [user]);
-  const jsonHeaders = useCallback(() => ({ ...getAuthHeaders(user), "Content-Type": "application/json" }), [user]);
+  // Auth handled by authFetch cookies
+  const headers = useCallback(() => ({}), []);
+  const jsonHeaders = useCallback(() => ({ "Content-Type": "application/json" }), []);
 
   const fetchWithdrawals = useCallback(async (cursor?: string | null) => {
     const params = new URLSearchParams();
@@ -38,7 +40,7 @@ export function AdminPartnerWithdrawalsPage() {
     if (cursor) params.set("cursor", cursor);
     params.set("limit", "50");
 
-    const res = await fetch(`${API}/admin/partner-withdrawals?${params.toString()}`, { headers: headers() });
+    const res = await authFetch(`${API}/admin/partner-withdrawals?${params.toString()}`, { headers: headers() });
     if (!res.ok) return { withdrawals: [], nextCursor: null };
     return res.json() as Promise<{ withdrawals: PartnerWithdrawal[]; nextCursor: string | null }>;
   }, [statusFilter, headers]);
@@ -72,7 +74,7 @@ export function AdminPartnerWithdrawalsPage() {
   const processWithdrawal = async (id: string, action: "approve" | "reject", notes?: string) => {
     setProcessing(id);
     try {
-      const res = await fetch(`${API}/admin/partner-withdrawals/${id}/process`, {
+      const res = await authFetch(`${API}/admin/partner-withdrawals/${id}/process`, {
         method: "POST", headers: jsonHeaders(),
         body: JSON.stringify({ action, notes: notes || undefined }),
       });

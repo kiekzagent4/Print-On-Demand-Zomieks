@@ -3,7 +3,8 @@ import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 interface KpiData {
@@ -47,8 +48,8 @@ export function AdminAnalyticsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const headers = getAuthHeaders(user);
-    fetch(`${API}/admin/analytics/kpis`, { headers })
+    // Auth handled by authFetch cookies
+    authFetch(`${API}/admin/analytics/kpis`, {})
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((d) => setData(d))
       .catch(() => setData(null))

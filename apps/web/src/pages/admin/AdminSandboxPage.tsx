@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { useAuth, getAuthHeaders } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
+import { authFetch } from "../../lib/api";
 import { API_BASE as API } from "../../lib/api";
 
 type WizardScenario = "week1" | "month1" | "established";
@@ -626,11 +627,12 @@ export function AdminSandboxPage() {
   const [previewAnalytics, setPreviewAnalytics] = useState<SandboxAnalytics | null>(null);
   const [previewFinances, setPreviewFinances] = useState<SandboxFinances | null>(null);
 
-  const headers = getAuthHeaders(user);
+  // Auth handled by authFetch cookies — headers kept as empty for compat with inline fetch calls
+  const headers: Record<string, string> = {};
 
   const fetchSellers = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/admin/sandbox`, { headers, credentials: "include" });
+      const res = await authFetch(`${API}/admin/sandbox`, { headers, credentials: "include" });
       const data = await res.json();
       setSellers(data.sellers ?? []);
     } catch { /* ignore */ }
@@ -641,7 +643,7 @@ export function AdminSandboxPage() {
 
   const openDashboardPreview = async (seller: SandboxSeller) => {
     try {
-      const res = await fetch(`${API}/admin/sandbox/${seller.id}`, { headers, credentials: "include" });
+      const res = await authFetch(`${API}/admin/sandbox/${seller.id}`, { headers, credentials: "include" });
       const data = await res.json() as { analytics?: SandboxAnalytics; finances?: SandboxFinances };
       const a = (data.analytics || {}) as Partial<SandboxAnalytics>;
       setPreviewAnalytics({
@@ -661,7 +663,7 @@ export function AdminSandboxPage() {
   const startEditing = async (sellerId: string) => {
     setEditingSeller(sellerId);
     try {
-      const res = await fetch(`${API}/admin/sandbox/${sellerId}`, { headers, credentials: "include" });
+      const res = await authFetch(`${API}/admin/sandbox/${sellerId}`, { headers, credentials: "include" });
       const data = await res.json();
       setAnalytics({ ...DEFAULT_ANALYTICS, ...(data.analytics || {}) });
       setFinances({ ...DEFAULT_FINANCES, ...(data.finances || {}) });
@@ -675,7 +677,7 @@ export function AdminSandboxPage() {
     if (!editingSeller) return;
     setSaving(true);
     try {
-      await fetch(`${API}/admin/sandbox/${editingSeller}`, {
+      await authFetch(`${API}/admin/sandbox/${editingSeller}`, {
         method: "PUT",
         headers: { ...headers, "Content-Type": "application/json" },
         credentials: "include",
@@ -711,7 +713,7 @@ export function AdminSandboxPage() {
                 const sel = sellers.find((s) => s.id === e.target.value);
                 if (!sel) return;
                 try {
-                  const res = await fetch(`${API}/admin/sandbox/${sel.id}/impersonate`, {
+                  const res = await authFetch(`${API}/admin/sandbox/${sel.id}/impersonate`, {
                     method: "POST", headers: { ...headers, "Content-Type": "application/json" },
                     credentials: "include",
                   });
@@ -807,7 +809,7 @@ export function AdminSandboxPage() {
                         <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #7c3aed", background: "#7c3aed", color: "#fff", cursor: "pointer" }}
                           onClick={async () => {
                             try {
-                              const res = await fetch(`${API}/admin/sandbox/${s.id}/impersonate`, {
+                              const res = await authFetch(`${API}/admin/sandbox/${s.id}/impersonate`, {
                                 method: "POST",
                                 headers: { ...headers, "Content-Type": "application/json" },
                                 credentials: "include",
@@ -827,7 +829,7 @@ export function AdminSandboxPage() {
                         <button type="button" style={{ fontSize: "0.72rem", padding: "3px 10px", borderRadius: 6, border: "1px solid #e5e7eb", background: "#fff", color: "#6366f1", cursor: "pointer" }}
                           onClick={async () => {
                             try {
-                              const res = await fetch(`${API}/admin/sandbox/${s.id}/duplicate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, credentials: "include" });
+                              const res = await authFetch(`${API}/admin/sandbox/${s.id}/duplicate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, credentials: "include" });
                               if (res.ok) { setMessage("Seller duplicated!"); fetchSellers(); } else { const d = await res.json().catch(() => ({})); setMessage((d as {error?:string}).error || "Failed"); }
                             } catch { setMessage("Failed to duplicate."); }
                           }}>
@@ -837,7 +839,7 @@ export function AdminSandboxPage() {
                           onClick={async () => {
                             if (!window.confirm(`Delete sandbox seller "${s.name}"? This cannot be undone.`)) return;
                             try {
-                              await fetch(`${API}/admin/sandbox/${s.id}`, { method: "DELETE", headers, credentials: "include" });
+                              await authFetch(`${API}/admin/sandbox/${s.id}`, { method: "DELETE", headers, credentials: "include" });
                               setMessage("Seller deleted."); fetchSellers();
                             } catch { setMessage("Failed to delete."); }
                           }}>
@@ -891,7 +893,7 @@ export function AdminSandboxPage() {
                 <button key={sc.key} type="button" onClick={async () => {
                   setMessage("Generating story...");
                   try {
-                    const res = await fetch(`${API}/admin/sandbox/${editingSel.id}/generate-story`, {
+                    const res = await authFetch(`${API}/admin/sandbox/${editingSel.id}/generate-story`, {
                       method: "POST", headers: { ...headers, "Content-Type": "application/json" },
                       credentials: "include",
                       body: JSON.stringify({ scenario: sc.key }),
@@ -931,7 +933,7 @@ export function AdminSandboxPage() {
                   defaultValue="pro"
                   onChange={async (e) => {
                     if (!editingSel) return;
-                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                    await authFetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
                       credentials: "include",
                       body: JSON.stringify({ plan: e.target.value }),
@@ -948,7 +950,7 @@ export function AdminSandboxPage() {
                 <input className="form-input" type="number" defaultValue={100} style={{ fontSize: "0.88rem" }}
                   onBlur={async (e) => {
                     if (!editingSel) return;
-                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                    await authFetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
                       credentials: "include",
                       body: JSON.stringify({ aiCredits: Number(e.target.value) || 0 }),
@@ -959,7 +961,7 @@ export function AdminSandboxPage() {
                 <input type="checkbox" defaultChecked id="sb-email-verified"
                   onChange={async (e) => {
                     if (!editingSel) return;
-                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                    await authFetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
                       credentials: "include",
                       body: JSON.stringify({ emailVerified: e.target.checked }),
@@ -971,7 +973,7 @@ export function AdminSandboxPage() {
                 <input type="checkbox" defaultChecked id="sb-kyc-verified"
                   onChange={async (e) => {
                     if (!editingSel) return;
-                    await fetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
+                    await authFetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
                       method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
                       credentials: "include",
                       body: JSON.stringify({ kycStatus: e.target.checked ? "approved" : "pending" }),
@@ -1028,7 +1030,7 @@ export function AdminSandboxPage() {
                 onClick={async () => {
                   if (!editingSel) return;
                   setMessage("Seeding products, orders & notifications...");
-                  const res = await fetch(`${API}/admin/sandbox/${editingSel.id}/seed`, {
+                  const res = await authFetch(`${API}/admin/sandbox/${editingSel.id}/seed`, {
                     method: "POST", headers: { ...headers, "Content-Type": "application/json" },
                     credentials: "include",
                   });
@@ -1040,7 +1042,7 @@ export function AdminSandboxPage() {
               <button type="button" className="btn" style={{ fontSize: "0.78rem", padding: "6px 14px", background: "#f59e0b" }}
                 onClick={async () => {
                   if (!editingSel || !confirm("Reset all sandbox data to defaults?")) return;
-                  await fetch(`${API}/admin/sandbox/${editingSel.id}/reset`, {
+                  await authFetch(`${API}/admin/sandbox/${editingSel.id}/reset`, {
                     method: "POST", headers: { ...headers, "Content-Type": "application/json" },
                     credentials: "include",
                   });
