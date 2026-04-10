@@ -352,9 +352,11 @@ export function DesignTool({
   }, [autoSave]);
 
   /* ---- Load initial design if provided ---------------------------- */
+  const initialStateLoadedRef = useRef(false);
 
   useEffect(() => {
-    if (!initialState || !canvasHandle.current) return;
+    if (!initialState || !canvasHandle.current || initialStateLoadedRef.current) return;
+    initialStateLoadedRef.current = true;
 
     // Parse the new format (objects array) or try legacy canvasJson
     const stateStrBack = JSON.stringify({ objects: initialState.objects_back ?? [] });
@@ -365,7 +367,7 @@ export function DesignTool({
 
     // Load active view
     canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- Selection tracking from canvas ----------------------------- */
 

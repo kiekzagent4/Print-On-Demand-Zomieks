@@ -54,6 +54,7 @@ const ForgotPasswordPage = lazyRetry(() => import("./pages/ForgotPasswordPage").
 const ResetPasswordPage = lazyRetry(() => import("./pages/ResetPasswordPage").then(m => ({ default: m.ResetPasswordPage })));
 const AdminLoginPage = lazyRetry(() => import("./pages/AdminLoginPage").then(m => ({ default: m.AdminLoginPage })));
 const OverviewPage = lazyRetry(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
+const OnboardingWizard = lazyRetry(() => import("./pages/dashboard/onboarding/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
 const ProductsPage = lazyRetry(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
 const DesignPage = lazyRetry(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
 const DesignHubPage = lazyRetry(() => import("./pages/dashboard/DesignHubPage").then(m => ({ default: m.DesignHubPage })));
@@ -180,6 +181,7 @@ export function App() {
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
             <Route element={<ErrorBoundary><DashboardRoutes /></ErrorBoundary>}>
               <Route path="/dashboard" element={<OverviewPage />} />
+              <Route path="/dashboard/onboarding" element={<OnboardingWizard />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
               <Route path="/dashboard/collections" element={<CollectionsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />

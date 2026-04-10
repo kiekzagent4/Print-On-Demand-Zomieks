@@ -95,6 +95,26 @@ export async function handleScheduled(env: Env): Promise<void> {
 
   // Check subscription expiry
   await checkSubscriptionExpiry(db, env.RESEND_API_KEY);
+
+  // Auto-cancel abandoned orders (pending_payment for over 48 hours)
+  await cancelStaleOrders(db);
+}
+
+async function cancelStaleOrders(db: D1Database): Promise<void> {
+  try {
+    const result = await db
+      .prepare(
+        `UPDATE orders SET status = 'cancelled', fulfillment_status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+         WHERE status = 'pending_payment' AND created_at < datetime('now', '-48 hours')`,
+      )
+      .run();
+    const cancelled = result.meta?.changes ?? 0;
+    if (cancelled > 0) {
+      console.log(`[Orders] Auto-cancelled ${cancelled} stale pending orders (>48h)`);
+    }
+  } catch (e) {
+    console.error("[Orders] Error cancelling stale orders:", (e as Error).message);
+  }
 }
 
 async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): Promise<void> {

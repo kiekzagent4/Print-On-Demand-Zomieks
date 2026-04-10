@@ -53,7 +53,9 @@ kycRouter.put("/admin/kyc/:sellerId", async (context) => {
   const sellerId = sanitizeText(context.req.param("sellerId"));
   const body = await context.req.json<{ status: string; rejectionReason?: string }>();
 
-  if (!["verified", "rejected", "pending"].includes(body.status)) {
+  // Normalize "verified" → "approved" to match DB CHECK constraint
+  if (body.status === "verified") body.status = "approved";
+  if (!["approved", "rejected", "pending"].includes(body.status)) {
     return context.json({ error: "Invalid status" }, 400);
   }
   if (body.rejectionReason && body.rejectionReason.length > 500) {

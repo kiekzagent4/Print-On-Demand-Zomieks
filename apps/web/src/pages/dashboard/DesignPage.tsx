@@ -65,6 +65,13 @@ export function DesignPage() {
     [resolvedEditId, vm.products],
   );
 
+  // Auto-select the matching template when editing a product that has a templateId
+  useEffect(() => {
+    if (!editProduct?.templateId || !templates.length || selectedTemplate) return;
+    const match = templates.find((t) => t.id === editProduct.templateId);
+    if (match) setSelectedTemplate(match);
+  }, [editProduct, templates, selectedTemplate]);
+
   // Auto-duplicate marketplace-purchased designs so the original stays intact
   useEffect(() => {
     if (!editProductId || hasDuplicated.current || duplicatedId) return;

@@ -1718,6 +1718,12 @@ export function AdminOrdersPage() {
                         style={{ padding: "4px 10px", fontSize: "0.75rem", background: "transparent", color: "var(--color-text-muted, #6b7280)", border: "1px solid var(--glass-border, #d1d5db)", borderRadius: 5, cursor: "pointer", whiteSpace: "nowrap" }}>
                         Preview
                       </button>
+                      {o.status === "pending_payment" && (
+                        <button type="button" onClick={() => { if (confirm("Cancel this abandoned order?")) updateStatus(o.id, "cancelled", "cancelled"); }}
+                          style={{ padding: "4px 10px", fontSize: "0.75rem", fontWeight: 600, background: "#fef2f2", color: "#dc2626", border: "1px solid #fecaca", borderRadius: 5, cursor: "pointer", whiteSpace: "nowrap" }}>
+                          Cancel
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

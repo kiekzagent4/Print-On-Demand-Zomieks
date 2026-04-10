@@ -244,7 +244,7 @@ competitionsRouter.put("/competitions/:id/tasks/refresh", attachUserContext, asy
   const taskListProduct = (publishedCount?.cnt || 0) > 0 ? 1 : 0;
   const totalReferrals = referralCount?.cnt || 0;
   const taskReferrals = totalReferrals >= 3 ? 1 : 0;
-  const bonusKyc = kycStatus?.kyc_status === "approved" ? 1 : 0;
+  const bonusKyc = (kycStatus?.kyc_status === "approved" || kycStatus?.kyc_status === "verified") ? 1 : 0;
   const bonusSale = (saleCount?.cnt || 0) > 0 ? 1 : 0;
 
   const isQualified =

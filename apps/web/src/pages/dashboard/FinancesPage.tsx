@@ -333,7 +333,7 @@ export function FinancesPage() {
           </p>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
             <span>Status:</span>
-            {vm.kycStatus === "verified" ? (
+            {(vm.kycStatus === "verified" || vm.kycStatus === "approved") ? (
               <span className="badge badge--published" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                 ✓ Approved
               </span>
@@ -349,7 +349,7 @@ export function FinancesPage() {
               <span className="badge badge--draft">Not Submitted</span>
             )}
           </div>
-          {vm.kycStatus === "verified" && (
+          {(vm.kycStatus === "verified" || vm.kycStatus === "approved") && (
             <p style={{ color: "#059669", fontSize: "0.85rem" }}>
               Your identity has been verified. You can now request withdrawals.
             </p>

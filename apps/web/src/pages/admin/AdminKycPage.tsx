@@ -52,7 +52,7 @@ function AuthImage({ src, alt, style, user }: { src: string; alt: string; style?
 }
 
 function getStatusBadge(s: KycSubmission) {
-  if (s.kyc_status === "verified") return { className: "badge badge--published", label: "Verified" };
+  if (s.kyc_status === "verified" || s.kyc_status === "approved") return { className: "badge badge--published", label: "Verified" };
   if (s.kyc_status === "rejected") {
     // Check if seller resubmitted after rejection
     if (s.kyc_profile_status === "pending") return { className: "badge badge--pending", label: "Resubmitted" };
@@ -66,7 +66,7 @@ function getStatusBadge(s: KycSubmission) {
 }
 
 function needsReview(s: KycSubmission): boolean {
-  return (s.kyc_status === "pending" || s.kyc_profile_status === "pending") && s.kyc_status !== "verified";
+  return (s.kyc_status === "pending" || s.kyc_profile_status === "pending") && s.kyc_status !== "verified" && s.kyc_status !== "approved";
 }
 
 export function AdminKycPage() {
@@ -102,7 +102,7 @@ export function AdminKycPage() {
   }, [user]);
 
   const pendingCount = submissions.filter((s) => needsReview(s)).length;
-  const verifiedCount = submissions.filter((s) => s.kyc_status === "verified").length;
+  const verifiedCount = submissions.filter((s) => s.kyc_status === "verified" || s.kyc_status === "approved").length;
   const withDocsCount = submissions.filter((s) => s.id_document_key).length;
 
   return (
@@ -224,7 +224,7 @@ export function AdminKycPage() {
                               </button>
                             </div>
                           )}
-                          {s.kyc_status === "verified" && (
+                          {(s.kyc_status === "verified" || s.kyc_status === "approved") && (
                             <span style={{ color: "var(--color-success)", fontSize: "0.82rem", fontWeight: 600 }}>Verified</span>
                           )}
                           {s.kyc_status === "rejected" && s.kyc_profile_status !== "pending" && (

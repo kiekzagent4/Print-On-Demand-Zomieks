@@ -298,6 +298,7 @@ const ADMIN_SWIPE_PAGES = [
 
 const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard": { title: "Overview" },
+  "/dashboard/onboarding": { title: "Setup Wizard", breadcrumb: ["Dashboard", "Setup"] },
   "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
   "/dashboard/collections": { title: "Collections", breadcrumb: ["Dashboard", "Collections"] },
   "/dashboard/products/design": { title: "Design Tool", breadcrumb: ["Dashboard", "Products", "Design"] },

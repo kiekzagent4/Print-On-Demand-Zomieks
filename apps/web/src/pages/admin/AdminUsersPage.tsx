@@ -283,12 +283,12 @@ export function AdminUsersPage() {
                 {/* KYC */}
                 <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "center", flexWrap: "wrap" }}>
-                    {s.kyc_status === "verified" ? badge("#065f46", "#d1fae5", "Verified") :
+                    {(s.kyc_status === "verified" || s.kyc_status === "approved") ? badge("#065f46", "#d1fae5", "Verified") :
                      s.kyc_status === "suspended" ? badge("#991b1b", "#fef2f2", "Suspended") :
                      s.kyc_status === "rejected" ? badge("#991b1b", "#fef2f2", "Rejected") :
                      badge("#92400e", "#fef3c7", "Pending")}
-                    {s.kyc_status !== "verified" && s.kyc_status !== "suspended" && (
-                      <button type="button" onClick={() => handleKycAction(s.id, "verified")}
+                    {s.kyc_status !== "verified" && s.kyc_status !== "approved" && s.kyc_status !== "suspended" && (
+                      <button type="button" onClick={() => handleKycAction(s.id, "approved")}
                         style={{ fontSize: "0.68rem", color: "#10b981", background: "none", border: "none", cursor: "pointer", padding: 0 }}>
                         Approve
                       </button>

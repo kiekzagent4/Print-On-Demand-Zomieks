@@ -228,6 +228,9 @@ const alterStatements: string[] = [
   "ALTER TABLE printing_partners ADD COLUMN bank_name TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number_masked TEXT",
+  // Onboarding wizard
+  "ALTER TABLE sellers ADD COLUMN onboarding_step INTEGER DEFAULT 0",
+  "ALTER TABLE sellers ADD COLUMN onboarding_completed_at TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
