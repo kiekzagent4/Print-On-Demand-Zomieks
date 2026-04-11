@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
-import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
+import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail, partnerOrderAssignedEmail } from "./email";
 import { addLedgerEntry } from "./ledger";
 import {
   verifyPaymentWebhookHash,
@@ -244,6 +244,30 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
             .run();
 
           console.log(`[payment-webhooks] Auto-assigned order ${orderId} to partner ${partnerId}`);
+
+          // Send email notification to partner
+          try {
+            const partnerRow = await database
+              .prepare("SELECT name, email FROM printing_partners WHERE id = ?1")
+              .bind(partnerId)
+              .first<{ name: string; email: string }>();
+            const orderRow = await database
+              .prepare("SELECT order_ref, buyer_name FROM orders WHERE id = ?1")
+              .bind(orderId)
+              .first<{ order_ref: string; buyer_name: string }>();
+            if (partnerRow?.email && orderRow) {
+              const resendKey = (context.env as Record<string, string>).RESEND_API_KEY;
+              if (resendKey) {
+                await sendEmail(resendKey, {
+                  to: partnerRow.email,
+                  subject: `New Order Assigned: ${orderRow.order_ref}`,
+                  html: partnerOrderAssignedEmail(partnerRow.name, orderRow.order_ref, partnerPrice),
+                });
+              }
+            }
+          } catch (emailErr) {
+            console.warn("[payment-webhooks] Partner notification email failed (non-critical):", (emailErr as Error)?.message);
+          }
         } catch (err) {
           console.warn("[payment-webhooks] Partner auto-assignment failed (non-critical):", (err as Error)?.message);
         }

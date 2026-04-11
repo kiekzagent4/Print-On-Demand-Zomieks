@@ -102,13 +102,17 @@ partnerAuthRouter.post("/partner/register", async (c) => {
   const passwordHash = await hashPassword(body.password);
   const now = new Date().toISOString();
 
-  await db
-    .prepare(
+  await db.batch([
+    db.prepare(
       `INSERT INTO printing_partners (id, name, email, password_hash, phone, company_name, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
-    )
-    .bind(id, name, email, passwordHash, cleanPhone, body.companyName?.trim() || null, now, now)
-    .run();
+    ).bind(id, name, email, passwordHash, cleanPhone, body.companyName?.trim() || null, now, now),
+    // Auto-create partner_profiles so profile page works immediately
+    db.prepare(
+      `INSERT INTO partner_profiles (partner_id, short_bio, location_city, quality_tier, profile_completed)
+       VALUES (?1, ?2, ?3, 'standard', 0)`
+    ).bind(id, body.companyName ? `${body.companyName.trim()} printing partner` : null, null),
+  ]);
 
   // Auto-login: create JWT and set cookie
   const token = await createJWT(
@@ -530,6 +534,69 @@ partnerAuthRouter.get("/partner/templates", requirePartner, async (c) => {
   }));
 
   return c.json({ templates });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /partner/templates/:id                                          */
+/* Full template data including views/colors/sizes (any approval state)*/
+/* ------------------------------------------------------------------ */
+
+partnerAuthRouter.get("/partner/templates/:id", requirePartner, async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const partner = c.get("partner");
+  const ptId = c.req.param("id");
+
+  const pt = await db
+    .prepare("SELECT * FROM partner_templates WHERE id = ?1 AND partner_id = ?2")
+    .bind(ptId, partner.id)
+    .first<Record<string, unknown>>();
+  if (!pt) return c.json({ error: "Template not found." }, 404);
+
+  const [viewsRes, colorsRes, sizesRes] = await Promise.all([
+    db.prepare("SELECT * FROM partner_template_views WHERE partner_template_id = ?1 ORDER BY sort_order").bind(ptId).all(),
+    db.prepare("SELECT * FROM partner_template_colors WHERE partner_template_id = ?1 ORDER BY created_at").bind(ptId).all(),
+    db.prepare("SELECT * FROM partner_template_sizes WHERE partner_template_id = ?1 ORDER BY sort_order").bind(ptId).all(),
+  ]);
+
+  return c.json({
+    template: {
+      id: String(pt.id),
+      partnerId: String(pt.partner_id),
+      baseTemplateId: pt.base_template_id ? String(pt.base_template_id) : null,
+      name: String(pt.name),
+      description: pt.description ? String(pt.description) : null,
+      category: String(pt.category),
+      partnerPrice: Number(pt.partner_price_zar),
+      shippingPrice: Number(pt.shipping_price_zar),
+      estimatedDays: Number(pt.estimated_days),
+      isActive: Number(pt.is_active) === 1,
+      isApproved: Number(pt.is_approved) === 1,
+      canvasWidth: Number(pt.canvas_width || 500),
+      canvasHeight: Number(pt.canvas_height || 600),
+    },
+    views: (viewsRes.results || []).map((v: Record<string, unknown>) => ({
+      id: String(v.id),
+      viewName: String(v.view_name),
+      mockupUrl: v.mockup_url ? String(v.mockup_url) : "",
+      safezoneJson: v.safezone_json ? JSON.parse(String(v.safezone_json)) : null,
+      garmentOutlineJson: v.garment_outline_json ? String(v.garment_outline_json) : null,
+      sortOrder: Number(v.sort_order || 0),
+    })),
+    colors: (colorsRes.results || []).map((cl: Record<string, unknown>) => ({
+      id: String(cl.id),
+      colorName: String(cl.color_name),
+      hexCode: String(cl.hex_code),
+    })),
+    sizes: (sizesRes.results || []).map((s: Record<string, unknown>) => ({
+      id: String(s.id),
+      sizeCode: String(s.size_code),
+      displayName: String(s.display_name),
+      priceAdjustment: Number(s.price_adjustment_zar || 0),
+      sortOrder: Number(s.sort_order || 0),
+    })),
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -1171,6 +1238,48 @@ partnerAuthRouter.delete("/partner/templates/:tid/sizes/:sid", requirePartner, a
   await db
     .prepare("DELETE FROM partner_template_sizes WHERE id = ?1 AND partner_template_id = ?2")
     .bind(sid, tid)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* PUT /partner/password                                               */
+/* Change partner password                                            */
+/* ------------------------------------------------------------------ */
+
+partnerAuthRouter.put("/partner/password", requirePartner, async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const partner = c.get("partner");
+  const body = await c.req.json<{ currentPassword?: string; newPassword?: string }>();
+
+  if (!body.currentPassword || !body.newPassword) {
+    return c.json({ error: "Current password and new password are required." }, 400);
+  }
+  if (body.newPassword.length < 8) {
+    return c.json({ error: "New password must be at least 8 characters." }, 400);
+  }
+
+  // Verify current password
+  const partnerRow = await db
+    .prepare("SELECT password_hash FROM printing_partners WHERE id = ?1")
+    .bind(partner.id)
+    .first<{ password_hash: string }>();
+  if (!partnerRow) {
+    return c.json({ error: "Partner not found." }, 404);
+  }
+
+  const isValid = await verifyPassword(body.currentPassword, partnerRow.password_hash);
+  if (!isValid) {
+    return c.json({ error: "Current password is incorrect." }, 403);
+  }
+
+  const newHash = await hashPassword(body.newPassword);
+  await db
+    .prepare("UPDATE printing_partners SET password_hash = ?1, updated_at = datetime('now') WHERE id = ?2")
+    .bind(newHash, partner.id)
     .run();
 
   return c.json({ ok: true });

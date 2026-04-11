@@ -69,7 +69,7 @@ export default function PartnerProfilePage() {
     const formData = new FormData();
     formData.append("file", file);
     try {
-      const res = await fetch(`${API_BASE}/seller/assets`, {
+      const res = await fetch(`${API_BASE}/partner/assets`, {
         method: "POST",
         credentials: "include",
         body: formData,

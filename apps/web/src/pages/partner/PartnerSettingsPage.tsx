@@ -136,6 +136,92 @@ export function PartnerSettingsPage() {
         }}>
           {saving ? "Saving..." : "Save Changes"}
         </button>
+
+        {/* Password Change */}
+        <PasswordChangeSection />
+      </div>
+    </div>
+  );
+}
+
+function PasswordChangeSection() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [pwSuccess, setPwSuccess] = useState(false);
+
+  const handlePasswordChange = async () => {
+    setPwError("");
+    setPwSuccess(false);
+    if (!currentPassword || !newPassword) {
+      setPwError("Both current and new password are required.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("New passwords do not match.");
+      return;
+    }
+
+    setPwSaving(true);
+    try {
+      const res = await fetch(`${API_BASE}/partner/password`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Password change failed");
+      setPwSuccess(true);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "Password change failed");
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: "2.5rem", padding: "1.5rem", background: "#f9fafb", borderRadius: 12, border: "1px solid #e5e7eb" }}>
+      <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "#1e293b", marginBottom: "1rem" }}>Change Password</h3>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
+        <div>
+          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>Current Password</label>
+          <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Enter current password"
+            style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #e5e7eb", fontSize: "0.88rem", boxSizing: "border-box" }} />
+        </div>
+        <div>
+          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>New Password</label>
+          <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Minimum 8 characters"
+            style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #e5e7eb", fontSize: "0.88rem", boxSizing: "border-box" }} />
+        </div>
+        <div>
+          <label style={{ fontSize: "0.82rem", fontWeight: 600, color: "#6b7280", display: "block", marginBottom: 4 }}>Confirm New Password</label>
+          <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Re-enter new password"
+            style={{
+              width: "100%", padding: "10px 12px", borderRadius: 8, fontSize: "0.88rem", boxSizing: "border-box",
+              border: `1px solid ${confirmPassword && confirmPassword !== newPassword ? "#ef4444" : "#e5e7eb"}`,
+            }} />
+        </div>
+        {pwError && <div style={{ fontSize: "0.82rem", color: "#ef4444", fontWeight: 600 }}>{pwError}</div>}
+        {pwSuccess && <div style={{ fontSize: "0.82rem", color: "#10b981", fontWeight: 600 }}>Password changed successfully!</div>}
+        <button type="button" onClick={handlePasswordChange} disabled={pwSaving} style={{
+          padding: "10px 20px", borderRadius: 8, background: "#374151", color: "white", border: "none",
+          fontWeight: 600, fontSize: "0.85rem", cursor: "pointer", opacity: pwSaving ? 0.6 : 1, alignSelf: "flex-start",
+        }}>
+          {pwSaving ? "Changing..." : "Change Password"}
+        </button>
       </div>
     </div>
   );

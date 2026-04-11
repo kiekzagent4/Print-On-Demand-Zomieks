@@ -282,19 +282,11 @@ export default function PartnerTemplateEditorPage() {
   const fetchData = useCallback(async () => {
     if (!templateId) return;
     try {
-      // Fetch template details + views/colors/sizes
-      const [tplRes, viewsRes, colorsRes, sizesRes] = await Promise.all([
-        fetch(`${API_BASE}/partner/templates`, { credentials: "include" }),
-        fetch(`${API_BASE}/partner/templates`, { credentials: "include" }), // Reuse - views come from marketplace endpoint
-        Promise.resolve(null),
-        Promise.resolve(null),
-      ]);
-
-      // Use the marketplace endpoint for full data
-      const fullRes = await fetch(`${API_BASE}/seller/marketplace/partner-template/${templateId}`, { credentials: "include" });
-      if (fullRes.ok) {
-        const data = await fullRes.json();
-        const pt = data.partnerTemplate;
+      // Use partner-specific endpoint that returns full data regardless of approval status
+      const res = await fetch(`${API_BASE}/partner/templates/${templateId}`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        const pt = data.template;
         setTemplate({
           id: pt.id,
           name: pt.name,
@@ -309,25 +301,6 @@ export default function PartnerTemplateEditorPage() {
         setViews(data.views || []);
         setColors(data.colors || []);
         setSizes(data.sizes || []);
-      } else {
-        // Template might not be approved yet - fetch from partner templates list
-        if (tplRes.ok) {
-          const tplData = await tplRes.json();
-          const match = (tplData.templates || []).find((t: { id: string }) => t.id === templateId);
-          if (match) {
-            setTemplate({
-              id: match.id,
-              name: match.name,
-              description: match.description,
-              category: match.category,
-              partnerPrice: match.partnerPrice,
-              shippingPrice: match.shippingPrice,
-              estimatedDays: match.estimatedDays,
-              canvasWidth: 500,
-              canvasHeight: 600,
-            });
-          }
-        }
       }
     } catch (err) {
       console.error("Failed to load template:", err);
