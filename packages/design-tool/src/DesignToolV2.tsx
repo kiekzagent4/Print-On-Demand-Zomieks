@@ -152,6 +152,8 @@ export function DesignTool({
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
+  const [exportPercent, setExportPercent] = useState(0);
+  const exportCancelledRef = useRef(false);
   const [showGrid, setShowGrid] = useState(false); // C14
   const [showRulers, setShowRulers] = useState(false); // F14: Ruler overlay
   const [rulerGuides, setRulerGuides] = useState<Array<{ axis: "x" | "y"; position: number }>>(initialState?.guides ?? []);
@@ -495,6 +497,18 @@ export function DesignTool({
     [pushHistory],
   );
 
+  /* ---- C4: Smart distribute ---------------------------------------- */
+
+  const onDistribute = useCallback(
+    (axis: "horizontal" | "vertical") => {
+      const eng = canvasHandle.current?.getEngine();
+      if (!eng) return;
+      eng.distributeObjects(axis);
+      pushHistory();
+    },
+    [pushHistory],
+  );
+
   /* ---- C12: Duplicate --------------------------------------------- */
 
   const onDuplicate = useCallback(() => {
@@ -769,6 +783,9 @@ export function DesignTool({
       if (u) setSelectedObject({ ...u });
       handleCanvasModified();
     }
+    else if (action === "boolUnion") { eng.booleanOperation("union"); handleCanvasModified(); }
+    else if (action === "boolSubtract") { eng.booleanOperation("subtract"); handleCanvasModified(); }
+    else if (action === "boolIntersect") { eng.booleanOperation("intersect"); handleCanvasModified(); }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
 
   // #19: Comment placement handler
@@ -855,6 +872,8 @@ export function DesignTool({
     }
 
     setExporting(true);
+    setExportPercent(0);
+    exportCancelledRef.current = false;
     try {
       // Save current view state
       viewsRef.current[currentView] = canvasHandle.current.toJSON();
@@ -877,39 +896,49 @@ export function DesignTool({
 
       // If enhanced export callback is provided, generate full payload
       if (onFullExport) {
-        // Switch to front view to export front assets
+        // E4: Export with progress tracking + cancel checks
         setExportProgress("Rendering front...");
+        setExportPercent(10);
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
+        if (exportCancelledRef.current) throw new Error("cancelled");
 
         // Export front print area and mockup in parallel
+        setExportPercent(20);
         const [frontPrintArea, frontMockup] = await Promise.all([
           canvasHandle.current.exportPrintArea(exportDpi),
           canvasHandle.current.exportFullMockup(),
         ]);
+        setExportPercent(50);
+        if (exportCancelledRef.current) throw new Error("cancelled");
 
         let backPrintArea: Blob | null = null;
         let backMockup: Blob | null = null;
 
         if (hasBackDesign) {
-          // Switch to back view
           setExportProgress("Rendering back...");
+          setExportPercent(55);
           const engine = canvasHandle.current.getEngine();
           if (engine) engine.setSideView("back");
           await canvasHandle.current.loadFromJSON(backJson);
+          if (exportCancelledRef.current) throw new Error("cancelled");
 
+          setExportPercent(65);
           [backPrintArea, backMockup] = await Promise.all([
             canvasHandle.current.exportPrintArea(exportDpi),
             canvasHandle.current.exportFullMockup(),
           ]);
+          setExportPercent(85);
 
           // Restore original view
           if (engine) engine.setSideView(currentView);
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
+        if (exportCancelledRef.current) throw new Error("cancelled");
 
         setExportProgress("Finalizing...");
+        setExportPercent(90);
         onFullExport({
           frontPrintArea,
           backPrintArea,
@@ -934,12 +963,18 @@ export function DesignTool({
       // Clear auto-save on successful export
       clearAutoSave();
     } catch (err) {
-      console.error("Design export failed:", err);
+      if (err instanceof Error && err.message === "cancelled") {
+        // E4: User cancelled export — silent cleanup
+      } else {
+        console.error("Design export failed:", err);
+      }
     } finally {
       setExportProgress("");
+      setExportPercent(0);
       setExporting(false);
+      exportCancelledRef.current = false;
     }
-  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport]);
+  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport, exportDpi]);
 
   /* ---- Keyboard shortcuts ----------------------------------------- */
 
@@ -1405,6 +1440,8 @@ export function DesignTool({
           canUngroup={canUngroup}
           onGroup={onGroup}
           onUngroup={onUngroup}
+          onDistribute={onDistribute}
+          canDistribute={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.length ?? 0) >= 3}
           canCreateSymbol={canCreateSymbol}
           canAddInstance={canAddInstance}
           onCreateSymbol={onCreateSymbol}
@@ -1659,16 +1696,36 @@ export function DesignTool({
               <option value={600}>600 DPI</option>
             </select>
           </div>
-          <button type="button" onClick={handleExport} disabled={exporting}
-            style={{
-              background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
-              color: "#fff", border: "none", borderRadius: 12,
-              padding: "6px 18px", cursor: exporting ? "wait" : "pointer",
-              fontWeight: 700, fontSize: "0.78rem",
-              boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
-            }}>
-            {exporting ? (exportProgress || "Exporting...") : editMode ? "Save Design" : "Finish Design"}
-          </button>
+          {exporting ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ position: "relative", width: 120, height: 24, background: "#334155", borderRadius: 12, overflow: "hidden" }}>
+                <div style={{
+                  position: "absolute", left: 0, top: 0, bottom: 0,
+                  width: `${exportPercent}%`, background: "linear-gradient(90deg, #16a34a, #22c55e)",
+                  borderRadius: 12, transition: "width 0.3s ease",
+                }} />
+                <span style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontSize: "0.65rem", fontWeight: 700, color: "#fff" }}>
+                  {exportProgress || `${exportPercent}%`}
+                </span>
+              </div>
+              <button type="button" onClick={() => { exportCancelledRef.current = true; }}
+                style={{ background: "#ef4444", color: "#fff", border: "none", borderRadius: 8, padding: "4px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700 }}
+                title="Cancel export">
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={handleExport}
+              style={{
+                background: "linear-gradient(135deg, #16a34a, #22c55e)",
+                color: "#fff", border: "none", borderRadius: 12,
+                padding: "6px 18px", cursor: "pointer",
+                fontWeight: 700, fontSize: "0.78rem",
+                boxShadow: "0 4px 16px rgba(22,163,74,0.2)",
+              }}>
+              {editMode ? "Save Design" : "Finish Design"}
+            </button>
+          )}
         </div>
         )}
       </div>
@@ -2718,6 +2775,7 @@ export function DesignTool({
       isImage={selectedObject?.type === "image"}
       hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as Record<string, unknown>).clipMaskId)}
       hasShapesAvailable={(canvasHandle.current?.getEngine()?.getAvailableClipShapes()?.length ?? 0) > 0}
+      hasTwoShapesSelected={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.filter(o => o.type === "shape")?.length ?? 0) === 2}
       onAction={handleCtxAction}
       onClose={() => setContextMenu(null)}
     />

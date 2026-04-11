@@ -10,7 +10,8 @@ export type ContextMenuAction =
   | "bringToFront" | "sendToBack"
   | "lock" | "unlock"
   | "flipH" | "flipV"
-  | "clipToShape" | "releaseClip";
+  | "clipToShape" | "releaseClip"
+  | "boolUnion" | "boolSubtract" | "boolIntersect";
 
 type ContextMenuProps = {
   x: number;
@@ -24,6 +25,7 @@ type ContextMenuProps = {
   isImage?: boolean;
   hasClipMask?: boolean;
   hasShapesAvailable?: boolean;
+  hasTwoShapesSelected?: boolean;
   onAction: (action: ContextMenuAction) => void;
   onClose: () => void;
 };
@@ -50,6 +52,7 @@ export function ContextMenu({
   isImage = false,
   hasClipMask = false,
   hasShapesAvailable = false,
+  hasTwoShapesSelected = false,
   onAction,
   onClose,
 }: ContextMenuProps) {
@@ -97,6 +100,10 @@ export function ContextMenu({
     DIVIDER,
     { action: "clipToShape", label: "Clip to Shape", icon: "✂", show: isImage && !hasClipMask && hasShapesAvailable },
     { action: "releaseClip", label: "Release Clip Mask", icon: "⊡", show: isImage && hasClipMask },
+    DIVIDER,
+    { action: "boolUnion", label: "Union Shapes", icon: "⊎", show: hasTwoShapesSelected },
+    { action: "boolSubtract", label: "Subtract Shapes", icon: "⊖", show: hasTwoShapesSelected },
+    { action: "boolIntersect", label: "Intersect Shapes", icon: "⊓", show: hasTwoShapesSelected },
   ];
 
   // Filter out hidden items and consecutive/leading/trailing dividers

@@ -140,6 +140,10 @@ export class CanvasEngine {
   /* ---- Export worker (A1) ---------------------------------------- */
   private _exportWorker: Worker | null = null;
 
+  /* ---- P5: Memory-budget LRU bitmap cache ------------------------- */
+  private _bitmapCache = new Map<string, { bitmap: ImageBitmap; byteSize: number; lastUsed: number }>();
+  private _bitmapCacheBudget = 128 * 1024 * 1024; // 128 MB
+
   /* ---- Ruler guides (#8) ------------------------------------------ */
   private _rulerGuides: RulerGuide[] = [];
 
@@ -1144,6 +1148,35 @@ export class CanvasEngine {
 
   /* ---- Add image ------------------------------------------------- */
 
+  /** P5: Get or create a cached ImageBitmap, evicting oldest when over budget. */
+  private cacheBitmap(src: string, bitmap: ImageBitmap): void {
+    const byteSize = bitmap.width * bitmap.height * 4; // RGBA estimate
+    this._bitmapCache.set(src, { bitmap, byteSize, lastUsed: performance.now() });
+    this.evictBitmapCache();
+  }
+
+  private getCachedBitmap(src: string): ImageBitmap | null {
+    const entry = this._bitmapCache.get(src);
+    if (!entry) return null;
+    entry.lastUsed = performance.now();
+    return entry.bitmap;
+  }
+
+  private evictBitmapCache(): void {
+    let total = 0;
+    for (const e of this._bitmapCache.values()) total += e.byteSize;
+    if (total <= this._bitmapCacheBudget) return;
+
+    // Sort by lastUsed ascending (oldest first) and evict
+    const sorted = [...this._bitmapCache.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+    for (const [key, entry] of sorted) {
+      if (total <= this._bitmapCacheBudget) break;
+      entry.bitmap.close();
+      this._bitmapCache.delete(key);
+      total -= entry.byteSize;
+    }
+  }
+
   async addImage(src: string, _fileName: string): Promise<ImageObject> {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -1158,8 +1191,10 @@ export class CanvasEngine {
     const maxH = sz.height - 10;
     const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
 
+    // P5: Check LRU bitmap cache first
+    const cachedBitmap = this.getCachedBitmap(src);
+
     // P4: Add object immediately with imageElement (renders fine without bitmap)
-    // Then create ImageBitmap asynchronously for sharper/faster rendering
     const obj: ImageObject = {
       id: uid(),
       type: "image",
@@ -1175,7 +1210,7 @@ export class CanvasEngine {
       locked: false,
       opacity: 1,
       src,
-      bitmap: null,
+      bitmap: cachedBitmap,
       imageElement: img,
       naturalWidth: img.naturalWidth,
       naturalHeight: img.naturalHeight,
@@ -1185,11 +1220,14 @@ export class CanvasEngine {
     this.selectObject(obj.id);
     this.userDirty = true;
 
-    // P4: Async bitmap upgrade — non-blocking, improves render quality when ready
-    createImageBitmap(img).then((bitmap) => {
-      obj.bitmap = bitmap;
-      this.userDirty = true;
-    }).catch(() => { /* imageElement fallback already in place */ });
+    // P4+P5: Async bitmap upgrade with LRU cache
+    if (!cachedBitmap) {
+      createImageBitmap(img).then((bitmap) => {
+        obj.bitmap = bitmap;
+        this.cacheBitmap(src, bitmap);
+        this.userDirty = true;
+      }).catch(() => { /* imageElement fallback already in place */ });
+    }
 
     return obj;
   }
@@ -1957,6 +1995,112 @@ export class CanvasEngine {
         sorted[i].y = first.y + step * i;
       }
     }
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ================================================================ *
+   *  C3: BOOLEAN PATH OPERATIONS                                       *
+   * ================================================================ */
+
+  /**
+   * Combine two selected shapes using boolean operations.
+   * Uses offscreen canvas compositing to produce a rasterized result shape.
+   * @param operation - "union" | "subtract" | "intersect"
+   */
+  booleanOperation(operation: "union" | "subtract" | "intersect"): void {
+    const selected = this.getSelectedObjects();
+    const shapes = selected.filter((o): o is ShapeObject => o.type === "shape");
+    if (shapes.length !== 2) return;
+
+    const [shapeA, shapeB] = shapes;
+
+    // Compute combined bounding box
+    const aabbA = getAABB(shapeA);
+    const aabbB = getAABB(shapeB);
+    const minX = Math.min(aabbA.x, aabbB.x);
+    const minY = Math.min(aabbA.y, aabbB.y);
+    const maxX = Math.max(aabbA.x + aabbA.width, aabbB.x + aabbB.width);
+    const maxY = Math.max(aabbA.y + aabbA.height, aabbB.y + aabbB.height);
+    const bw = Math.ceil(maxX - minX);
+    const bh = Math.ceil(maxY - minY);
+
+    // Rasterize shapes on offscreen canvas
+    const canvas = document.createElement("canvas");
+    canvas.width = bw;
+    canvas.height = bh;
+    const ctx = canvas.getContext("2d")!;
+    ctx.translate(-minX, -minY);
+
+    // Draw shape A
+    ctx.save();
+    ctx.translate(shapeA.x, shapeA.y);
+    ctx.rotate(shapeA.rotation);
+    ctx.scale(shapeA.scaleX, shapeA.scaleY);
+    this.buildShapeClipPath(ctx, shapeA);
+    ctx.fillStyle = "#000";
+    ctx.fill();
+    ctx.restore();
+
+    // Apply composite operation for shape B
+    if (operation === "union") {
+      ctx.globalCompositeOperation = "source-over";
+    } else if (operation === "subtract") {
+      ctx.globalCompositeOperation = "destination-out";
+    } else {
+      ctx.globalCompositeOperation = "destination-in";
+    }
+
+    ctx.save();
+    ctx.translate(shapeB.x, shapeB.y);
+    ctx.rotate(shapeB.rotation);
+    ctx.scale(shapeB.scaleX, shapeB.scaleY);
+    this.buildShapeClipPath(ctx, shapeB);
+    ctx.fillStyle = "#000";
+    ctx.fill();
+    ctx.restore();
+
+    // Convert result to a PNG data URL and create as an image object
+    const dataUrl = canvas.toDataURL("image/png");
+
+    // Create result as an image (rasterized boolean result)
+    const resultObj: ImageObject = {
+      id: uid(),
+      type: "image",
+      x: minX + bw / 2,
+      y: minY + bh / 2,
+      width: bw,
+      height: bh,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      zIndex: Math.max(shapeA.zIndex, shapeB.zIndex),
+      visible: true,
+      locked: false,
+      opacity: 1,
+      src: dataUrl,
+      bitmap: null,
+      imageElement: null as unknown as HTMLImageElement,
+      naturalWidth: bw,
+      naturalHeight: bh,
+    };
+
+    // Load the image element async
+    const img = new Image();
+    img.src = dataUrl;
+    img.onload = () => {
+      resultObj.imageElement = img;
+      createImageBitmap(img).then((bmp) => {
+        resultObj.bitmap = bmp;
+        this.cacheBitmap(dataUrl, bmp);
+        this.userDirty = true;
+      }).catch(() => {});
+    };
+
+    // Remove originals, add result
+    this.objects = this.objects.filter((o) => o.id !== shapeA.id && o.id !== shapeB.id);
+    this.objects.push(resultObj);
+    this.selectObject(resultObj.id);
     this.userDirty = true;
     this.onModified?.();
   }

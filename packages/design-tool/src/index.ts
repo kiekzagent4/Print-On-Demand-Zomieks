@@ -59,6 +59,7 @@ export type { ValidationResult, ValidationSeverity } from "./engine/printValidat
 export { ImageEditor } from "./controls/ImageEditor";
 export { RulerOverlay } from "./controls/RulerOverlay";
 export { exportAsPDF } from "./export/exportPDF";
+export { createZipFromBlobs, downloadBlob } from "./export/exportZip";
 
 export { PRODUCT_TEMPLATES } from "./templates/products";
 export type { ProductTemplate } from "./templates/products";

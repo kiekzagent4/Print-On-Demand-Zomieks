@@ -89,6 +89,10 @@ export type DesignToolbarProps = {
   onGroup?: () => void;
   onUngroup?: () => void;
 
+  /* C4: Distribute */
+  onDistribute?: (axis: "horizontal" | "vertical") => void;
+  canDistribute?: boolean;
+
   /* #15: Symbols */
   canCreateSymbol?: boolean;
   canAddInstance?: boolean;
@@ -133,6 +137,8 @@ export function DesignToolbar({
   canUngroup,
   onGroup,
   onUngroup,
+  onDistribute,
+  canDistribute,
   canCreateSymbol,
   canAddInstance,
   onCreateSymbol,
@@ -216,6 +222,8 @@ export function DesignToolbar({
         canUngroup={canUngroup}
         onGroup={onGroup}
         onUngroup={onUngroup}
+        onDistribute={onDistribute}
+        canDistribute={canDistribute}
         canCreateSymbol={canCreateSymbol}
         canAddInstance={canAddInstance}
         onCreateSymbol={onCreateSymbol}
