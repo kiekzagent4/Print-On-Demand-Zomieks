@@ -438,7 +438,7 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
 
   const sellerId = String(order.seller_id);
   const orderRef = String(order.order_ref);
-  const buyerEmail = String(order.buyer_email);
+  // buyerEmail already declared above (line 432)
   const buyerName = String(order.buyer_name || "");
   const ozowTransactionId = order.ozow_transaction_id ? String(order.ozow_transaction_id) : null;
 
