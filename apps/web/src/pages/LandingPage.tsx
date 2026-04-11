@@ -1,10 +1,8 @@
 import { useMemo, useState } from "react";
 import { CompetitionModal } from "../components/CompetitionModal";
-import { usePlatformStats } from "./landing/shared";
 import {
   NavbarSection,
   HeroSection,
-  StatsBarSection,
   SocialProofSection,
   FeaturesSection,
   DesignDemoSection,
@@ -22,14 +20,7 @@ import {
 /*  LANDING PAGE                                                       */
 /* ================================================================== */
 export function LandingPage() {
-  const platformStats = usePlatformStats();
   const [showLuluEgg, setShowLuluEgg] = useState(false);
-
-  const heroStats = useMemo(() => [
-    { label: "Creators", value: platformStats.creators, prefix: "", suffix: "+" },
-    { label: "Products Sold", value: platformStats.productsSold, prefix: "", suffix: "+" },
-    { label: "Profit Earned", value: platformStats.profitEarned, prefix: "R", suffix: "" },
-  ], [platformStats]);
 
   const globalStyles = useMemo(() => `
     @keyframes gradientShift {
@@ -166,7 +157,6 @@ export function LandingPage() {
 
       <NavbarSection />
       <HeroSection />
-      <StatsBarSection heroStats={heroStats} />
       <SocialProofSection />
       <FeaturesSection />
       <DesignDemoSection />

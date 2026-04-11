@@ -130,42 +130,7 @@ export function HeroSection() {
         </motion.div>
       </motion.div>
 
-      {/* Hero visual — floating cards */}
-      <motion.div
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.9, delay: 1.0 }}
-        style={{ position: "relative", zIndex: 5, marginTop: "4rem", width: "100%", maxWidth: 1000 }}
-      >
-        <div style={{ display: "flex", justifyContent: "center", gap: "1.5rem", perspective: 1000, flexWrap: "wrap" }}>
-          {[
-            { title: "Your Design", emoji: "🎨", bg: "linear-gradient(135deg,#ede9fe,#f5f3ff)", rotate: -6 },
-            { title: "Your Store", emoji: "🏪", bg: "linear-gradient(135deg,#dbeafe,#eff6ff)", rotate: 0 },
-            { title: "Your Profit", emoji: "💰", bg: "linear-gradient(135deg,#d1fae5,#ecfdf5)", rotate: 6 },
-          ].map((card, i) => (
-            <motion.div
-              key={card.title}
-              initial={{ opacity: 0, y: 60, rotateY: 20 }}
-              animate={{ opacity: 1, y: 0, rotateY: 0 }}
-              transition={{ delay: 1.2 + i * 0.15, duration: 0.7 }}
-              whileHover={{ scale: 1.05, rotateZ: 0, y: -10 }}
-              style={{
-                width: 220, padding: "2rem 1.5rem", borderRadius: 24,
-                background: card.bg, border: "1px solid rgba(0,0,0,0.04)",
-                boxShadow: "0 20px 50px rgba(0,0,0,0.06)",
-                textAlign: "center", transform: `rotate(${card.rotate}deg)`,
-                cursor: "pointer", transition: "box-shadow 0.3s",
-              }}
-            >
-              <div style={{ fontSize: "3rem", marginBottom: "0.75rem" }}>{card.emoji}</div>
-              <div style={{ fontWeight: 700, fontSize: "1.1rem", color: "#0f172a" }}>{card.title}</div>
-              <div style={{ color: "#64748b", fontSize: "0.85rem", marginTop: "0.5rem" }}>
-                {i === 0 ? "Canvas editor" : i === 1 ? "10 pro templates" : "85% of markup"}
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </motion.div>
+      {/* (floating cards removed) */}
     </section>
   );
 }
