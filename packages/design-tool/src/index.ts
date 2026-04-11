@@ -81,6 +81,8 @@ export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 export { rgbToCmyk, cmykToRgb, getSrgbProfile } from "./engine/colorProfile";
 export { findClosestSpotColor, SPOT_COLORS } from "./engine/printValidation";
 export { PreflightChecklist } from "./controls/PreflightChecklist";
+export { verifyExportResolution, getPrintFormatInfo, buildPrintDeliveryMetadata } from "./engine/ExportManager";
+export type { PrintFormat, PrintDeliveryMetadata } from "./engine/ExportManager";
 
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";

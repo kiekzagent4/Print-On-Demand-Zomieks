@@ -24,6 +24,115 @@ import { renderShape } from "./ShapeRenderer";
 import { getSrgbProfile, imageDataToCmyk } from "./colorProfile";
 
 /* ================================================================ *
+ *  ITEM 27: RESOLUTION VERIFICATION                                  *
+ * ================================================================ */
+
+/**
+ * Verify an export blob meets minimum quality standards before upload.
+ * Returns validation result with dimensions and estimated DPI.
+ */
+export async function verifyExportResolution(
+  blob: Blob,
+  minWidth = 2000,
+  minHeight = 2000,
+): Promise<{ valid: boolean; width: number; height: number; reason?: string }> {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const w = bmp.width;
+    const h = bmp.height;
+    bmp.close();
+
+    if (w < minWidth || h < minHeight) {
+      return {
+        valid: false, width: w, height: h,
+        reason: `Image resolution ${w}x${h} is below minimum ${minWidth}x${minHeight}`,
+      };
+    }
+    if (blob.size < 1000) {
+      return { valid: false, width: w, height: h, reason: "Export appears corrupt (< 1KB)" };
+    }
+    return { valid: true, width: w, height: h };
+  } catch {
+    return { valid: false, width: 0, height: 0, reason: "Failed to decode exported image" };
+  }
+}
+
+/* ================================================================ *
+ *  ITEM 29: PRINT FORMAT SELECTOR TYPES                              *
+ * ================================================================ */
+
+export type PrintFormat = "png" | "pdf" | "tiff" | "cmyk-tiff";
+
+/**
+ * Get human-readable description and recommended use case for each format.
+ */
+export function getPrintFormatInfo(format: PrintFormat): { label: string; description: string; extension: string } {
+  switch (format) {
+    case "png": return { label: "PNG (RGB)", description: "Lossless RGB — universal compatibility", extension: ".png" };
+    case "pdf": return { label: "PDF/X-4", description: "Print-ready with ICC profile and crop marks", extension: ".pdf" };
+    case "tiff": return { label: "TIFF (RGB)", description: "Professional print format with PackBits compression", extension: ".tiff" };
+    case "cmyk-tiff": return { label: "TIFF (CMYK)", description: "CMYK color separation for offset/DTG printing", extension: ".tiff" };
+  }
+}
+
+/* ================================================================ *
+ *  ITEM 30: PRINT DELIVERY METADATA                                   *
+ * ================================================================ */
+
+export interface PrintDeliveryMetadata {
+  /** Product ID this print file belongs to */
+  productId: string;
+  /** Design side: front or back */
+  side: "front" | "back";
+  /** Export format */
+  format: PrintFormat;
+  /** DPI of the exported file */
+  dpi: number;
+  /** Pixel dimensions */
+  width: number;
+  height: number;
+  /** File size in bytes */
+  fileSize: number;
+  /** Color space */
+  colorSpace: "sRGB" | "CMYK";
+  /** Whether ICC profile is embedded */
+  iccProfileEmbedded: boolean;
+  /** Whether crop marks are included (PDF only) */
+  cropMarks: boolean;
+  /** Timestamp of generation */
+  generatedAt: string;
+  /** Checksum for integrity verification */
+  checksum?: string;
+}
+
+/**
+ * Build delivery metadata for a print file export.
+ */
+export function buildPrintDeliveryMetadata(
+  productId: string,
+  side: "front" | "back",
+  format: PrintFormat,
+  dpi: number,
+  blob: Blob,
+  width: number,
+  height: number,
+): PrintDeliveryMetadata {
+  return {
+    productId,
+    side,
+    format,
+    dpi,
+    width,
+    height,
+    fileSize: blob.size,
+    colorSpace: format === "cmyk-tiff" ? "CMYK" : "sRGB",
+    iccProfileEmbedded: format === "pdf",
+    cropMarks: format === "pdf",
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+/* ================================================================ *
  *  SERIALISATION                                                    *
  * ================================================================ */
 

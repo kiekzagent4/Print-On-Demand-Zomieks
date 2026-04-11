@@ -244,6 +244,7 @@ export function generateHDWrinkleMap(
       const microWeave = (Math.sin(x * 2.4 + 0.7) * Math.cos(y * 2.4 + 0.3)) * 1.2;
       const grain = (Math.random() - 0.5) * 1.5;
 
+      // Item 21: Procedural seam & stitch detail
       // Center seam line (vertical stitch)
       const distFromCenter = Math.abs(x - cx) / width;
       const seamLine = distFromCenter < 0.003 ? 8 : 0;
@@ -251,15 +252,28 @@ export function generateHDWrinkleMap(
       // Collar shadow (top area darkening for depth)
       const collarDark = ny < 0.15 ? (0.15 - ny) * 30 : 0;
 
+      // Collar stitch (curved line near neckline)
+      const collarDist = Math.abs(ny - 0.12);
+      const collarCurve = Math.abs(nx - 0.5) * 0.8; // flatter at center
+      const collarStitch = collarDist + collarCurve < 0.03 ? Math.abs(Math.sin(nx * 120)) * 5 : 0;
+
+      // Sleeve seam lines (left and right edges at ~25% and ~75% width)
+      const leftSleeve = Math.abs(nx - 0.22);
+      const rightSleeve = Math.abs(nx - 0.78);
+      const sleeveSeam = (leftSleeve < 0.004 || rightSleeve < 0.004) && ny > 0.08 && ny < 0.55 ? 6 : 0;
+
       // Hem stitch (bottom edge texture)
       const hemStitch = ny > 0.92 ? Math.abs(Math.sin(nx * 80)) * 4 : 0;
+
+      // Shoulder seam (horizontal line across top)
+      const shoulderSeam = Math.abs(ny - 0.10) < 0.003 && nx > 0.2 && nx < 0.8 ? 5 : 0;
 
       const dx = (x - cx) / width;
       const dy = (y - cy) / height;
       const dist = Math.sqrt(dx * dx + dy * dy);
       const edgeIntensity = 1 + dist * 0.4;
 
-      const val = 128 + (fold1 + fold2 + fold3 + weave + microWeave + grain + seamLine - collarDark + hemStitch) * edgeIntensity;
+      const val = 128 + (fold1 + fold2 + fold3 + weave + microWeave + grain + seamLine + collarStitch + sleeveSeam + shoulderSeam - collarDark + hemStitch) * edgeIntensity;
       const clamped = Math.max(0, Math.min(255, val));
       data[i] = clamped;
       data[i + 1] = clamped;

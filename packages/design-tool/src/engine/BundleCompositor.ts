@@ -61,7 +61,25 @@ export interface CompositeOptions {
   enableAlphaMask?: boolean;
   /** Quality mode: "preview" (fast) or "export" (high quality) */
   quality?: "preview" | "export";
+  /** Item 24: Garment type for per-product displacement profiles */
+  garmentType?: string;
+  /** Item 25: Lighting angle in degrees (0=top, 90=right, 180=bottom). Default 315 (top-left) */
+  lightAngle?: number;
 }
+
+/**
+ * Item 24: Per-garment displacement intensity profiles.
+ * Different garment types wrinkle differently based on fabric weight and cut.
+ */
+const GARMENT_DISPLACEMENT: Record<string, { intensity: number; shadow: number; highlight: number }> = {
+  tshirt:     { intensity: 0.35, shadow: 0.9, highlight: 0.7 },
+  hoodie:     { intensity: 0.45, shadow: 1.0, highlight: 0.6 }, // heavier fabric, deeper folds
+  tank_top:   { intensity: 0.25, shadow: 0.7, highlight: 0.8 }, // lighter fabric, less wrinkle
+  longsleeve: { intensity: 0.38, shadow: 0.85, highlight: 0.65 },
+  crop_top:   { intensity: 0.28, shadow: 0.75, highlight: 0.75 },
+  sweatshirt: { intensity: 0.42, shadow: 0.95, highlight: 0.55 }, // thick fleece
+  polo:       { intensity: 0.30, shadow: 0.8, highlight: 0.7 },
+};
 
 /* ------------------------------------------------------------------ */
 /*  Image loading                                                      */
@@ -120,7 +138,11 @@ export function compositeColorMockup(
 ): HTMLCanvasElement {
   const width = sourceImg.width;
   const height = sourceImg.height;
-  const intensity = options.intensity ?? 0.35;
+  // Item 24: Use per-garment displacement profile if available
+  const garmentProfile = GARMENT_DISPLACEMENT[options.garmentType ?? ""] ?? GARMENT_DISPLACEMENT.tshirt;
+  const intensity = options.intensity ?? garmentProfile.intensity;
+  const shadowIntensity = garmentProfile.shadow;
+  const highlightIntensity = garmentProfile.highlight;
   const enableShadow = options.enableShadow !== false;
   const enableHighlight = options.enableHighlight !== false;
   const enableDisplacement = options.enableDisplacement !== false;
@@ -212,7 +234,7 @@ export function compositeColorMockup(
   // Step 5: Shadow layer (multiply blend — adds depth in creases)
   if (enableShadow && layers.shadow) {
     ctx.globalCompositeOperation = "multiply";
-    ctx.globalAlpha = intensity * 0.9;
+    ctx.globalAlpha = intensity * shadowIntensity;
     ctx.drawImage(layers.shadow, 0, 0, width, height);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
@@ -221,14 +243,23 @@ export function compositeColorMockup(
   // Step 6: Highlight layer (screen blend — adds shine on fold peaks)
   if (enableHighlight && layers.highlight) {
     ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = intensity * 0.7;
+    ctx.globalAlpha = intensity * highlightIntensity;
     ctx.drawImage(layers.highlight, 0, 0, width, height);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
   }
 
+  // Step 6a: Ambient occlusion — darken creases/folds (item 22)
+  // Uses shadow layer with stronger multiply to deepen crevices
+  if (enableShadow && layers.shadow) {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = intensity * 0.3;
+    ctx.drawImage(layers.shadow, 0, 0, width, height);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
+
   // Step 6b: Specular highlight pass — adds subtle fabric sheen
-  // Uses the highlight layer with a harder blend for specular peaks
   if (enableHighlight && layers.highlight) {
     ctx.globalCompositeOperation = "color-dodge";
     ctx.globalAlpha = intensity * 0.12;

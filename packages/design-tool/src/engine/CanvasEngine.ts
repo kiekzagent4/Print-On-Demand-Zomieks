@@ -2762,6 +2762,29 @@ export class CanvasEngine {
   }
 
   /**
+   * Item 28: Batch export mockups for multiple color variants.
+   * Generates one mockup per color, reusing the same design objects.
+   */
+  async exportColorVariants(
+    colors: Array<{ hex: string; name: string }>,
+  ): Promise<Array<{ color: string; name: string; blob: Blob }>> {
+    const originalColor = this.tshirtColor;
+    const results: Array<{ color: string; name: string; blob: Blob }> = [];
+
+    for (const color of colors) {
+      this.tshirtColor = color.hex;
+      this.scaffoldDirty = true;
+      const blob = await this.exportFullMockup();
+      results.push({ color: color.hex, name: color.name, blob });
+    }
+
+    // Restore original color
+    this.tshirtColor = originalColor;
+    this.scaffoldDirty = true;
+    return results;
+  }
+
+  /**
    * Export a realistic mockup with fabric texture displacement applied.
    * Uses 4x rendering with HD wrinkle maps for professional quality.
    */
