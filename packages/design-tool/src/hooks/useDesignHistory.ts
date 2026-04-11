@@ -5,7 +5,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { HistorySnapshot } from "../controls/HistoryPanel";
 
-const MAX_HISTORY = 60;
+const MAX_HISTORY = 100;
 const HISTORY_DEBOUNCE_MS = 300;
 
 type Snapshot = { json: string; tshirtColor: string };

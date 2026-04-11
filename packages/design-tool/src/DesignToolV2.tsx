@@ -213,6 +213,9 @@ export function DesignTool({
   const [propsCollapsed, setPropsCollapsed] = useState(false);
   const propsTouchStartY = useRef<number | null>(null);
 
+  /* ---- Export DPI setting ------------------------------------------ */
+  const [exportDpi, setExportDpi] = useState(300);
+
   /* ---- Mobile FAB (floating action button) state ------------------- */
   const [fabOpen, setFabOpen] = useState(false);
 
@@ -866,7 +869,7 @@ export function DesignTool({
 
         // Export front print area and mockup in parallel
         const [frontPrintArea, frontMockup] = await Promise.all([
-          canvasHandle.current.exportPrintArea(300),
+          canvasHandle.current.exportPrintArea(exportDpi),
           canvasHandle.current.exportFullMockup(),
         ]);
 
@@ -881,7 +884,7 @@ export function DesignTool({
           await canvasHandle.current.loadFromJSON(backJson);
 
           [backPrintArea, backMockup] = await Promise.all([
-            canvasHandle.current.exportPrintArea(300),
+            canvasHandle.current.exportPrintArea(exportDpi),
             canvasHandle.current.exportFullMockup(),
           ]);
 
@@ -904,7 +907,7 @@ export function DesignTool({
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
-        const blob = await canvasHandle.current.exportPrintArea(300);
+        const blob = await canvasHandle.current.exportPrintArea(exportDpi);
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
@@ -1624,9 +1627,22 @@ export function DesignTool({
             <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
             <span style={{ color: "#94a3b8" }}>+ R{pricing.shipping.toFixed(2)} shipping</span>
           </div>
-          <span style={{ fontSize: "0.68rem", color: "#94a3b8", fontStyle: "italic" }}>
-            {currentViewLabel} · {viewportCopy.badge}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.68rem", color: "#94a3b8" }}>
+            <span style={{ fontStyle: "italic" }}>{currentViewLabel} · {viewportCopy.badge}</span>
+            <select
+              value={exportDpi}
+              onChange={(e) => setExportDpi(Number(e.target.value))}
+              style={{
+                background: "#1e293b", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)",
+                borderRadius: 6, padding: "2px 4px", fontSize: "0.68rem", cursor: "pointer",
+              }}
+              title="Export DPI (higher = larger file, sharper print)"
+            >
+              <option value={150}>150 DPI</option>
+              <option value={300}>300 DPI</option>
+              <option value={600}>600 DPI</option>
+            </select>
+          </div>
           <button type="button" onClick={handleExport} disabled={exporting}
             style={{
               background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
