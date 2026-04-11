@@ -59,6 +59,8 @@ type AiGeneratePanelProps = {
   onImageGenerated: (dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => void;
   /** Called when auth token is expired (403). Should refresh and return new token, or null. */
   onTokenRefresh?: () => Promise<string | null>;
+  /** Enhancement 2: When true, only SVG models are available (print-destined product). */
+  printOnly?: boolean;
 };
 
 /* Model descriptions — print-ready models only */
@@ -81,9 +83,13 @@ const FALLBACK_MODELS: AiModel[] = [
   { id: "gpt-image-1.5", label: "Latest GPT (1536×2048)", provider: "openai", credits: 7, quality: "high" },
 ];
 
-export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh }: AiGeneratePanelProps) {
-  const [models, setModels] = useState<AiModel[]>(FALLBACK_MODELS);
-  const [selectedModelId, setSelectedModelId] = useState(FALLBACK_MODELS[0].id);
+export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh, printOnly }: AiGeneratePanelProps) {
+  // Enhancement 2: Filter to SVG-only models when printOnly is set
+  const availableModels = printOnly
+    ? FALLBACK_MODELS.filter((m) => m.quality === "svg")
+    : FALLBACK_MODELS;
+  const [models, setModels] = useState<AiModel[]>(availableModels);
+  const [selectedModelId, setSelectedModelId] = useState(availableModels[0].id);
   const [prompt, setPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
   const [credits, setCredits] = useState({ balance: 0, freeMonthlyBalance: 0 });
@@ -158,9 +164,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
 
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
-        const availableModels: AiModel[] = (mData.models || []);
-        if (availableModels.length > 0) {
-          setModels(availableModels);
+        let fetchedModels: AiModel[] = (mData.models || []);
+        // Enhancement 2: filter to SVG only when printOnly
+        if (printOnly) fetchedModels = fetchedModels.filter((m: AiModel) => m.quality === "svg");
+        if (fetchedModels.length > 0) {
+          setModels(fetchedModels);
           if (!selectedModelId || selectedModelId === FALLBACK_MODELS[0].id) {
             setSelectedModelId(availableModels[0].id);
           }
@@ -550,6 +558,15 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         }}>
           Choose Model
         </div>
+        {printOnly && (
+          <div style={{
+            background: "#ecfdf5", border: "1px solid #86efac", borderRadius: 8,
+            padding: "6px 10px", marginBottom: 8, fontSize: "0.7rem", color: "#166534",
+            fontWeight: 600, textAlign: "center",
+          }}>
+            Print mode: Only vector models shown (guaranteed 300+ DPI output)
+          </div>
+        )}
         <div style={{
           borderRadius: 10, border: "1px solid #e5e7eb",
           background: "#fff", overflow: "hidden", marginBottom: 10,

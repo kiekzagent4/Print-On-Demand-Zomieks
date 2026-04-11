@@ -268,10 +268,38 @@ export const PRINT_STYLE_PRESETS: PrintStylePreset[] = [
  * Runs: upscale (if needed) → denoise → sharpen → vibrance boost.
  * Returns the enhanced image as a Blob.
  */
+/**
+ * Try server-side AI upscaling first (much better quality), fall back to client-side.
+ */
+export async function serverSideUpscale(
+  blob: Blob,
+  apiBase: string,
+  authToken: string,
+): Promise<Blob | null> {
+  try {
+    const formData = new FormData();
+    formData.append("file", blob, "design.png");
+    const res = await fetch(`${apiBase}/seller/ai/upscale`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${authToken}` },
+      body: formData,
+    });
+    if (!res.ok) return null;
+    const data = await res.json() as { image?: string };
+    if (!data.image) return null;
+    const binary = atob(data.image);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type: "image/png" });
+  } catch { return null; }
+}
+
 export async function enhanceForPrint(
   blob: Blob,
   targetWidth = 2480,
   targetHeight = 3508,
+  apiBase?: string,
+  authToken?: string,
 ): Promise<{ blob: Blob; upscaled: boolean; originalDpi: number; finalDpi: number }> {
   const bmp = await createImageBitmap(blob);
   const srcW = bmp.width;
@@ -282,9 +310,20 @@ export async function enhanceForPrint(
   let upscaled = false;
 
   // Step 1: Upscale if below 300 DPI
+  // Enhancement 3: Try server-side AI upscaling first (much better quality)
   if (!dpiInfo.isPrintReady && dpiInfo.upscaleNeeded >= 1.5) {
-    currentBlob = await upscaleImage2x(currentBlob);
-    upscaled = true;
+    if (apiBase && authToken) {
+      const serverResult = await serverSideUpscale(currentBlob, apiBase, authToken);
+      if (serverResult) {
+        currentBlob = serverResult;
+        upscaled = true;
+      }
+    }
+    // Fallback to client-side 2x bicubic if server-side failed or unavailable
+    if (!upscaled) {
+      currentBlob = await upscaleImage2x(currentBlob);
+      upscaled = true;
+    }
   }
 
   // Step 2: Apply denoise + sharpen + vibrance on the final image

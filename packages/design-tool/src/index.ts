@@ -137,7 +137,7 @@ export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
 
 // AI image quality utilities
 export {
-  upscaleImage2x, calculateAiImageDpi, applyPrintSharpening,
+  upscaleImage2x, serverSideUpscale, calculateAiImageDpi, applyPrintSharpening,
   boostForPrint, applyLightDenoise, enhanceForPrint,
   scoreAiImage, generateQualityReport,
   PRINT_STYLE_PRESETS,

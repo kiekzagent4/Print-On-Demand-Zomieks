@@ -844,6 +844,121 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Enhancement 3: Server-side AI upscaling                              */
+/*  Uses OpenAI gpt-image-1 to re-generate at higher resolution          */
+/*  with the original as reference — produces much sharper results        */
+/*  than client-side bicubic interpolation.                              */
+/* ------------------------------------------------------------------ */
+aiGenerationRouter.post("/seller/ai/upscale", async (c) => {
+  try {
+    const user = getUserContext(c);
+    const roleErr = requireRole(c, ["seller", "admin"]);
+    if (roleErr) return roleErr;
+    const db = getDb(c);
+
+    const formData = await c.req.formData();
+    const file = formData.get("file") as File | null;
+    if (!file) return c.json({ error: "No file provided" }, 400);
+
+    const config = await loadAiConfig(db, c.env as Partial<Env>);
+    if (!config.openai_api_key) return c.json({ error: "OpenAI API key not configured" }, 500);
+
+    // Convert uploaded file to base64
+    const arrayBuffer = await file.arrayBuffer();
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+
+    // Use OpenAI gpt-image-1 to create an enhanced version at max resolution
+    // The prompt instructs it to upscale while preserving detail
+    const response = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${config.openai_api_key}`,
+      },
+      body: (() => {
+        const fd = new FormData();
+        fd.append("model", "gpt-image-1");
+        fd.append("image", new Blob([arrayBuffer], { type: "image/png" }), "input.png");
+        fd.append("prompt", "Upscale this image to maximum quality. Preserve all original detail, colors, and composition exactly. Enhance sharpness and clarity. Do not change any content, only improve resolution and quality.");
+        fd.append("size", "1536x2048");
+        fd.append("quality", "high");
+        return fd;
+      })(),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text();
+      console.error("[ai-upscale] OpenAI error:", response.status, errBody);
+
+      // Fallback: try variations endpoint (creates a similar image at higher quality)
+      const varResponse = await fetch("https://api.openai.com/v1/images/variations", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${config.openai_api_key}` },
+        body: (() => {
+          const fd = new FormData();
+          fd.append("model", "dall-e-2");
+          fd.append("image", new Blob([arrayBuffer], { type: "image/png" }), "input.png");
+          fd.append("size", "1024x1024");
+          fd.append("n", "1");
+          fd.append("response_format", "b64_json");
+          return fd;
+        })(),
+      });
+
+      if (!varResponse.ok) {
+        return c.json({ error: "Upscaling failed — both edit and variation endpoints returned errors" }, 500);
+      }
+
+      const varData = await varResponse.json() as { data: Array<{ b64_json?: string }> };
+      if (varData.data?.[0]?.b64_json) {
+        // Store in R2
+        const sellerId = user?.userId || "unknown";
+        const key = `ai-upscaled/${sellerId}/${crypto.randomUUID()}.png`;
+        const pngBuf = Uint8Array.from(atob(varData.data[0].b64_json), (c) => c.charCodeAt(0));
+        await (c.env as Record<string, R2Bucket>).ASSETS.put(key, pngBuf, {
+          httpMetadata: { contentType: "image/png" },
+        });
+        return c.json({ image: varData.data[0].b64_json, format: "png", method: "variation" });
+      }
+      return c.json({ error: "Upscaling failed" }, 500);
+    }
+
+    // Parse gpt-image-1 edit response
+    const data = await response.json() as { data: Array<{ b64_json?: string; url?: string }> };
+    let imageData: string | null = null;
+
+    if (data.data?.[0]?.b64_json) {
+      imageData = data.data[0].b64_json;
+    } else if (data.data?.[0]?.url) {
+      // Fetch the URL and convert to base64
+      const imgRes = await fetch(data.data[0].url);
+      const imgBuf = await imgRes.arrayBuffer();
+      imageData = btoa(String.fromCharCode(...new Uint8Array(imgBuf)));
+    }
+
+    if (!imageData) return c.json({ error: "No image data in upscale response" }, 500);
+
+    // Store in R2
+    const sellerId = user?.userId || "unknown";
+    const key = `ai-upscaled/${sellerId}/${crypto.randomUUID()}.png`;
+    const pngBytes = Uint8Array.from(atob(imageData), (ch) => ch.charCodeAt(0));
+    await (c.env as Record<string, R2Bucket>).ASSETS.put(key, pngBytes, {
+      httpMetadata: { contentType: "image/png" },
+    });
+
+    return c.json({
+      image: imageData,
+      format: "png",
+      method: "edit",
+      width: 1536,
+      height: 2048,
+    });
+  } catch (err) {
+    console.error("[ai-upscale] Error:", err instanceof Error ? err.message : err);
+    return c.json({ error: `Upscaling failed: ${err instanceof Error ? err.message : "unknown"}` }, 500);
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /*  Seller: AI background remover                                       */
 /* ------------------------------------------------------------------ */
 aiGenerationRouter.post("/seller/ai/remove-background", async (c) => {

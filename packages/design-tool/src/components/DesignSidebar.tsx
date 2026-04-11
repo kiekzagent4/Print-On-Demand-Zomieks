@@ -3,6 +3,7 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useRef, useState } from "react";
+import { enhanceForPrint } from "../engine/aiQuality";
 import type {
   DesignObject,
   TextObject,
@@ -762,13 +763,31 @@ export function DesignSidebar({
               apiBase={aiApiBase}
               authToken={aiAuthToken || ""}
               onTokenRefresh={aiTokenRefresh}
-              onImageGenerated={(dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
+              onImageGenerated={async (dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
                 const engine = canvasHandle.current;
-                if (engine) {
-                  engine.addImage(dataUrl, "ai-generated.png").then(() => {
-                    handleCanvasModified();
-                  }).catch(() => { /* ignore load errors */ });
+                if (!engine) return;
+
+                // Enhancement 1: Auto-enhance PNG AI images for print quality
+                // SVG images don't need enhancement (already vector/print-ready)
+                let finalDataUrl = dataUrl;
+                if (!dataUrl.startsWith("data:image/svg")) {
+                  try {
+                    // Convert data URL / blob URL to blob for enhancement
+                    const response = await fetch(dataUrl);
+                    const originalBlob = await response.blob();
+                    const result = await enhanceForPrint(originalBlob);
+                    finalDataUrl = URL.createObjectURL(result.blob);
+                    console.log(`[AI] Enhanced: ${result.originalDpi} DPI → ${result.finalDpi} DPI${result.upscaled ? " (upscaled 2x)" : ""}`);
+                  } catch {
+                    // Enhancement failed — use original image
+                    finalDataUrl = dataUrl;
+                  }
                 }
+
+                engine.addImage(finalDataUrl, "ai-generated.png").then(() => {
+                  handleCanvasModified();
+                }).catch(() => { /* ignore load errors */ });
+
                 // Track in AI gallery for quick re-access
                 setAiGalleryImages((prev) => {
                   if (prev.some((p) => p.dataUrl === dataUrl)) return prev;
