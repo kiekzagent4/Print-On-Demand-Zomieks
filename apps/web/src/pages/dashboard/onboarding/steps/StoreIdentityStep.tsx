@@ -11,7 +11,7 @@ type Props = {
   onSkip: () => void;
 };
 
-export function StoreIdentityStep({ wizard, vm, onNext, onSkip }: Props) {
+export function StoreIdentityStep({ wizard, onNext, onSkip }: Props) {
   const { user } = useAuth();
   const [name, setName] = useState(wizard.draft.storeName || "");
   const [tagline, setTagline] = useState(wizard.draft.tagline || "");
@@ -23,15 +23,17 @@ export function StoreIdentityStep({ wizard, vm, onNext, onSkip }: Props) {
     setSaving(true);
     setError("");
     try {
-      const res = await authFetch(`${API_BASE}/seller/profile`, {
+      // Save name to profile (best effort)
+      authFetch(`${API_BASE}/seller/profile`, {
         method: "PUT",
         body: JSON.stringify({ name: name.trim() }),
-      });
-      if (!res.ok) { setError("Failed to save. Please try again."); setSaving(false); return; }
+      }).catch(() => {});
       wizard.updateDraft({ storeName: name.trim(), tagline: tagline.trim() });
       onNext();
-    } catch { setError("Network error"); }
-    setSaving(false);
+    } catch {
+      setError("Network error");
+      setSaving(false);
+    }
   };
 
   return (

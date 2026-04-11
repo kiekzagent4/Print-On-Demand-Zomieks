@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useOnboardingWizard } from "./useOnboardingWizard";
@@ -23,11 +24,12 @@ export function OnboardingWizard() {
   const vm = useDashboard();
   const wizard = useOnboardingWizard();
 
-  // If already completed, redirect to dashboard
-  if (!wizard.loading && wizard.completedAt) {
-    navigate("/dashboard", { replace: true });
-    return null;
-  }
+  // Redirect to dashboard when wizard is completed (via useEffect, not during render)
+  useEffect(() => {
+    if (!wizard.loading && wizard.completedAt) {
+      navigate("/dashboard", { replace: true });
+    }
+  }, [wizard.loading, wizard.completedAt, navigate]);
 
   if (wizard.loading) {
     return (
@@ -36,6 +38,14 @@ export function OnboardingWizard() {
       </div>
     );
   }
+
+  // Don't render wizard content if completed (will redirect via useEffect)
+  if (wizard.completedAt) return null;
+
+  const handleDismiss = async () => {
+    await wizard.dismissWizard();
+    navigate("/dashboard", { replace: true });
+  };
 
   const stepProps = {
     wizard,
@@ -74,13 +84,14 @@ export function OnboardingWizard() {
               {/* Circle */}
               <button
                 type="button"
+                className="btn-ghost"
                 onClick={() => wizard.goToStep(s.num)}
                 style={{
                   width: 32, height: 32, borderRadius: "50%", border: "none",
                   background: isCompleted ? ACCENT : isCurrent ? ACCENT : "#e5e7eb",
                   color: (isCompleted || isCurrent) ? "#fff" : "#9ca3af",
                   fontWeight: 700, fontSize: "0.8rem", cursor: "pointer",
-                  position: "relative", zIndex: 1,
+                  position: "relative", zIndex: 1, padding: 0,
                   transition: "all 0.3s",
                   boxShadow: isCurrent ? `0 0 0 4px ${ACCENT}33` : "none",
                 }}
@@ -134,10 +145,12 @@ export function OnboardingWizard() {
         </button>
         <button
           type="button"
-          onClick={wizard.dismissWizard}
+          className="btn-ghost"
+          onClick={handleDismiss}
           style={{
-            background: "none", border: "none", color: "#9ca3af",
-            fontSize: "0.78rem", cursor: "pointer", textDecoration: "underline",
+            background: "none", border: "1px solid #d1d5db", color: "#6b7280",
+            padding: "8px 20px", borderRadius: 8,
+            fontSize: "0.82rem", cursor: "pointer",
           }}
         >
           Skip setup entirely

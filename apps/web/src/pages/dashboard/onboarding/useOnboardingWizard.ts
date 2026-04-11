@@ -16,7 +16,6 @@ function loadDraft(): OnboardingState["draft"] {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    // Expire after 30 days
     if (parsed._ts && Date.now() - parsed._ts > 30 * 24 * 60 * 60 * 1000) {
       localStorage.removeItem(DRAFT_KEY);
       return {};
@@ -45,11 +44,12 @@ export function useOnboardingWizard() {
           const data = await res.json() as { step: number; completedAt: string | null };
           setState((prev) => ({
             ...prev,
-            currentStep: Math.min((data.step || 0) + 1, 5), // next uncompleted step
+            currentStep: Math.min((data.step || 0) + 1, 5),
             completedAt: data.completedAt,
             loading: false,
           }));
         } else {
+          // API might not have the endpoint yet — just start fresh
           setState((prev) => ({ ...prev, loading: false }));
         }
       })
@@ -61,34 +61,42 @@ export function useOnboardingWizard() {
   }, []);
 
   const completeStep = useCallback(async (step: number) => {
+    // Advance UI immediately — don't block on API
+    const nextStep = step < 5 ? step + 1 : 5;
+    const isLast = step >= 5;
+    setState((prev) => ({
+      ...prev,
+      currentStep: nextStep,
+      completedAt: isLast ? new Date().toISOString() : prev.completedAt,
+    }));
+
+    // Save progress to server in background (non-blocking)
     try {
-      const res = await authFetch(`${API_BASE}/seller/onboarding`, {
+      await authFetch(`${API_BASE}/seller/onboarding`, {
         method: "PUT",
         body: JSON.stringify({ step }),
       });
-      if (res.ok) {
-        const data = await res.json() as { step: number; completedAt: string | null };
-        setState((prev) => ({
-          ...prev,
-          currentStep: step < 5 ? step + 1 : 5,
-          completedAt: data.completedAt,
-        }));
-      }
-    } catch { /* ignore */ }
+    } catch { /* server save failed — UI still advances */ }
   }, []);
 
   const skipStep = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      currentStep: Math.min(prev.currentStep + 1, 5),
-    }));
+    setState((prev) => {
+      const next = prev.currentStep + 1;
+      if (next > 5) {
+        // Skipped past last step — complete the wizard
+        return { ...prev, completedAt: new Date().toISOString() };
+      }
+      return { ...prev, currentStep: next };
+    });
   }, []);
 
   const dismissWizard = useCallback(async () => {
+    // Set completed immediately so UI can navigate
+    setState((prev) => ({ ...prev, completedAt: new Date().toISOString() }));
+    localStorage.removeItem(DRAFT_KEY);
+    // Tell server in background
     try {
       await authFetch(`${API_BASE}/seller/onboarding/dismiss`, { method: "POST" });
-      setState((prev) => ({ ...prev, completedAt: new Date().toISOString() }));
-      localStorage.removeItem(DRAFT_KEY);
     } catch { /* ignore */ }
   }, []);
 
