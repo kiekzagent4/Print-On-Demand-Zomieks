@@ -96,6 +96,18 @@ export {
 } from "./engine/advancedTools";
 export type { CurvePoint, CVDType, StylePreset, DimensionAnnotation } from "./engine/advancedTools";
 
+// Print quality utilities (items 16-30)
+export {
+  mergeDirtyRects, rectsOverlap,
+  hexToOklab, oklabToHex, interpolateOklab,
+  generateGamutWarning, generateInkHeatmap,
+  simulateWhiteUnderbase, applyTrapping,
+  cacheBitmapToIDB, getCachedBitmapFromIDB,
+  designToSVG,
+} from "./engine/printQualityUtils";
+export type { DirtyRect } from "./engine/printQualityUtils";
+export { applyGeometricDisplacement } from "./engine/displacementMap";
+
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
 export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";
