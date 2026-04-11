@@ -35,6 +35,20 @@ import {
   renderTextObject as _renderTextObject,
   measureTextCached as _measureTextCached,
 } from "./TextRenderer";
+import { applyPixelFilters } from "./imageFilters";
+
+/** Point-in-polygon test using ray casting algorithm. */
+function pointInPolygon(px: number, py: number, polygon: Array<{ x: number; y: number }>): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x, yi = polygon[i].y;
+    const xj = polygon[j].x, yj = polygon[j].y;
+    if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
 import { renderShape as _renderShape } from "./ShapeRenderer";
 import {
   drawSelection as _drawSelection,
@@ -1019,7 +1033,9 @@ export class CanvasEngine {
     // F8: Apply image filters via CSS filter string
     const hasFilters = obj.filters && (
       obj.filters.brightness !== 100 || obj.filters.contrast !== 100 ||
-      obj.filters.saturation !== 100 || obj.filters.blur > 0 || obj.filters.hueRotate !== 0
+      obj.filters.saturation !== 100 || obj.filters.blur > 0 || obj.filters.hueRotate !== 0 ||
+      (obj.filters.pixelate ?? 0) > 0 || (obj.filters.posterize ?? 0) > 0 ||
+      obj.filters.invert || (obj.filters.noise ?? 0) > 0 || (obj.filters.emboss ?? 0) > 0
     );
     if (hasFilters && obj.filters) {
       const f = obj.filters;
@@ -1034,8 +1050,9 @@ export class CanvasEngine {
 
     // DT-5: Use pre-scaled bitmap cache for display-resolution rendering
     // Include zoom and DPR in cache key so zoomed/HiDPI views get sharp bitmaps
-    const filterHash = hasFilters && obj.filters
-      ? `|${obj.filters.brightness}|${obj.filters.contrast}|${obj.filters.saturation}|${obj.filters.blur}|${obj.filters.hueRotate}`
+    const f = obj.filters;
+    const filterHash = hasFilters && f
+      ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}|${f.pixelate ?? 0}|${f.posterize ?? 0}|${f.invert ?? false}|${f.noise ?? 0}|${f.emboss ?? 0}`
       : "";
     const effectiveZoom = Math.round(this._zoom * 10) / 10;
     const eDpr = this.dpr * this._displayScale;
@@ -1108,6 +1125,10 @@ export class CanvasEngine {
               applyUnsharpMask(imgData.data, cw, ch, amount);
               octx.putImageData(imgData, 0, 0);
             } catch { /* security or perf — skip sharpening */ }
+          }
+          // Apply pixel-level filters (pixelate, posterize, invert, emboss, noise)
+          if (obj.filters) {
+            applyPixelFilters(octx as unknown as CanvasRenderingContext2D, cw, ch, obj.filters);
           }
           this._scaledBitmapCache.set(cacheKey, { canvas: oc, w: cw, h: ch });
           // Evict oldest entries if cache too large (max 20 images)
@@ -3020,9 +3041,9 @@ export class CanvasEngine {
 
   getToolMode(): "select" | "draw" | "pen" { return this._toolMode; }
 
-  setToolMode(mode: "select" | "draw" | "pen"): void {
-    this._toolMode = mode;
-    if (mode === "draw") {
+  setToolMode(mode: "select" | "draw" | "pen" | "eraser" | "lasso"): void {
+    this._toolMode = mode as "select" | "draw" | "pen";
+    if (mode === "draw" || mode === "eraser") {
       this._drawingPoints = [];
       this._isDrawing = false;
     }
@@ -3153,6 +3174,234 @@ export class CanvasEngine {
   getDrawColor(): string { return this._drawColor; }
   setDrawStrokeWidth(w: number): void { this._drawStrokeWidth = w; }
   getDrawStrokeWidth(): number { return this._drawStrokeWidth; }
+
+  /* ---- Item 1: Eraser tool --------------------------------------- */
+
+  /**
+   * Erase pixels from the selected image at the given canvas coordinates.
+   * Uses destination-out compositing on an offscreen copy of the image.
+   */
+  async eraseAt(canvasX: number, canvasY: number, radius = 10): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "image") return;
+    const imgObj = sel as ImageObject;
+    const imgEl = imgObj.imageElement;
+    if (!imgEl) return;
+
+    const w = imgObj.naturalWidth;
+    const h = imgObj.naturalHeight;
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+
+    // Draw current image
+    if (imgObj.bitmap) ctx.drawImage(imgObj.bitmap, 0, 0, w, h);
+    else ctx.drawImage(imgEl, 0, 0, w, h);
+
+    // Convert canvas coords to image-local coords
+    const scaleX = w / (imgObj.width * imgObj.scaleX);
+    const scaleY = h / (imgObj.height * imgObj.scaleY);
+    const localX = (canvasX - imgObj.x + (imgObj.width * imgObj.scaleX) / 2) * scaleX;
+    const localY = (canvasY - imgObj.y + (imgObj.height * imgObj.scaleY) / 2) * scaleY;
+    const localRadius = radius * scaleX;
+
+    // Erase by painting transparent
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(localX, localY, localRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+
+    // Update the image
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+
+    const newImg = new Image();
+    newImg.crossOrigin = "anonymous";
+    await new Promise<void>((r) => { newImg.onload = () => r(); newImg.src = dataUrl; });
+    imgObj.src = dataUrl;
+    imgObj.imageElement = newImg;
+    imgObj.bitmap = null;
+    createImageBitmap(newImg).then((bmp) => { imgObj.bitmap = bmp; this.userDirty = true; }).catch(() => {});
+    this.userDirty = true;
+  }
+
+  /* ---- Item 3: Lasso selection ----------------------------------- */
+
+  private _lassoPoints: Array<{ x: number; y: number }> = [];
+
+  lassoAddPoint(x: number, y: number): void {
+    this._lassoPoints.push({ x, y });
+    this.userDirty = true;
+  }
+
+  lassoComplete(): string[] {
+    const pts = this._lassoPoints;
+    if (pts.length < 3) { this._lassoPoints = []; return []; }
+
+    // Point-in-polygon test for each object center
+    const selected: string[] = [];
+    for (const obj of this.objects) {
+      if (!obj.visible || obj.locked) continue;
+      if (pointInPolygon(obj.x, obj.y, pts)) {
+        selected.push(obj.id);
+      }
+    }
+
+    this._lassoPoints = [];
+    if (selected.length > 0) {
+      this.selectedIds = new Set(selected);
+      this.selectedId = selected[0];
+    }
+    this.userDirty = true;
+    return selected;
+  }
+
+  getLassoPoints(): ReadonlyArray<{ x: number; y: number }> { return this._lassoPoints; }
+
+  /* ---- Item 4: Magic wand (flood-fill selection on images) ------- */
+
+  /**
+   * Select connected pixels of similar color in the selected image.
+   * Makes non-selected pixels transparent (isolates the clicked region).
+   */
+  async magicWandSelect(canvasX: number, canvasY: number, tolerance = 30): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "image") return;
+    const imgObj = sel as ImageObject;
+    const imgEl = imgObj.imageElement;
+    if (!imgEl) return;
+
+    const w = imgObj.naturalWidth;
+    const h = imgObj.naturalHeight;
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+    if (imgObj.bitmap) ctx.drawImage(imgObj.bitmap, 0, 0, w, h);
+    else ctx.drawImage(imgEl, 0, 0, w, h);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    // Convert coords to image space
+    const scaleX = w / (imgObj.width * imgObj.scaleX);
+    const scaleY = h / (imgObj.height * imgObj.scaleY);
+    const startX = Math.round((canvasX - imgObj.x + (imgObj.width * imgObj.scaleX) / 2) * scaleX);
+    const startY = Math.round((canvasY - imgObj.y + (imgObj.height * imgObj.scaleY) / 2) * scaleY);
+
+    if (startX < 0 || startX >= w || startY < 0 || startY >= h) { releaseCanvas(canvas); return; }
+
+    // Sample the clicked pixel color
+    const si = (startY * w + startX) * 4;
+    const targetR = d[si], targetG = d[si + 1], targetB = d[si + 2];
+    const tolSq = (tolerance * 2.55) * (tolerance * 2.55);
+
+    // Flood fill to find connected region
+    const visited = new Uint8Array(w * h);
+    const mask = new Uint8Array(w * h); // 1 = selected
+    const stack: number[] = [startY * w + startX];
+    visited[startY * w + startX] = 1;
+
+    while (stack.length > 0) {
+      const idx = stack.pop()!;
+      const pi = idx * 4;
+      const dr = d[pi] - targetR;
+      const dg = d[pi + 1] - targetG;
+      const db = d[pi + 2] - targetB;
+      if (dr * dr + dg * dg + db * db > tolSq) continue;
+
+      mask[idx] = 1;
+      const x = idx % w, y = (idx - x) / w;
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+          const ni = ny * w + nx;
+          if (!visited[ni]) { visited[ni] = 1; stack.push(ni); }
+        }
+      }
+    }
+
+    // Make non-selected pixels transparent
+    for (let i = 0; i < w * h; i++) {
+      if (!mask[i]) d[i * 4 + 3] = 0;
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+
+    const newImg = new Image();
+    newImg.crossOrigin = "anonymous";
+    await new Promise<void>((r) => { newImg.onload = () => r(); newImg.src = dataUrl; });
+    imgObj.src = dataUrl;
+    imgObj.imageElement = newImg;
+    imgObj.bitmap = null;
+    createImageBitmap(newImg).then((bmp) => { imgObj.bitmap = bmp; this.userDirty = true; }).catch(() => {});
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- Item 27: Layer mask methods ------------------------------- */
+
+  /**
+   * Create a layer mask for the selected object (starts fully visible — white).
+   */
+  createLayerMask(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    const w = Math.ceil(sel.width * sel.scaleX);
+    const h = Math.ceil(sel.height * sel.scaleY);
+    if (w <= 0 || h <= 0) return;
+
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    sel.layerMask = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /** Remove the layer mask from the selected object. */
+  removeLayerMask(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    sel.layerMask = undefined;
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /**
+   * Paint on the selected object's layer mask.
+   * @param x - Canvas X coordinate
+   * @param y - Canvas Y coordinate
+   * @param radius - Brush radius
+   * @param reveal - true = paint white (reveal), false = paint black (hide)
+   */
+  async paintLayerMask(x: number, y: number, radius: number, reveal: boolean): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || !sel.layerMask) return;
+
+    const w = Math.ceil(sel.width * sel.scaleX);
+    const h = Math.ceil(sel.height * sel.scaleY);
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+
+    // Load existing mask
+    const maskImg = new Image();
+    await new Promise<void>((r) => { maskImg.onload = () => r(); maskImg.src = sel.layerMask!; });
+    ctx.drawImage(maskImg, 0, 0, w, h);
+
+    // Paint on mask (local coords)
+    const localX = x - sel.x + w / 2;
+    const localY = y - sel.y + h / 2;
+    ctx.beginPath();
+    ctx.arc(localX, localY, radius, 0, Math.PI * 2);
+    ctx.fillStyle = reveal ? "#ffffff" : "#000000";
+    ctx.fill();
+
+    sel.layerMask = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+    this.userDirty = true;
+  }
 
   isDrawing(): boolean { return this._isDrawing; }
 

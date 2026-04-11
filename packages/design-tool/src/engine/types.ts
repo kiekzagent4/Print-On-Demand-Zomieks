@@ -80,7 +80,9 @@ export interface BaseObject {
   /** Object opacity (0-1). Default 1. */
   opacity: number;
   /** Blend mode for compositing. */
-  blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
+  blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
+    | "color-dodge" | "color-burn" | "hard-light" | "soft-light"
+    | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
   /** Group identifier for grouped objects. */
   groupId?: string;
   /** Layer color tag for visual organization. */
@@ -96,6 +98,8 @@ export interface BaseObject {
   /** C6: Skew/perspective distortion angles (degrees). */
   skewX?: number;
   skewY?: number;
+  /** Item 27: Layer mask data URL (grayscale PNG — white=visible, black=hidden). */
+  layerMask?: string;
   /** Symbol/smart object: master ID for linked instances. */
   symbolId?: string;
   /** Whether this object is the symbol master (true) or an instance (false/undefined). */
@@ -152,6 +156,14 @@ export interface TextObject extends BaseObject {
   customPath?: string;
   /** C7: Variable font settings string (e.g. "'wght' 700, 'wdth' 120"). */
   fontVariationSettings?: string;
+  /** Item 11: Drop cap scale multiplier (0=off, 2-4). */
+  dropCapScale?: number;
+  /** Item 13: Number of text columns (1=normal, 2-3). */
+  columns?: number;
+  /** Item 13: Gutter width between columns in px. */
+  columnGap?: number;
+  /** Item 14: Gradient stroke on text (overrides outline color). */
+  strokeGradient?: { type: "linear" | "radial"; stops: Array<{ offset: number; color: string }>; angle: number } | null;
 }
 
 /* ---- Image filters ----------------------------------------------- */
@@ -162,6 +174,16 @@ export interface ImageFilters {
   saturation: number;  // 0-200, default 100
   blur: number;        // 0-20, default 0
   hueRotate: number;   // 0-360, default 0
+  /** Pixelate: block size in px (0=off, 4-32). */
+  pixelate: number;
+  /** Posterize: number of color levels per channel (0=off, 2-16). */
+  posterize: number;
+  /** Invert colors (true/false). */
+  invert: boolean;
+  /** Noise/grain amount (0=off, 1-100). */
+  noise: number;
+  /** Emboss intensity (0=off, 0.1-2.0). */
+  emboss: number;
 }
 
 /* ---- Image object ------------------------------------------------ */

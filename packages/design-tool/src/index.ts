@@ -84,6 +84,18 @@ export { PreflightChecklist } from "./controls/PreflightChecklist";
 export { verifyExportResolution, getPrintFormatInfo, buildPrintDeliveryMetadata } from "./engine/ExportManager";
 export type { PrintFormat, PrintDeliveryMetadata } from "./engine/ExportManager";
 
+// Batch 1: Image filters
+export { applyPixelate, applyPosterize, applyInvert, applyNoise, applyEmboss, applyPixelFilters } from "./engine/imageFilters";
+
+// Batch 4-6: Advanced tools
+export {
+  buildCurveLUT, applyCurves, applyLevels, extractPalette,
+  applyColorBlindSim, detectEdges,
+  saveStylePreset, loadStylePresets, deleteStylePreset,
+  generateRepeatPattern, renderDimensionLine,
+} from "./engine/advancedTools";
+export type { CurvePoint, CVDType, StylePreset, DimensionAnnotation } from "./engine/advancedTools";
+
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
 export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";
