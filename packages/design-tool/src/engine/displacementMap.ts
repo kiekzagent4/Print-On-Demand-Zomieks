@@ -62,6 +62,69 @@ function fbmNoise(x: number, y: number, octaves = 5): number {
  * @param displacementUrl — Grayscale wrinkle/fabric texture URL
  * @param intensity — Overall effect strength (0-1, default 0.35)
  */
+/**
+ * Item 11: True per-pixel geometric displacement mapping.
+ * Unlike blend overlay (which only changes brightness), this actually
+ * remaps pixel positions based on displacement map values — creating
+ * real fabric deformation like CorelDRAW/Photoshop displacement filters.
+ *
+ * @param source - Source design canvas
+ * @param dispMap - Grayscale displacement map (128=neutral, 0=max negative, 255=max positive)
+ * @param maxOffset - Maximum pixel offset at full displacement (default 3px)
+ */
+export function applyGeometricDisplacement(
+  source: HTMLCanvasElement,
+  dispMap: HTMLCanvasElement | HTMLImageElement,
+  maxOffset = 3,
+): HTMLCanvasElement {
+  const w = source.width;
+  const h = source.height;
+
+  // Read source pixels
+  const srcCtx = source.getContext("2d")!;
+  const srcData = srcCtx.getImageData(0, 0, w, h);
+  const src = srcData.data;
+
+  // Read displacement map
+  const dCanvas = document.createElement("canvas");
+  dCanvas.width = w;
+  dCanvas.height = h;
+  const dCtx = dCanvas.getContext("2d")!;
+  dCtx.drawImage(dispMap, 0, 0, w, h);
+  const dData = dCtx.getImageData(0, 0, w, h).data;
+
+  // Create output
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const outCtx = out.getContext("2d")!;
+  const outData = outCtx.createImageData(w, h);
+  const dst = outData.data;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const di = (y * w + x) * 4;
+      // Displacement value: 128=neutral, <128=negative offset, >128=positive
+      const dispVal = (dData[di] - 128) / 128; // -1 to +1
+      const offsetX = Math.round(dispVal * maxOffset);
+      const offsetY = Math.round(dispVal * maxOffset * 0.7); // less vertical
+
+      // Sample from offset position with bounds clamping
+      const sx = Math.max(0, Math.min(w - 1, x + offsetX));
+      const sy = Math.max(0, Math.min(h - 1, y + offsetY));
+      const si = (sy * w + sx) * 4;
+
+      dst[di]     = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = src[si + 3];
+    }
+  }
+
+  outCtx.putImageData(outData, 0, 0);
+  return out;
+}
+
 export async function applyDisplacementOverlay(
   designCanvas: HTMLCanvasElement | OffscreenCanvas,
   displacementUrl: string,

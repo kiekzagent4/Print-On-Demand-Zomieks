@@ -380,6 +380,64 @@ function drawNeutralBackground(
  * Marks extend 10px outward from the corner with 0.5px black lines.
  * The scaleX parameter compensates for the export transform.
  */
+/**
+ * Item 29: Inject pHYs chunk into PNG binary to set physical DPI metadata.
+ * Print software (Photoshop, CorelDRAW, Illustrator) reads this to size the image correctly.
+ * Without it, print software defaults to 72 DPI making the print sizing wrong.
+ */
+async function injectPngDpi(blob: Blob, dpi: number): Promise<Blob> {
+  try {
+    const buf = await blob.arrayBuffer();
+    const src = new Uint8Array(buf);
+
+    // PNG signature = 8 bytes, then chunks start
+    // Each chunk: 4 bytes length + 4 bytes type + data + 4 bytes CRC
+    // We need to insert pHYs before the first IDAT chunk
+
+    // Build pHYs chunk: 9 bytes data (4+4+1)
+    const ppm = Math.round(dpi / 0.0254); // pixels per meter
+    const phys = new Uint8Array(21); // 4 len + 4 type + 9 data + 4 crc
+    const pv = new DataView(phys.buffer);
+    pv.setUint32(0, 9); // data length
+    phys[4] = 0x70; phys[5] = 0x48; phys[6] = 0x59; phys[7] = 0x73; // "pHYs"
+    pv.setUint32(8, ppm);  // X pixels per unit
+    pv.setUint32(12, ppm); // Y pixels per unit
+    phys[16] = 1; // unit = meter
+    // CRC over type + data (bytes 4-16)
+    const crc = crc32Png(phys.subarray(4, 17));
+    pv.setUint32(17, crc);
+
+    // Find first IDAT chunk to insert before it
+    let offset = 8; // skip PNG signature
+    while (offset < src.length - 8) {
+      const chunkLen = (src[offset] << 24) | (src[offset + 1] << 16) | (src[offset + 2] << 8) | src[offset + 3];
+      const chunkType = String.fromCharCode(src[offset + 4], src[offset + 5], src[offset + 6], src[offset + 7]);
+      if (chunkType === "IDAT") {
+        // Insert pHYs here
+        const result = new Uint8Array(src.length + 21);
+        result.set(src.subarray(0, offset), 0);
+        result.set(phys, offset);
+        result.set(src.subarray(offset), offset + 21);
+        return new Blob([result], { type: "image/png" });
+      }
+      offset += 12 + chunkLen; // 4 len + 4 type + data + 4 crc
+    }
+  } catch { /* fallback: return original blob without DPI */ }
+  return blob;
+}
+
+/** CRC-32 for PNG chunks (same polynomial as ZIP). */
+function crc32Png(data: Uint8Array): number {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+    }
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
 function drawTrimMarks(
   ctx: CanvasRenderingContext2D,
   exportW: number,
@@ -487,16 +545,20 @@ export async function exportPrintAreaMainThread(
   // #10: Print trim marks — L-shaped corner marks at each corner of the print area
   drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
 
+  // Item 29: Convert to PNG and inject pHYs DPI metadata for print software
+  let rawBlob: Blob;
   if (canvas instanceof OffscreenCanvas) {
-    return canvas.convertToBlob({ type: "image/png" });
+    rawBlob = await canvas.convertToBlob({ type: "image/png" });
+  } else {
+    rawBlob = await new Promise<Blob>((resolve, reject) => {
+      (canvas as HTMLCanvasElement).toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
+        "image/png",
+        1.0,
+      );
+    });
   }
-  return new Promise<Blob>((resolve, reject) => {
-    (canvas as HTMLCanvasElement).toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-      "image/png",
-      1.0,
-    );
-  });
+  return injectPngDpi(rawBlob, dpi);
 }
 
 /**
