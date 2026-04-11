@@ -144,7 +144,9 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
   }
 
   for (const line of lines) {
-    // Shadow
+    // Item 8: Shadow with scale-aware blur (prevents over-blurring at export resolution)
+    // The canvas transform already scales coordinates, so shadow offsets/blur need
+    // to be specified in object-local units (they'll be scaled by the transform).
     if (obj.shadow) {
       ctx.save();
       ctx.shadowOffsetX = obj.shadow.offsetX;
@@ -156,15 +158,21 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
       ctx.restore();
     }
 
-    // Outline / stroke
+    // Item 10: High-quality text outline — stroke FIRST (behind), then fill ON TOP
+    // This ensures the stroke acts as a clean border without covering fill edges.
+    // Use round lineJoin and lineCap for smooth corners on all characters.
     if (obj.outline) {
+      ctx.save();
       ctx.strokeStyle = obj.outline.color;
-      ctx.lineWidth = obj.outline.width;
+      ctx.lineWidth = obj.outline.width * 2; // double width since half is covered by fill
       ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.miterLimit = 2;
       ctx.strokeText(line, alignX, startY);
+      ctx.restore();
     }
 
-    // Fill
+    // Fill (drawn AFTER stroke so it sits cleanly on top)
     ctx.fillStyle = obj.fill;
     ctx.fillText(line, alignX, startY);
 

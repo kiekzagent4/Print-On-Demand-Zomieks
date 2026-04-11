@@ -172,24 +172,35 @@ export function compositeColorMockup(
     ctx.save();
 
     if (layers.printMask) {
-      // Use print mask for precise clipping
+      // Item 9: Feathered print mask clipping for clean design-to-garment boundary
       const maskCanvas = document.createElement("canvas");
       maskCanvas.width = width;
       maskCanvas.height = height;
       const maskCtx = maskCanvas.getContext("2d")!;
+      maskCtx.imageSmoothingEnabled = true;
+      maskCtx.imageSmoothingQuality = "high";
       maskCtx.drawImage(layers.printMask, 0, 0, width, height);
 
-      // Draw design into mask area
+      // Apply 1px Gaussian-approximate feather to mask edges
+      // This prevents hard aliased edges where design meets garment
+      maskCtx.filter = "blur(0.5px)";
+      maskCtx.globalCompositeOperation = "source-in";
+      maskCtx.drawImage(maskCanvas, 0, 0);
+      maskCtx.filter = "none";
+
+      // Draw design into print area
       const designClipped = document.createElement("canvas");
       designClipped.width = width;
       designClipped.height = height;
       const dcCtx = designClipped.getContext("2d")!;
+      dcCtx.imageSmoothingEnabled = true;
+      dcCtx.imageSmoothingQuality = "high";
       dcCtx.drawImage(
         designCanvas as HTMLCanvasElement,
         0, 0, designCanvas.width, designCanvas.height,
         printArea.x, printArea.y, printArea.width, printArea.height,
       );
-      // Clip design to mask
+      // Clip design to feathered mask
       dcCtx.globalCompositeOperation = "destination-in";
       dcCtx.drawImage(maskCanvas, 0, 0);
 
