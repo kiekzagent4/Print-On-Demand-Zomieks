@@ -1289,18 +1289,30 @@ export class CanvasEngine {
 
     const lines = displayText.split("\n");
     let maxWidth = 0;
+    let maxAscent = 0;
+    let maxDescent = 0;
     // Include letter spacing in cache key so different spacings don't collide
     const cacheStyle = obj.letterSpacing ? `${style}|ls${obj.letterSpacing}` : style;
     for (const line of lines) {
-      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, cacheStyle));
+      const m = ctx.measureText(line);
+      const w = this.measureTextCached(ctx, line, cacheStyle);
+      maxWidth = Math.max(maxWidth, w);
+      // Item 4: Use actualBoundingBox for precise ascender/descender measurement
+      // This prevents clipping of characters like g, y, p, j, Q
+      if (m.actualBoundingBoxAscent !== undefined) {
+        maxAscent = Math.max(maxAscent, m.actualBoundingBoxAscent);
+        maxDescent = Math.max(maxDescent, m.actualBoundingBoxDescent);
+      }
     }
 
     // Restore previous letter spacing
     (ctx as any).letterSpacing = prevLetterSpacing ?? "0px";
 
     const lineHeight = obj.fontSize * (obj.lineHeight ?? 1.25);
+    // Item 4: Add ascent/descent padding so descenders aren't clipped
+    const verticalPad = maxAscent > 0 ? Math.max(0, (maxAscent + maxDescent) - obj.fontSize) : 0;
     let finalWidth = maxWidth + 4; // small padding
-    let finalHeight = lines.length * lineHeight;
+    let finalHeight = lines.length * lineHeight + verticalPad;
 
     // Expand bounding box for curved text
     if (obj.arcRadius && obj.arcRadius !== 0) {

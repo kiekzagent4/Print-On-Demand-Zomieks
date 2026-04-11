@@ -454,8 +454,9 @@ export async function exportPrintAreaMainThread(
   const PRINT_WIDTH_INCHES = 8.27; // A4 width
   const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
   const multiplier = (dpi / 300) * baseScale;
-  const exportW = Math.round(sz.width * multiplier);
-  const exportH = Math.round(sz.height * multiplier);
+  // Item 2: Use Math.ceil to avoid sub-pixel loss from rounding down
+  const exportW = Math.ceil(sz.width * multiplier);
+  const exportH = Math.ceil(sz.height * multiplier);
 
   let canvas: HTMLCanvasElement | OffscreenCanvas;
   let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -470,9 +471,16 @@ export async function exportPrintAreaMainThread(
     ctx = canvas.getContext("2d")!;
   }
 
+  // Item 1: CRITICAL — enable high-quality antialiasing for print export
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  // Item 2: Snap translation to whole pixels to prevent sub-pixel text blur
   const scaleX = exportW / sz.width;
   const scaleY = exportH / sz.height;
-  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  const translateX = Math.round(-sz.x * scaleX);
+  const translateY = Math.round(-sz.y * scaleY);
+  ctx.setTransform(scaleX, 0, 0, scaleY, translateX, translateY);
 
   renderUserObjects(ctx as CanvasRenderingContext2D, objects, renderImageFn);
 
@@ -661,16 +669,18 @@ export async function exportPrintAreaTIFF(
   const PRINT_WIDTH_INCHES = 8.27;
   const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
   const multiplier = (dpi / 300) * baseScale;
-  const exportW = Math.round(sz.width * multiplier);
-  const exportH = Math.round(sz.height * multiplier);
+  const exportW = Math.ceil(sz.width * multiplier);
+  const exportH = Math.ceil(sz.height * multiplier);
 
   const canvas = document.createElement("canvas");
   canvas.width = exportW;
   canvas.height = exportH;
   const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   const scaleX = exportW / sz.width;
   const scaleY = exportH / sz.height;
-  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  ctx.setTransform(scaleX, 0, 0, scaleY, Math.round(-sz.x * scaleX), Math.round(-sz.y * scaleY));
   renderUserObjects(ctx, objects, renderImageFn);
 
   const imageData = ctx.getImageData(0, 0, exportW, exportH);
@@ -692,16 +702,18 @@ export async function exportPrintAreaCMYK(
   const PRINT_WIDTH_INCHES = 8.27;
   const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
   const multiplier = (dpi / 300) * baseScale;
-  const exportW = Math.round(sz.width * multiplier);
-  const exportH = Math.round(sz.height * multiplier);
+  const exportW = Math.ceil(sz.width * multiplier);
+  const exportH = Math.ceil(sz.height * multiplier);
 
   const canvas = document.createElement("canvas");
   canvas.width = exportW;
   canvas.height = exportH;
   const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   const scaleX = exportW / sz.width;
   const scaleY = exportH / sz.height;
-  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  ctx.setTransform(scaleX, 0, 0, scaleY, Math.round(-sz.x * scaleX), Math.round(-sz.y * scaleY));
   renderUserObjects(ctx, objects, renderImageFn);
 
   const imageData = ctx.getImageData(0, 0, exportW, exportH);

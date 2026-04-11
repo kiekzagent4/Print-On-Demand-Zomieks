@@ -37,8 +37,8 @@ export async function exportAsPDF(
   // Decode PNG to raw RGB pixels using an offscreen canvas
   const rgbData = await decodeToRGB(printAreaBlob, imgW, imgH);
 
-  // Compress the RGB data using DeflateRaw
-  const compressedData = await deflateCompress(rgbData);
+  // Compress the RGB data using Deflate
+  const { data: compressedData, compressed: imgCompressed } = await deflateCompress(rgbData);
 
   // Calculate page size in points (1 inch = 72 points)
   const pageW = (imgW / dpi) * 72;
@@ -64,7 +64,7 @@ export async function exportAsPDF(
 
   // ICC profile for color management
   const iccProfile = getSrgbProfile();
-  const compressedIcc = await deflateCompress(iccProfile);
+  const { data: compressedIcc, compressed: iccCompressed } = await deflateCompress(iccProfile);
 
   // PDF Header (PDF 1.6 for PDF/X-4 support)
   writeStr("%PDF-1.6\n%\xE2\xE3\xCF\xD3\n");
@@ -90,10 +90,12 @@ export async function exportAsPDF(
   );
 
   // 4. Image XObject with ICC-based color space (references ICC stream obj 7)
+  // Item 5: Only include /Filter when compression succeeded
   offsets.push(currentOffset);
+  const imgFilter = imgCompressed ? "/Filter /FlateDecode " : "";
   const imgHeader =
     `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} ` +
-    `/ColorSpace [/ICCBased 7 0 R] /BitsPerComponent 8 /Filter /FlateDecode ` +
+    `/ColorSpace [/ICCBased 7 0 R] /BitsPerComponent 8 ${imgFilter}` +
     `/Length ${compressedData.length} >>\nstream\n`;
   writeStr(imgHeader);
   writeBytes(compressedData);
@@ -177,7 +179,8 @@ export async function exportAsPDF(
 
   // 7. ICC Profile stream (sRGB IEC61966-2.1)
   offsets.push(currentOffset);
-  const iccHeader = `7 0 obj\n<< /N 3 /Alternate /DeviceRGB /Length ${compressedIcc.length} /Filter /FlateDecode >>\nstream\n`;
+  const iccFilter = iccCompressed ? " /Filter /FlateDecode" : "";
+  const iccHeader = `7 0 obj\n<< /N 3 /Alternate /DeviceRGB /Length ${compressedIcc.length}${iccFilter} >>\nstream\n`;
   writeStr(iccHeader);
   writeBytes(compressedIcc);
   writeStr("\nendstream\nendobj\n");
@@ -238,8 +241,10 @@ async function decodeToRGB(blob: Blob, w: number, h: number): Promise<Uint8Array
   return rgb;
 }
 
-/** Compress data using DeflateRaw via the browser's CompressionStream API. */
-async function deflateCompress(data: Uint8Array): Promise<Uint8Array> {
+/** Compress data using Deflate via the browser's CompressionStream API.
+ * Returns { data, compressed } — compressed=false means raw data (no /Filter needed).
+ */
+async function deflateCompress(data: Uint8Array): Promise<{ data: Uint8Array; compressed: boolean }> {
   // Use CompressionStream if available (Chrome 80+, Firefox 113+, Safari 16.4+)
   if (typeof CompressionStream !== "undefined") {
     const cs = new CompressionStream("deflate");
@@ -266,12 +271,11 @@ async function deflateCompress(data: Uint8Array): Promise<Uint8Array> {
       result.set(chunk, offset);
       offset += chunk.length;
     }
-    return result;
+    return { data: result, compressed: true };
   }
 
-  // Fallback: return uncompressed (remove /Filter from PDF header in that case)
-  // In practice, all modern browsers support CompressionStream
-  return data;
+  // Item 5: Fallback returns uncompressed with flag so PDF omits /Filter directive
+  return { data, compressed: false };
 }
 
 /** Escape special characters in PDF string. */

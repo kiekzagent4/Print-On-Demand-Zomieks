@@ -84,7 +84,9 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
   (ctx as any).textRendering = "optimizeLegibility";
 
   ctx.textAlign = obj.textAlign;
-  ctx.textBaseline = "middle";
+  // Item 3: Use "alphabetic" baseline for professional print alignment
+  // "middle" causes inconsistent vertical positioning across fonts
+  ctx.textBaseline = "alphabetic";
 
   // Enable sub-pixel rendering
   (ctx as any).imageSmoothingEnabled = true;
@@ -105,7 +107,10 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
   const lineHeightMultiplier = obj.lineHeight ?? 1.25;
   const lineHeight = obj.fontSize * lineHeightMultiplier;
   const totalHeight = lines.length * lineHeight;
-  let startY = -totalHeight / 2 + lineHeight / 2;
+  // Item 3: With "alphabetic" baseline, offset Y so text centers in bounding box.
+  // Ascent ≈ 0.8 * fontSize for most Latin fonts; baseline sits at ascent from top.
+  const ascentOffset = fontSize * 0.35; // approximate center offset for alphabetic baseline
+  let startY = -totalHeight / 2 + lineHeight / 2 + ascentOffset;
 
   // Alignment x-offset
   let alignX = 0;
