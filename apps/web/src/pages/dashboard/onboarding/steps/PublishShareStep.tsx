@@ -100,7 +100,7 @@ export function PublishShareStep({ wizard, vm, onNext }: Props) {
             <div style={{ fontWeight: 600, fontSize: "0.88rem", color: "#111827" }}>{product.name || "Your Design"}</div>
             <div style={{ fontSize: "0.78rem", color: "#6b7280" }}>Status: Draft</div>
           </div>
-          <button type="button" onClick={handlePublish} disabled={publishing}
+          <button type="button" className="btn-success" onClick={handlePublish} disabled={publishing}
             style={{
               padding: "8px 20px", borderRadius: 8, border: "none",
               background: "#059669", color: "#fff", fontWeight: 700,
@@ -137,7 +137,7 @@ export function PublishShareStep({ wizard, vm, onNext }: Props) {
                 color: "#374151", outline: "none",
               }}
             />
-            <button type="button" onClick={handleCopyUrl}
+            <button type="button" className="btn-outline" onClick={handleCopyUrl}
               style={{
                 padding: "10px 16px", borderRadius: 10, border: "1px solid #d1d5db",
                 background: copied ? "#059669" : "#fff", color: copied ? "#fff" : "#374151",
@@ -177,7 +177,7 @@ export function PublishShareStep({ wizard, vm, onNext }: Props) {
         </div>
       )}
 
-      <button type="button" onClick={handleComplete} disabled={completed}
+      <button type="button" className="btn-primary" onClick={handleComplete} disabled={completed}
         style={{
           width: "100%", padding: "14px", borderRadius: 12, border: "none",
           background: completed ? "#059669" : "linear-gradient(135deg, #7b2cbf, #6366f1)",

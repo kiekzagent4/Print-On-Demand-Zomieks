@@ -74,7 +74,7 @@ export function ChooseThemeStep({ wizard, vm, onNext, onSkip }: Props) {
       )}
 
       <div style={{ display: "flex", gap: 12 }}>
-        <button type="button" onClick={handleNext} disabled={applying}
+        <button type="button" className="btn-primary" onClick={handleNext} disabled={applying}
           style={{
             flex: 1, padding: "12px", borderRadius: 10, border: "none",
             background: "linear-gradient(135deg, #7b2cbf, #6366f1)", color: "#fff",
@@ -83,7 +83,7 @@ export function ChooseThemeStep({ wizard, vm, onNext, onSkip }: Props) {
           }}>
           {applying ? "Applying..." : selectedId ? "Apply & Next" : "Skip"}
         </button>
-        <button type="button" onClick={onSkip}
+        <button type="button" className="btn-outline" onClick={onSkip}
           style={{
             padding: "12px 20px", borderRadius: 10, border: "1px solid #d1d5db",
             background: "#fff", color: "#6b7280", fontSize: "0.85rem", cursor: "pointer",

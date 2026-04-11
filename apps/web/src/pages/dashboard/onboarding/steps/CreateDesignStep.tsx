@@ -36,6 +36,7 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
       <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 300, margin: "0 auto" }}>
         <button
           type="button"
+          className="btn-primary"
           onClick={() => navigate("/dashboard/products/design?onboarding=1")}
           style={{
             padding: "14px 24px", borderRadius: 12, border: "none",
@@ -46,7 +47,7 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
         >
           Open Design Tool
         </button>
-        <button type="button" onClick={onSkip}
+        <button type="button" className="btn-outline" onClick={onSkip}
           style={{
             padding: "10px 20px", borderRadius: 10, border: "1px solid #d1d5db",
             background: "#fff", color: "#6b7280", fontSize: "0.85rem", cursor: "pointer",

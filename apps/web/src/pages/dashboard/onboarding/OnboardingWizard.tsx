@@ -123,6 +123,7 @@ export function OnboardingWizard() {
       }}>
         <button
           type="button"
+          className="btn-outline"
           onClick={() => wizard.currentStep > 1 ? wizard.goToStep(wizard.currentStep - 1) : navigate("/dashboard")}
           style={{
             padding: "8px 20px", borderRadius: 8, border: "1px solid #d1d5db",
