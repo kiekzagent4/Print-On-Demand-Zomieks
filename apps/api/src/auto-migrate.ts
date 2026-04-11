@@ -105,6 +105,8 @@ const createStatements: string[] = [
   // 0060 - Order-gate, partner subscriptions, refund protection
   `CREATE TABLE IF NOT EXISTS partner_subscriptions (partner_id TEXT PRIMARY KEY REFERENCES printing_partners(id) ON DELETE CASCADE, plan_code TEXT NOT NULL DEFAULT 'trial', status TEXT NOT NULL DEFAULT 'active', billing_cycle TEXT NOT NULL DEFAULT 'monthly', amount_zar REAL NOT NULL DEFAULT 999, current_period_end TEXT, trial_ends_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE TABLE IF NOT EXISTS buyer_refund_history (id TEXT PRIMARY KEY, buyer_email TEXT NOT NULL, order_id TEXT NOT NULL, reason TEXT, amount REAL NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // 0061 - Web Push subscriptions
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL DEFAULT 'seller', endpoint TEXT NOT NULL UNIQUE, auth_key TEXT NOT NULL, p256dh_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
 const alterStatements: string[] = [
@@ -375,6 +377,7 @@ const indexStatements: string[] = [
   // Order-gate + refund protection indexes
   "CREATE INDEX IF NOT EXISTS idx_buyer_refund_email ON buyer_refund_history(buyer_email, created_at)",
   "CREATE INDEX IF NOT EXISTS idx_orders_funds_cleared ON orders(funds_cleared_at, status)",
+  "CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id, user_type)",
 ];
 
 const seedInserts: string[] = [
@@ -438,7 +441,7 @@ const seedInserts: string[] = [
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v42";
+const MIGRATION_VERSION = "v43";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.

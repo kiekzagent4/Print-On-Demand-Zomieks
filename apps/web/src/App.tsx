@@ -12,6 +12,8 @@ import { PartnerAuthProvider } from "./context/PartnerAuthContext";
 import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PartnerProtectedRoute } from "./components/PartnerProtectedRoute";
+import { InstallPrompt } from "./components/InstallPrompt";
+import { OfflineBar } from "./components/OfflineBar";
 
 /* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,6 +82,7 @@ const AdminFinancesPage = lazyRetry(() => import("./pages/admin/AdminFinancesPag
 const AdminAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminAnalyticsPage").then(m => ({ default: m.AdminAnalyticsPage })));
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
+const OrderTrackingPage = lazyRetry(() => import("./pages/public/OrderTrackingPage").then(m => ({ default: m.OrderTrackingPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
 const PolicyPage = lazyRetry(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
 const ProductDetailPage = lazyRetry(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
@@ -142,6 +145,8 @@ export function App() {
       <CartProvider>
       <BrowserRouter>
         <CartDrawer />
+        <InstallPrompt />
+        <OfflineBar />
         <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* ---- Public routes ------------------------------------ */}
@@ -154,6 +159,8 @@ export function App() {
             <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
             <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
+            <Route path="/track" element={<OrderTrackingPage />} />
+            <Route path="/track/:orderRef" element={<OrderTrackingPage />} />
             <Route path="/refund" element={<RefundRequestPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>

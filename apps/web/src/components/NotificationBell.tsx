@@ -33,6 +33,17 @@ export function NotificationBell() {
     }
   }, [sse.connected, sse.notifications, sse.unreadCount]);
 
+  // PWA: Update app badge with unread count
+  useEffect(() => {
+    try {
+      if (unreadCount > 0) {
+        (navigator as { setAppBadge?: (n: number) => Promise<void> }).setAppBadge?.(unreadCount);
+      } else {
+        (navigator as { clearAppBadge?: () => Promise<void> }).clearAppBadge?.();
+      }
+    } catch { /* Badge API not supported */ }
+  }, [unreadCount]);
+
   // Fallback polling in case SSE is not delivering data
   const fetchNotifications = useCallback(async () => {
     if (!user) return;

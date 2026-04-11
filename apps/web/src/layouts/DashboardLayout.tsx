@@ -8,6 +8,7 @@ import { SubscriptionBanner } from "../components/SubscriptionBanner";
 import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
 import { MobileBottomSheet } from "../components/MobileBottomSheet";
 import { FloatingActionButton } from "../components/FloatingActionButton";
+import { MobileBottomNav } from "../components/MobileBottomNav";
 import { initTheme } from "../lib/theme";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
@@ -994,6 +995,9 @@ export function DashboardLayout() {
         onClose={() => setShowShortcuts(false)}
         shortcuts={shortcuts}
       />
+
+      {/* Mobile bottom tab navigation (hidden on desktop via CSS) */}
+      <MobileBottomNav />
     </div>
   );
 }

@@ -1280,3 +1280,60 @@ ordersRouter.get("/seller/sample-orders", async (context) => {
 
   return context.json({ orders: result.results || [] });
 });
+
+/* ------------------------------------------------------------------ */
+/* GET /public/order-status/:orderRef                                  */
+/* Public order tracking — no auth required                           */
+/* ------------------------------------------------------------------ */
+
+ordersRouter.get("/public/order-status/:orderRef", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "Database unavailable." }, 503);
+
+  const orderRef = context.req.param("orderRef");
+  if (!orderRef || orderRef.length > 30) {
+    return context.json({ error: "Invalid order reference." }, 400);
+  }
+
+  const order = await database
+    .prepare(
+      `SELECT o.order_ref, o.status, o.fulfillment_status, o.quantity, o.created_at,
+              o.delivery_confirmed_at,
+              p.name as product_name,
+              fe.tracking_number, fe.courier_name, fe.created_at as shipped_at
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       LEFT JOIN (
+         SELECT order_id,
+                JSON_EXTRACT(payload_json, '$.trackingNumber') as tracking_number,
+                JSON_EXTRACT(payload_json, '$.courierName') as courier_name,
+                created_at
+         FROM fulfillment_events
+         WHERE event_type = 'shipped'
+         ORDER BY created_at DESC LIMIT 1
+       ) fe ON fe.order_id = o.id
+       WHERE o.order_ref = ?1`
+    )
+    .bind(orderRef.toUpperCase())
+    .first<Record<string, unknown>>();
+
+  if (!order) {
+    return context.json({ error: "Order not found." }, 404);
+  }
+
+  return context.json({
+    order: {
+      orderRef: String(order.order_ref),
+      status: String(order.status),
+      fulfillmentStatus: String(order.fulfillment_status),
+      productName: order.product_name ? String(order.product_name) : "Product",
+      quantity: Number(order.quantity || 1),
+      createdAt: String(order.created_at),
+      paidAt: order.status !== "pending_payment" ? String(order.created_at) : null,
+      shippedAt: order.shipped_at ? String(order.shipped_at) : null,
+      deliveredAt: order.delivery_confirmed_at ? String(order.delivery_confirmed_at) : null,
+      trackingNumber: order.tracking_number ? String(order.tracking_number) : null,
+      courierName: order.courier_name ? String(order.courier_name) : null,
+    },
+  });
+});

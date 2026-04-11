@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 import { usePartnerAuth } from "../../context/PartnerAuthContext";
+import { QrScanner } from "../../components/QrScanner";
 
 interface PartnerOrder {
   id: string;
@@ -57,6 +58,7 @@ export function PartnerOrdersPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
 
   const fetchOrders = useCallback(async () => {
     if (!partnerToken) return;
@@ -121,7 +123,36 @@ export function PartnerOrdersPage() {
 
   return (
     <div>
-      <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1f2937", marginBottom: "1.5rem" }}>Orders</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1f2937", margin: 0 }}>Orders</h1>
+        <button
+          type="button"
+          onClick={() => setShowQrScanner(true)}
+          style={{
+            padding: "8px 16px", borderRadius: 10, border: "1px solid #e5e7eb",
+            background: "white", color: "#374151", fontWeight: 600, fontSize: "0.82rem",
+            cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
+          }}
+        >
+          <span style={{ fontSize: "1.1rem" }}>&#128247;</span> Scan QR
+        </button>
+      </div>
+
+      {showQrScanner && (
+        <QrScanner
+          onScan={(value) => {
+            setShowQrScanner(false);
+            // QR code contains order ref — find matching order and navigate
+            const match = orders.find((o) => o.orderRef === value || o.orderId === value);
+            if (match) {
+              navigate(`/partner/dashboard/orders/${match.orderId}`);
+            } else {
+              navigate(`/partner/dashboard/orders?search=${encodeURIComponent(value)}`);
+            }
+          }}
+          onClose={() => setShowQrScanner(false)}
+        />
+      )}
 
       {/* Stats */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
