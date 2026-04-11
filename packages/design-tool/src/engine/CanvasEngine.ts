@@ -29,7 +29,8 @@ import type {
   RulerGuide,
 } from "./types";
 import { uid } from "./types";
-import { getAABB } from "./hitTest";
+import { getAABB, invalidateSpatialCache } from "./hitTest";
+import { QuadTree } from "./SpatialIndex";
 import {
   renderTextObject as _renderTextObject,
   measureTextCached as _measureTextCached,
@@ -649,6 +650,12 @@ export class CanvasEngine {
       .filter((o) => o.visible)
       .sort((a, b) => a.zIndex - b.zIndex);
 
+    // P2: Compute visible viewport for render culling (skip off-screen objects when zoomed)
+    const vpX = -this._panX / this._zoom;
+    const vpY = -this._panY / this._zoom;
+    const vpW = CANVAS_W / this._zoom;
+    const vpH = CANVAS_H / this._zoom;
+
     // Clip design objects to safezone so content beyond the print area is hidden
     const sz = this.getActiveSafezone();
     ctx.save();
@@ -657,6 +664,16 @@ export class CanvasEngine {
     ctx.clip();
 
     for (const obj of sorted) {
+      // P2: Viewport culling — skip objects entirely outside visible area
+      if (this._zoom > 1.1) {
+        const hw = (obj.width * obj.scaleX) / 2;
+        const hh = (obj.height * obj.scaleY) / 2;
+        const pad = Math.max(hw, hh) * 1.42; // √2 for rotation
+        if (obj.x + pad < vpX || obj.x - pad > vpX + vpW ||
+            obj.y + pad < vpY || obj.y - pad > vpY + vpH) {
+          continue;
+        }
+      }
       ctx.save();
       ctx.translate(obj.x, obj.y);
       ctx.rotate(obj.rotation);
@@ -1136,17 +1153,13 @@ export class CanvasEngine {
       img.src = src;
     });
 
-    // Create ImageBitmap for faster rendering
-    let bitmap: ImageBitmap | null = null;
-    try {
-      bitmap = await createImageBitmap(img);
-    } catch { /* fallback to img element */ }
-
     const sz = this.getActiveSafezone();
     const maxW = sz.width - 10;
     const maxH = sz.height - 10;
     const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
 
+    // P4: Add object immediately with imageElement (renders fine without bitmap)
+    // Then create ImageBitmap asynchronously for sharper/faster rendering
     const obj: ImageObject = {
       id: uid(),
       type: "image",
@@ -1162,7 +1175,7 @@ export class CanvasEngine {
       locked: false,
       opacity: 1,
       src,
-      bitmap,
+      bitmap: null,
       imageElement: img,
       naturalWidth: img.naturalWidth,
       naturalHeight: img.naturalHeight,
@@ -1171,6 +1184,13 @@ export class CanvasEngine {
     this.objects.push(obj);
     this.selectObject(obj.id);
     this.userDirty = true;
+
+    // P4: Async bitmap upgrade — non-blocking, improves render quality when ready
+    createImageBitmap(img).then((bitmap) => {
+      obj.bitmap = bitmap;
+      this.userDirty = true;
+    }).catch(() => { /* imageElement fallback already in place */ });
+
     return obj;
   }
 
@@ -1456,6 +1476,32 @@ export class CanvasEngine {
     this.userDirty = true;
   }
 
+  /* ---- C5: Clipping mask management -------------------------------- */
+
+  /** Set a shape as clipping mask for an image. */
+  setClipMask(imageId: string, shapeId: string): void {
+    const img = this.objects.find((o) => o.id === imageId && o.type === "image") as ImageObject | undefined;
+    const shape = this.objects.find((o) => o.id === shapeId && o.type === "shape");
+    if (!img || !shape) return;
+    img.clipMaskId = shapeId;
+    this.userDirty = true;
+  }
+
+  /** Remove clipping mask from an image. */
+  removeClipMask(imageId: string): void {
+    const img = this.objects.find((o) => o.id === imageId && o.type === "image") as ImageObject | undefined;
+    if (!img) return;
+    img.clipMaskId = undefined;
+    this.userDirty = true;
+  }
+
+  /** Get available shapes that can be used as clip masks. */
+  getAvailableClipShapes(): Array<{ id: string; type: string; shapeType?: string }> {
+    return this.objects
+      .filter((o) => o.type === "shape" && o.visible)
+      .map((o) => ({ id: o.id, type: o.type, shapeType: (o as ShapeObject).shapeType }));
+  }
+
   /* ---- Layer ordering --------------------------------------------- */
 
   bringForward(): void {
@@ -1710,10 +1756,20 @@ export class CanvasEngine {
       }
     }
 
-    // F4: Object-to-object snapping
-    for (const other of this.objects) {
-      if (other.id === obj.id || !other.visible) continue;
-      if (this.selectedIds.has(other.id)) continue;
+    // F4: Object-to-object snapping (P3: spatial query for nearby objects only)
+    const snapRange = 200;
+    const snapTree = new QuadTree<DesignObject>({ x: -500, y: -500, w: 1500, h: 1700 });
+    for (const o of this.objects) {
+      if (o.id === obj.id || !o.visible || this.selectedIds.has(o.id)) continue;
+      const b = getAABB(o);
+      snapTree.insert(o, { x: b.x, y: b.y, w: b.width, h: b.height });
+    }
+    const nearby = snapTree.query({
+      x: aabb.x - snapRange, y: aabb.y - snapRange,
+      w: aabb.width + snapRange * 2, h: aabb.height + snapRange * 2,
+    });
+
+    for (const other of nearby) {
       const otherAabb = getAABB(other);
 
       // Snap to other object's center
@@ -1772,10 +1828,9 @@ export class CanvasEngine {
     }
 
     // Equal-spacing detection: when dragged object sits between two others with equal gaps, show distance labels
+    // P3: Reuse nearby spatial query results instead of scanning all objects
     const finalAabb = { x: aabb.x + dx, y: aabb.y + dy, width: aabb.width, height: aabb.height };
-    const others = this.objects
-      .filter((o) => o.id !== obj.id && o.visible && !this.selectedIds.has(o.id))
-      .map((o) => ({ obj: o, aabb: getAABB(o) }));
+    const others = nearby.map((o) => ({ obj: o, aabb: getAABB(o) }));
 
     // Check horizontal equal spacing (objects arranged left-to-right)
     for (let i = 0; i < others.length; i++) {
@@ -2129,21 +2184,45 @@ export class CanvasEngine {
     );
   }
 
-  /** A1: Export via Web Worker (non-blocking). */
+  /** A1: Export via Web Worker (non-blocking). E7: Fixed to actually create and use the worker. */
   private exportViaWorker(objects: SerializedObject[], dpi: number): Promise<Blob> {
     return new Promise((resolve, reject) => {
       try {
-        // Create worker from inline blob (avoids bundler Worker config issues)
+        // E7: Create worker using Vite-compatible URL import
         if (!this._exportWorker) {
-          // Fall through if Worker creation fails
-          return reject(new Error("Worker not available"));
+          try {
+            this._exportWorker = new Worker(
+              new URL("./exportWorker.ts", import.meta.url),
+              { type: "module" }
+            );
+          } catch {
+            return reject(new Error("Worker creation failed"));
+          }
         }
-      } catch {
-        return reject(new Error("Worker failed"));
-      }
 
-      // Fallback: main thread export (Worker creation is complex with bundlers)
-      reject(new Error("Worker path skipped — using main thread"));
+        const worker = this._exportWorker;
+        const timeout = setTimeout(() => {
+          reject(new Error("Worker export timed out (30s)"));
+        }, 30000);
+
+        worker.onmessage = (e: MessageEvent) => {
+          clearTimeout(timeout);
+          if (e.data.kind === "export-done") {
+            resolve(e.data.blob);
+          } else if (e.data.kind === "export-error") {
+            reject(new Error(e.data.message || "Worker export failed"));
+          }
+        };
+
+        worker.onerror = (err) => {
+          clearTimeout(timeout);
+          reject(new Error(`Worker error: ${err.message}`));
+        };
+
+        worker.postMessage({ kind: "export-print-area", objects, dpi });
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error("Worker failed"));
+      }
     });
   }
 

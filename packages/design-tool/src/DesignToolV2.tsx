@@ -753,6 +753,22 @@ export function DesignTool({
     else if ((action === "lock" || action === "unlock") && selectedObject) { eng.updateObject(selectedObject.id, { locked: !selectedObject.locked }); const u = eng.getObject(selectedObject.id); if (u) setSelectedObject({ ...u }); handleCanvasModified(); }
     else if (action === "flipH" && selectedObject) { eng.updateObject(selectedObject.id, { scaleX: -selectedObject.scaleX }); handleCanvasModified(); }
     else if (action === "flipV" && selectedObject) { eng.updateObject(selectedObject.id, { scaleY: -selectedObject.scaleY }); handleCanvasModified(); }
+    else if (action === "clipToShape" && selectedObject?.type === "image") {
+      // C5: Clip image to the first available shape
+      const shapes = eng.getAvailableClipShapes();
+      if (shapes.length > 0) {
+        eng.setClipMask(selectedObject.id, shapes[0].id);
+        const u = eng.getObject(selectedObject.id);
+        if (u) setSelectedObject({ ...u });
+        handleCanvasModified();
+      }
+    }
+    else if (action === "releaseClip" && selectedObject?.type === "image") {
+      eng.removeClipMask(selectedObject.id);
+      const u = eng.getObject(selectedObject.id);
+      if (u) setSelectedObject({ ...u });
+      handleCanvasModified();
+    }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
 
   // #19: Comment placement handler
@@ -2699,6 +2715,9 @@ export function DesignTool({
       canGroup={canGroup}
       canUngroup={canUngroup}
       hasClipboard={!!clipboardRef.current}
+      isImage={selectedObject?.type === "image"}
+      hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as Record<string, unknown>).clipMaskId)}
+      hasShapesAvailable={(canvasHandle.current?.getEngine()?.getAvailableClipShapes()?.length ?? 0) > 0}
       onAction={handleCtxAction}
       onClose={() => setContextMenu(null)}
     />

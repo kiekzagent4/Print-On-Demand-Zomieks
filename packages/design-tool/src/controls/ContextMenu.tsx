@@ -9,7 +9,8 @@ export type ContextMenuAction =
   | "group" | "ungroup"
   | "bringToFront" | "sendToBack"
   | "lock" | "unlock"
-  | "flipH" | "flipV";
+  | "flipH" | "flipV"
+  | "clipToShape" | "releaseClip";
 
 type ContextMenuProps = {
   x: number;
@@ -20,6 +21,9 @@ type ContextMenuProps = {
   canGroup?: boolean;
   canUngroup?: boolean;
   hasClipboard?: boolean;
+  isImage?: boolean;
+  hasClipMask?: boolean;
+  hasShapesAvailable?: boolean;
   onAction: (action: ContextMenuAction) => void;
   onClose: () => void;
 };
@@ -43,6 +47,9 @@ export function ContextMenu({
   canGroup = false,
   canUngroup = false,
   hasClipboard = false,
+  isImage = false,
+  hasClipMask = false,
+  hasShapesAvailable = false,
   onAction,
   onClose,
 }: ContextMenuProps) {
@@ -87,6 +94,9 @@ export function ContextMenu({
     { action: isLocked ? "unlock" : "lock", label: isLocked ? "Unlock" : "Lock", icon: isLocked ? "🔓" : "🔒", show: hasSelection },
     { action: "flipH", label: "Flip Horizontal", icon: "↔", show: hasSelection },
     { action: "flipV", label: "Flip Vertical", icon: "↕", show: hasSelection },
+    DIVIDER,
+    { action: "clipToShape", label: "Clip to Shape", icon: "✂", show: isImage && !hasClipMask && hasShapesAvailable },
+    { action: "releaseClip", label: "Release Clip Mask", icon: "⊡", show: isImage && hasClipMask },
   ];
 
   // Filter out hidden items and consecutive/leading/trailing dividers
