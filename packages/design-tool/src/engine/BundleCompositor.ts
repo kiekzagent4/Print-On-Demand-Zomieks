@@ -188,37 +188,50 @@ export function compositeColorMockup(
     ctx.restore();
   }
 
-  // Step 4: Displacement map for fabric texture
+  // Step 4: Displacement map for fabric texture (enhanced intensity for realism)
   if (enableDisplacement && layers.displacement) {
+    // Primary wrinkle depth via multiply
     ctx.globalCompositeOperation = "multiply";
-    ctx.globalAlpha = intensity;
+    ctx.globalAlpha = intensity * 1.1;
     ctx.drawImage(layers.displacement, 0, 0, width, height);
 
+    // Fabric weave texture via soft-light (stronger for tactile feel)
     ctx.globalCompositeOperation = "soft-light";
-    ctx.globalAlpha = intensity * 0.7;
+    ctx.globalAlpha = intensity * 0.85;
     ctx.drawImage(layers.displacement, 0, 0, width, height);
 
+    // Subtle surface detail via overlay
     ctx.globalCompositeOperation = "overlay";
-    ctx.globalAlpha = intensity * 0.25;
+    ctx.globalAlpha = intensity * 0.35;
     ctx.drawImage(layers.displacement, 0, 0, width, height);
 
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
   }
 
-  // Step 5: Shadow layer (multiply blend — adds depth)
+  // Step 5: Shadow layer (multiply blend — adds depth in creases)
   if (enableShadow && layers.shadow) {
     ctx.globalCompositeOperation = "multiply";
-    ctx.globalAlpha = intensity * 0.8;
+    ctx.globalAlpha = intensity * 0.9;
     ctx.drawImage(layers.shadow, 0, 0, width, height);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
   }
 
-  // Step 6: Highlight layer (screen blend — adds shine)
+  // Step 6: Highlight layer (screen blend — adds shine on fold peaks)
   if (enableHighlight && layers.highlight) {
     ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = intensity * 0.6;
+    ctx.globalAlpha = intensity * 0.7;
+    ctx.drawImage(layers.highlight, 0, 0, width, height);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
+
+  // Step 6b: Specular highlight pass — adds subtle fabric sheen
+  // Uses the highlight layer with a harder blend for specular peaks
+  if (enableHighlight && layers.highlight) {
+    ctx.globalCompositeOperation = "color-dodge";
+    ctx.globalAlpha = intensity * 0.12;
     ctx.drawImage(layers.highlight, 0, 0, width, height);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;

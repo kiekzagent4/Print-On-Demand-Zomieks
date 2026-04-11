@@ -235,22 +235,31 @@ export function generateHDWrinkleMap(
       const nx = x / width;
       const ny = y / height;
 
-      // More octaves for HD
-      const fold1 = fbmNoise(nx * 3.0, ny * 2.5, 5) * 22 - 11;
-      const fold2 = fbmNoise(nx * 10.0 + 5.3, ny * 8.0 + 2.1, 5) * 14 - 7;
-      const fold3 = fbmNoise(nx * 20.0 + 9.1, ny * 18.0 + 7.3, 4) * 6 - 3;
-      const weave = (Math.sin(x * 0.6) * Math.cos(y * 0.6)) * 2;
-      const grain = (Math.random() - 0.5) * 2;
+      // Multi-octave noise for realistic fabric wrinkles
+      const fold1 = fbmNoise(nx * 3.0, ny * 2.5, 6) * 24 - 12;
+      const fold2 = fbmNoise(nx * 10.0 + 5.3, ny * 8.0 + 2.1, 5) * 16 - 8;
+      const fold3 = fbmNoise(nx * 20.0 + 9.1, ny * 18.0 + 7.3, 4) * 8 - 4;
+      // Fine fabric weave texture (more pronounced for cotton feel)
+      const weave = (Math.sin(x * 0.8) * Math.cos(y * 0.8)) * 2.5;
+      const microWeave = (Math.sin(x * 2.4 + 0.7) * Math.cos(y * 2.4 + 0.3)) * 1.2;
+      const grain = (Math.random() - 0.5) * 1.5;
 
+      // Center seam line (vertical stitch)
       const distFromCenter = Math.abs(x - cx) / width;
-      const seamLine = distFromCenter < 0.003 ? 6 : 0;
+      const seamLine = distFromCenter < 0.003 ? 8 : 0;
+
+      // Collar shadow (top area darkening for depth)
+      const collarDark = ny < 0.15 ? (0.15 - ny) * 30 : 0;
+
+      // Hem stitch (bottom edge texture)
+      const hemStitch = ny > 0.92 ? Math.abs(Math.sin(nx * 80)) * 4 : 0;
 
       const dx = (x - cx) / width;
       const dy = (y - cy) / height;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      const edgeIntensity = 1 + dist * 0.35;
+      const edgeIntensity = 1 + dist * 0.4;
 
-      const val = 128 + (fold1 + fold2 + fold3 + weave + grain + seamLine) * edgeIntensity;
+      const val = 128 + (fold1 + fold2 + fold3 + weave + microWeave + grain + seamLine - collarDark + hemStitch) * edgeIntensity;
       const clamped = Math.max(0, Math.min(255, val));
       data[i] = clamped;
       data[i + 1] = clamped;

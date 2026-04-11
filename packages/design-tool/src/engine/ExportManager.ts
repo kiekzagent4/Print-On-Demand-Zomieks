@@ -398,7 +398,7 @@ export async function exportFullMockup(
   renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
   adminMockup?: HTMLImageElement | ImageBitmap | null,
 ): Promise<Blob> {
-  const scale = 4; // 4x for HD quality
+  const scale = 6; // 6x for ultra-HD PDP quality (3000×3600 px)
   const exportW = CANVAS_W * scale;
   const exportH = CANVAS_H * scale;
   const canvas = document.createElement("canvas");
@@ -455,38 +455,40 @@ export async function exportTransparentMockup(
 }
 
 /**
- * Convert canvas to WebP (quality 0.95) with automatic PNG fallback.
- * WebP produces 30-50% smaller files than PNG with near-identical quality.
+ * Convert canvas to the smallest high-quality format available.
+ * Priority: WebP (0.95) → JPEG (0.92) → PNG (lossless).
+ * WebP is 30-50% smaller than PNG; JPEG is universal fallback for older clients.
  */
 async function canvasToOptimalBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   const toBlobTimeout = 10_000;
 
-  // Try WebP first for smaller file size
-  const webpPromise = new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(
-      (blob) => resolve(blob && blob.size > 0 ? blob : null),
-      "image/webp",
-      0.95,
-    );
-  });
-  const webpTimeout = new Promise<Blob | null>((_, reject) =>
-    setTimeout(() => reject(new Error("toBlob timeout")), toBlobTimeout),
-  );
-  const webpBlob = await Promise.race([webpPromise, webpTimeout]).catch(() => null);
+  const tryFormat = (type: string, quality: number): Promise<Blob | null> => {
+    return new Promise<Blob | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), toBlobTimeout);
+      canvas.toBlob(
+        (blob) => {
+          clearTimeout(timer);
+          resolve(blob && blob.size > 0 ? blob : null);
+        },
+        type,
+        quality,
+      );
+    });
+  };
+
+  // Try WebP first (best compression)
+  const webpBlob = await tryFormat("image/webp", 0.95);
   if (webpBlob) return webpBlob;
 
-  // Fallback to PNG (guaranteed support)
-  const pngPromise = new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-      "image/png",
-      1.0,
-    );
-  });
-  const pngTimeout = new Promise<Blob>((_, reject) =>
-    setTimeout(() => reject(new Error("toBlob timeout")), toBlobTimeout),
-  );
-  return Promise.race([pngPromise, pngTimeout]);
+  // JPEG fallback (universal browser support, good quality at 0.92)
+  const jpegBlob = await tryFormat("image/jpeg", 0.92);
+  if (jpegBlob) return jpegBlob;
+
+  // PNG fallback (guaranteed support, lossless)
+  const pngBlob = await tryFormat("image/png", 1.0);
+  if (pngBlob) return pngBlob;
+
+  throw new Error("All image export formats failed");
 }
 
 /**
@@ -505,7 +507,7 @@ export async function exportRealisticMockup(
   renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
   displacementUrl?: string,
 ): Promise<Blob> {
-  const scale = 4; // 4x for HD
+  const scale = 6; // 6x for ultra-HD PDP quality
   const exportW = CANVAS_W * scale;
   const exportH = CANVAS_H * scale;
   const baseCanvas = document.createElement("canvas");
@@ -522,14 +524,14 @@ export async function exportRealisticMockup(
   renderUserObjects(ctx, objects, renderImageFn);
 
   // Apply displacement overlay with HD wrinkle map
+  // Increased intensity for more realistic fabric texture on PDP images
   let resultCanvas: HTMLCanvasElement;
   if (displacementUrl) {
-    resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.35);
+    resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.45);
   } else {
-    // Use HD wrinkle map for better quality
     const wrinkleMap = generateHDWrinkleMap(exportW, exportH);
     const wrinkleUrl = wrinkleMap.toDataURL("image/png");
-    resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.28);
+    resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.38);
   }
 
   return canvasToOptimalBlob(resultCanvas);
