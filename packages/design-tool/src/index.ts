@@ -79,6 +79,8 @@ export type { DesignVersion, VersionHistory } from "./engine/versionHistory";
 
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
 export { rgbToCmyk, cmykToRgb, getSrgbProfile } from "./engine/colorProfile";
+export { findClosestSpotColor, SPOT_COLORS } from "./engine/printValidation";
+export { PreflightChecklist } from "./controls/PreflightChecklist";
 
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
