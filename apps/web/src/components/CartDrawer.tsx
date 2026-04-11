@@ -1,6 +1,7 @@
 import { useCart } from "../context/CartContext";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { OptimizedImage } from "./OptimizedImage";
 
 const SHIPPING_ESTIMATE = 65; // ZAR flat rate estimate
 const VAT_RATE = 0.15; // 15% VAT
@@ -147,8 +148,9 @@ export function CartDrawer() {
                         display: "flex", alignItems: "center", justifyContent: "center",
                       }}>
                         {item.imageUrl ? (
-                          <img src={item.imageUrl} alt={item.productName}
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }} decoding="async" />
+                          <OptimizedImage src={item.imageUrl} alt={item.productName}
+                            sizes="72px"
+                            style={{ width: "100%", height: "100%" }} />
                         ) : (
                           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ opacity: 0.3 }}>
                             <path d="M20.38 3.46 16 2 12 3.46 8 2 3.62 3.46A2 2 0 0 0 2 5.4V21l4-2 4 2 4-2 4 2 2-1V5.4a2 2 0 0 0-1.62-1.94Z"/>

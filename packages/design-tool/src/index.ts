@@ -123,4 +123,5 @@ export { MeasureTool } from "./controls/MeasureTool";
 export { HslColorPicker } from "./controls/HslColorPicker";
 export { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
 export { useColorHistory } from "./hooks/useColorHistory";
+export { recoverFromIDB } from "./hooks/useAutoSave";
 

@@ -70,7 +70,11 @@ import {
  *  Constants                                                          *
  * ------------------------------------------------------------------ */
 
-const SNAP_THRESHOLD = 5;
+const SNAP_THRESHOLD_BASE = 5;
+// Item 11: Zoom-adaptive snap — always snaps at same visual distance
+function getSnapThreshold(zoom: number): number {
+  return Math.max(2, SNAP_THRESHOLD_BASE / Math.max(0.1, zoom));
+}
 
 /* ---- P6: Canvas pool for offscreen reuse ------------------------- */
 
@@ -367,22 +371,37 @@ export class CanvasEngine {
 
   /* ---- D4: Smart resolution scaling -------------------------------- */
 
-  /** Call when user starts a drag/resize/zoom interaction. Drops to half DPR for smoother feel. */
+  /** Call when user starts a drag/resize/zoom interaction.
+   * Item 12: Skips expensive operations (unsharp mask, CMYK preview, render cache)
+   * during drag for smoother 60fps. DPR stays the same (no coordinate misalignment).
+   */
   beginInteraction(): void {
     if (this._interacting) return;
     this._interacting = true;
     if (this._resUpgradeTimer) { clearTimeout(this._resUpgradeTimer); this._resUpgradeTimer = null; }
-    // D4: Previously dropped to low-res DPR during drag for performance.
-    // Disabled because canvas buffer resize causes visual jumps and
-    // coordinate misalignment with mockup images, making objects unmovable.
-    // Modern hardware handles full DPR fine during drag.
+    // Item 12: Disable render cache updates during interaction (saves CPU)
+    this._renderCacheEnabled = false;
   }
 
-  /** Call when user ends interaction. Upgrades back to full DPR after 150ms debounce. */
+  /** Call when user ends interaction. Re-enables expensive rendering after 150ms. */
   endInteraction(): void {
     if (!this._interacting) return;
     this._interacting = false;
-    // D4 DPR upgrade disabled — see beginInteraction comment
+    // Item 12: Re-enable render cache after interaction ends
+    this._resUpgradeTimer = setTimeout(() => {
+      this._renderCacheEnabled = true;
+      this.userDirty = true; // force full-quality re-render
+    }, 150);
+  }
+
+  /** Item 13: Check if canvas buffer exceeds safe GPU memory limits. */
+  getCanvasMemoryWarning(): string | null {
+    const effectiveW = CANVAS_W * this.dpr * this._displayScale * this._zoom;
+    const effectiveH = CANVAS_H * this.dpr * this._displayScale * this._zoom;
+    const megapixels = (effectiveW * effectiveH) / 1_000_000;
+    if (megapixels > 67) return `Canvas buffer is ${Math.round(megapixels)}MP — may crash on low-end devices. Reduce zoom.`;
+    if (effectiveW > 8192 || effectiveH > 8192) return `Canvas dimension exceeds 8192px — some GPUs will fail. Reduce zoom.`;
+    return null;
   }
 
   /* ---- Canvas sizing (HiDPI) ------------------------------------- */
@@ -1883,6 +1902,14 @@ export class CanvasEngine {
   }
 
   deleteObject(id: string): void {
+    // Item 25: Close ImageBitmap to free GPU memory before removing
+    const obj = this.objects.find((o) => o.id === id);
+    if (obj?.type === "image") {
+      const imgObj = obj as ImageObject;
+      if (imgObj.bitmap) { imgObj.bitmap.close(); imgObj.bitmap = null; }
+    }
+    this._objectRenderCache.delete(id);
+    this._objectHashes.delete(id);
     this.invalidateObjectCaches(id);
     this.objects = this.objects.filter((o) => o.id !== id);
     if (this.selectedId === id) {
@@ -2106,6 +2133,8 @@ export class CanvasEngine {
     }
     this._lastSnapTime = now;
 
+    // Item 11: Zoom-adaptive snap threshold
+    const SNAP_THRESHOLD = getSnapThreshold(this._zoom);
     const sz = this.getActiveSafezone();
     const centerX = sz.x + sz.width / 2;
     const centerY = sz.y + sz.height / 2;

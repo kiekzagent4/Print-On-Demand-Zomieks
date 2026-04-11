@@ -797,7 +797,9 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "4/5", background: "#fafafa", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0" }}
+                      style={{ width: "100%", aspectRatio: "4/5", background: "#fafafa", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0", transition: "transform 0.25s ease" }}
+                      onMouseEnter={(e) => { const img = e.currentTarget.querySelector("img, div[style*='width']") as HTMLElement; if (img) img.style.transform = "scale(1.06)"; }}
+                      onMouseLeave={(e) => { const img = e.currentTarget.querySelector("img, div[style*='width']") as HTMLElement; if (img) img.style.transform = "scale(1)"; }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />

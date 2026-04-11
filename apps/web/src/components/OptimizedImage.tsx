@@ -34,16 +34,27 @@ export const OptimizedImage = memo(function OptimizedImage({
   // Generate Cloudflare Image Resizing URLs if the image is from our domain or R2
   const isResizable = src.startsWith("/") || src.includes("r2.dev") || src.includes("zomieks");
 
+  // Item 7: Adaptive quality by network speed
+  const quality = useMemo(() => {
+    const conn = (navigator as any).connection;
+    if (!conn) return 92;
+    switch (conn.effectiveType) {
+      case "slow-2g": case "2g": return 65;
+      case "3g": return 80;
+      default: return 92;
+    }
+  }, []);
+
   const srcSet = useMemo(() => {
     if (!isResizable) return undefined;
     const widths = [400, 800, 1200, 1600, 2000, 2400, 3200];
     return widths
       .map((w) => {
-        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=92/${src}`;
+        const resizedUrl = `/cdn-cgi/image/width=${w},format=auto,quality=${quality}/${src}`;
         return `${resizedUrl} ${w}w`;
       })
       .join(", ");
-  }, [src, isResizable]);
+  }, [src, isResizable, quality]);
 
   if (error) {
     return (
