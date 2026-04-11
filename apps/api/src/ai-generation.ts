@@ -507,8 +507,16 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     prompt = `${prompt}. The design must have a transparent/clean background suitable for t-shirt printing, no background elements.`;
   }
 
-  // Always add t-shirt print dimension awareness
-  prompt = `${prompt}. IMPORTANT: This design is for printing on a t-shirt. The printable area is A4 portrait (taller than wide). ALL design elements must be centered and compact, leaving margins from the edges. Use bold, high-contrast elements that print clearly on fabric. The image MUST be portrait orientation (taller than wide). Do NOT place any elements near the edges.`;
+  // Item 11: Print-optimized prompt engineering for sharp, high-detail output
+  prompt = `${prompt}. IMPORTANT: This design is for HIGH-QUALITY printing on a t-shirt at 300 DPI. The printable area is A4 portrait (taller than wide). ALL design elements must be centered and compact, leaving margins from the edges. Use bold, high-contrast, sharp-edged elements with clean lines that print clearly on fabric. Ensure crisp details suitable for professional screen printing. The image MUST be portrait orientation (taller than wide). Do NOT place any elements near the edges.`;
+
+  // Item 13: Default negative prompt for print quality
+  const printNegative = "blurry, low resolution, pixelated, watermark, noise, artifacts, soft focus, compression artifacts, jpeg artifacts, moire pattern";
+  if (negativePrompt) {
+    prompt = `${prompt}. Do NOT include: ${negativePrompt}, ${printNegative}.`;
+  } else {
+    prompt = `${prompt}. Do NOT include: ${printNegative}.`;
+  }
 
   const config = await loadAiConfig(db, c.env as Partial<Env>);
 
@@ -614,14 +622,15 @@ aiGenerationRouter.post("/seller/ai/generate", async (c) => {
     if (model.provider === "openai") {
       if (!config.openai_api_key) return { error: "OpenAI API key not configured" };
 
-      // Use 1024x1536 (portrait) to match A4 safe zone aspect ratio for t-shirt printing
-      // gpt-image-1 uses output_format instead of response_format
+      // Item 4: Request maximum resolution from API for print quality
+      // Always request highest available size — downscale is free, upscale is lossy
       const isGptImage = model.model.startsWith("gpt-image");
       const bodyParams: Record<string, unknown> = {
         model: model.model,
         prompt: genPrompt,
-        size: model.quality === "hd" ? "1536x2048" : "1024x1536",
-        quality: isGptImage ? (model.quality === "hd" ? "high" : "medium") : model.quality,
+        // HD models get 1536x2048; standard models get 1024x1536 (API max for each tier)
+        size: model.quality === "hd" || model.quality === "high" ? "1536x2048" : "1024x1536",
+        quality: isGptImage ? "high" : (model.quality === "hd" ? "high" : model.quality),
       };
       if (isGptImage) {
         bodyParams.output_format = "png";

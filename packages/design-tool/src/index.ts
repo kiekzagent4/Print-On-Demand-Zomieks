@@ -135,3 +135,14 @@ export {
 } from "./engine/websiteQuality";
 export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
 
+// AI image quality utilities
+export {
+  upscaleImage2x, calculateAiImageDpi, applyPrintSharpening,
+  boostForPrint, applyLightDenoise, enhanceForPrint,
+  scoreAiImage, generateQualityReport,
+  PRINT_STYLE_PRESETS,
+} from "./engine/aiQuality";
+export type {
+  AiImageDpiInfo, AiQualityScore, QualityReportCard, PrintStylePreset,
+} from "./engine/aiQuality";
+
