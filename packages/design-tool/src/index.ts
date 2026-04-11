@@ -125,3 +125,13 @@ export { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
 export { useColorHistory } from "./hooks/useColorHistory";
 export { recoverFromIDB } from "./hooks/useAutoSave";
 
+// Website quality utilities
+export {
+  generateOgImage, preloadColorVariants, preloadCheckoutImages,
+  createLazyLoadObserver, animateZoom, triggerSnapFeedback,
+  preloadDesignFonts, isFontReady, isTextOverflowing,
+  safeParseDesignJson, createShallowSnapshot,
+  getPublishProgress, generateVersionThumbnail,
+} from "./engine/websiteQuality";
+export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
+
