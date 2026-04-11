@@ -250,8 +250,9 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/settings/email", icon: MailIcon, label: "Email Settings" },
   { to: "/admin/settings/ozow", icon: CardIcon, label: "Ozow Settings" },
   { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
-  { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
-  { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
+  // [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
+  // { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
+  // { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
   { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" },
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/admin/design-hub", icon: TagIcon, label: "Design Hub" },
@@ -259,7 +260,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/admin/ledger", icon: WalletIcon, label: "Ledger" },
   { to: "/admin/withdrawals", icon: CardIcon, label: "Withdrawals" },
-  { to: "/admin/partner-withdrawals", icon: CardIcon, label: "Partner Withdrawals" },
+  // { to: "/admin/partner-withdrawals", icon: CardIcon, label: "Partner Withdrawals" }, // [PARTNER FEATURE HIDDEN]
   { to: "/admin/admin-users", icon: UsersIcon, label: "Admin Users" },
   { to: "/admin/sandbox", icon: SparklesIcon, label: "Sandbox Demo" },
 ];
@@ -320,7 +321,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/users": { title: "Seller Management", breadcrumb: ["Admin", "Sellers"] },
   "/admin/templates": { title: "POD Products", breadcrumb: ["Admin", "POD Products"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
-  "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] },
+  // "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] }, // [PARTNER FEATURE HIDDEN]
   "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] },
   "/dashboard/competitions": { title: "Competitions", breadcrumb: ["Dashboard", "Competitions"] },
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
@@ -329,7 +330,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/ledger": { title: "Platform Ledger", breadcrumb: ["Admin", "Ledger"] },
   "/admin/withdrawals": { title: "Withdrawals", breadcrumb: ["Admin", "Withdrawals"] },
   "/admin/design-hub": { title: "Design Hub", breadcrumb: ["Admin", "Design Hub"] },
-  "/admin/partner-withdrawals": { title: "Partner Withdrawals", breadcrumb: ["Admin", "Partner Withdrawals"] },
+  // "/admin/partner-withdrawals": { title: "Partner Withdrawals", breadcrumb: ["Admin", "Partner Withdrawals"] }, // [PARTNER FEATURE HIDDEN]
   "/admin/admin-users": { title: "Admin Users", breadcrumb: ["Admin", "Admin Users"] },
   "/admin/sandbox": { title: "Sandbox Demo", breadcrumb: ["Admin", "Sandbox Demo"] },
 };
@@ -414,7 +415,7 @@ export function DashboardLayout() {
     "Sellers": "/admin/users",
     "Templates": "/admin/templates",
     "Themes": "/admin/themes",
-    "Print Partners": "/admin/partners",
+    // "Print Partners": "/admin/partners", // [PARTNER FEATURE HIDDEN]
   };
   const pageMeta = PAGE_META[location.pathname] ?? { title: "Dashboard" };
   const isDesignToolPage = location.pathname === "/dashboard/products/design";
