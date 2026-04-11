@@ -21,6 +21,7 @@ import type {
 import { generateHDWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
 import { renderTextObject } from "./TextRenderer";
 import { renderShape } from "./ShapeRenderer";
+import { getSrgbProfile, imageDataToCmyk } from "./colorProfile";
 
 /* ================================================================ *
  *  SERIALISATION                                                    *
@@ -337,7 +338,13 @@ export async function exportPrintAreaMainThread(
   dpi = 300,
 ): Promise<Blob> {
   const sz = safezone;
-  const multiplier = (dpi / 300) * 15.5;
+  // Print area maps to A4 (210×297mm = 8.27×11.69in).
+  // At 300 DPI the target is 2480×3508 px. The canvas safezone is ~160×226 px.
+  // printPixelsPerCanvasPixel = (printWidthInches * dpi) / safezoneCanvasWidth
+  // For A4: (8.27 * 300) / 160 ≈ 15.5 at 300 DPI — scales linearly with DPI.
+  const PRINT_WIDTH_INCHES = 8.27; // A4 width
+  const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+  const multiplier = (dpi / 300) * baseScale;
   const exportW = Math.round(sz.width * multiplier);
   const exportH = Math.round(sz.height * multiplier);
 
@@ -540,7 +547,9 @@ export async function exportPrintAreaTIFF(
   dpi = 300,
 ): Promise<Blob> {
   const sz = safezone;
-  const multiplier = (dpi / 300) * 15.5;
+  const PRINT_WIDTH_INCHES = 8.27;
+  const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+  const multiplier = (dpi / 300) * baseScale;
   const exportW = Math.round(sz.width * multiplier);
   const exportH = Math.round(sz.height * multiplier);
 
@@ -555,6 +564,123 @@ export async function exportPrintAreaTIFF(
 
   const imageData = ctx.getImageData(0, 0, exportW, exportH);
   return buildTiffBlob(imageData.data, exportW, exportH, dpi);
+}
+
+/**
+ * Export the print area as a CMYK TIFF at specified DPI.
+ * Converts RGB to CMYK using simple UCR/GCR algorithm.
+ * CMYK TIFF is preferred by professional offset and DTG print houses.
+ */
+export async function exportPrintAreaCMYK(
+  objects: DesignObject[],
+  safezone: { x: number; y: number; width: number; height: number },
+  renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
+  dpi = 300,
+): Promise<Blob> {
+  const sz = safezone;
+  const PRINT_WIDTH_INCHES = 8.27;
+  const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+  const multiplier = (dpi / 300) * baseScale;
+  const exportW = Math.round(sz.width * multiplier);
+  const exportH = Math.round(sz.height * multiplier);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = exportW;
+  canvas.height = exportH;
+  const ctx = canvas.getContext("2d")!;
+  const scaleX = exportW / sz.width;
+  const scaleY = exportH / sz.height;
+  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  renderUserObjects(ctx, objects, renderImageFn);
+
+  const imageData = ctx.getImageData(0, 0, exportW, exportH);
+  const pixelCount = exportW * exportH;
+  const cmykData = imageDataToCmyk(imageData.data, pixelCount);
+  return buildCmykTiffBlob(cmykData, exportW, exportH, dpi);
+}
+
+/** Build a CMYK TIFF (4 channels, PhotometricInterpretation=5). */
+function buildCmykTiffBlob(cmyk: Uint8Array, w: number, h: number, dpi: number): Blob {
+  const pixelCount = w * h;
+  const rowSize = w * 4; // 4 channels: C, M, Y, K
+
+  // PackBits compress row by row
+  const compressedRows: Uint8Array[] = [];
+  let totalCompressedSize = 0;
+  for (let y = 0; y < h; y++) {
+    const row = cmyk.subarray(y * rowSize, (y + 1) * rowSize);
+    const packed = packBitsEncode(row);
+    compressedRows.push(packed);
+    totalCompressedSize += packed.length;
+  }
+
+  // TIFF structure with CMYK tags
+  const headerSize = 8;
+  const numTags = 13; // 12 standard + InkSet
+  const ifdSize = 2 + numTags * 12 + 4;
+  const dpiOffset = headerSize + ifdSize;
+  const bpsOffset = dpiOffset + 16;
+  const stripOffsetsStart = bpsOffset + 8; // 4 SHORT values (8,8,8,8)
+  const stripCountsStart = stripOffsetsStart + h * 4;
+  const stripDataStart = stripCountsStart + h * 4;
+  const totalSize = stripDataStart + totalCompressedSize;
+
+  const buf = new ArrayBuffer(totalSize);
+  const view = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+
+  u8[0] = 0x49; u8[1] = 0x49;
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+
+  let offset = 8;
+  view.setUint16(offset, numTags, true); offset += 2;
+
+  const writeTag = (tag: number, type: number, count: number, value: number) => {
+    view.setUint16(offset, tag, true); offset += 2;
+    view.setUint16(offset, type, true); offset += 2;
+    view.setUint32(offset, count, true); offset += 4;
+    view.setUint32(offset, value, true); offset += 4;
+  };
+
+  writeTag(256, 3, 1, w);                    // ImageWidth
+  writeTag(257, 3, 1, h);                    // ImageLength
+  writeTag(258, 3, 4, bpsOffset);             // BitsPerSample → offset to (8,8,8,8)
+  writeTag(259, 3, 1, 32773);                // Compression: PackBits
+  writeTag(262, 3, 1, 5);                    // PhotometricInterpretation: CMYK (5)
+  writeTag(273, 4, h, stripOffsetsStart);    // StripOffsets
+  writeTag(277, 3, 1, 4);                    // SamplesPerPixel: 4 (CMYK)
+  writeTag(278, 4, 1, 1);                    // RowsPerStrip: 1
+  writeTag(279, 4, h, stripCountsStart);     // StripByteCounts
+  writeTag(282, 5, 1, dpiOffset);            // XResolution
+  writeTag(283, 5, 1, dpiOffset + 8);        // YResolution
+  writeTag(296, 3, 1, 2);                    // ResolutionUnit: inch
+  writeTag(332, 3, 1, 1);                    // InkSet: CMYK (1)
+
+  view.setUint32(offset, 0, true); // next IFD
+
+  // DPI rationals
+  view.setUint32(dpiOffset, dpi, true);
+  view.setUint32(dpiOffset + 4, 1, true);
+  view.setUint32(dpiOffset + 8, dpi, true);
+  view.setUint32(dpiOffset + 12, 1, true);
+
+  // BitsPerSample: 4 SHORT values (8, 8, 8, 8)
+  view.setUint16(bpsOffset, 8, true);
+  view.setUint16(bpsOffset + 2, 8, true);
+  view.setUint16(bpsOffset + 4, 8, true);
+  view.setUint16(bpsOffset + 6, 8, true);
+
+  // Write strip offsets, byte counts, and compressed data
+  let dataOffset = stripDataStart;
+  for (let y = 0; y < h; y++) {
+    view.setUint32(stripOffsetsStart + y * 4, dataOffset, true);
+    view.setUint32(stripCountsStart + y * 4, compressedRows[y].length, true);
+    u8.set(compressedRows[y], dataOffset);
+    dataOffset += compressedRows[y].length;
+  }
+
+  return new Blob([buf], { type: "image/tiff" });
 }
 
 /**

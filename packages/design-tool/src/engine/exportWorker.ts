@@ -150,7 +150,10 @@ self.onmessage = async (e: MessageEvent<ExportRequest>) => {
 
   try {
     const sz = CHEST_SAFEZONE;
-    const multiplier = (dpi / 300) * 15.5;
+    // A4 print area: 8.27in wide. Scale = (8.27 * 300) / safezoneWidth at 300 DPI.
+    const PRINT_WIDTH_INCHES = 8.27;
+    const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+    const multiplier = (dpi / 300) * baseScale;
     const exportW = Math.round(sz.width * multiplier);
     const exportH = Math.round(sz.height * multiplier);
 

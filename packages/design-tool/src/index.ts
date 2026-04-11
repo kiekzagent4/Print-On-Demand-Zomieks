@@ -78,6 +78,7 @@ export {
 export type { DesignVersion, VersionHistory } from "./engine/versionHistory";
 
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
+export { rgbToCmyk, cmykToRgb, getSrgbProfile } from "./engine/colorProfile";
 
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";

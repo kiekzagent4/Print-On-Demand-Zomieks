@@ -101,7 +101,7 @@ export function validateDesign(
       });
     }
 
-    // Image DPI check
+    // Image DPI check — 300 DPI required for print quality, <150 is an error
     if (obj.type === "image") {
       const img = obj as ImageObject;
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -109,11 +109,19 @@ export function validateDesign(
         const effectiveDpi = (img.naturalWidth / printWidth) * 300;
         if (effectiveDpi < 150) {
           results.push({
+            severity: "error",
+            code: "VERY_LOW_DPI",
+            message: `Image resolution is too low (~${Math.round(effectiveDpi)} DPI). Minimum 150 DPI required — will appear pixelated in print`,
+            objectId: obj.id,
+            suggestion: "Replace with a higher resolution image (at least 150 DPI, ideally 300 DPI)",
+          });
+        } else if (effectiveDpi < 300) {
+          results.push({
             severity: "warning",
             code: "LOW_DPI",
-            message: `Image resolution is low (~${Math.round(effectiveDpi)} DPI). Recommended: 150+ DPI for quality prints`,
+            message: `Image resolution (~${Math.round(effectiveDpi)} DPI) is below print quality standard of 300 DPI`,
             objectId: obj.id,
-            suggestion: "Use a higher resolution image or make the element smaller",
+            suggestion: "Use a higher resolution image or reduce the element size for sharper prints",
           });
         }
       }
@@ -185,6 +193,34 @@ export function validateDesign(
       message: `Design uses ${textFonts.size} different fonts — this can look cluttered`,
       suggestion: "Limit to 2-3 fonts for a more cohesive look",
     });
+  }
+
+  // Bleed edge proximity — design elements touching the very edge of safezone
+  // will get cut off in printing without bleed margin
+  const BLEED_MARGIN = 3; // 3px from safezone edge
+  for (const obj of objects) {
+    if (!obj.visible) continue;
+    const hw = (obj.width * obj.scaleX) / 2;
+    const hh = (obj.height * obj.scaleY) / 2;
+    const left = obj.x - hw;
+    const right = obj.x + hw;
+    const top = obj.y - hh;
+    const bottom = obj.y + hh;
+
+    if (left < sz.x + BLEED_MARGIN || right > sz.x + sz.width - BLEED_MARGIN ||
+        top < sz.y + BLEED_MARGIN || bottom > sz.y + sz.height - BLEED_MARGIN) {
+      if (left >= sz.x && right <= sz.x + sz.width &&
+          top >= sz.y && bottom <= sz.y + sz.height) {
+        results.push({
+          severity: "info",
+          code: "NO_BLEED_MARGIN",
+          message: "Design element is very close to the print edge — it may get clipped during production",
+          objectId: obj.id,
+          suggestion: "Leave at least 3mm margin from the edge for safe printing",
+        });
+        break; // Only warn once
+      }
+    }
   }
 
   return results;

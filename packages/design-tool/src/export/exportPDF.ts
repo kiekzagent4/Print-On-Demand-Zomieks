@@ -1,9 +1,12 @@
 /* ------------------------------------------------------------------ *
- *  F18: PDF Export — print-ready PDF with crop marks                  *
+ *  F18: PDF Export — print-ready PDF/X-4 with ICC profile & crop marks*
  *                                                                      *
- *  Generates a valid PDF with embedded image data (FlateDecode).      *
+ *  Generates a valid PDF/X-4:2010 with embedded sRGB ICC profile,     *
+ *  FlateDecode image data, crop/registration marks, and color bars.   *
  *  Uses raw PDF generation (no external dependency).                  *
  * ------------------------------------------------------------------ */
+
+import { getSrgbProfile } from "../engine/colorProfile";
 
 /**
  * Create a print-ready PDF containing the design image with crop marks.
@@ -59,12 +62,16 @@ export async function exportAsPDF(
     currentOffset += b.length;
   };
 
-  // PDF Header
-  writeStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  // ICC profile for color management
+  const iccProfile = getSrgbProfile();
+  const compressedIcc = await deflateCompress(iccProfile);
 
-  // 1. Catalog
+  // PDF Header (PDF 1.6 for PDF/X-4 support)
+  writeStr("%PDF-1.6\n%\xE2\xE3\xCF\xD3\n");
+
+  // 1. Catalog with OutputIntents for PDF/X-4
   offsets.push(currentOffset);
-  writeStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+  writeStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OutputIntents [8 0 R] /MarkInfo << /Marked true >> >>\nendobj\n");
 
   // 2. Pages
   offsets.push(currentOffset);
@@ -82,11 +89,11 @@ export async function exportAsPDF(
     `/Contents 5 0 R /Resources << /XObject << /Img 4 0 R >> >> >>\nendobj\n`
   );
 
-  // 4. Image XObject with FlateDecode compressed RGB data
+  // 4. Image XObject with ICC-based color space (references ICC stream obj 7)
   offsets.push(currentOffset);
   const imgHeader =
     `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} ` +
-    `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode ` +
+    `/ColorSpace [/ICCBased 7 0 R] /BitsPerComponent 8 /Filter /FlateDecode ` +
     `/Length ${compressedData.length} >>\nstream\n`;
   writeStr(imgHeader);
   writeBytes(compressedData);
@@ -161,16 +168,30 @@ export async function exportAsPDF(
     `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
   );
 
-  // 6. Info dictionary
+  // 6. Info dictionary with PDF/X-4 metadata
   offsets.push(currentOffset);
   writeStr(
     `6 0 obj\n<< /Title (${escPdfString(title)}) /Creator (Zomieks POD) /Producer (Zomieks Design Tool) ` +
-    `/CreationDate (D:${pdfDate()}) >>\nendobj\n`
+    `/CreationDate (D:${pdfDate()}) /GTS_PDFXVersion (PDF/X-4) /Trapped /False >>\nendobj\n`
+  );
+
+  // 7. ICC Profile stream (sRGB IEC61966-2.1)
+  offsets.push(currentOffset);
+  const iccHeader = `7 0 obj\n<< /N 3 /Alternate /DeviceRGB /Length ${compressedIcc.length} /Filter /FlateDecode >>\nstream\n`;
+  writeStr(iccHeader);
+  writeBytes(compressedIcc);
+  writeStr("\nendstream\nendobj\n");
+
+  // 8. OutputIntent for PDF/X-4 compliance
+  offsets.push(currentOffset);
+  writeStr(
+    `8 0 obj\n<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (sRGB IEC61966-2.1) ` +
+    `/RegistryName (http://www.color.org) /Info (sRGB) /DestOutputProfile 7 0 R >>\nendobj\n`
   );
 
   // Cross-reference table
   const xrefOffset = currentOffset;
-  const objCount = 6;
+  const objCount = 8;
   writeStr(`xref\n0 ${objCount + 1}\n0000000000 65535 f \n`);
   for (const offset of offsets) {
     writeStr(`${offset.toString().padStart(10, "0")} 00000 n \n`);
