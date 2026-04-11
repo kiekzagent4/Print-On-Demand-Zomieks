@@ -5,6 +5,27 @@
 import type { TextObject } from "./types";
 
 /**
+ * Items 13-15: Apply professional typography settings to a canvas context.
+ * Enables kerning, ligatures, and optical sizing for print-quality text.
+ */
+function applyTypographySettings(ctx: CanvasRenderingContext2D, obj: TextObject, fontSize: number): void {
+  // Item 15: Optical sizing — heavier weight for small text readability
+  const opticalWeight = fontSize < 14 ? "600" : obj.fontWeight;
+  ctx.font = `${obj.fontStyle} ${opticalWeight} ${fontSize}px ${obj.fontFamily}`;
+
+  // C7: Variable font settings
+  if (obj.fontVariationSettings) {
+    (ctx as any).fontVariationSettings = obj.fontVariationSettings;
+  }
+
+  // Item 13: Kerning pairs (AV, To, Wa spacing)
+  (ctx as any).fontKerning = "normal";
+
+  // Item 14: Ligatures (fi, fl, ffi) + contextual alternates
+  (ctx as any).textRendering = "optimizeLegibility";
+}
+
+/**
  * F8: Apply text transform (visual only — does not modify the original text on the object).
  */
 function applyTextTransform(text: string, transform?: TextObject["textTransform"]): string {
@@ -43,12 +64,25 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
     }
   }
 
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${fontSize}px ${obj.fontFamily}`;
+  // Item 15: Optical sizing — slightly heavier strokes for small text
+  const opticalWeight = fontSize < 14 ? "600" : obj.fontWeight;
+  const style = `${obj.fontStyle} ${opticalWeight} ${fontSize}px ${obj.fontFamily}`;
   ctx.font = style;
+
   // C7: Apply variable font settings (weight, width, slant axes)
   if (obj.fontVariationSettings) {
     (ctx as any).fontVariationSettings = obj.fontVariationSettings;
   }
+
+  // Item 13: Enable native kerning (adjusts spacing between character pairs)
+  (ctx as any).fontKerning = "normal";
+
+  // Item 14: Enable ligatures and contextual alternates via OpenType features
+  // "liga" = standard ligatures (fi, fl, ffi, ffl)
+  // "calt" = contextual alternates
+  // "kern" = kerning (redundant with fontKerning but ensures coverage)
+  (ctx as any).textRendering = "optimizeLegibility";
+
   ctx.textAlign = obj.textAlign;
   ctx.textBaseline = "middle";
 
@@ -175,8 +209,7 @@ export function renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject)
   if (radius < 1) return; // Prevent division by zero / near-zero producing Infinity in trig
   const clockwise = obj.arcRadius > 0;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -250,8 +283,7 @@ export function renderWarpedText(ctx: CanvasRenderingContext2D, obj: TextObject)
   const warpType = obj.warpType ?? "none";
   const intensity = (obj.warpIntensity ?? 50) / 100;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -369,8 +401,7 @@ function renderCirclePathText(ctx: CanvasRenderingContext2D, obj: TextObject): v
   if (radius < 1) return;
   const clockwise = obj.arcRadius >= 0;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -412,8 +443,7 @@ function renderWavePathText(ctx: CanvasRenderingContext2D, obj: TextObject): voi
   const amplitude = obj.pathAmplitude ?? 20;
   const frequency = obj.pathFrequency ?? 2;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -594,8 +624,7 @@ function pointAtDistance(
 function renderCustomPathText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
   if (!obj.customPath) return;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 

@@ -85,6 +85,73 @@ function releaseCanvas(canvas: HTMLCanvasElement): void {
 }
 
 /**
+ * Multi-step downscale for sharp image reduction (items 11+12).
+ * When a source image is reduced by more than 2x, a single drawImage call
+ * uses bilinear interpolation which blurs the result. Stepping down in
+ * halves (Mipmap-style) preserves much more detail — equivalent to
+ * Lanczos quality for most practical cases.
+ *
+ * @returns An OffscreenCanvas with the downscaled image.
+ */
+function multiStepDownscale(
+  source: CanvasImageSource,
+  srcW: number, srcH: number,
+  dstW: number, dstH: number,
+  sx = 0, sy = 0, sw?: number, sh?: number,
+): OffscreenCanvas {
+  sw = sw ?? srcW;
+  sh = sh ?? srcH;
+
+  // If downscale ratio <= 2x in both dimensions, single step is fine
+  if (dstW >= sw / 2 && dstH >= sh / 2) {
+    const out = new OffscreenCanvas(dstW, dstH);
+    const ctx = out.getContext("2d")!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, dstW, dstH);
+    return out;
+  }
+
+  // Step down in halves until we're within 2x of target
+  let curW = sw;
+  let curH = sh;
+  let curCanvas: OffscreenCanvas;
+
+  // First step: draw source region to an intermediate canvas
+  curCanvas = new OffscreenCanvas(curW, curH);
+  const firstCtx = curCanvas.getContext("2d")!;
+  firstCtx.imageSmoothingEnabled = true;
+  firstCtx.imageSmoothingQuality = "high";
+  firstCtx.drawImage(source, sx, sy, sw, sh, 0, 0, curW, curH);
+
+  // Halve repeatedly
+  while (curW / 2 > dstW && curH / 2 > dstH) {
+    const nextW = Math.max(Math.ceil(curW / 2), dstW);
+    const nextH = Math.max(Math.ceil(curH / 2), dstH);
+    const next = new OffscreenCanvas(nextW, nextH);
+    const nCtx = next.getContext("2d")!;
+    nCtx.imageSmoothingEnabled = true;
+    nCtx.imageSmoothingQuality = "high";
+    nCtx.drawImage(curCanvas, 0, 0, curW, curH, 0, 0, nextW, nextH);
+    curCanvas = next;
+    curW = nextW;
+    curH = nextH;
+  }
+
+  // Final step to exact target size
+  if (curW !== dstW || curH !== dstH) {
+    const final = new OffscreenCanvas(dstW, dstH);
+    const fCtx = final.getContext("2d")!;
+    fCtx.imageSmoothingEnabled = true;
+    fCtx.imageSmoothingQuality = "high";
+    fCtx.drawImage(curCanvas, 0, 0, curW, curH, 0, 0, dstW, dstH);
+    return final;
+  }
+
+  return curCanvas;
+}
+
+/**
  * Lightweight unsharp mask for cached bitmaps — restores perceived sharpness
  * after downscale. Uses a 3×3 Laplacian approximation for speed (~1-2ms for 1024×1024).
  * @param data - RGBA pixel data (modified in-place)
@@ -1005,26 +1072,29 @@ export class CanvasEngine {
     }
 
     // DT-5: Cache the rendered result at zoom-aware resolution for future frames
+    // Items 11+12: Use multi-step downscale for sharp image reduction
     try {
       if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
         const cw = Math.min(Math.round(w * eDpr * this._zoom), 8192);
         const ch = Math.min(Math.round(h * eDpr * this._zoom), 8192);
         if (cw > 0 && ch > 0 && cw <= 8192 && ch <= 8192) {
-          const oc = new OffscreenCanvas(cw, ch);
-          const octx = oc.getContext("2d")!;
-          octx.imageSmoothingEnabled = true;
-          octx.imageSmoothingQuality = "high";
+          const srcW = drawable instanceof HTMLImageElement ? drawable.naturalWidth : (drawable as ImageBitmap).width;
+          const srcH = drawable instanceof HTMLImageElement ? drawable.naturalHeight : (drawable as ImageBitmap).height;
+
+          let oc: OffscreenCanvas;
           if (obj.cropRect) {
-            const cnw = obj.naturalWidth || (drawable instanceof HTMLImageElement ? drawable.naturalWidth : w);
-            const cnh = obj.naturalHeight || (drawable instanceof HTMLImageElement ? drawable.naturalHeight : h);
-            const csx = obj.cropRect.x * cnw;
-            const csy = obj.cropRect.y * cnh;
-            const csw = obj.cropRect.width * cnw;
-            const csh = obj.cropRect.height * cnh;
-            octx.drawImage(drawable, csx, csy, csw, csh, 0, 0, cw, ch);
+            const cnw = obj.naturalWidth || srcW;
+            const cnh = obj.naturalHeight || srcH;
+            oc = multiStepDownscale(
+              drawable, srcW, srcH, cw, ch,
+              obj.cropRect.x * cnw, obj.cropRect.y * cnh,
+              obj.cropRect.width * cnw, obj.cropRect.height * cnh,
+            );
           } else {
-            octx.drawImage(drawable, 0, 0, cw, ch);
+            oc = multiStepDownscale(drawable, srcW, srcH, cw, ch);
           }
+
+          const octx = oc.getContext("2d")!;
           // P10: Conditional unsharp mask — only when significantly downscaled
           // Skip near-1:1 ratio (waste of CPU) and during interactions (lag-free dragging)
           const srcArea = (drawable instanceof HTMLImageElement ? drawable.naturalWidth * drawable.naturalHeight : w * h);
