@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 
 interface PartnerTemplate {
@@ -29,6 +30,7 @@ interface AdminTemplate {
 }
 
 export default function PartnerTemplatesPage() {
+  const navigate = useNavigate();
   const [templates, setTemplates] = useState<PartnerTemplate[]>([]);
   const [adminTemplates, setAdminTemplates] = useState<AdminTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -268,14 +270,22 @@ export default function PartnerTemplatesPage() {
                     <span>{t.viewCount} views, {t.colorCount} colors, {t.sizeCount} sizes</span>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleToggleActive(t.id, t.isActive)}
-                  className={`text-sm px-3 py-1 rounded-lg border ${
-                    t.isActive ? "border-red-200 text-red-600 hover:bg-red-50" : "border-green-200 text-green-600 hover:bg-green-50"
-                  }`}
-                >
-                  {t.isActive ? "Deactivate" : "Activate"}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => navigate(`/partner/dashboard/templates/${t.id}/edit`)}
+                    className="text-sm px-3 py-1 rounded-lg border border-indigo-200 text-indigo-600 hover:bg-indigo-50"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => handleToggleActive(t.id, t.isActive)}
+                    className={`text-sm px-3 py-1 rounded-lg border ${
+                      t.isActive ? "border-red-200 text-red-600 hover:bg-red-50" : "border-green-200 text-green-600 hover:bg-green-50"
+                    }`}
+                  >
+                    {t.isActive ? "Deactivate" : "Activate"}
+                  </button>
+                </div>
               </div>
             </div>
           ))}
