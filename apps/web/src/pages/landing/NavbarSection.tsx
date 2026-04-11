@@ -26,6 +26,7 @@ export function NavbarSection() {
               { label: "Features", href: "#features" },
               { label: "How It Works", href: "#how-it-works" },
               { label: "Pricing", href: "#pricing" },
+              { label: "Partners", href: "#print-partners" },
             ].map((link) => (
               <a key={link.label} href={link.href} style={{ textDecoration: "none", color: "#475569", fontWeight: 500, fontSize: "0.9rem", transition: "color 0.2s" }}
                 onMouseEnter={(e) => (e.currentTarget.style.color = "#0f172a")}
@@ -79,6 +80,7 @@ export function NavbarSection() {
             { label: "Features", href: "#features" },
             { label: "How It Works", href: "#how-it-works" },
             { label: "Pricing", href: "#pricing" },
+            { label: "Partners", href: "#print-partners" },
           ].map((link) => (
             <a key={link.label} href={link.href} onClick={() => setMobileMenuOpen(false)}
               style={{ textDecoration: "none", color: "#475569", fontWeight: 600, fontSize: "1rem", padding: "0.6rem 0" }}>

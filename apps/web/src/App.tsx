@@ -86,6 +86,7 @@ const ProductDetailPage = lazyRetry(() => import("./pages/public/ProductDetailPa
 const SettingsPage = lazyRetry(() => import("./pages/dashboard/SettingsPage").then(m => ({ default: m.SettingsPage })));
 const KycPage = lazyRetry(() => import("./pages/dashboard/KycPage").then(m => ({ default: m.KycPage })));
 const PartnerLoginPage = lazyRetry(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
+const PartnerRegisterPage = lazyRetry(() => import("./pages/PartnerRegisterPage").then(m => ({ default: m.PartnerRegisterPage })));
 const PartnerContractPage = lazyRetry(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
 const PartnerDashboardPage = lazyRetry(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
 const PartnerOrdersPage = lazyRetry(() => import("./pages/partner/PartnerOrdersPage").then(m => ({ default: m.PartnerOrdersPage })));
@@ -165,6 +166,7 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/verify-email-required" element={<VerifyEmailRequiredPage />} />
           <Route path="/partner/login" element={<PartnerLoginPage />} />
+          <Route path="/partner/register" element={<PartnerRegisterPage />} />
           <Route path="/partner" element={<PartnerAuthProvider><PartnerProtectedRoute /></PartnerAuthProvider>}>
             <Route path="contract" element={<PartnerContractPage />} />
           </Route>

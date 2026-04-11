@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
-import { verifyPassword, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
+import { verifyPassword, hashPassword, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
 import { requireDatabase } from "./db";
 import { setPartnerCookie, clearPartnerCookie, getPartnerTokenFromCookie } from "./cookies";
 
@@ -36,6 +36,94 @@ export async function requirePartner(c: Context, next: Next) {
 
   await next();
 }
+
+/* ------------------------------------------------------------------ */
+/* POST /partner/register                                              */
+/* Public self-service partner registration                            */
+/* ------------------------------------------------------------------ */
+
+partnerAuthRouter.post("/partner/register", async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  // Rate limit: 3 registrations per hour per IP
+  const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "unknown";
+  const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
+  const allowed = await checkRateLimit(`partner_register:${ip}`, 3, 3600_000, kv);
+  if (!allowed) {
+    return c.json({ error: "Too many registration attempts. Please try again later." }, 429);
+  }
+
+  const jwtSecret = (c.env as Record<string, string>).JWT_SECRET;
+  if (!jwtSecret) return c.json({ error: "Server misconfiguration." }, 500);
+
+  const body = await c.req.json<{
+    name?: string;
+    email?: string;
+    phone?: string;
+    companyName?: string;
+    password?: string;
+  }>();
+
+  // Validation
+  if (!body.name || body.name.trim().length < 2 || body.name.trim().length > 100) {
+    return c.json({ error: "Full name is required (2-100 characters)." }, 400);
+  }
+  if (!body.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
+    return c.json({ error: "A valid email address is required." }, 400);
+  }
+  if (!body.phone) {
+    return c.json({ error: "Phone number is required for partner onboarding." }, 400);
+  }
+  const cleanPhone = body.phone.replace(/[\s\-\(\)]/g, "");
+  if (!/^\+?\d{10,15}$/.test(cleanPhone)) {
+    return c.json({ error: "Phone number must be 10-15 digits (e.g. 0821234567 or +27821234567)." }, 400);
+  }
+  if (!body.password || body.password.length < 8) {
+    return c.json({ error: "Password must be at least 8 characters." }, 400);
+  }
+  if (body.companyName && body.companyName.length > 200) {
+    return c.json({ error: "Company name too long (max 200 characters)." }, 400);
+  }
+
+  const email = body.email.toLowerCase().trim();
+  const name = body.name.trim();
+
+  // Check email uniqueness
+  const existing = await db
+    .prepare("SELECT id FROM printing_partners WHERE email = ?1")
+    .bind(email)
+    .first();
+  if (existing) {
+    return c.json({ error: "A partner account with this email already exists. Please sign in instead." }, 409);
+  }
+
+  const id = crypto.randomUUID();
+  const passwordHash = await hashPassword(body.password);
+  const now = new Date().toISOString();
+
+  await db
+    .prepare(
+      `INSERT INTO printing_partners (id, name, email, password_hash, phone, company_name, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+    )
+    .bind(id, name, email, passwordHash, cleanPhone, body.companyName?.trim() || null, now, now)
+    .run();
+
+  // Auto-login: create JWT and set cookie
+  const token = await createJWT(
+    { sub: id, role: "partner", email, name },
+    jwtSecret,
+    "24h"
+  );
+  setPartnerCookie(c, token);
+
+  return c.json({
+    ok: true,
+    partner: { id, name, email },
+    contractSigned: false,
+  }, 201);
+});
 
 /* ------------------------------------------------------------------ */
 /* POST /partner/login                                                 */

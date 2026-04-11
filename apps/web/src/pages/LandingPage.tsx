@@ -12,6 +12,7 @@ import {
   TestimonialsSection,
   CreatorShowcaseSection,
   PricingSection,
+  PrintPartnerSection,
   FaqSection,
   CtaSection,
   FooterSection,
@@ -174,6 +175,7 @@ export function LandingPage() {
       <TestimonialsSection />
       <CreatorShowcaseSection />
       <PricingSection />
+      <PrintPartnerSection />
       <FaqSection />
       <CtaSection />
       <FooterSection onShowLuluEgg={() => setShowLuluEgg(true)} />

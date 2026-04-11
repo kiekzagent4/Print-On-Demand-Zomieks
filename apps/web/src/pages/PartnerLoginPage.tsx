@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { API_BASE } from "../lib/api";
 
 export function PartnerLoginPage() {
@@ -120,8 +120,11 @@ export function PartnerLoginPage() {
           </button>
         </form>
 
-        <div style={{ textAlign: "center", marginTop: "1.5rem", fontSize: "0.82rem", color: "#9ca3af" }}>
-          Access is provided by the platform administrator.
+        <div style={{ textAlign: "center", marginTop: "1.5rem", fontSize: "0.85rem", color: "#6b7280" }}>
+          Don't have an account?{" "}
+          <Link to="/partner/register" style={{ color: "#4338ca", fontWeight: 600, textDecoration: "none" }}>
+            Register here
+          </Link>
         </div>
       </div>
     </div>

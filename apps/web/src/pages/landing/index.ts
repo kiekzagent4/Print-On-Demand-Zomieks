@@ -10,5 +10,6 @@ export { CreatorShowcaseSection } from "./CreatorShowcaseSection";
 export { PricingSection } from "./PricingSection";
 export { FaqSection } from "./FaqSection";
 export { CtaSection } from "./CtaSection";
+export { PrintPartnerSection } from "./PrintPartnerSection";
 export { FooterSection } from "./FooterSection";
 export { LuluEasterEgg } from "./LuluEasterEgg";
