@@ -178,11 +178,15 @@ export class CanvasEngine {
   private _comments: DesignComment[] = [];
 
   /* ---- Freehand draw mode (#13) ----------------------------------- */
-  private _toolMode: "select" | "draw" = "select";
+  private _toolMode: "select" | "draw" | "pen" = "select";
   private _drawingPoints: { x: number; y: number }[] = [];
   private _isDrawing = false;
   private _drawColor = "#000000";
   private _drawStrokeWidth = 2;
+
+  /* ---- C2: Bezier pen tool state ---------------------------------- */
+  private _penPoints: Array<{ x: number; y: number; cx?: number; cy?: number }> = [];
+  private _penClosed = false;
 
   /* ---- Selection -------------------------------------------------- */
   private selectedId: string | null = null;
@@ -369,17 +373,25 @@ export class CanvasEngine {
     this._scaffoldCache = null;
     this.scaffoldDirty = true;
     if (!images) return;
-    // Prioritise the current view+color mockup so it renders first
-    const currentKey = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
-    const currentUrl = images[currentKey];
-    if (currentUrl) this.loadMockupImage(currentUrl);
-    // Lazy-load the rest — only adjacent colors/views, not everything at once
+
+    // P9: Load current view + other side for same color in parallel (instant view switching)
+    const color = this.tshirtColor.toLowerCase();
+    const currentKey = `${this.sideView}|${color}`;
+    const otherSide = this.sideView === "front" ? "back" : "front";
+    const otherSideKey = `${otherSide}|${color}`;
+    const priorityUrls = new Set<string>();
+    if (images[currentKey]) priorityUrls.add(images[currentKey]);
+    if (images[otherSideKey]) priorityUrls.add(images[otherSideKey]);
+
+    // Load both sides of current color in parallel (no delay)
+    for (const url of priorityUrls) this.loadMockupImage(url);
+
+    // Lazy-load the rest (other colors) after priority loads finish
     const otherUrls = new Set<string>();
     for (const [key, url] of Object.entries(images)) {
-      if (key === currentKey) continue;
+      if (priorityUrls.has(url)) continue;
       otherUrls.add(url);
     }
-    // Load others after a short delay to prioritise the current mockup
     if (otherUrls.size > 0) {
       const loadRest = () => { for (const url of otherUrls) this.loadMockupImage(url); };
       if ("requestIdleCallback" in window) {
@@ -909,6 +921,9 @@ export class CanvasEngine {
     // #13: Render freehand drawing stroke in progress
     this.renderDrawingStroke(ctx);
 
+    // C2: Render pen path preview
+    this.renderPenPreview(ctx);
+
     ctx.restore(); // pop zoom/pan
 
     // E5: Apply CMYK soft-proof post-processing
@@ -1010,14 +1025,17 @@ export class CanvasEngine {
           } else {
             octx.drawImage(drawable, 0, 0, cw, ch);
           }
-          // Apply lightweight unsharp mask when image was downscaled significantly
-          // This restores perceived sharpness lost during bilinear interpolation
+          // P10: Conditional unsharp mask — only when significantly downscaled
+          // Skip near-1:1 ratio (waste of CPU) and during interactions (lag-free dragging)
           const srcArea = (drawable instanceof HTMLImageElement ? drawable.naturalWidth * drawable.naturalHeight : w * h);
           const dstArea = cw * ch;
-          if (dstArea < srcArea * 0.6 && cw <= 2048 && ch <= 2048) {
+          const scaleRatio = dstArea / srcArea;
+          if (scaleRatio < 0.4 && cw <= 2048 && ch <= 2048 && !this._interacting) {
             try {
+              // Adaptive amount: stronger sharpening for more aggressive downscales
+              const amount = scaleRatio < 0.15 ? 0.4 : scaleRatio < 0.25 ? 0.3 : 0.2;
               const imgData = octx.getImageData(0, 0, cw, ch);
-              applyUnsharpMask(imgData.data, cw, ch, 0.3);
+              applyUnsharpMask(imgData.data, cw, ch, amount);
               octx.putImageData(imgData, 0, 0);
             } catch { /* security or perf — skip sharpening */ }
           }
@@ -2907,14 +2925,135 @@ export class CanvasEngine {
    *  #13: FREEHAND DRAW MODE                                          *
    * ================================================================ */
 
-  getToolMode(): "select" | "draw" { return this._toolMode; }
+  getToolMode(): "select" | "draw" | "pen" { return this._toolMode; }
 
-  setToolMode(mode: "select" | "draw"): void {
+  setToolMode(mode: "select" | "draw" | "pen"): void {
     this._toolMode = mode;
     if (mode === "draw") {
       this._drawingPoints = [];
       this._isDrawing = false;
     }
+    if (mode === "pen") {
+      this._penPoints = [];
+      this._penClosed = false;
+    }
+  }
+
+  /* ---- C2: Bezier pen tool methods -------------------------------- */
+
+  /** Add a point to the pen path. If ctrl/shift is held, add curve handle. */
+  penAddPoint(x: number, y: number, curveHandle?: { cx: number; cy: number }): void {
+    if (this._toolMode !== "pen") return;
+    const point: { x: number; y: number; cx?: number; cy?: number } = { x, y };
+    if (curveHandle) {
+      point.cx = curveHandle.cx;
+      point.cy = curveHandle.cy;
+    }
+    this._penPoints.push(point);
+    this.userDirty = true;
+  }
+
+  /** Close the pen path and create a shape object from it. */
+  penClosePath(): ShapeObject | null {
+    if (this._penPoints.length < 2) return null;
+    this._penClosed = true;
+
+    // Build SVG path from pen points (scaled to 100x100 viewBox)
+    const pts = this._penPoints;
+    const xs = pts.map(p => p.x);
+    const ys = pts.map(p => p.y);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const maxX = Math.max(...xs);
+    const maxY = Math.max(...ys);
+    const bw = maxX - minX || 1;
+    const bh = maxY - minY || 1;
+
+    // Scale points to 0-100 range for svgPath
+    const scale = (v: number, min: number, range: number) => ((v - min) / range) * 100;
+
+    let d = `M ${scale(pts[0].x, minX, bw)} ${scale(pts[0].y, minY, bh)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.cx !== undefined && p.cy !== undefined) {
+        d += ` Q ${scale(p.cx, minX, bw)} ${scale(p.cy, minY, bh)} ${scale(p.x, minX, bw)} ${scale(p.y, minY, bh)}`;
+      } else {
+        d += ` L ${scale(p.x, minX, bw)} ${scale(p.y, minY, bh)}`;
+      }
+    }
+    d += " Z";
+
+    const shape = this.addShape("rectangle", {
+      svgPath: d,
+      width: bw,
+      height: bh,
+      fill: this._drawColor,
+      stroke: "#000000",
+      strokeWidth: 1,
+    });
+
+    // Position at center of bounding box
+    shape.x = minX + bw / 2;
+    shape.y = minY + bh / 2;
+
+    this._penPoints = [];
+    this._penClosed = false;
+    this.userDirty = true;
+    this.onModified?.();
+    return shape;
+  }
+
+  /** Get current pen points for rendering preview. */
+  getPenPoints(): ReadonlyArray<{ x: number; y: number; cx?: number; cy?: number }> {
+    return this._penPoints;
+  }
+
+  /** Render pen path preview on canvas. */
+  renderPenPreview(ctx: CanvasRenderingContext2D): void {
+    if (this._toolMode !== "pen" || this._penPoints.length === 0) return;
+    const pts = this._penPoints;
+
+    ctx.save();
+    ctx.strokeStyle = "#7b2cbf";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.cx !== undefined && p.cy !== undefined) {
+        ctx.quadraticCurveTo(p.cx, p.cy, p.x, p.y);
+      } else {
+        ctx.lineTo(p.x, p.y);
+      }
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw control points
+    for (const p of pts) {
+      ctx.fillStyle = "#7b2cbf";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (p.cx !== undefined && p.cy !== undefined) {
+        ctx.strokeStyle = "rgba(123,44,191,0.5)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.cx, p.cy);
+        ctx.stroke();
+        ctx.fillStyle = "#6366f1";
+        ctx.beginPath();
+        ctx.arc(p.cx, p.cy, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   setDrawColor(color: string): void { this._drawColor = color; }

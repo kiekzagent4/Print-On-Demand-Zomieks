@@ -18,11 +18,13 @@ export async function exportAsPDF(
     cropMarks?: boolean;
     /** Whether to include registration marks. Default false. */
     registrationMarks?: boolean;
+    /** Whether to include CMYK color bars. Default false. */
+    colorBars?: boolean;
     /** Title metadata. */
     title?: string;
   } = {},
 ): Promise<Blob> {
-  const { dpi = 300, cropMarks = true, registrationMarks = false, title = "Zomieks Design" } = options;
+  const { dpi = 300, cropMarks = true, registrationMarks = false, colorBars = false, title = "Zomieks Design" } = options;
 
   // Read PNG dimensions from header
   const arrayBuffer = await printAreaBlob.arrayBuffer();
@@ -132,6 +134,26 @@ export async function exportAsPDF(
       contentStream += `${cx - cr} ${cy - cr * 0.552} ${cx - cr * 0.552} ${cy - cr} ${cx} ${cy - cr} c `;
       contentStream += `${cx + cr * 0.552} ${cy - cr} ${cx + cr} ${cy - cr * 0.552} ${cx + cr} ${cy} c S\n`;
     }
+  }
+
+  // E8: CMYK color bars along bottom edge (for color verification)
+  if (colorBars && bleed > 0) {
+    const barW = 8;
+    const barH = bleed - 2;
+    const barY = 1;
+    const startX = bleed + 10;
+    // C, M, Y, K, R, G, B reference patches
+    const colors: [number, number, number][] = [
+      [0, 1, 1], [1, 0, 1], [1, 1, 0], [0, 0, 0], // CMYK
+      [1, 0, 0], [0, 1, 0], [0, 0, 1],              // RGB
+      [0.5, 0.5, 0.5], [1, 1, 1],                    // Gray, White
+    ];
+    for (let i = 0; i < colors.length; i++) {
+      const [r, g, b] = colors[i];
+      contentStream += `${r} ${g} ${b} rg\n`;
+      contentStream += `${startX + i * (barW + 2)} ${barY} ${barW} ${barH} re f\n`;
+    }
+    contentStream += "0 0 0 rg\n"; // reset to black
   }
 
   offsets.push(currentOffset);

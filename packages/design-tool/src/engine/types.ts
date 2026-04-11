@@ -150,6 +150,8 @@ export interface TextObject extends BaseObject {
   pathFrequency?: number;
   /** Custom SVG path string for pathType: "custom". */
   customPath?: string;
+  /** C7: Variable font settings string (e.g. "'wght' 700, 'wdth' 120"). */
+  fontVariationSettings?: string;
 }
 
 /* ---- Image filters ----------------------------------------------- */

@@ -45,6 +45,10 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
 
   const style = `${obj.fontStyle} ${obj.fontWeight} ${fontSize}px ${obj.fontFamily}`;
   ctx.font = style;
+  // C7: Apply variable font settings (weight, width, slant axes)
+  if (obj.fontVariationSettings) {
+    (ctx as any).fontVariationSettings = obj.fontVariationSettings;
+  }
   ctx.textAlign = obj.textAlign;
   ctx.textBaseline = "middle";
 
