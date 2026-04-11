@@ -49,6 +49,7 @@ import {
   exportPrintAreaMainThread as _exportPrintAreaMainThread,
   exportFullMockup as _exportFullMockup,
   exportRealisticMockup as _exportRealisticMockup,
+  exportTransparentMockup as _exportTransparentMockup,
 } from "./ExportManager";
 
 /* ------------------------------------------------------------------ *
@@ -56,6 +57,32 @@ import {
  * ------------------------------------------------------------------ */
 
 const SNAP_THRESHOLD = 5;
+
+/* ---- P6: Canvas pool for offscreen reuse ------------------------- */
+
+const _canvasPool: HTMLCanvasElement[] = [];
+const CANVAS_POOL_MAX = 8;
+
+/** Get a reusable offscreen canvas from the pool. */
+function acquireCanvas(w: number, h: number): HTMLCanvasElement {
+  let canvas = _canvasPool.pop();
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+  }
+  canvas.width = w;
+  canvas.height = h;
+  return canvas;
+}
+
+/** Return an offscreen canvas to the pool for reuse. */
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  // Clear the canvas to free memory for the pixel data
+  const ctx = canvas.getContext("2d");
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (_canvasPool.length < CANVAS_POOL_MAX) {
+    _canvasPool.push(canvas);
+  }
+}
 
 /**
  * Lightweight unsharp mask for cached bitmaps — restores perceived sharpness
@@ -168,8 +195,10 @@ export class CanvasEngine {
   private _textMeasureCache = new Map<string, number>();
   private _textMeasureCacheLimit = 500;
 
-  /* ---- Performance: Per-object dirty tracking (DT-3) ------------- */
+  /* ---- Performance: Per-object dirty tracking (DT-3 + P8) --------- */
   private _objectHashes = new Map<string, string>();
+  private _objectRenderCache = new Map<string, { hash: string; canvas: OffscreenCanvas }>();
+  private _renderCacheEnabled = true;
 
   /* ---- Performance: Scaled bitmap cache (DT-5) ------------------- */
   private _scaledBitmapCache = new Map<string, { canvas: OffscreenCanvas; w: number; h: number }>();
@@ -682,6 +711,12 @@ export class CanvasEngine {
       ctx.translate(obj.x, obj.y);
       ctx.rotate(obj.rotation);
       ctx.scale(obj.scaleX, obj.scaleY);
+      // C6: Apply skew/perspective distortion
+      if (obj.skewX || obj.skewY) {
+        const skx = Math.tan((obj.skewX ?? 0) * Math.PI / 180);
+        const sky = Math.tan((obj.skewY ?? 0) * Math.PI / 180);
+        ctx.transform(1, sky, skx, 1, 0, 0);
+      }
       // E3: Apply per-object opacity
       if (obj.opacity !== undefined && obj.opacity < 1) {
         ctx.globalAlpha = Math.max(0, Math.min(1, obj.opacity));
@@ -754,8 +789,34 @@ export class CanvasEngine {
         }
       }
 
+      // P8: Use per-object render cache for unchanged objects without effects
+      const hasEffects = obj.dropShadow || obj.glowEffect || obj.innerShadow ||
+        (obj.blendMode && obj.blendMode !== "normal");
+      if (this._renderCacheEnabled && unchanged && !hasEffects && obj.type !== "image") {
+        const cached = this._objectRenderCache.get(obj.id);
+        if (cached && cached.hash === objHash) {
+          ctx.drawImage(cached.canvas, -obj.width / 2, -obj.height / 2);
+          ctx.restore();
+          continue;
+        }
+      }
+
       if (obj.type === "text") {
         _renderTextObject(ctx, obj as TextObject);
+        // P8: Cache text renders (expensive for warped/arc text)
+        if (this._renderCacheEnabled && !hasEffects) {
+          try {
+            const cw = Math.ceil(obj.width) + 4;
+            const ch = Math.ceil(obj.height) + 4;
+            if (cw > 0 && ch > 0 && cw < 2048 && ch < 2048) {
+              const osc = new OffscreenCanvas(cw, ch);
+              const octx = osc.getContext("2d")! as unknown as CanvasRenderingContext2D;
+              octx.translate(cw / 2, ch / 2);
+              _renderTextObject(octx, obj as TextObject);
+              this._objectRenderCache.set(obj.id, { hash: objHash, canvas: osc });
+            }
+          } catch { /* OffscreenCanvas not available */ }
+        }
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj as ImageObject, unchanged);
       } else if (obj.type === "shape") {
@@ -975,7 +1036,7 @@ export class CanvasEngine {
 
   private computeObjectHash(obj: DesignObject): string {
     // Fast hash based on transform + visual properties that affect rendering
-    const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}`;
+    const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}|${obj.skewX ?? 0}|${obj.skewY ?? 0}`;
     if (obj.type === "text") {
       const t = obj as TextObject;
       return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}|${t.warpType ?? ""}|${t.warpIntensity ?? ""}|${t.pathType ?? ""}|${t.pathAmplitude ?? ""}|${t.pathFrequency ?? ""}|${t.customPath ?? ""}`;
@@ -1259,9 +1320,8 @@ export class CanvasEngine {
     const w = imgObj.naturalWidth;
     const h = imgObj.naturalHeight;
 
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
+    // P6: Use pooled canvas
+    const canvas = acquireCanvas(w, h);
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(imgEl, 0, 0, w, h);
     const imgData = ctx.getImageData(0, 0, w, h);
@@ -1330,6 +1390,7 @@ export class CanvasEngine {
       canvas.toBlob((b) => resolve(b!), "image/png")
     );
     const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas); // P6: return to pool
 
     // Update the image object with transparent version
     const newImg = new Image();
@@ -1350,6 +1411,80 @@ export class CanvasEngine {
       this.userDirty = true;
     }).catch(() => {});
 
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- C10: Text-to-path (rasterize text to image) ---------------- */
+
+  /**
+   * Convert selected text object to a rasterized image.
+   * This allows applying image filters, clipping masks, and boolean ops to text.
+   * The original text is replaced with a high-resolution PNG image object.
+   */
+  async textToPath(): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "text") return;
+    const textObj = sel as TextObject;
+
+    // Render text to offscreen canvas at 4x resolution for quality
+    const scale = 4;
+    const cw = Math.ceil(textObj.width * textObj.scaleX * scale) + 8;
+    const ch = Math.ceil(textObj.height * textObj.scaleY * scale) + 8;
+    if (cw <= 0 || ch <= 0) return;
+
+    const canvas = acquireCanvas(cw, ch);
+    const ctx = canvas.getContext("2d")!;
+    ctx.scale(scale, scale);
+    ctx.translate(cw / (2 * scale), ch / (2 * scale));
+    ctx.scale(textObj.scaleX, textObj.scaleY);
+    _renderTextObject(ctx, textObj);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+
+    // Create image object at same position
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise<void>((resolve) => {
+      img.onload = () => resolve();
+      img.src = dataUrl;
+    });
+
+    const imgObj: ImageObject = {
+      id: uid(),
+      type: "image",
+      x: textObj.x,
+      y: textObj.y,
+      width: textObj.width * textObj.scaleX,
+      height: textObj.height * textObj.scaleY,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: textObj.rotation,
+      zIndex: textObj.zIndex,
+      visible: true,
+      locked: false,
+      opacity: textObj.opacity,
+      src: dataUrl,
+      bitmap: null,
+      imageElement: img,
+      naturalWidth: cw,
+      naturalHeight: ch,
+      skewX: textObj.skewX,
+      skewY: textObj.skewY,
+    };
+
+    // Async bitmap
+    createImageBitmap(img).then((bmp) => {
+      imgObj.bitmap = bmp;
+      this.cacheBitmap(dataUrl, bmp);
+      this.userDirty = true;
+    }).catch(() => {});
+
+    // Replace text with image
+    this.objects = this.objects.filter((o) => o.id !== textObj.id);
+    this.objects.push(imgObj);
+    this.selectObject(imgObj.id);
     this.userDirty = true;
     this.onModified?.();
   }
@@ -2147,10 +2282,8 @@ export class CanvasEngine {
     const bw = Math.ceil(maxX - minX);
     const bh = Math.ceil(maxY - minY);
 
-    // Rasterize shapes on offscreen canvas
-    const canvas = document.createElement("canvas");
-    canvas.width = bw;
-    canvas.height = bh;
+    // P6: Rasterize shapes on pooled offscreen canvas
+    const canvas = acquireCanvas(bw, bh);
     const ctx = canvas.getContext("2d")!;
     ctx.translate(-minX, -minY);
 
@@ -2184,6 +2317,7 @@ export class CanvasEngine {
 
     // Convert result to a PNG data URL and create as an image object
     const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas); // P6: return to pool
 
     // Create result as an image (rasterized boolean result)
     const resultObj: ImageObject = {
@@ -2526,6 +2660,16 @@ export class CanvasEngine {
       this.sideView,
       (ctx, obj) => this.renderImage(ctx, obj),
       this.getCurrentMockup(),
+    );
+  }
+
+  /** E9: Export design on transparent background (PNG with alpha). */
+  async exportTransparentMockup(scale = 4): Promise<Blob> {
+    return _exportTransparentMockup(
+      this.objects,
+      this.getActiveSafezone(),
+      (ctx, obj) => this.renderImage(ctx, obj),
+      scale,
     );
   }
 

@@ -415,6 +415,39 @@ export async function exportFullMockup(
 }
 
 /**
+ * E9: Export design objects on a transparent background (no garment/mockup).
+ * Perfect for marketplace listings, social media, or layered compositions.
+ * Returns PNG (not WebP) to preserve alpha channel.
+ */
+export async function exportTransparentMockup(
+  objects: DesignObject[],
+  safezone: { x: number; y: number; width: number; height: number },
+  renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
+  scale = 4,
+): Promise<Blob> {
+  const exportW = Math.round(safezone.width * scale);
+  const exportH = Math.round(safezone.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = exportW;
+  canvas.height = exportH;
+  const ctx = canvas.getContext("2d")!;
+
+  // Scale and offset so objects render relative to safezone origin
+  ctx.setTransform(scale, 0, 0, scale, -safezone.x * scale, -safezone.y * scale);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  // Render only user objects — no background, no mockup garment
+  renderUserObjects(ctx, objects, renderImageFn);
+
+  // Use PNG to preserve transparency
+  return new Promise<Blob>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob!), "image/png");
+  });
+}
+
+/**
  * Convert canvas to WebP (quality 0.95) with automatic PNG fallback.
  * WebP produces 30-50% smaller files than PNG with near-identical quality.
  */

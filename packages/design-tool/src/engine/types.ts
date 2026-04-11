@@ -93,6 +93,9 @@ export interface BaseObject {
   innerShadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   /** Outer glow effect (large blur + bright color). */
   glowEffect?: { blur: number; color: string; opacity?: number } | null;
+  /** C6: Skew/perspective distortion angles (degrees). */
+  skewX?: number;
+  skewY?: number;
   /** Symbol/smart object: master ID for linked instances. */
   symbolId?: string;
   /** Whether this object is the symbol master (true) or an instance (false/undefined). */

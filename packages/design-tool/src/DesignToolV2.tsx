@@ -787,6 +787,7 @@ export function DesignTool({
     else if (action === "boolUnion") { eng.booleanOperation("union"); handleCanvasModified(); }
     else if (action === "boolSubtract") { eng.booleanOperation("subtract"); handleCanvasModified(); }
     else if (action === "boolIntersect") { eng.booleanOperation("intersect"); handleCanvasModified(); }
+    else if (action === "textToPath") { eng.textToPath().then(() => handleCanvasModified()); }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
 
   // #19: Comment placement handler
@@ -2842,6 +2843,7 @@ export function DesignTool({
       canUngroup={canUngroup}
       hasClipboard={!!clipboardRef.current}
       isImage={selectedObject?.type === "image"}
+      isText={selectedObject?.type === "text"}
       hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as Record<string, unknown>).clipMaskId)}
       hasShapesAvailable={(canvasHandle.current?.getEngine()?.getAvailableClipShapes()?.length ?? 0) > 0}
       hasTwoShapesSelected={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.filter(o => o.type === "shape")?.length ?? 0) === 2}

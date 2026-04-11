@@ -11,7 +11,8 @@ export type ContextMenuAction =
   | "lock" | "unlock"
   | "flipH" | "flipV"
   | "clipToShape" | "releaseClip"
-  | "boolUnion" | "boolSubtract" | "boolIntersect";
+  | "boolUnion" | "boolSubtract" | "boolIntersect"
+  | "textToPath";
 
 type ContextMenuProps = {
   x: number;
@@ -23,6 +24,7 @@ type ContextMenuProps = {
   canUngroup?: boolean;
   hasClipboard?: boolean;
   isImage?: boolean;
+  isText?: boolean;
   hasClipMask?: boolean;
   hasShapesAvailable?: boolean;
   hasTwoShapesSelected?: boolean;
@@ -52,6 +54,7 @@ export function ContextMenu({
   isImage = false,
   hasClipMask = false,
   hasShapesAvailable = false,
+  isText = false,
   hasTwoShapesSelected = false,
   onAction,
   onClose,
@@ -104,6 +107,8 @@ export function ContextMenu({
     { action: "boolUnion", label: "Union Shapes", icon: "⊎", show: hasTwoShapesSelected },
     { action: "boolSubtract", label: "Subtract Shapes", icon: "⊖", show: hasTwoShapesSelected },
     { action: "boolIntersect", label: "Intersect Shapes", icon: "⊓", show: hasTwoShapesSelected },
+    DIVIDER,
+    { action: "textToPath", label: "Convert to Image", icon: "⚯", show: isText },
   ];
 
   // Filter out hidden items and consecutive/leading/trailing dividers
