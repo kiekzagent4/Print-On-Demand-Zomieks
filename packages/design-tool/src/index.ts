@@ -108,6 +108,16 @@ export {
 export type { DirtyRect } from "./engine/printQualityUtils";
 export { applyGeometricDisplacement } from "./engine/displacementMap";
 
+// CorelDRAW parity utilities
+export {
+  wrapText, checkTextFrameOverflow,
+  splitIntoRuns, renderRichTextLine,
+  sampleCanvasColor,
+  applyPivotRotation, renderPivotIndicator,
+} from "./engine/corelDrawParity";
+export type { TextRun } from "./engine/corelDrawParity";
+export { TransformPanel } from "./controls/TransformPanel";
+
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
 export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";

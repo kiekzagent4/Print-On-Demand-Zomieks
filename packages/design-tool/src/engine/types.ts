@@ -100,6 +100,9 @@ export interface BaseObject {
   skewY?: number;
   /** Item 27: Layer mask data URL (grayscale PNG — white=visible, black=hidden). */
   layerMask?: string;
+  /** Item 16: Custom rotation pivot offset from center (canvas px). */
+  pivotX?: number;
+  pivotY?: number;
   /** Symbol/smart object: master ID for linked instances. */
   symbolId?: string;
   /** Whether this object is the symbol master (true) or an instance (false/undefined). */
@@ -164,6 +167,14 @@ export interface TextObject extends BaseObject {
   columnGap?: number;
   /** Item 14: Gradient stroke on text (overrides outline color). */
   strokeGradient?: { type: "linear" | "radial"; stops: Array<{ offset: number; color: string }>; angle: number } | null;
+  /** Item 6: Paragraph text frame — when set, text wraps within this width. */
+  frameWidth?: number;
+  /** Item 6: Paragraph text frame height (overflow detection). */
+  frameHeight?: number;
+  /** Item 6: Is text overflowing the frame? (computed, not stored). */
+  isOverflowing?: boolean;
+  /** Item 8: Rich text runs — character-level formatting. */
+  richTextRuns?: Array<{ start: number; end: number; bold?: boolean; italic?: boolean; color?: string; fontSize?: number }>;
 }
 
 /* ---- Image filters ----------------------------------------------- */

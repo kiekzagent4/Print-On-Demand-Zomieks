@@ -820,9 +820,20 @@ export class CanvasEngine {
         }
       }
       ctx.save();
-      ctx.translate(obj.x, obj.y);
-      ctx.rotate(obj.rotation);
-      ctx.scale(obj.scaleX, obj.scaleY);
+      // Item 16: Apply rotation with custom pivot point if set
+      const hasPivot = (obj.pivotX ?? 0) !== 0 || (obj.pivotY ?? 0) !== 0;
+      if (hasPivot) {
+        const px = obj.x + (obj.pivotX ?? 0);
+        const py = obj.y + (obj.pivotY ?? 0);
+        ctx.translate(px, py);
+        ctx.rotate(obj.rotation);
+        ctx.translate(-(obj.pivotX ?? 0), -(obj.pivotY ?? 0));
+        ctx.scale(obj.scaleX, obj.scaleY);
+      } else {
+        ctx.translate(obj.x, obj.y);
+        ctx.rotate(obj.rotation);
+        ctx.scale(obj.scaleX, obj.scaleY);
+      }
       // C6: Apply skew/perspective distortion
       if (obj.skewX || obj.skewY) {
         const skx = Math.tan((obj.skewX ?? 0) * Math.PI / 180);
@@ -3215,6 +3226,51 @@ export class CanvasEngine {
   getDrawColor(): string { return this._drawColor; }
   setDrawStrokeWidth(w: number): void { this._drawStrokeWidth = w; }
   getDrawStrokeWidth(): number { return this._drawStrokeWidth; }
+
+  /* ---- Item 11: Eyedropper color sampling ------------------------ */
+
+  /**
+   * Sample the color at a canvas coordinate from the user layer.
+   * Returns hex color string (e.g., "#ff6600").
+   */
+  sampleColorAt(canvasX: number, canvasY: number): string {
+    try {
+      // Convert canvas coords to pixel coords accounting for zoom/pan
+      const px = Math.round(canvasX * this.dpr * this._displayScale);
+      const py = Math.round(canvasY * this.dpr * this._displayScale);
+      const pixel = this.userCtx.getImageData(px, py, 1, 1).data;
+      const r = pixel[0].toString(16).padStart(2, "0");
+      const g = pixel[1].toString(16).padStart(2, "0");
+      const b = pixel[2].toString(16).padStart(2, "0");
+      return `#${r}${g}${b}`;
+    } catch {
+      return "#000000";
+    }
+  }
+
+  /* ---- Item 16: Rotation pivot management ------------------------ */
+
+  /**
+   * Set a custom rotation pivot offset for the selected object.
+   * @param offsetX - Offset from center X (canvas px, 0 = center)
+   * @param offsetY - Offset from center Y (canvas px, 0 = center)
+   */
+  setRotationPivot(offsetX: number, offsetY: number): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    sel.pivotX = offsetX;
+    sel.pivotY = offsetY;
+    this.userDirty = true;
+  }
+
+  /** Reset rotation pivot to object center. */
+  resetRotationPivot(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    sel.pivotX = 0;
+    sel.pivotY = 0;
+    this.userDirty = true;
+  }
 
   /* ---- Item 1: Eraser tool --------------------------------------- */
 
