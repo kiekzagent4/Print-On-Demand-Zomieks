@@ -18,9 +18,9 @@ export interface GradientStop {
 }
 
 export interface GradientFill {
-  type: "linear" | "radial";
+  type: "linear" | "radial" | "conic";
   stops: GradientStop[];
-  /** Angle in degrees (for linear gradients). */
+  /** Angle in degrees (for linear/conic gradients). */
   angle: number;
 }
 
@@ -42,7 +42,7 @@ export type Fill = string | GradientFill | PatternFill;
 export function isGradientFill(fill: Fill): fill is GradientFill {
   if (typeof fill !== "object" || fill === null || !("type" in fill)) return false;
   const t = (fill as { type: string }).type;
-  return t === "linear" || t === "radial";
+  return t === "linear" || t === "radial" || t === "conic";
 }
 
 /** Type guard for pattern fills. */

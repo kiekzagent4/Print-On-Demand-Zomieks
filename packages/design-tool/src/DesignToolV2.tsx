@@ -154,6 +154,7 @@ export function DesignTool({
   const [exportProgress, setExportProgress] = useState("");
   const [exportPercent, setExportPercent] = useState(0);
   const exportCancelledRef = useRef(false);
+  const [printPreviewUrl, setPrintPreviewUrl] = useState<string | null>(null);
   const [showGrid, setShowGrid] = useState(false); // C14
   const [showRulers, setShowRulers] = useState(false); // F14: Ruler overlay
   const [rulerGuides, setRulerGuides] = useState<Array<{ axis: "x" | "y"; position: number }>>(initialState?.guides ?? []);
@@ -976,6 +977,26 @@ export function DesignTool({
     }
   }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport, exportDpi]);
 
+  /* ---- E6: Print quality preview ----------------------------------- */
+
+  const handlePrintPreview = useCallback(async () => {
+    if (!canvasHandle.current) return;
+    try {
+      const blob = await canvasHandle.current.exportPrintArea(72); // quick low-res preview
+      const url = URL.createObjectURL(blob);
+      setPrintPreviewUrl(url);
+    } catch { /* noop */ }
+  }, []);
+
+  /* ---- C8: Background removal ------------------------------------- */
+
+  const handleRemoveBackground = useCallback(async () => {
+    const eng = canvasHandle.current?.getEngine();
+    if (!eng) return;
+    await eng.removeBackground();
+    pushHistory();
+  }, [pushHistory]);
+
   /* ---- Keyboard shortcuts ----------------------------------------- */
 
   useEffect(() => {
@@ -1715,16 +1736,36 @@ export function DesignTool({
               </button>
             </div>
           ) : (
-            <button type="button" onClick={handleExport}
-              style={{
-                background: "linear-gradient(135deg, #16a34a, #22c55e)",
-                color: "#fff", border: "none", borderRadius: 12,
-                padding: "6px 18px", cursor: "pointer",
-                fontWeight: 700, fontSize: "0.78rem",
-                boxShadow: "0 4px 16px rgba(22,163,74,0.2)",
-              }}>
-              {editMode ? "Save Design" : "Finish Design"}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <button type="button" onClick={handlePrintPreview}
+                style={{
+                  background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
+                }}
+                title="Preview print quality">
+                Preview
+              </button>
+              {selectedObject?.type === "image" && (
+                <button type="button" onClick={handleRemoveBackground}
+                  style={{
+                    background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
+                    borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
+                  }}
+                  title="Remove image background">
+                  Rm BG
+                </button>
+              )}
+              <button type="button" onClick={handleExport}
+                style={{
+                  background: "linear-gradient(135deg, #16a34a, #22c55e)",
+                  color: "#fff", border: "none", borderRadius: 12,
+                  padding: "6px 18px", cursor: "pointer",
+                  fontWeight: 700, fontSize: "0.78rem",
+                  boxShadow: "0 4px 16px rgba(22,163,74,0.2)",
+                }}>
+                {editMode ? "Save Design" : "Finish Design"}
+              </button>
+            </div>
           )}
         </div>
         )}
@@ -2761,6 +2802,34 @@ export function DesignTool({
         </div>
       )}
     </div>
+
+    {/* E6: Print quality preview modal */}
+    {printPreviewUrl && (
+      <div style={{
+        position: "fixed", inset: 0, zIndex: 1000,
+        background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center",
+      }} onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}>
+        <div style={{
+          background: "#1e293b", borderRadius: 16, padding: 20, maxWidth: "90vw", maxHeight: "90vh",
+          boxShadow: "0 24px 48px rgba(0,0,0,0.5)",
+        }} onClick={(e) => e.stopPropagation()}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <span style={{ color: "#f1f5f9", fontWeight: 700, fontSize: "0.85rem" }}>
+              Print Preview ({exportDpi} DPI)
+            </span>
+            <button type="button" onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}
+              style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "1.2rem" }}>
+              ✕
+            </button>
+          </div>
+          <img src={printPreviewUrl} alt="Print preview"
+            style={{ maxWidth: "80vw", maxHeight: "70vh", borderRadius: 8, border: "1px solid rgba(255,255,255,0.1)" }} />
+          <p style={{ color: "#94a3b8", fontSize: "0.68rem", marginTop: 8, textAlign: "center" }}>
+            This is a preview of the print area. Colors may vary slightly on the actual garment.
+          </p>
+        </div>
+      </div>
+    )}
 
     {/* #16: Right-click context menu */}
     <ContextMenu

@@ -120,6 +120,13 @@ export function createFillStyle(
     for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
     return grad;
   }
+  // C9: Conic (angular) gradient
+  if (fill.type === "conic") {
+    const startAngle = (fill.angle * Math.PI) / 180;
+    const grad = ctx.createConicGradient(startAngle, 0, 0);
+    for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
+    return grad;
+  }
   // Linear gradient
   const angle = (fill.angle * Math.PI) / 180;
   const len = Math.max(w, h) / 2;

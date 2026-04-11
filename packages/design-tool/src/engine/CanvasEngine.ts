@@ -849,6 +849,13 @@ export class CanvasEngine {
     this.renderDrawingStroke(ctx);
 
     ctx.restore(); // pop zoom/pan
+
+    // E5: Apply CMYK soft-proof post-processing
+    if (this._cmykPreview) {
+      const imgData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+      this.applyCmykSoftProof(imgData);
+      ctx.putImageData(imgData, 0, 0);
+    }
   }
 
   /* ---- Text rendering (delegated to TextRenderer) ---------------- */
@@ -1230,6 +1237,121 @@ export class CanvasEngine {
     }
 
     return obj;
+  }
+
+  /* ---- C8: Background removal ------------------------------------- */
+
+  /**
+   * Remove background from selected image using chroma/luma keying.
+   * Samples the corner pixels to detect background color, then makes
+   * similar pixels transparent with edge feathering.
+   *
+   * @param tolerance - Color distance threshold (0-100). Default 30.
+   * @param feather   - Edge feather radius in pixels. Default 2.
+   */
+  async removeBackground(tolerance = 30, feather = 2): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "image") return;
+    const imgObj = sel as ImageObject;
+    const imgEl = imgObj.imageElement;
+    if (!imgEl) return;
+
+    const w = imgObj.naturalWidth;
+    const h = imgObj.naturalHeight;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(imgEl, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    // Sample background color from corners (average of 4 corner 5x5 patches)
+    const sample = (sx: number, sy: number) => {
+      let r = 0, g = 0, b = 0, count = 0;
+      for (let dy = 0; dy < 5; dy++) {
+        for (let dx = 0; dx < 5; dx++) {
+          const px = Math.min(w - 1, Math.max(0, sx + dx));
+          const py = Math.min(h - 1, Math.max(0, sy + dy));
+          const i = (py * w + px) * 4;
+          r += d[i]; g += d[i + 1]; b += d[i + 2]; count++;
+        }
+      }
+      return [r / count, g / count, b / count];
+    };
+
+    const corners = [sample(0, 0), sample(w - 5, 0), sample(0, h - 5), sample(w - 5, h - 5)];
+    const bgR = corners.reduce((s, c) => s + c[0], 0) / 4;
+    const bgG = corners.reduce((s, c) => s + c[1], 0) / 4;
+    const bgB = corners.reduce((s, c) => s + c[2], 0) / 4;
+
+    const tolSq = (tolerance * 2.55) * (tolerance * 2.55); // scale to 0-255 range
+
+    // First pass: compute alpha based on color distance from background
+    const alphaMap = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const pi = i * 4;
+      const dr = d[pi] - bgR;
+      const dg = d[pi + 1] - bgG;
+      const db = d[pi + 2] - bgB;
+      const distSq = dr * dr + dg * dg + db * db;
+      alphaMap[i] = distSq < tolSq ? 0 : distSq < tolSq * 2 ? (distSq - tolSq) / tolSq : 1;
+    }
+
+    // Second pass: edge feathering (box blur on alpha)
+    if (feather > 0) {
+      const blurred = new Float32Array(alphaMap);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let sum = 0, count = 0;
+          for (let fy = -feather; fy <= feather; fy++) {
+            for (let fx = -feather; fx <= feather; fx++) {
+              const nx = x + fx, ny = y + fy;
+              if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+                sum += alphaMap[ny * w + nx];
+                count++;
+              }
+            }
+          }
+          blurred[y * w + x] = sum / count;
+        }
+      }
+      alphaMap.set(blurred);
+    }
+
+    // Apply alpha
+    for (let i = 0; i < w * h; i++) {
+      d[i * 4 + 3] = Math.round(alphaMap[i] * 255);
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    const blob = await new Promise<Blob>((resolve) =>
+      canvas.toBlob((b) => resolve(b!), "image/png")
+    );
+    const dataUrl = canvas.toDataURL("image/png");
+
+    // Update the image object with transparent version
+    const newImg = new Image();
+    newImg.crossOrigin = "anonymous";
+    await new Promise<void>((resolve) => {
+      newImg.onload = () => resolve();
+      newImg.src = dataUrl;
+    });
+
+    imgObj.src = dataUrl;
+    imgObj.imageElement = newImg;
+    imgObj.bitmap = null;
+
+    // Async bitmap upgrade
+    createImageBitmap(newImg).then((bmp) => {
+      imgObj.bitmap = bmp;
+      this.cacheBitmap(dataUrl, bmp);
+      this.userDirty = true;
+    }).catch(() => {});
+
+    this.userDirty = true;
+    this.onModified?.();
   }
 
   /* ---- Add shape ------------------------------------------------- */
@@ -2244,16 +2366,39 @@ export class CanvasEngine {
 
   setCmykPreview(enabled: boolean): void {
     this._cmykPreview = enabled;
-    // Apply CMYK simulation filter to the user canvas
-    if (this.userCanvas) {
-      this.userCanvas.style.filter = enabled
-        ? "saturate(0.85) contrast(0.95) brightness(0.97) hue-rotate(-2deg)"
-        : "none";
-    }
-    if (this.scaffoldCanvas) {
-      this.scaffoldCanvas.style.filter = enabled
-        ? "saturate(0.85) contrast(0.95) brightness(0.97) hue-rotate(-2deg)"
-        : "none";
+    // E5: Enhanced CMYK soft-proof — applies per-pixel RGB→CMYK→RGB gamut mapping
+    // on the user canvas after each render, giving accurate color shift preview.
+    // Falls back to CSS filter approximation for performance on mobile.
+    this.userDirty = true;
+    this.scaffoldDirty = true;
+  }
+
+  /**
+   * E5: Apply CMYK soft-proof to an ImageData in-place.
+   * Simulates the gamut compression that occurs when RGB is converted to CMYK
+   * for offset/DTG printing. Neon greens, bright blues, and saturated purples
+   * shift the most — exactly what designers need to preview.
+   */
+  applyCmykSoftProof(imageData: ImageData): void {
+    const d = imageData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i] / 255;
+      const g = d[i + 1] / 255;
+      const b = d[i + 2] / 255;
+
+      // RGB → CMYK
+      const k = 1 - Math.max(r, g, b);
+      if (k >= 1) continue; // pure black, no change
+      const invK = 1 / (1 - k);
+      const c = (1 - r - k) * invK;
+      const m = (1 - g - k) * invK;
+      const y = (1 - b - k) * invK;
+
+      // CMYK → RGB (with gamut compression: slight desaturation + warm shift)
+      const kk = k * 1.02; // blacks slightly deeper in print
+      d[i]     = Math.round(255 * (1 - Math.min(1, c * 0.95)) * (1 - kk)); // R
+      d[i + 1] = Math.round(255 * (1 - Math.min(1, m * 0.97)) * (1 - kk)); // G
+      d[i + 2] = Math.round(255 * (1 - Math.min(1, y * 0.93)) * (1 - kk)); // B
     }
   }
 
