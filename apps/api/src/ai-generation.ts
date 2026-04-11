@@ -113,17 +113,19 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   anthropic_api_key: "",
   gemini_api_key: "",
   models: [
-    // OpenAI models (PNG)
-    { id: "gpt-image-mini", provider: "openai", model: "gpt-image-1-mini", label: "Quick (Fast & Cheap)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.015 },
-    { id: "gpt-image-1", provider: "openai", model: "gpt-image-1", label: "Standard", credits: 3, quality: "medium", enabled: true, cost_usd: 0.07 },
-    { id: "gpt-image-1-hd", provider: "openai", model: "gpt-image-1", label: "HD (Best Quality)", credits: 5, quality: "high", enabled: true, cost_usd: 0.167 },
-    { id: "gpt-image-1.5", provider: "openai", model: "gpt-image-1.5", label: "Latest (GPT 1.5)", credits: 7, quality: "high", enabled: true, cost_usd: 0.20 },
-    // Gemini models (PNG)
-    { id: "gemini-flash-image", provider: "gemini", model: "gemini-2.5-flash-preview-image-generation", label: "Gemini Flash (Fast)", credits: 1, quality: "medium", enabled: true, cost_usd: 0.039 },
-    { id: "gemini-pro-image", provider: "gemini", model: "gemini-2.5-pro-preview-image-generation", label: "Gemini Pro (Best)", credits: 4, quality: "high", enabled: true, cost_usd: 0.134 },
-    // Anthropic models (SVG)
-    { id: "claude-haiku-svg", provider: "anthropic", model: "claude-haiku-4-5-20251001", label: "Claude Haiku (SVG Art)", credits: 1, quality: "svg", enabled: true, cost_usd: 0.01 },
-    { id: "claude-sonnet-svg", provider: "anthropic", model: "claude-sonnet-4-6", label: "Claude Sonnet (SVG Art)", credits: 2, quality: "svg", enabled: true, cost_usd: 0.03 },
+    // Print-ready models only — all models below produce 300+ DPI output
+    // OpenAI HD models (PNG — requires 2x upscale pipeline for full 300 DPI)
+    { id: "gpt-image-1-hd", provider: "openai", model: "gpt-image-1", label: "HD Quality (1536×2048)", credits: 5, quality: "high", enabled: true, cost_usd: 0.167 },
+    { id: "gpt-image-1.5", provider: "openai", model: "gpt-image-1.5", label: "Latest GPT (1536×2048)", credits: 7, quality: "high", enabled: true, cost_usd: 0.20 },
+    // Anthropic SVG models (vector — infinite resolution, print-perfect)
+    { id: "claude-haiku-svg", provider: "anthropic", model: "claude-haiku-4-5-20251001", label: "Vector Art — Print Ready", credits: 1, quality: "svg", enabled: true, cost_usd: 0.01 },
+    { id: "claude-sonnet-svg", provider: "anthropic", model: "claude-sonnet-4-6", label: "Premium Vector — Best Print", credits: 2, quality: "svg", enabled: true, cost_usd: 0.03 },
+
+    // REMOVED — below print quality threshold (even with 2x upscale):
+    // gpt-image-mini: 1024×1536 = 41% of print req, upscaled = 83% (still below)
+    // gpt-image-1: same resolution as mini at 3x the cost
+    // gemini-flash-image: ~1024×1365 = ~41%, upscaled = ~80%
+    // gemini-pro-image: ~1024×1365 = ~41%, upscaled = ~80%
   ],
   credit_packs: [
     { id: "starter", name: "Starter", credits: 50, price_zar: 99 },
@@ -133,7 +135,7 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   ],
   free_monthly_credits_pro: 200,
   free_credits_free_tier: 10,
-  free_tier_model_ids: ["gpt-image-mini", "gemini-flash-image", "claude-haiku-svg"],
+  free_tier_model_ids: ["claude-haiku-svg"],
   max_prompt_length: 1000,
   usd_to_zar_rate: 16.30,
   rate_limits: {

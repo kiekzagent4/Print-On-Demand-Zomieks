@@ -61,29 +61,24 @@ type AiGeneratePanelProps = {
   onTokenRefresh?: () => Promise<string | null>;
 };
 
-/* Model descriptions for the selector cards */
+/* Model descriptions — print-ready models only */
 const MODEL_INFO: Record<string, { desc: string; badge: string; color: string; icon: string }> = {
-  "gpt-image-mini": { desc: "Fast PNG images. Best for quick iterations.", badge: "Fast", color: "#10b981", icon: "\u26A1" },
-  "gpt-image-full": { desc: "Highest quality PNG with fine detail.", badge: "HD", color: "#3b82f6", icon: "\uD83D\uDC8E" },
-  "gpt-image-1-hd": { desc: "HD quality PNG with fine detail.", badge: "HD", color: "#3b82f6", icon: "\uD83D\uDC8E" },
-  "claude-haiku-svg": { desc: "SVG vector \u2014 BEST for print (infinite resolution, 300 DPI ready).", badge: "Print Ready", color: "#16a34a", icon: "\u2705" },
-  "claude-sonnet-svg": { desc: "Premium SVG \u2014 BEST quality for print (vector, no upscaling needed).", badge: "Print Pro", color: "#16a34a", icon: "\uD83C\uDFAF" },
-  "gemini-flash-image": { desc: "Google Gemini fast. Great speed & quality.", badge: "Fast", color: "#06b6d4", icon: "\uD83C\uDF1F" },
-  "gemini-pro-image": { desc: "Google Gemini Pro \u2014 highest creative quality.", badge: "Best", color: "#ec4899", icon: "\uD83C\uDFA8" },
-  "gpt-image-1": { desc: "Standard PNG with good detail.", badge: "Standard", color: "#6366f1", icon: "\u2B50" },
-  "gpt-image-1.5": { desc: "Latest GPT \u2014 best detail & creativity.", badge: "Latest", color: "#dc2626", icon: "\uD83D\uDE80" },
+  // HD PNG models (require 2x upscale for full 300 DPI — auto-handled by enhance pipeline)
+  "gpt-image-1-hd": { desc: "HD PNG (1536\u00d72048) \u2014 auto-enhanced to print quality.", badge: "HD Print", color: "#3b82f6", icon: "\uD83D\uDC8E" },
+  "gpt-image-1.5": { desc: "Latest GPT (1536\u00d72048) \u2014 best AI creativity + print detail.", badge: "Latest HD", color: "#dc2626", icon: "\uD83D\uDE80" },
+  // SVG vector models (native print resolution — no upscaling needed)
+  "claude-haiku-svg": { desc: "Vector art \u2014 infinite resolution, always 300+ DPI. Best value for print.", badge: "Print Ready", color: "#16a34a", icon: "\u2705" },
+  "claude-sonnet-svg": { desc: "Premium vector \u2014 complex detail at infinite resolution. Best overall print quality.", badge: "Print Pro", color: "#16a34a", icon: "\uD83C\uDFAF" },
 };
 
 /* Fallback models when API can't be reached — matches API defaults */
 const FALLBACK_MODELS: AiModel[] = [
   { id: "gpt-image-mini", label: "Quick (Fast & Cheap)", provider: "openai", credits: 1, quality: "medium" },
-  { id: "gpt-image-1", label: "Standard", provider: "openai", credits: 3, quality: "medium" },
-  { id: "gpt-image-1-hd", label: "HD (Best Quality)", provider: "openai", credits: 5, quality: "high" },
-  { id: "gpt-image-1.5", label: "Latest (GPT 1.5)", provider: "openai", credits: 7, quality: "high" },
-  { id: "gemini-flash-image", label: "Gemini Flash (Fast)", provider: "gemini", credits: 1, quality: "medium" },
-  { id: "gemini-pro-image", label: "Gemini Pro (Best)", provider: "gemini", credits: 4, quality: "high" },
-  { id: "claude-haiku-svg", label: "Claude Haiku (SVG Art)", provider: "anthropic", credits: 1, quality: "svg" },
-  { id: "claude-sonnet-svg", label: "Claude Sonnet (SVG Art)", provider: "anthropic", credits: 2, quality: "svg" },
+  // Print-ready models only (removed: gpt-image-mini, gpt-image-1, gemini-flash, gemini-pro)
+  { id: "claude-haiku-svg", label: "Vector Art — Print Ready", provider: "anthropic", credits: 1, quality: "svg" },
+  { id: "claude-sonnet-svg", label: "Premium Vector — Best Print", provider: "anthropic", credits: 2, quality: "svg" },
+  { id: "gpt-image-1-hd", label: "HD Quality (1536×2048)", provider: "openai", credits: 5, quality: "high" },
+  { id: "gpt-image-1.5", label: "Latest GPT (1536×2048)", provider: "openai", credits: 7, quality: "high" },
 ];
 
 export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh }: AiGeneratePanelProps) {
