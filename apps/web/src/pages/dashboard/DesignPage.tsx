@@ -685,9 +685,10 @@ export function DesignPage() {
           availableColors={templateColors}
           safezones={templateSafezones}
           mockupImages={templateMockupImages}
-          aiApiBase={API}
-          aiAuthToken="cookie-auth"
-          aiTokenRefresh={refreshAccessToken}
+          // [AI FEATURE HIDDEN]
+          // aiApiBase={API}
+          // aiAuthToken="cookie-auth"
+          // aiTokenRefresh={refreshAccessToken}
           storeUrl={storeSlug ? `${window.location.origin}/store/${storeSlug}` : null}
         />
       </Suspense>

@@ -945,18 +945,7 @@ export function AdminSandboxPage() {
                   <option value="pro">Pro</option>
                 </select>
               </div>
-              <div>
-                <label className="form-label" style={{ fontSize: "0.78rem" }}>AI Credits</label>
-                <input className="form-input" type="number" defaultValue={100} style={{ fontSize: "0.88rem" }}
-                  onBlur={async (e) => {
-                    if (!editingSel) return;
-                    await authFetch(`${API}/admin/sandbox/${editingSel.id}/settings`, {
-                      method: "PUT", headers: { ...headers, "Content-Type": "application/json" },
-                      credentials: "include",
-                      body: JSON.stringify({ aiCredits: Number(e.target.value) || 0 }),
-                    });
-                  }} />
-              </div>
+              {/* [AI FEATURE HIDDEN] — AI Credits control removed */}
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input type="checkbox" defaultChecked id="sb-email-verified"
                   onChange={async (e) => {

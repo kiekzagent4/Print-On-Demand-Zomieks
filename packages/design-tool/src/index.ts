@@ -135,14 +135,6 @@ export {
 } from "./engine/websiteQuality";
 export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
 
-// AI image quality utilities
-export {
-  upscaleImage2x, serverSideUpscale, calculateAiImageDpi, applyPrintSharpening,
-  boostForPrint, applyLightDenoise, enhanceForPrint,
-  scoreAiImage, generateQualityReport,
-  PRINT_STYLE_PRESETS,
-} from "./engine/aiQuality";
-export type {
-  AiImageDpiInfo, AiQualityScore, QualityReportCard, PrintStylePreset,
-} from "./engine/aiQuality";
+// [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate
+// AI image quality utilities preserved in engine/aiQuality.ts but not exported
 

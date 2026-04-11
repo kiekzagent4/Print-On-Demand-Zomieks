@@ -245,7 +245,7 @@ export function AdminUsersPage() {
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Products</th>
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Orders</th>
               <th style={{ textAlign: "right", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Balance</th>
-              <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>AI Credits</th>
+              {/* [AI FEATURE HIDDEN] <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>AI Credits</th> */}
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Actions</th>
             </tr>
           </thead>
@@ -312,33 +312,7 @@ export function AdminUsersPage() {
                     +R{Number(s.pending_amount).toFixed(2)} pending
                   </div>
                 </td>
-                {/* AI Credits */}
-                <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
-                  {editingCredits === s.id ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: 4, justifyContent: "center" }}>
-                      <input type="number" min={0} value={creditInput}
-                        onChange={(e) => setCreditInput(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") handleSaveCredits(s.id); if (e.key === "Escape") setEditingCredits(null); }}
-                        autoFocus
-                        style={{ width: 70, padding: "2px 6px", border: "1px solid var(--color-border)", borderRadius: 4, fontSize: "0.82rem", textAlign: "center" }}
-                      />
-                      <button type="button" className="btn-sm btn-ghost" onClick={() => handleSaveCredits(s.id)}
-                        style={{ fontSize: "0.72rem", color: "#10b981", padding: "2px 4px" }}>Save</button>
-                    </div>
-                  ) : (
-                    <button type="button" className="btn-sm btn-ghost"
-                      onClick={() => { setEditingCredits(s.id); setCreditInput(String(s.ai_credits || 0)); }}
-                      style={{ fontSize: "0.82rem", fontWeight: 600, cursor: "pointer" }}
-                      title="Click to edit paid AI credits">
-                      {(s.ai_credits || 0) + (s.ai_free_credits || 0)}
-                      {(s.ai_free_credits || 0) > 0 && (
-                        <span style={{ fontSize: "0.7rem", color: "var(--color-text-muted)", fontWeight: 400 }}>
-                          {" "}({s.ai_free_credits} free)
-                        </span>
-                      )}
-                    </button>
-                  )}
-                </td>
+                {/* [AI FEATURE HIDDEN] — AI Credits column removed */}
                 {/* Actions */}
                 <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
                   <div style={{ display: "flex", gap: "4px", justifyContent: "center", flexWrap: "wrap" }}>

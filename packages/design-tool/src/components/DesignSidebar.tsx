@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useRef, useState } from "react";
-import { enhanceForPrint } from "../engine/aiQuality";
+// [AI FEATURE HIDDEN] import { enhanceForPrint } from "../engine/aiQuality";
 import type {
   DesignObject,
   TextObject,
@@ -23,7 +23,7 @@ import { TextControls } from "../controls/TextControlsV2";
 import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
-import { AiGeneratePanel } from "../controls/AiGeneratePanel";
+// [AI FEATURE HIDDEN] import { AiGeneratePanel } from "../controls/AiGeneratePanel";
 // StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
@@ -197,7 +197,7 @@ export function DesignSidebar({
 
   /* ---- Sidebar tab definitions -------------------------------------- */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
-    { id: "ai", icon: "\u{1F9E0}", label: "AI Design" },
+    // { id: "ai", icon: "\u{1F9E0}", label: "AI Design" }, // [AI FEATURE HIDDEN]
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
@@ -757,45 +757,7 @@ export function DesignSidebar({
             </div>
           )}
 
-          {/* AI GENERATE PANEL */}
-          {activeTab === "ai" && aiApiBase && (
-            <AiGeneratePanel
-              apiBase={aiApiBase}
-              authToken={aiAuthToken || ""}
-              onTokenRefresh={aiTokenRefresh}
-              onImageGenerated={async (dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
-                const engine = canvasHandle.current;
-                if (!engine) return;
-
-                // Enhancement 1: Auto-enhance PNG AI images for print quality
-                // SVG images don't need enhancement (already vector/print-ready)
-                let finalDataUrl = dataUrl;
-                if (!dataUrl.startsWith("data:image/svg")) {
-                  try {
-                    // Convert data URL / blob URL to blob for enhancement
-                    const response = await fetch(dataUrl);
-                    const originalBlob = await response.blob();
-                    const result = await enhanceForPrint(originalBlob);
-                    finalDataUrl = URL.createObjectURL(result.blob);
-                    console.log(`[AI] Enhanced: ${result.originalDpi} DPI → ${result.finalDpi} DPI${result.upscaled ? " (upscaled 2x)" : ""}`);
-                  } catch {
-                    // Enhancement failed — use original image
-                    finalDataUrl = dataUrl;
-                  }
-                }
-
-                engine.addImage(finalDataUrl, "ai-generated.png").then(() => {
-                  handleCanvasModified();
-                }).catch(() => { /* ignore load errors */ });
-
-                // Track in AI gallery for quick re-access
-                setAiGalleryImages((prev) => {
-                  if (prev.some((p) => p.dataUrl === dataUrl)) return prev;
-                  return [{ dataUrl, prompt: "AI Generated" }, ...prev].slice(0, 20);
-                });
-              }}
-            />
-          )}
+          {/* [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate */}
 
           {/* #19: Comments panel */}
           {activeTab === "comments" && (
