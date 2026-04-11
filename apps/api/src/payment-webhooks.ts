@@ -218,6 +218,39 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   }
 
 
+  // Auto-assign orders to partners (supplier marketplace)
+  // When a product has a partner_id, automatically create a partner_orders row
+  for (const orderId of printJobOrderIds) {
+    context.executionCtx.waitUntil(
+      (async () => {
+        try {
+          const order = await database
+            .prepare("SELECT id, partner_id, partner_template_id, partner_price_at_order, shipping_amount FROM orders WHERE id = ?1")
+            .bind(orderId)
+            .first<Record<string, unknown>>();
+          if (!order || !order.partner_id) return; // No partner — skip (legacy order)
+
+          const partnerId = String(order.partner_id);
+          const partnerPrice = Number(order.partner_price_at_order || 0);
+          const shippingAmount = Number(order.shipping_amount || 0);
+          const poId = crypto.randomUUID();
+
+          await database
+            .prepare(
+              `INSERT OR IGNORE INTO partner_orders (id, order_id, partner_id, status, partner_price, shipping_amount, assigned_at)
+               VALUES (?1, ?2, ?3, 'assigned', ?4, ?5, datetime('now'))`
+            )
+            .bind(poId, orderId, partnerId, partnerPrice, shippingAmount)
+            .run();
+
+          console.log(`[payment-webhooks] Auto-assigned order ${orderId} to partner ${partnerId}`);
+        } catch (err) {
+          console.warn("[payment-webhooks] Partner auto-assignment failed (non-critical):", (err as Error)?.message);
+        }
+      })()
+    );
+  }
+
   // Design marketplace: if Optional3 = "design_marketplace", complete the purchase
   // This creates the product in the buyer's account after Ozow payment succeeds
   if (norm.optional3 === "design_marketplace" && norm.optional4 && norm.optional5) {

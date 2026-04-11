@@ -82,7 +82,7 @@ ordersRouter.post("/checkout", async (context) => {
   const productResult = await database
     .prepare(
       `
-      SELECT id, seller_id, name, base_price, markup
+      SELECT id, seller_id, name, base_price, markup, partner_id, partner_template_id
       FROM products
       WHERE id = ?1 AND status = 'published'
       `
@@ -115,22 +115,69 @@ ordersRouter.post("/checkout", async (context) => {
       await kvCache.put(cacheKey, JSON.stringify(settings), { expirationTtl: 3600 });
     }
   }
-  const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
-  const shippingMarkup = Number(settings.shipping_markup_zar || "35");
-  const shippingAmount = actualShippingCost + shippingMarkup;
   const vatRatePercent = Number(settings.vat_rate_percent || "15");
 
   const productName = String(productResult.name);
   const sellerId = String(productResult.seller_id);
-  const basePrice = Number(productResult.base_price);
   const markupPerUnit = Number(productResult.markup);
+
+  // Partner-aware pricing: if product has a partner, use partner template pricing
+  const productPartnerId = productResult.partner_id ? String(productResult.partner_id) : null;
+  const productPartnerTemplateId = productResult.partner_template_id ? String(productResult.partner_template_id) : null;
+  let partnerPriceAtOrder: number | null = null;
+  let shippingAmount: number;
+  let basePrice: number;
+  let feePercent: number;
+
+  if (productPartnerId && productPartnerTemplateId) {
+    // Supplier marketplace path: use partner template pricing + category rules
+    const partnerTemplate = await database
+      .prepare("SELECT partner_price_zar, shipping_price_zar, category FROM partner_templates WHERE id = ?1 AND is_active = 1")
+      .bind(productPartnerTemplateId)
+      .first<Record<string, unknown>>();
+
+    if (partnerTemplate) {
+      const partnerPrice = Number(partnerTemplate.partner_price_zar);
+      partnerPriceAtOrder = partnerPrice;
+      // Partner handles shipping — no platform markup
+      shippingAmount = Number(partnerTemplate.shipping_price_zar || 80);
+
+      // Fetch category pricing rules for hybrid model
+      const category = String(partnerTemplate.category || "tshirt");
+      const pricingRule = await database
+        .prepare("SELECT base_fee_zar, commission_percent, seller_fee_percent FROM category_pricing_rules WHERE category = ?1")
+        .bind(category)
+        .first<Record<string, unknown>>();
+
+      const baseFeeZar = Number(pricingRule?.base_fee_zar ?? 15);
+      const commissionPct = Number(pricingRule?.commission_percent ?? 3);
+      feePercent = Number(pricingRule?.seller_fee_percent ?? 10);
+
+      // Hybrid pricing: base_price = partner_price + fixed_fee + (partner_price * commission%)
+      const platformMarkup = baseFeeZar + (partnerPrice * commissionPct / 100);
+      basePrice = Math.round((partnerPrice + platformMarkup) * 100) / 100;
+    } else {
+      // Partner template not found or inactive — fall back to product base price
+      basePrice = Number(productResult.base_price);
+      const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
+      const shippingMarkup = Number(settings.shipping_markup_zar || "35");
+      shippingAmount = actualShippingCost + shippingMarkup;
+      feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
+    }
+  } else {
+    // Legacy path: no partner — use original pricing model
+    basePrice = Number(productResult.base_price);
+    const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
+    const shippingMarkup = Number(settings.shipping_markup_zar || "35");
+    shippingAmount = actualShippingCost + shippingMarkup;
+    feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
+  }
+
   const unitPrice = basePrice + markupPerUnit;
   const subtotal = unitPrice * quantity;
   const checkoutTotal = subtotal + shippingAmount;
 
-  // Platform fee: 15% of seller's MARKUP only (not total sale price)
-  // Round to 2 decimals to prevent floating-point discrepancies between JS and SQLite
-  const feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
+  // Platform fee on seller's MARKUP only
   const platformFee = Math.round((markupPerUnit * quantity) * (feePercent / 100) * 100) / 100;
   const sellerAmount = Math.round(((markupPerUnit * quantity) - platformFee) * 100) / 100;
 
@@ -160,8 +207,10 @@ ordersRouter.post("/checkout", async (context) => {
       .prepare(
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
-          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount, actual_shipping_cost, shipping_markup, status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 'pending_payment', 'awaiting_payment')`
+          platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount,
+          partner_id, partner_template_id, partner_price_at_order,
+          status, fulfillment_status
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
         orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
@@ -170,7 +219,8 @@ ordersRouter.post("/checkout", async (context) => {
         payload.shippingAddress?.trim() || null,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
         context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF", tshirtSize,
-        shippingAmount, vatAmount, actualShippingCost, shippingMarkup
+        shippingAmount, vatAmount,
+        productPartnerId, productPartnerTemplateId, partnerPriceAtOrder
       ),
     database
       .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)

@@ -980,4 +980,171 @@ partnerAdminRouter.get("/admin/partners/active-with-prices", async (c) => {
   });
 });
 
+/* ================================================================== */
+/* Supplier Marketplace Admin Endpoints                                */
+/* ================================================================== */
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/marketplace/partner-templates                            */
+/* All partner templates (approval queue + active listings)            */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/marketplace/partner-templates", async (c) => {
+  const roleCheck = requireRole(c, ["admin"]);
+  if (roleCheck) return roleCheck;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const status = c.req.query("status"); // 'pending' | 'approved' | 'all'
+
+  let whereClause = "";
+  if (status === "pending") whereClause = "AND pt.is_approved = 0";
+  else if (status === "approved") whereClause = "AND pt.is_approved = 1";
+
+  const rows = await db
+    .prepare(
+      `SELECT pt.*, pp.name as partner_name, pp.company_name, pp.email as partner_email,
+        (SELECT COUNT(*) FROM partner_template_views ptv WHERE ptv.partner_template_id = pt.id) as view_count,
+        (SELECT COUNT(*) FROM partner_template_colors ptc WHERE ptc.partner_template_id = pt.id) as color_count,
+        (SELECT COUNT(*) FROM partner_template_sizes pts WHERE pts.partner_template_id = pt.id) as size_count,
+        ptemp.name as base_template_name
+      FROM partner_templates pt
+      JOIN printing_partners pp ON pp.id = pt.partner_id
+      LEFT JOIN product_templates ptemp ON ptemp.id = pt.base_template_id
+      WHERE 1=1 ${whereClause}
+      ORDER BY pt.is_approved ASC, pt.created_at DESC`
+    )
+    .all();
+
+  const templates = (rows.results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    partnerId: String(r.partner_id),
+    partnerName: String(r.partner_name),
+    partnerEmail: String(r.partner_email),
+    companyName: r.company_name ? String(r.company_name) : null,
+    baseTemplateId: r.base_template_id ? String(r.base_template_id) : null,
+    baseTemplateName: r.base_template_name ? String(r.base_template_name) : null,
+    name: String(r.name),
+    description: r.description ? String(r.description) : null,
+    category: String(r.category),
+    partnerPrice: Number(r.partner_price_zar),
+    shippingPrice: Number(r.shipping_price_zar),
+    estimatedDays: Number(r.estimated_days),
+    isActive: Number(r.is_active) === 1,
+    isApproved: Number(r.is_approved) === 1,
+    qualityNotes: r.quality_notes ? String(r.quality_notes) : null,
+    viewCount: Number(r.view_count),
+    colorCount: Number(r.color_count),
+    sizeCount: Number(r.size_count),
+    createdAt: String(r.created_at),
+  }));
+
+  return c.json({ templates });
+});
+
+/* ------------------------------------------------------------------ */
+/* PUT /admin/marketplace/partner-templates/:id/approve                */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.put("/admin/marketplace/partner-templates/:id/approve", async (c) => {
+  const roleCheck = requireRole(c, ["admin"]);
+  if (roleCheck) return roleCheck;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const ptId = c.req.param("id");
+
+  await db
+    .prepare("UPDATE partner_templates SET is_approved = 1, updated_at = datetime('now') WHERE id = ?1")
+    .bind(ptId)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* PUT /admin/marketplace/partner-templates/:id/reject                 */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.put("/admin/marketplace/partner-templates/:id/reject", async (c) => {
+  const roleCheck = requireRole(c, ["admin"]);
+  if (roleCheck) return roleCheck;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const ptId = c.req.param("id");
+
+  await db
+    .prepare("UPDATE partner_templates SET is_approved = 0, is_active = 0, updated_at = datetime('now') WHERE id = ?1")
+    .bind(ptId)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* GET /admin/marketplace/pricing-rules                                */
+/* Category pricing rules                                             */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.get("/admin/marketplace/pricing-rules", async (c) => {
+  const roleCheck = requireRole(c, ["admin"]);
+  if (roleCheck) return roleCheck;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const rows = await db.prepare("SELECT * FROM category_pricing_rules ORDER BY category").all();
+
+  const rules = (rows.results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    category: String(r.category),
+    baseFee: Number(r.base_fee_zar),
+    commissionPercent: Number(r.commission_percent),
+    sellerFeePercent: Number(r.seller_fee_percent),
+  }));
+
+  return c.json({ rules });
+});
+
+/* ------------------------------------------------------------------ */
+/* PUT /admin/marketplace/pricing-rules/:category                      */
+/* Update pricing rules for a category                                */
+/* ------------------------------------------------------------------ */
+
+partnerAdminRouter.put("/admin/marketplace/pricing-rules/:category", async (c) => {
+  const roleCheck = requireRole(c, ["admin"]);
+  if (roleCheck) return roleCheck;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const category = c.req.param("category");
+  const body = await c.req.json<{
+    baseFee?: number;
+    commissionPercent?: number;
+    sellerFeePercent?: number;
+  }>();
+
+  const baseFee = body.baseFee != null ? Math.max(0, Math.min(body.baseFee, 1000)) : 15;
+  const commissionPct = body.commissionPercent != null ? Math.max(0, Math.min(body.commissionPercent, 50)) : 3;
+  const sellerFeePct = body.sellerFeePercent != null ? Math.max(0, Math.min(body.sellerFeePercent, 50)) : 10;
+
+  const id = `cpr-${category}`;
+  await db
+    .prepare(
+      `INSERT INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
+       ON CONFLICT(category) DO UPDATE SET
+         base_fee_zar = ?3, commission_percent = ?4, seller_fee_percent = ?5, updated_at = datetime('now')`
+    )
+    .bind(id, category, baseFee, commissionPct, sellerFeePct)
+    .run();
+
+  return c.json({ ok: true, category, baseFee, commissionPercent: commissionPct, sellerFeePercent: sellerFeePct });
+});
+
 export { partnerAdminRouter };

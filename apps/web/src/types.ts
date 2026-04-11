@@ -21,6 +21,8 @@ export type Product = {
   sourceTemplateId?: string | null;
   tags?: string[];
   collectionIds?: string[];
+  partnerId?: string | null;
+  partnerTemplateId?: string | null;
 };
 
 export type ProductInsight = {

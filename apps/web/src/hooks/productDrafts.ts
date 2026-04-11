@@ -90,5 +90,7 @@ export function mapProductToSavePayload(product: Product) {
     templateId: product.templateId,
     tags: product.tags,
     collectionIds: product.collectionIds,
+    partnerId: product.partnerId,
+    partnerTemplateId: product.partnerTemplateId,
   };
 }

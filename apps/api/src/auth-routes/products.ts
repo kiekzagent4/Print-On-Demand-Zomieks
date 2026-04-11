@@ -51,6 +51,8 @@ productsRouter.post("/products", async (context) => {
     designText?: string;
     designImageUrl?: string | null;
     designImageUrlBack?: string | null;
+    partnerId?: string | null;
+    partnerTemplateId?: string | null;
     designJson?: string | null;
     designJsonBack?: string | null;
     mockupImageUrlFront?: string | null;
@@ -142,8 +144,8 @@ productsRouter.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)`
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags, partner_id, partner_template_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)`
     )
     .bind(
       id, user.id, payload.name, payload.description || "",
@@ -157,7 +159,9 @@ productsRouter.post("/products", async (context) => {
       payload.availableSizes || '["S","M","L","XL","2XL","3XL"]',
       payload.templateId || null,
       payload.status || "draft",
-      sanitizedTags
+      sanitizedTags,
+      payload.partnerId || null,
+      payload.partnerTemplateId || null
     )
     .run();
 
@@ -211,6 +215,8 @@ productsRouter.patch("/products/:id", async (context) => {
     status?: "draft" | "published";
     tags?: string[];
     collectionIds?: string[];
+    partnerId?: string | null;
+    partnerTemplateId?: string | null;
   };
 
   // Input validation
@@ -295,8 +301,10 @@ productsRouter.patch("/products/:id", async (context) => {
           template_id = ?16,
           status = ?17,
           tags = ?18,
+          partner_id = ?19,
+          partner_template_id = ?20,
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?19 AND seller_id = ?20
+      WHERE id = ?21 AND seller_id = ?22
       `
     )
     .bind(
@@ -318,6 +326,8 @@ productsRouter.patch("/products/:id", async (context) => {
       payload.templateId || null,
       payload.status || "draft",
       sanitizedTags,
+      payload.partnerId || null,
+      payload.partnerTemplateId || null,
       id,
       user.id
     )

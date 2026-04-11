@@ -4,6 +4,7 @@ import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
+import SupplierPicker from "../../components/SupplierPicker";
 
 const LazyDesignTool = lazy(() =>
   import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
@@ -33,7 +34,12 @@ export function DesignPage() {
   const [templates, setTemplates] = useState<ProductTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<ProductTemplate | null>(null);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const [showSupplierPicker, setShowSupplierPicker] = useState(false);
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
+  const [selectedPartnerId, setSelectedPartnerId] = useState<string | null>(null);
+  const [selectedPartnerTemplateId, setSelectedPartnerTemplateId] = useState<string | null>(null);
+  const [partnerShippingPrice, setPartnerShippingPrice] = useState<number>(80);
+  const [partnerSellerFeePct, setPartnerSellerFeePct] = useState<number>(10);
 
   useEffect(() => {
     const editParam = searchParams.get("edit");
@@ -46,9 +52,9 @@ export function DesignPage() {
       if (colorsData?.colors) setAvailableColors(colorsData.colors);
       if (templatesData?.templates) {
         setTemplates(templatesData.templates);
-        if (!editParam && templatesData.templates.length > 0) {
-          // Always show template picker for new designs so sellers can see product options
-          setShowTemplatePicker(true);
+        if (!editParam) {
+          // Show supplier picker for new designs — lets sellers choose their printing partner
+          setShowSupplierPicker(true);
         }
       }
       setTemplatesLoaded(true);
@@ -426,6 +432,8 @@ export function DesignPage() {
           status: listingStatus,
           tags: listingTags.split(",").map((t) => t.trim()).filter(Boolean),
           collectionIds: listingCollections,
+          partnerId: selectedPartnerId,
+          partnerTemplateId: selectedPartnerTemplateId,
         });
 
         // Clear auto-save on successful save
@@ -440,7 +448,7 @@ export function DesignPage() {
         pendingPayload.current = null;
       }
     },
-    [vm, designMarkup, navigate, resolvedEditId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate, listingTags, listingCollections],
+    [vm, designMarkup, navigate, resolvedEditId, activeBasePrice, productName, productDescription, listingStatus, selectedTemplate, listingTags, listingCollections, selectedPartnerId, selectedPartnerTemplateId],
   );
 
   // Profit calculations for listing dialog
@@ -450,7 +458,62 @@ export function DesignPage() {
   const profitPerSale = designMarkup * (1 - pricingSettings.platformFeePercent / 100);
   const profitMargin = salePrice > 0 ? ((profitPerSale / salePrice) * 100).toFixed(1) : "0.0";
 
-  /* ---- Template picker UI ----------------------------------------- */
+  /* ---- Supplier picker UI ----------------------------------------- */
+  if (showSupplierPicker && !editProduct) {
+    return (
+      <div style={{ padding: "2rem", maxWidth: 1100, margin: "0 auto" }}>
+        <SupplierPicker
+          onSelect={async (partnerTemplateId, partnerId, basePrice, shippingPrice, sellerFeePct) => {
+            setSelectedPartnerId(partnerId);
+            setSelectedPartnerTemplateId(partnerTemplateId);
+            setPartnerShippingPrice(shippingPrice);
+            setPartnerSellerFeePct(sellerFeePct);
+            setPricingSettings((prev) => ({ ...prev, basePrice, shippingFlat: shippingPrice, platformFeePercent: sellerFeePct }));
+
+            // Fetch the full partner template data (views, safezones, colors, sizes)
+            try {
+              const res = await fetch(`${API}/seller/marketplace/partner-template/${partnerTemplateId}`, { credentials: "include" });
+              if (res.ok) {
+                const data = await res.json();
+                const pt = data.partnerTemplate;
+                // Build a ProductTemplate-compatible object for the design tool
+                const fakeTemplate: ProductTemplate = {
+                  id: pt.baseTemplateId || pt.id,
+                  name: pt.name,
+                  description: pt.description,
+                  basePriceZar: data.pricing.basePrice,
+                  views: data.views.map((v: { id: string; viewName: string; mockupUrl: string; safezoneJson: unknown }) => ({
+                    id: v.id,
+                    viewName: v.viewName,
+                    mockupUrl: v.mockupUrl || "",
+                    safezoneJson: v.safezoneJson ? JSON.stringify(v.safezoneJson) : null,
+                  })),
+                  colors: data.colors.map((cl: { id: string; colorName: string; hexCode: string }) => ({
+                    id: cl.id,
+                    colorName: cl.colorName,
+                    hexCode: cl.hexCode,
+                  })),
+                  sizes: data.sizes.map((s: { id: string; sizeCode: string; displayName: string }) => ({
+                    id: s.id,
+                    sizeCode: s.sizeCode,
+                    displayName: s.displayName,
+                  })),
+                };
+                setSelectedTemplate(fakeTemplate);
+              }
+            } catch (err) {
+              console.error("Failed to load partner template:", err);
+            }
+
+            setShowSupplierPicker(false);
+          }}
+          onClose={() => navigate("/dashboard/products")}
+        />
+      </div>
+    );
+  }
+
+  /* ---- Template picker UI (fallback for legacy flow) ---------------- */
   if (showTemplatePicker && !editProduct) {
     return (
       <div style={{ padding: "2rem", maxWidth: 960, margin: "0 auto" }}>
