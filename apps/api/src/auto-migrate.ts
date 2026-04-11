@@ -102,6 +102,9 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS partner_template_sizes (id TEXT PRIMARY KEY, partner_template_id TEXT NOT NULL REFERENCES partner_templates(id) ON DELETE CASCADE, size_code TEXT NOT NULL, display_name TEXT NOT NULL, price_adjustment_zar REAL NOT NULL DEFAULT 0, in_stock INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE TABLE IF NOT EXISTS partner_reviews (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL REFERENCES printing_partners(id) ON DELETE CASCADE, seller_id TEXT NOT NULL REFERENCES sellers(id) ON DELETE CASCADE, order_id TEXT REFERENCES orders(id), rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5), quality_rating INTEGER CHECK(quality_rating BETWEEN 1 AND 5), speed_rating INTEGER CHECK(speed_rating BETWEEN 1 AND 5), comment TEXT, is_verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(order_id))`,
   `CREATE TABLE IF NOT EXISTS category_pricing_rules (id TEXT PRIMARY KEY, category TEXT NOT NULL UNIQUE, base_fee_zar REAL NOT NULL DEFAULT 15, commission_percent REAL NOT NULL DEFAULT 3, seller_fee_percent REAL NOT NULL DEFAULT 10, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // 0060 - Order-gate, partner subscriptions, refund protection
+  `CREATE TABLE IF NOT EXISTS partner_subscriptions (partner_id TEXT PRIMARY KEY REFERENCES printing_partners(id) ON DELETE CASCADE, plan_code TEXT NOT NULL DEFAULT 'trial', status TEXT NOT NULL DEFAULT 'active', billing_cycle TEXT NOT NULL DEFAULT 'monthly', amount_zar REAL NOT NULL DEFAULT 999, current_period_end TEXT, trial_ends_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS buyer_refund_history (id TEXT PRIMARY KEY, buyer_email TEXT NOT NULL, order_id TEXT NOT NULL, reason TEXT, amount REAL NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
 const alterStatements: string[] = [
@@ -248,6 +251,12 @@ const alterStatements: string[] = [
   "ALTER TABLE orders ADD COLUMN order_group_id TEXT DEFAULT NULL",
   "ALTER TABLE printing_partners ADD COLUMN can_create_templates INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE printing_partners ADD COLUMN commission_rate_override REAL DEFAULT NULL",
+  // 0060 - Order-gate, partner subscriptions, refund protection
+  "ALTER TABLE orders ADD COLUMN funds_cleared_at TEXT DEFAULT NULL",
+  "ALTER TABLE orders ADD COLUMN refund_eligible_until TEXT DEFAULT NULL",
+  "ALTER TABLE orders ADD COLUMN delivery_confirmed_at TEXT DEFAULT NULL",
+  "ALTER TABLE partner_orders ADD COLUMN payout_status TEXT DEFAULT 'pending'",
+  "ALTER TABLE partner_orders ADD COLUMN payout_at TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [
@@ -363,6 +372,9 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_ptc_partner_template ON partner_template_colors(partner_template_id)",
   "CREATE INDEX IF NOT EXISTS idx_pts_partner_template ON partner_template_sizes(partner_template_id)",
   "CREATE INDEX IF NOT EXISTS idx_partner_reviews_partner ON partner_reviews(partner_id)",
+  // Order-gate + refund protection indexes
+  "CREATE INDEX IF NOT EXISTS idx_buyer_refund_email ON buyer_refund_history(buyer_email, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_funds_cleared ON orders(funds_cleared_at, status)",
 ];
 
 const seedInserts: string[] = [
@@ -426,7 +438,7 @@ const seedInserts: string[] = [
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v41";
+const MIGRATION_VERSION = "v42";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.

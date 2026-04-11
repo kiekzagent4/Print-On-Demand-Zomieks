@@ -98,6 +98,12 @@ export async function handleScheduled(env: Env): Promise<void> {
 
   // Auto-cancel abandoned orders (pending_payment for over 48 hours)
   await cancelStaleOrders(db);
+
+  // Order-gate: clear funds for orders paid 3+ days ago
+  await clearSettledFunds(db, env.RESEND_API_KEY);
+
+  // Partner subscription expiry checks
+  await checkPartnerSubscriptionExpiry(db, env.RESEND_API_KEY);
 }
 
 async function cancelStaleOrders(db: D1Database): Promise<void> {
@@ -245,5 +251,146 @@ async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): P
     console.log(`[Subscriptions] Checked ${rows.length} Pro subs: ${warned} warned, ${expired} expired`);
   } catch (e) {
     console.error("[Subscriptions] Error checking expiry:", (e as Error).message);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Order-gate: Clear funds for orders paid 3+ business days ago        */
+/* Transitions partner_orders from 'funds_clearing' → 'assigned'      */
+/* Credits partner balance with partner_price + shipping_amount        */
+/* ------------------------------------------------------------------ */
+async function clearSettledFunds(db: D1Database, resendKey?: string): Promise<void> {
+  try {
+    // Find orders paid 3+ days ago that haven't been cleared yet
+    const orders = await db
+      .prepare(
+        `SELECT o.id, o.order_ref, o.partner_id, po.id AS po_id, po.partner_price, po.shipping_amount
+         FROM orders o
+         JOIN partner_orders po ON po.order_id = o.id
+         WHERE o.status = 'paid'
+           AND o.funds_cleared_at IS NULL
+           AND o.partner_id IS NOT NULL
+           AND o.created_at <= datetime('now', '-3 days')
+           AND po.status = 'funds_clearing'`
+      )
+      .all();
+
+    const rows = (orders.results || []) as Record<string, unknown>[];
+    if (rows.length === 0) return;
+
+    let cleared = 0;
+    for (const row of rows) {
+      const orderId = String(row.id);
+      const poId = String(row.po_id);
+      const partnerId = String(row.partner_id);
+      const partnerPrice = Number(row.partner_price || 0);
+      const shippingAmount = Number(row.shipping_amount || 0);
+      const partnerEarning = partnerPrice + shippingAmount;
+
+      // Atomic: clear funds + assign to partner + credit balance
+      await db.batch([
+        db.prepare("UPDATE orders SET funds_cleared_at = datetime('now'), fulfillment_status = 'processing' WHERE id = ?1").bind(orderId),
+        db.prepare("UPDATE partner_orders SET status = 'assigned', payout_status = 'paid_to_balance', payout_at = datetime('now') WHERE id = ?1").bind(poId),
+        // Credit partner by updating their completed order earnings (balance is calculated dynamically)
+      ]);
+
+      cleared++;
+
+      // Notify partner: order ready to print + funds credited
+      if (resendKey) {
+        try {
+          const partner = await db
+            .prepare("SELECT name, email FROM printing_partners WHERE id = ?1")
+            .bind(partnerId)
+            .first<{ name: string; email: string }>();
+          if (partner?.email) {
+            await sendEmail(resendKey, {
+              to: partner.email,
+              subject: `Order ${row.order_ref} — Ready to Print (R${partnerEarning.toFixed(0)} credited)`,
+              html: `<p>Hi ${partner.name},</p><p>Funds have cleared for order <strong>${row.order_ref}</strong>. You can now start printing.</p><p><strong>R${partnerEarning.toFixed(2)}</strong> has been credited to your balance (R${partnerPrice.toFixed(2)} product + R${shippingAmount.toFixed(2)} shipping).</p><p>Log in to your dashboard to accept and fulfill this order.</p>`,
+            });
+          }
+        } catch { /* email non-critical */ }
+      }
+    }
+
+    console.log(`[FundClearance] Cleared ${cleared} orders, credited partner balances`);
+  } catch (e) {
+    console.error("[FundClearance] Error:", (e as Error).message);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Partner subscription expiry: warnings + auto-expire                 */
+/* ------------------------------------------------------------------ */
+async function checkPartnerSubscriptionExpiry(db: D1Database, resendKey?: string): Promise<void> {
+  try {
+    const rows = (
+      await db
+        .prepare(
+          `SELECT ps.partner_id, ps.plan_code, ps.status, ps.current_period_end, ps.trial_ends_at,
+                  pp.name, pp.email
+           FROM partner_subscriptions ps
+           JOIN printing_partners pp ON pp.id = ps.partner_id
+           WHERE ps.status = 'active'`
+        )
+        .all()
+    ).results as Record<string, unknown>[];
+
+    let warned = 0, expired = 0;
+
+    for (const row of rows) {
+      const partnerId = String(row.partner_id);
+      const planCode = String(row.plan_code);
+      const email = String(row.email);
+      const name = String(row.name);
+
+      // Determine expiry date: trial_ends_at for trial, current_period_end for paid
+      const expiryStr = planCode === "trial" ? row.trial_ends_at : row.current_period_end;
+      if (!expiryStr) continue;
+
+      const expiryDate = new Date(String(expiryStr));
+      const now = new Date();
+      const daysLeft = Math.ceil((expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+
+      if (daysLeft <= 0) {
+        // Expired — deactivate
+        await db.batch([
+          db.prepare("UPDATE partner_subscriptions SET status = 'expired', updated_at = datetime('now') WHERE partner_id = ?1").bind(partnerId),
+          // Hide all partner templates from marketplace
+          db.prepare("UPDATE partner_templates SET is_active = 0, updated_at = datetime('now') WHERE partner_id = ?1").bind(partnerId),
+        ]);
+        expired++;
+
+        if (resendKey) {
+          try {
+            const subject = planCode === "trial"
+              ? "Your Zomieks trial has ended"
+              : "Your Zomieks subscription has expired";
+            await sendEmail(resendKey, {
+              to: email,
+              subject,
+              html: `<p>Hi ${name},</p><p>${planCode === "trial" ? "Your 14-day free trial" : "Your Zomieks partner subscription"} has expired.</p><p>Your product templates have been hidden from the marketplace and you won't receive new orders until you subscribe.</p><p><strong>Subscribe for R999/month</strong> to continue receiving orders and growing your business.</p><p>Log in to your partner dashboard to subscribe.</p>`,
+            });
+          } catch { /* email non-critical */ }
+        }
+      } else if (daysLeft <= 7 && daysLeft > 0) {
+        // Warning — subscription expiring soon
+        warned++;
+        if (resendKey) {
+          try {
+            await sendEmail(resendKey, {
+              to: email,
+              subject: `Your Zomieks ${planCode === "trial" ? "trial" : "subscription"} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
+              html: `<p>Hi ${name},</p><p>Your ${planCode === "trial" ? "free trial" : "partner subscription"} expires in <strong>${daysLeft} day${daysLeft === 1 ? "" : "s"}</strong>.</p><p>${planCode === "trial" ? "Subscribe for R999/month to keep receiving orders." : "Renew to keep your templates active and continue receiving orders."}</p>`,
+            });
+          } catch { /* email non-critical */ }
+        }
+      }
+    }
+
+    console.log(`[PartnerSubs] Checked ${rows.length} subs: ${warned} warned, ${expired} expired`);
+  } catch (e) {
+    console.error("[PartnerSubs] Error:", (e as Error).message);
   }
 }

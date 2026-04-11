@@ -98,6 +98,7 @@ const PartnerSettingsPage = lazyRetry(() => import("./pages/partner/PartnerSetti
 const PartnerProfilePage = lazyRetry(() => import("./pages/partner/PartnerProfilePage"));
 const PartnerTemplatesPage = lazyRetry(() => import("./pages/partner/PartnerTemplatesPage"));
 const PartnerTemplateEditorPage = lazyRetry(() => import("./pages/partner/PartnerTemplateEditorPage"));
+const PartnerSubscriptionPage = lazyRetry(() => import("./pages/partner/PartnerSubscriptionPage"));
 const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
 const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
 const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
@@ -182,6 +183,7 @@ export function App() {
               <Route path="profile" element={<PartnerProfilePage />} />
               <Route path="templates" element={<PartnerTemplatesPage />} />
               <Route path="templates/:templateId/edit" element={<PartnerTemplateEditorPage />} />
+              <Route path="subscription" element={<PartnerSubscriptionPage />} />
             </Route>
           </Route>
 

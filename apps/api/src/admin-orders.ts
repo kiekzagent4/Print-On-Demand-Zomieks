@@ -404,7 +404,7 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
 
   // Fetch order details (including ozow_transaction_id for real Ozow refunds)
   const order = await database
-    .prepare("SELECT id, order_ref, status, buyer_email, buyer_name, seller_id, seller_amount, subtotal, ozow_transaction_id FROM orders WHERE id = ?1")
+    .prepare("SELECT id, order_ref, status, buyer_email, buyer_name, seller_id, seller_amount, subtotal, ozow_transaction_id, refund_eligible_until, funds_cleared_at, partner_id FROM orders WHERE id = ?1")
     .bind(orderId)
     .first<Record<string, unknown>>();
 
@@ -417,6 +417,24 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
   if (String(order.status) !== "paid" && String(order.status) !== "delivered") {
     return context.json({ error: "Only paid or delivered orders can be refunded." }, 400);
   }
+
+  // Refund window enforcement
+  const refundEligibleUntil = order.refund_eligible_until ? new Date(String(order.refund_eligible_until)) : null;
+  const forceOverride = body.reason?.startsWith("[ADMIN OVERRIDE]");
+  if (refundEligibleUntil && new Date() > refundEligibleUntil && !forceOverride) {
+    return context.json({
+      error: `Refund window expired on ${refundEligibleUntil.toISOString().split("T")[0]}. Use "[ADMIN OVERRIDE]" prefix in reason to force.`,
+      refundWindowExpired: true,
+    }, 400);
+  }
+
+  // Anti-scam: check buyer refund frequency
+  const buyerEmail = String(order.buyer_email);
+  const recentRefunds = await database
+    .prepare("SELECT COUNT(*) as cnt FROM buyer_refund_history WHERE buyer_email = ?1 AND created_at >= datetime('now', '-90 days')")
+    .bind(buyerEmail)
+    .first<{ cnt: number }>();
+  const refundCount = recentRefunds?.cnt || 0;
 
   const sellerId = String(order.seller_id);
   const orderRef = String(order.order_ref);
@@ -520,6 +538,12 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
       description: `Manual refund for order ${orderRef} — R${refundAmount.toFixed(2)}`,
     });
 
+    // Record in buyer refund history (anti-scam tracking)
+    await database
+      .prepare("INSERT INTO buyer_refund_history (id, buyer_email, order_id, reason, amount) VALUES (?1, ?2, ?3, ?4, ?5)")
+      .bind(crypto.randomUUID(), buyerEmail, orderId, body.reason.trim(), refundAmount)
+      .run();
+
     const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, refundAmount, body.reason.trim());
     refundEmail.to = buyerEmail;
     context.executionCtx.waitUntil(
@@ -536,6 +560,7 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
       ? "Refund submitted to Ozow. Buyer will receive funds within 48–72 hours."
       : "Refund recorded. Process payment reversal manually if needed.",
     error: ozowError,
+    buyerRefundWarning: refundCount >= 2 ? `WARNING: Buyer ${buyerEmail} has had ${refundCount + 1} refunds in the last 90 days. Possible scam pattern.` : null,
   });
 });
 

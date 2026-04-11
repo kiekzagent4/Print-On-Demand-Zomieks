@@ -219,7 +219,7 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
 
 
   // Auto-assign orders to partners (supplier marketplace)
-  // When a product has a partner_id, automatically create a partner_orders row
+  // Orders start in 'funds_clearing' — partner can see but NOT print until Ozow settles (3 days)
   for (const orderId of printJobOrderIds) {
     context.executionCtx.waitUntil(
       (async () => {
@@ -233,17 +233,37 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
           const partnerId = String(order.partner_id);
           const partnerPrice = Number(order.partner_price_at_order || 0);
           const shippingAmount = Number(order.shipping_amount || 0);
+
+          // Check partner has active subscription (trial or paid)
+          const sub = await database
+            .prepare(
+              `SELECT status, plan_code, trial_ends_at, current_period_end FROM partner_subscriptions WHERE partner_id = ?1`
+            )
+            .bind(partnerId)
+            .first<Record<string, unknown>>();
+
+          const isSubscribed = sub && String(sub.status) === "active";
+          if (!isSubscribed) {
+            console.warn(`[payment-webhooks] Partner ${partnerId} not subscribed — order ${orderId} needs manual assignment`);
+            return; // Skip auto-assignment; admin will handle
+          }
+
           const poId = crypto.randomUUID();
 
-          await database
-            .prepare(
-              `INSERT OR IGNORE INTO partner_orders (id, order_id, partner_id, status, partner_price, shipping_amount, assigned_at)
-               VALUES (?1, ?2, ?3, 'assigned', ?4, ?5, datetime('now'))`
-            )
-            .bind(poId, orderId, partnerId, partnerPrice, shippingAmount)
-            .run();
+          // Order-gate: partner_orders starts as 'funds_clearing' (not 'assigned')
+          // The scheduled worker will transition to 'assigned' after 3 days when Ozow settles
+          await database.batch([
+            database.prepare(
+              `INSERT OR IGNORE INTO partner_orders (id, order_id, partner_id, status, partner_price, shipping_amount, payout_status, assigned_at)
+               VALUES (?1, ?2, ?3, 'funds_clearing', ?4, ?5, 'pending', datetime('now'))`
+            ).bind(poId, orderId, partnerId, partnerPrice, shippingAmount),
+            // Set order fulfillment to funds_clearing
+            database.prepare(
+              `UPDATE orders SET fulfillment_status = 'funds_clearing' WHERE id = ?1`
+            ).bind(orderId),
+          ]);
 
-          console.log(`[payment-webhooks] Auto-assigned order ${orderId} to partner ${partnerId}`);
+          console.log(`[payment-webhooks] Order ${orderId} assigned to partner ${partnerId} (funds_clearing)`);
 
           // Send email notification to partner
           try {
@@ -580,4 +600,52 @@ paymentWebhooksRouter.post("/payments/ozow/simulate-success", async (context) =>
 
   console.log(`[Ozow Simulate] Payment simulated as successful for ${orderRef}`);
   return context.json({ ok: true, status: "paid" });
+});
+
+/* ------------------------------------------------------------------ */
+/* POST /payments/ozow/partner-subscription-webhook                    */
+/* Activates partner subscription after Ozow payment                  */
+/* ------------------------------------------------------------------ */
+paymentWebhooksRouter.post("/payments/ozow/partner-subscription-webhook", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const rawBody = await context.req.text();
+  const params = new URLSearchParams(rawBody);
+  const norm = normaliseWebhookPayload(params);
+
+  // Verify hash in production
+  const privateKey = (context.env as Record<string, string>).OZOW_PRIVATE_KEY;
+  if (privateKey) {
+    const valid = await verifyPaymentWebhookHash(norm, privateKey);
+    if (!valid) return context.json({ error: "Invalid hash" }, 403);
+  }
+
+  if (norm.status?.toLowerCase() !== "complete") {
+    console.log(`[partner-sub-webhook] Non-complete status: ${norm.status}`);
+    return context.json({ ok: true, status: norm.status });
+  }
+
+  const partnerId = norm.optional1;
+  const billingCycle = norm.optional2 || "monthly";
+  if (!partnerId) return context.json({ error: "Missing partner ID" }, 400);
+
+  const periodEnd = billingCycle === "yearly"
+    ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+    : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  const amount = billingCycle === "yearly" ? 9990 : 999;
+
+  await database.batch([
+    database.prepare(
+      `INSERT INTO partner_subscriptions (partner_id, plan_code, status, billing_cycle, amount_zar, current_period_end, updated_at)
+       VALUES (?1, 'basic', 'active', ?2, ?3, ?4, datetime('now'))
+       ON CONFLICT(partner_id) DO UPDATE SET plan_code = 'basic', status = 'active', billing_cycle = ?2, amount_zar = ?3, current_period_end = ?4, updated_at = datetime('now')`
+    ).bind(partnerId, billingCycle, amount, periodEnd),
+    // Re-activate templates on subscription
+    database.prepare("UPDATE partner_templates SET is_active = 1, updated_at = datetime('now') WHERE partner_id = ?1").bind(partnerId),
+  ]);
+
+  console.log(`[partner-sub-webhook] Partner ${partnerId} subscription activated (${billingCycle})`);
+  return context.json({ ok: true });
 });

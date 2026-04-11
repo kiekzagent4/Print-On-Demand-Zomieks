@@ -280,12 +280,24 @@ partnerAuthRouter.post("/partner/contract/sign", requirePartner, async (c) => {
       .run();
   }
 
+  // Create trial subscription (14 days, max 10 orders)
+  const trialEnd = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+  await db
+    .prepare(
+      `INSERT INTO partner_subscriptions (partner_id, plan_code, status, billing_cycle, amount_zar, trial_ends_at, updated_at)
+       VALUES (?1, 'trial', 'active', 'monthly', 0, ?2, datetime('now'))
+       ON CONFLICT(partner_id) DO UPDATE SET plan_code = CASE WHEN plan_code = 'trial' THEN 'trial' ELSE plan_code END`
+    )
+    .bind(partner.id, trialEnd)
+    .run();
+
   return c.json({
     ok: true,
     contractSignedAt: now,
     ndaSignedAt: now,
     contractVersion: "1.0",
     pricesSaved: prices.length,
+    trialEndsAt: trialEnd,
   });
 });
 
@@ -1283,6 +1295,124 @@ partnerAuthRouter.put("/partner/password", requirePartner, async (c) => {
     .run();
 
   return c.json({ ok: true });
+});
+
+/* ================================================================== */
+/* Partner Subscription Management                                     */
+/* ================================================================== */
+
+partnerAuthRouter.get("/partner/subscription", requirePartner, async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const partner = c.get("partner");
+  const sub = await db
+    .prepare("SELECT * FROM partner_subscriptions WHERE partner_id = ?1")
+    .bind(partner.id)
+    .first<Record<string, unknown>>();
+
+  if (!sub) {
+    return c.json({ subscription: null });
+  }
+
+  const planCode = String(sub.plan_code);
+  const status = String(sub.status);
+  const expiryStr = planCode === "trial" ? sub.trial_ends_at : sub.current_period_end;
+  const expiryDate = expiryStr ? new Date(String(expiryStr)) : null;
+  const daysLeft = expiryDate ? Math.ceil((expiryDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : null;
+
+  // Check trial order count
+  let trialOrdersUsed = 0;
+  if (planCode === "trial") {
+    const count = await db
+      .prepare("SELECT COUNT(*) as cnt FROM partner_orders WHERE partner_id = ?1")
+      .bind(partner.id)
+      .first<{ cnt: number }>();
+    trialOrdersUsed = count?.cnt || 0;
+  }
+
+  return c.json({
+    subscription: {
+      planCode,
+      status,
+      billingCycle: String(sub.billing_cycle),
+      amountZar: Number(sub.amount_zar),
+      currentPeriodEnd: sub.current_period_end ? String(sub.current_period_end) : null,
+      trialEndsAt: sub.trial_ends_at ? String(sub.trial_ends_at) : null,
+      daysLeft,
+      trialOrdersUsed,
+      trialOrderLimit: 10,
+    },
+  });
+});
+
+partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async (c) => {
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 500);
+
+  const partner = c.get("partner");
+  const body = await c.req.json<{ billingCycle?: string }>();
+  const billingCycle = body.billingCycle === "yearly" ? "yearly" : "monthly";
+  const amount = billingCycle === "yearly" ? 9990 : 999;
+
+  // Rate limit: 1 subscription attempt per 60 seconds
+  if (!(await checkRateLimit(`partner_sub:${partner.id}`, 1, 60_000))) {
+    return c.json({ error: "Please wait before trying again." }, 429);
+  }
+
+  // Build Ozow payment
+  const env = c.env as Record<string, string>;
+  const siteCode = env.OZOW_SITE_CODE;
+  const privateKey = env.OZOW_PRIVATE_KEY;
+  const apiBaseUrl = env.API_BASE_URL || "";
+  const siteBaseUrl = env.SITE_BASE_URL || "";
+
+  if (!siteCode || !privateKey) {
+    // Dev mode: simulate payment
+    const periodEnd = billingCycle === "yearly"
+      ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
+      : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    await db
+      .prepare(
+        `INSERT INTO partner_subscriptions (partner_id, plan_code, status, billing_cycle, amount_zar, current_period_end, updated_at)
+         VALUES (?1, 'basic', 'active', ?2, ?3, ?4, datetime('now'))
+         ON CONFLICT(partner_id) DO UPDATE SET plan_code = 'basic', status = 'active', billing_cycle = ?2, amount_zar = ?3, current_period_end = ?4, updated_at = datetime('now')`
+      )
+      .bind(partner.id, billingCycle, amount, periodEnd)
+      .run();
+
+    // Re-activate templates
+    await db
+      .prepare("UPDATE partner_templates SET is_active = 1, updated_at = datetime('now') WHERE partner_id = ?1")
+      .bind(partner.id)
+      .run();
+
+    return c.json({ ok: true, devMode: true, redirectUrl: `${siteBaseUrl}/partner/dashboard` });
+  }
+
+  // Production: redirect to Ozow
+  const transactionRef = `PSUB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const { buildOzowPaymentForm } = await import("./ozow");
+  const formHtml = buildOzowPaymentForm({
+    SiteCode: siteCode,
+    CountryCode: "ZA",
+    CurrencyCode: "ZAR",
+    Amount: amount.toFixed(2),
+    TransactionReference: transactionRef,
+    BankReference: `Zomieks Partner ${billingCycle}`,
+    Optional1: partner.id,
+    Optional2: billingCycle,
+    Optional3: "partner_subscription",
+    Customer: partner.email,
+    CancelUrl: `${siteBaseUrl}/partner/dashboard/subscription?cancelled=1`,
+    ErrorUrl: `${siteBaseUrl}/partner/dashboard/subscription?error=1`,
+    SuccessUrl: `${siteBaseUrl}/partner/dashboard/subscription?success=1`,
+    NotifyUrl: `${apiBaseUrl}/payments/ozow/partner-subscription-webhook`,
+    IsTest: env.OZOW_IS_TEST === "true",
+  }, privateKey);
+
+  return c.json({ ok: true, formHtml, transactionRef });
 });
 
 export { partnerAuthRouter };

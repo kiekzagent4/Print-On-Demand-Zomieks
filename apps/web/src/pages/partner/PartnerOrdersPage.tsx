@@ -34,10 +34,19 @@ const COLOR_NAMES: Record<string, string> = {
 };
 
 const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
+  funds_clearing: { bg: "rgba(148,163,184,0.1)", color: "#94a3b8" },
   assigned: { bg: "rgba(245,158,11,0.1)", color: "#f59e0b" },
   accepted: { bg: "rgba(59,130,246,0.1)", color: "#3b82f6" },
   printing: { bg: "rgba(139,92,246,0.1)", color: "#8b5cf6" },
   completed: { bg: "rgba(16,185,129,0.1)", color: "#10b981" },
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  funds_clearing: "Awaiting Funds",
+  assigned: "Assigned",
+  accepted: "Accepted",
+  printing: "Printing",
+  completed: "Completed",
 };
 
 export function PartnerOrdersPage() {
@@ -131,7 +140,7 @@ export function PartnerOrdersPage() {
 
       {/* Filters + bulk actions */}
       <div style={{ display: "flex", gap: 8, marginBottom: "1rem", flexWrap: "wrap", alignItems: "center" }}>
-        {["all", "assigned", "accepted", "printing", "completed"].map((f) => (
+        {["all", "funds_clearing", "assigned", "accepted", "printing", "completed"].map((f) => (
           <button key={f} type="button" onClick={() => setStatusFilter(f)} style={{
             padding: "6px 14px", borderRadius: 20, border: "1px solid #e5e7eb",
             background: statusFilter === f ? "#4338ca" : "white",
