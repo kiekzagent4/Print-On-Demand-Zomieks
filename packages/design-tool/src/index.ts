@@ -177,6 +177,17 @@ export type { CVDType as ColorBlindType } from "./engine/colorBlindFilter";
 export {
   ColorBlindProofShield, ColorBlindProofPicker,
 } from "./controls/ColorBlindProof";
+
+// Ink-limit / TAC overlay (#8)
+export {
+  tacFromRgb, buildInkHeatmap, summarizeInkUsage,
+} from "./engine/inkLimitOverlay";
+export type {
+  InkLimitThresholds, InkUsageSummary,
+} from "./engine/inkLimitOverlay";
+export {
+  InkLimitOverlay, InkLimitPicker, useInkUsageSummary,
+} from "./controls/InkLimitOverlay";
 export type {
   GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
   LiveEffect, LiveEffectsChain, SmartGuide,
