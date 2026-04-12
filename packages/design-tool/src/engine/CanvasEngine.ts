@@ -264,7 +264,7 @@ export class CanvasEngine {
   private _comments: DesignComment[] = [];
 
   /* ---- Freehand draw mode (#13) ----------------------------------- */
-  private _toolMode: "select" | "draw" | "pen" = "select";
+  private _toolMode: "select" | "draw" | "pen" | "eyedropper" = "select";
   private _drawingPoints: { x: number; y: number }[] = [];
   private _isDrawing = false;
   private _drawColor = "#000000";
@@ -3098,10 +3098,10 @@ export class CanvasEngine {
    *  #13: FREEHAND DRAW MODE                                          *
    * ================================================================ */
 
-  getToolMode(): "select" | "draw" | "pen" { return this._toolMode; }
+  getToolMode(): "select" | "draw" | "pen" | "eyedropper" { return this._toolMode; }
 
-  setToolMode(mode: "select" | "draw" | "pen" | "eraser" | "lasso"): void {
-    this._toolMode = mode as "select" | "draw" | "pen";
+  setToolMode(mode: "select" | "draw" | "pen" | "eraser" | "lasso" | "eyedropper"): void {
+    this._toolMode = mode as "select" | "draw" | "pen" | "eyedropper";
     if (mode === "draw" || mode === "eraser") {
       this._drawingPoints = [];
       this._isDrawing = false;

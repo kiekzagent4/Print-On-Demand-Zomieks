@@ -12,7 +12,8 @@ export type ContextMenuAction =
   | "flipH" | "flipV"
   | "clipToShape" | "releaseClip"
   | "boolUnion" | "boolSubtract" | "boolIntersect"
-  | "textToPath";
+  | "textToPath"
+  | "convertToCurves" | "stepRepeat" | "zoomFit" | "zoomFitSelection";
 
 type ContextMenuProps = {
   x: number;
@@ -25,6 +26,7 @@ type ContextMenuProps = {
   hasClipboard?: boolean;
   isImage?: boolean;
   isText?: boolean;
+  isShape?: boolean;
   hasClipMask?: boolean;
   hasShapesAvailable?: boolean;
   hasTwoShapesSelected?: boolean;
@@ -55,6 +57,7 @@ export function ContextMenu({
   hasClipMask = false,
   hasShapesAvailable = false,
   isText = false,
+  isShape = false,
   hasTwoShapesSelected = false,
   onAction,
   onClose,
@@ -109,6 +112,11 @@ export function ContextMenu({
     { action: "boolIntersect", label: "Intersect Shapes", icon: "⊓", show: hasTwoShapesSelected },
     DIVIDER,
     { action: "textToPath", label: "Convert to Image", icon: "⚯", show: isText },
+    { action: "convertToCurves", label: "Convert to Curves", icon: "◯", show: isShape },
+    DIVIDER,
+    { action: "stepRepeat", label: "Step and Repeat…", icon: "⫍", show: hasSelection },
+    { action: "zoomFit", label: "Zoom to Fit All", icon: "⛶", show: true },
+    { action: "zoomFitSelection", label: "Zoom to Selection", icon: "⊟", show: hasSelection },
   ];
 
   // Filter out hidden items and consecutive/leading/trailing dividers

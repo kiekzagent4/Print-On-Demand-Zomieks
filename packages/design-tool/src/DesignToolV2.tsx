@@ -788,6 +788,19 @@ export function DesignTool({
     else if (action === "boolSubtract") { eng.booleanOperation("subtract"); handleCanvasModified(); }
     else if (action === "boolIntersect") { eng.booleanOperation("intersect"); handleCanvasModified(); }
     else if (action === "textToPath") { eng.textToPath().then(() => handleCanvasModified()); }
+    else if (action === "convertToCurves") { eng.convertShapeToCurves(); handleCanvasModified(); }
+    else if (action === "stepRepeat") {
+      const input = prompt("Step and Repeat — copies,offsetX,offsetY,rotationDeg", "5,20,0,0");
+      if (input) {
+        const parts = input.split(",").map((p) => Number(p.trim()));
+        if (parts.length >= 3 && parts.every((n) => !isNaN(n))) {
+          eng.stepAndRepeat(parts[0], parts[1], parts[2], parts[3] || 0);
+          handleCanvasModified();
+        }
+      }
+    }
+    else if (action === "zoomFit") { eng.zoomToFitAll(); setZoomState(eng.getZoom()); }
+    else if (action === "zoomFitSelection") { eng.zoomToFitSelection(); setZoomState(eng.getZoom()); }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
 
   // #19: Comment placement handler
@@ -1104,6 +1117,47 @@ export function DesignTool({
       if (e.key === "0" && !e.ctrlKey && !e.metaKey) {
         const engine = canvasHandle.current?.getEngine();
         if (engine) { engine.setZoom(1); }
+      }
+      // Item 11: I key — toggle eyedropper tool
+      if (e.key === "i" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          const current = engine.getToolMode();
+          engine.setToolMode(current === "eyedropper" ? "select" : "eyedropper");
+        }
+      }
+      // Item 28: Ctrl+Shift+E — zoom to fit all objects
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.zoomToFitAll();
+          setZoomState(engine.getZoom());
+        }
+      }
+      // Item 28: Ctrl+Shift+F — zoom to fit selection
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.zoomToFitSelection();
+          setZoomState(engine.getZoom());
+        }
+      }
+      // Item 19: Ctrl+Shift+D — step and repeat with 10px/10px default
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          const input = prompt("Step and Repeat — enter: copies,offsetX,offsetY,rotationDeg\nExample: 5,20,0,0", "5,20,0,0");
+          if (input) {
+            const parts = input.split(",").map((p) => Number(p.trim()));
+            if (parts.length >= 3 && parts.every((n) => !isNaN(n))) {
+              engine.stepAndRepeat(parts[0], parts[1], parts[2], parts[3] || 0);
+              handleCanvasModified();
+            }
+          }
+        }
       }
       // F11: ? — show shortcuts overlay
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
@@ -2844,6 +2898,7 @@ export function DesignTool({
       hasClipboard={!!clipboardRef.current}
       isImage={selectedObject?.type === "image"}
       isText={selectedObject?.type === "text"}
+      isShape={selectedObject?.type === "shape"}
       hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as Record<string, unknown>).clipMaskId)}
       hasShapesAvailable={(canvasHandle.current?.getEngine()?.getAvailableClipShapes()?.length ?? 0) > 0}
       hasTwoShapesSelected={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.filter(o => o.type === "shape")?.length ?? 0) === 2}
