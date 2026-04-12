@@ -301,7 +301,17 @@ export function MockupPreview({
     }
   }, [img, mockupImg, loading, paint, cacheKey]);
 
-  const height = Math.round(width * (CANVAS_H / CANVAS_W));
+  // Crop region: zoom into the torso area (around the safezone) instead of
+  // showing the full 500×600 canvas with empty shoulders/hem. Adds padding
+  // around the safezone so the design is prominent but context is visible.
+  const safezone = customSafezone ?? getSafezoneForSide(sideView);
+  const pad = 30; // padding around safezone in canvas coords
+  const cropX = Math.max(0, safezone.x - pad - 40);
+  const cropY = Math.max(0, safezone.y - pad - 20);
+  const cropR = Math.min(CANVAS_W, safezone.x + safezone.width + pad + 40);
+  const cropB = Math.min(CANVAS_H, safezone.y + safezone.height + pad + 20);
+  const cropW = cropR - cropX;
+  const cropH = cropB - cropY;
 
   return (
     <div style={{ position: "relative", width: "100%", maxWidth: width || 600, margin: "0 auto", overflow: "hidden" }}>
@@ -310,10 +320,12 @@ export function MockupPreview({
         width={CANVAS_W * dpr}
         height={CANVAS_H * dpr}
         style={{
-          width: "100%",
+          width: `${(CANVAS_W / cropW) * 100}%`,
           height: "auto",
           aspectRatio: `${CANVAS_W} / ${CANVAS_H}`,
           display: "block",
+          marginLeft: `${(-cropX / cropW) * 100}%`,
+          marginTop: `${(-cropY / cropH) * 100}%`,
         }}
       />
       {loading && (
