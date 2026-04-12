@@ -232,6 +232,18 @@ export type {
   TextureLod, ImagePyramid,
 } from "./engine/gpuRenderer";
 
+// Color science (Phase 2 items 6-10)
+export {
+  srgbToXyz, xyzToSrgb, xyzToLab, labToXyz, hexToLab, labToHex,
+  deltaE2000, deltaE2000Hex, findClosestColor,
+  srgbToProPhoto, proPhotoToSrgb,
+  adjustColorInLab, applyLabAdjustments, labToLch, lchToLab,
+  bradfordD65ToD50, bradfordD50ToD65, chromaticAdaptation, ILLUMINANTS,
+  supportsRec2020, supportsP3, srgbToRec2020,
+  createWideGamutCanvas, toWideGamutCss,
+} from "./engine/colorScience";
+export type { LabAdjustments } from "./engine/colorScience";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
