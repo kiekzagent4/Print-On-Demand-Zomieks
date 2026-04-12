@@ -308,6 +308,28 @@ export type {
 } from "./hooks/useTextureManager";
 export { TextureManagerPanel } from "./controls/TextureManagerPanel";
 
+// WebGPU default render path (#2) — Phase 3 final
+export {
+  selectRendererBackend, compareBackends, formatRendererLabel,
+  describeBackend, highestSupportedBackend, backendAtLeast,
+  BACKEND_PRIORITY,
+} from "./engine/rendererBackendSelector";
+export type {
+  RendererPreference, SelectionResult,
+} from "./engine/rendererBackendSelector";
+export {
+  Canvas2dBackendRenderer, WebGpuBackendRenderer,
+  createBackendRenderer, isWebGpuRealmAvailable,
+} from "./engine/backendRenderer";
+export type {
+  BackendRenderer, CreateBackendRendererOptions,
+} from "./engine/backendRenderer";
+export { useRendererBackend } from "./hooks/useRendererBackend";
+export type {
+  UseRendererBackendOptions, UseRendererBackendApi,
+} from "./hooks/useRendererBackend";
+export { RendererBackendPicker } from "./controls/RendererBackendPicker";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
