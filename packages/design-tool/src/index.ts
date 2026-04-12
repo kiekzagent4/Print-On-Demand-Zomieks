@@ -161,6 +161,20 @@ export {
 } from "./engine/proGrade";
 export { SwatchesPanel } from "./controls/SwatchesPanel";
 
+// Global swatch link + propagation runtime (#27 follow-up)
+export {
+  normalizeSwatchHex,
+  linkObjectToSwatchPure, unlinkObjectFromSwatchPure,
+  linkObjectToSwatch, unlinkObjectFromSwatch, unlinkObjectFromAllSwatches,
+  findSwatchesLinkingObject, getLinkedObjectIds,
+  propagateSwatchChange,
+} from "./engine/swatchLinks";
+export type { PropagateSwatchChangeResult } from "./engine/swatchLinks";
+export { useSwatchPropagation } from "./hooks/useSwatchPropagation";
+export type {
+  UseSwatchPropagationOptions, UseSwatchPropagationApi,
+} from "./hooks/useSwatchPropagation";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {

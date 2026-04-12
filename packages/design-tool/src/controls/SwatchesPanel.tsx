@@ -6,11 +6,12 @@
  *    - Save current color as a named swatch                            *
  *    - Recolor / rename / delete existing swatches                     *
  *    - Apply a swatch via the onApply callback                         *
- *                                                                      *
- *  Auto-propagation across linked design objects is intentionally NOT  *
- *  done here — the host app receives the swatch hex via onApply and    *
- *  is responsible for applying it. Phase 2 will hook into the engine   *
- *  render loop so renaming/recoloring a swatch updates linked objects. *
+ *    - Auto-propagation hook via onRecolor (#27 follow-up). When the   *
+ *      host wires this to engine/swatchLinks.propagateSwatchChange or  *
+ *      hooks/useSwatchPropagation, every linked object updates as the  *
+ *      user edits the swatch's hex.                                    *
+ *    - Optional per-swatch link/unlink buttons (rendered only when     *
+ *      both selectedObjectId and onLinkToggle are supplied).           *
  * ------------------------------------------------------------------ */
 
 import { useEffect, useState, useCallback } from "react";
@@ -27,6 +28,23 @@ interface SwatchesPanelProps {
   currentColor?: string;
   /** Called when the user clicks a swatch to apply it. */
   onApply: (hex: string) => void;
+  /**
+   * Called when the user commits a hex change for an existing swatch. Hosts
+   * should wire this to propagateSwatchChange so all linked objects update.
+   * Fires only when the hex actually changed (rename-only edits do not fire).
+   */
+  onRecolor?: (swatchId: string, nextHex: string) => void;
+  /**
+   * The host's currently-selected object id. When provided alongside
+   * onLinkToggle, each swatch row shows a Link / Unlink button.
+   */
+  selectedObjectId?: string;
+  /**
+   * Toggle the selected object's link to the swatch. Receives the next
+   * desired link state so the host can call linkObjectToSwatch /
+   * unlinkObjectFromSwatch and refresh.
+   */
+  onLinkToggle?: (swatchId: string, objectId: string, nextLinked: boolean) => void;
 }
 
 const HEX_RE = /^#?[0-9a-fA-F]{6}$/;
@@ -44,7 +62,13 @@ function isLightHex(hex: string): boolean {
   return (r * 299 + g * 587 + b * 114) / 1000 > 180;
 }
 
-export function SwatchesPanel({ currentColor, onApply }: SwatchesPanelProps) {
+export function SwatchesPanel({
+  currentColor,
+  onApply,
+  onRecolor,
+  selectedObjectId,
+  onLinkToggle,
+}: SwatchesPanelProps) {
   const [swatches, setSwatches] = useState<GlobalColor[]>([]);
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -87,6 +111,11 @@ export function SwatchesPanel({ currentColor, onApply }: SwatchesPanelProps) {
     const nextHex = normalizeHex(editHex) ?? target.hex;
     const nextName = editName.trim() || target.name;
     saveGlobalColor({ ...target, name: nextName, hex: nextHex });
+    // Fire propagation only when the colour actually changed; rename-only
+    // edits don't need to repaint the linked objects.
+    if (onRecolor && nextHex !== target.hex) {
+      onRecolor(target.id, nextHex);
+    }
     cancelEditing();
     refresh();
   };
@@ -223,6 +252,27 @@ export function SwatchesPanel({ currentColor, onApply }: SwatchesPanelProps) {
                         )}
                       </div>
                     </div>
+                    {selectedObjectId && onLinkToggle && (() => {
+                      const linked = sw.linkedObjects.includes(selectedObjectId);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onLinkToggle(sw.id, selectedObjectId, !linked)}
+                          aria-label={linked ? `Unlink selection from ${sw.name}` : `Link selection to ${sw.name}`}
+                          aria-pressed={linked}
+                          title={linked ? "Selected object follows this swatch — click to unlink" : "Link selected object to this swatch so future recolours apply"}
+                          style={{
+                            padding: "4px 8px", fontSize: "0.75rem", borderRadius: 4,
+                            border: "1px solid #d1d5db",
+                            background: linked ? "#7b2cbf" : "#fff",
+                            color: linked ? "#fff" : "#374151",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {linked ? "Linked" : "Link"}
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => startEditing(sw)}
