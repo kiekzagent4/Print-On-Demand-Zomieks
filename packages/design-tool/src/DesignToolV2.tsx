@@ -1126,6 +1126,17 @@ export function DesignTool({
           engine.setToolMode(current === "eyedropper" ? "select" : "eyedropper");
         }
       }
+      // Items 1-4: N key — toggle bezier node edit mode for selected shape
+      if (e.key === "n" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine && selectedObject?.type === "shape") {
+          if (engine.isInNodeEditMode()) {
+            engine.exitNodeEditMode();
+          } else {
+            engine.enterNodeEditMode();
+          }
+        }
+      }
       // Item 28: Ctrl+Shift+E — zoom to fit all objects
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "e") {
         e.preventDefault();

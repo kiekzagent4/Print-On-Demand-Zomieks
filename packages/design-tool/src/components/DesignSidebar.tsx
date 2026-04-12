@@ -19,6 +19,7 @@ import type { CanvasHandle } from "../canvas/DesignCanvasV2";
 
 import { TSHIRT_COLORS, FRONT_SAFEZONE } from "../templates/tshirt";
 import { ColorPicker } from "../controls/ColorPicker";
+import { ColorPalettePanel } from "../controls/ColorPalettePanel";
 import { TextControls } from "../controls/TextControlsV2";
 import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
@@ -38,7 +39,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai" | "comments" | "assets"
+  | "preview" | "ai" | "comments" | "assets" | "palette"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -199,6 +200,7 @@ export function DesignSidebar({
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
     // { id: "ai", icon: "\u{1F9E0}", label: "AI Design" }, // [AI FEATURE HIDDEN]
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
+    { id: "palette", icon: "\u{1F308}", label: "Palettes" },
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "images", icon: "\u{1F5BC}", label: "Images" },
@@ -449,6 +451,26 @@ export function DesignSidebar({
                 ))}
               </div>
             </>
+          )}
+
+          {/* Item 12: USER PALETTE PANEL */}
+          {activeTab === "palette" && (
+            <ColorPalettePanel
+              currentColor={selectedObject && selectedObject.type === "shape" && typeof (selectedObject as ShapeObject).fill === "string"
+                ? (selectedObject as ShapeObject).fill as string
+                : tshirtColor}
+              onColorSelect={(hex) => {
+                if (selectedObject?.type === "shape") {
+                  canvasHandle.current?.getEngine()?.updateObject(selectedObject.id, { fill: hex });
+                  handleCanvasModified();
+                } else if (selectedObject?.type === "text") {
+                  canvasHandle.current?.getEngine()?.updateObject(selectedObject.id, { fill: hex });
+                  handleCanvasModified();
+                } else {
+                  onColorChange(hex);
+                }
+              }}
+            />
           )}
 
           {/* TEXT PANEL */}

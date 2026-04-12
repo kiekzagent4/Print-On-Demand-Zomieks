@@ -60,6 +60,21 @@ export function usePointerInteraction(
     cachedRect.current = canvas.getBoundingClientRect();
 
     const [cx, cy] = engine.canvasCoord(e.clientX, e.clientY);
+
+    // Item 11: Eyedropper mode — sample color and return to select mode
+    if (engine.getToolMode?.() === "eyedropper") {
+      const color = engine.sampleColorAt(cx, cy);
+      // Apply to selected object (fill) or just return the color
+      const sel = engine.getSelectedObject?.();
+      if (sel?.type === "shape") {
+        engine.updateObject(sel.id, { fill: color });
+      } else if (sel?.type === "text") {
+        engine.updateObject(sel.id, { fill: color });
+      }
+      engine.setToolMode("select");
+      return;
+    }
+
     const result = hitTest(cx, cy, engine.getObjects(), engine.getSelectedId(), engine.getDpr());
 
     // Double-click / double-tap detection

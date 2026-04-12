@@ -37,6 +37,8 @@ import {
 } from "./TextRenderer";
 import { applyPixelFilters } from "./imageFilters";
 import { renderLockIndicator as renderLockIcon } from "./proTools";
+import { renderNodeHandles as renderNodeHandlesFn } from "./nodeEditor";
+import { renderPivotIndicator as renderPivotIndicatorFn } from "./corelDrawParity";
 
 /** Point-in-polygon test using ray casting algorithm. */
 function pointInPolygon(px: number, py: number, polygon: Array<{ x: number; y: number }>): boolean {
@@ -1041,6 +1043,30 @@ export class CanvasEngine {
 
     // C2: Render pen path preview
     this.renderPenPreview(ctx);
+
+    // Items 1-4: Render bezier node handles when in node edit mode
+    if (this._nodeEditMode && this.selectedId) {
+      const sel = this.objects.find((o) => o.id === this.selectedId);
+      if (sel && sel.type === "shape") {
+        const shape = sel as ShapeObject;
+        if (shape.pathNodes && shape.pathNodes.length > 0) {
+          renderNodeHandlesFn(
+            ctx, shape.pathNodes,
+            shape.x, shape.y, shape.rotation,
+            shape.scaleX, shape.scaleY,
+            this._nodeEditIdx,
+          );
+        }
+      }
+    }
+
+    // Item 16: Render rotation pivot indicator for selected object (when non-center)
+    if (this.selectedId) {
+      const sel = this.objects.find((o) => o.id === this.selectedId);
+      if (sel && ((sel.pivotX ?? 0) !== 0 || (sel.pivotY ?? 0) !== 0)) {
+        renderPivotIndicatorFn(ctx, sel.x, sel.y, sel.pivotX ?? 0, sel.pivotY ?? 0);
+      }
+    }
 
     ctx.restore(); // pop zoom/pan
 
