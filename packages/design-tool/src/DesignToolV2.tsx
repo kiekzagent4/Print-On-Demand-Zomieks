@@ -3032,19 +3032,20 @@ export function DesignTool({
         <div style={{
           background: "#1e293b", borderRadius: 16, padding: 20, maxWidth: "90vw", maxHeight: "92vh",
           overflow: "auto", boxShadow: "0 24px 48px rgba(0,0,0,0.5)",
+          display: "flex", flexDirection: "column",
         }} onClick={(e) => e.stopPropagation()}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, position: "sticky", top: 0, zIndex: 1 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexShrink: 0 }}>
             <span style={{ color: "#f1f5f9", fontWeight: 700, fontSize: "0.85rem" }}>
-              Print Preview ({exportDpi} DPI)
+              Print Preview ({exportDpi} DPI) — A4 210×297mm
             </span>
             <button type="button" onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}
-              style={{ background: "#1e293b", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "1.2rem", padding: "4px 8px", borderRadius: 6 }}>
+              style={{ background: "#334155", border: "none", color: "#e2e8f0", cursor: "pointer", fontSize: "1rem", padding: "6px 12px", borderRadius: 8, fontWeight: 700 }}>
               ✕
             </button>
           </div>
           <img src={printPreviewUrl} alt="Print preview"
-            style={{ maxWidth: "80vw", maxHeight: "82vh", borderRadius: 8, border: "1px solid rgba(255,255,255,0.1)", display: "block" }} />
-          <p style={{ color: "#94a3b8", fontSize: "0.68rem", marginTop: 8, textAlign: "center" }}>
+            style={{ width: "100%", maxWidth: 500, height: "auto", borderRadius: 8, border: "1px solid rgba(255,255,255,0.1)", display: "block", margin: "0 auto" }} />
+          <p style={{ color: "#94a3b8", fontSize: "0.68rem", marginTop: 8, textAlign: "center", flexShrink: 0 }}>
             This is a preview of the print area. Colors may vary slightly on the actual garment.
           </p>
         </div>
