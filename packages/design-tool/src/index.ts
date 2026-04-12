@@ -272,6 +272,19 @@ export type {
   FontAxisKeyframe, VariableFontAnimation, WritingMode, CjkTextOptions,
 } from "./engine/typographyPro";
 
+// Export & delivery polish (Phase 6 items 26-30)
+export {
+  buildApng,
+  buildPdfOutlines, renderTocPage,
+  buildStructTree, generateAltTextCandidate,
+  supportsJpegXl, exportBestFormat, buildPictureElement,
+  PRINTER_PROFILES, selectPrinterProfile, validateAgainstProfile, buildProfileFilename,
+} from "./engine/exportDeliveryPolish";
+export type {
+  ApngFrame, PdfBookmark, PdfStructureElement,
+  PrintTechnique, PrinterOutputProfile,
+} from "./engine/exportDeliveryPolish";
+
 // Image pro & 3D (Phase 5 items 21-25)
 export {
   createSmartObject, renderSmartObject, updateSmartObjectTransform,
