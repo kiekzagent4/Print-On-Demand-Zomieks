@@ -268,6 +268,19 @@ export interface ShapeObject extends BaseObject {
   shadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   /** SVG path data (d attribute) for clipart shapes. viewBox 0 0 100 100. */
   svgPath?: string;
+  /** Items 1-4: Editable bezier path nodes (when shape is converted to curves). */
+  pathNodes?: Array<{
+    /** Node position (shape-local coords) */
+    x: number; y: number;
+    /** Control point 1 (incoming curve handle) */
+    cp1x?: number; cp1y?: number;
+    /** Control point 2 (outgoing curve handle) */
+    cp2x?: number; cp2y?: number;
+    /** Node type: smooth (handles linked), cusp (independent), symmetric (equal opposite) */
+    nodeType?: "smooth" | "cusp" | "symmetric";
+  }>;
+  /** Whether the path is closed (last node connects to first). */
+  pathClosed?: boolean;
 }
 
 /* ---- Union ------------------------------------------------------- */

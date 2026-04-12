@@ -3272,6 +3272,98 @@ export class CanvasEngine {
     this.userDirty = true;
   }
 
+  /* ---- Items 1-4: Bezier Node Editing ----------------------------- */
+
+  private _nodeEditIdx: number = -1;
+  private _nodeEditMode = false;
+
+  /**
+   * Item 4: Convert the selected shape to editable bezier curves.
+   * Populates pathNodes based on the shape's primitive type.
+   */
+  convertShapeToCurves(): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (shape.pathNodes && shape.pathNodes.length > 0) return; // already converted
+
+    // Import lazily to avoid circular dependency issues
+    // (using dynamic import at use site — here we just populate based on shapeType)
+    import("./nodeEditor").then(({ convertShapeToPath }) => {
+      shape.pathNodes = convertShapeToPath(shape);
+      shape.pathClosed = true;
+      this.userDirty = true;
+      this.onModified?.();
+    }).catch(() => {});
+  }
+
+  /** Item 1: Enter node edit mode for the selected shape. */
+  enterNodeEditMode(): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes) {
+      this.convertShapeToCurves();
+    }
+    this._nodeEditMode = true;
+    this._nodeEditIdx = -1;
+    this.userDirty = true;
+  }
+
+  /** Exit node edit mode. */
+  exitNodeEditMode(): void {
+    this._nodeEditMode = false;
+    this._nodeEditIdx = -1;
+    this.userDirty = true;
+  }
+
+  isInNodeEditMode(): boolean { return this._nodeEditMode; }
+
+  /** Item 2: Insert a node on a path segment. */
+  insertPathNode(segmentIdx: number): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes) return;
+    import("./nodeEditor").then(({ insertNodeOnSegment }) => {
+      shape.pathNodes = insertNodeOnSegment(shape.pathNodes!, segmentIdx);
+      this.userDirty = true;
+      this.onModified?.();
+    }).catch(() => {});
+  }
+
+  /** Item 2: Delete the selected node. */
+  deletePathNode(nodeIdx: number): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes) return;
+    if (shape.pathNodes.length <= 2) return;
+    shape.pathNodes = shape.pathNodes.filter((_, i) => i !== nodeIdx);
+    if (this._nodeEditIdx === nodeIdx) this._nodeEditIdx = -1;
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /** Item 3: Change a node's type (smooth, cusp, symmetric). */
+  setPathNodeType(nodeIdx: number, nodeType: "smooth" | "cusp" | "symmetric"): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes || !shape.pathNodes[nodeIdx]) return;
+    import("./nodeEditor").then(({ setNodeType }) => {
+      shape.pathNodes![nodeIdx] = setNodeType(shape.pathNodes![nodeIdx], nodeType);
+      this.userDirty = true;
+      this.onModified?.();
+    }).catch(() => {});
+  }
+
+  getSelectedPathNodeIdx(): number { return this._nodeEditIdx; }
+  setSelectedPathNodeIdx(idx: number): void {
+    this._nodeEditIdx = idx;
+    this.userDirty = true;
+  }
+
   /* ---- Item 1: Eraser tool --------------------------------------- */
 
   /**

@@ -198,6 +198,47 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
   const hw = obj.width / 2;
   const hh = obj.height / 2;
 
+  // Items 1-4: If shape has been converted to bezier path, render from pathNodes
+  if (obj.pathNodes && obj.pathNodes.length > 0) {
+    ctx.beginPath();
+    const nodes = obj.pathNodes;
+    ctx.moveTo(nodes[0].x, nodes[0].y);
+    for (let i = 1; i < nodes.length; i++) {
+      const prev = nodes[i - 1];
+      const curr = nodes[i];
+      if (prev.cp2x !== undefined && curr.cp1x !== undefined) {
+        ctx.bezierCurveTo(prev.cp2x, prev.cp2y!, curr.cp1x, curr.cp1y!, curr.x, curr.y);
+      } else if (curr.cp1x !== undefined) {
+        ctx.quadraticCurveTo(curr.cp1x, curr.cp1y!, curr.x, curr.y);
+      } else {
+        ctx.lineTo(curr.x, curr.y);
+      }
+    }
+    if (obj.pathClosed !== false && nodes.length > 2) {
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (last.cp2x !== undefined && first.cp1x !== undefined) {
+        ctx.bezierCurveTo(last.cp2x, last.cp2y!, first.cp1x, first.cp1y!, first.x, first.y);
+      } else {
+        ctx.closePath();
+      }
+    }
+    // Apply fill and stroke
+    if (obj.fill && obj.fill !== "transparent") {
+      const fillStyle = createFillStyle(ctx, obj.fill, obj.width, obj.height);
+      ctx.fillStyle = fillStyle as string;
+      ctx.fill();
+    }
+    if (obj.stroke && obj.strokeWidth > 0) {
+      ctx.strokeStyle = obj.stroke;
+      ctx.lineWidth = obj.strokeWidth;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+    return;
+  }
+
   // SVG path clipart: scale path from viewBox 0 0 100 100 into object bounds
   if (obj.svgPath) {
     ctx.save();

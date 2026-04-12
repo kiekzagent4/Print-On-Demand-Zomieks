@@ -117,6 +117,15 @@ export {
 } from "./engine/corelDrawParity";
 export type { TextRun } from "./engine/corelDrawParity";
 export { TransformPanel } from "./controls/TransformPanel";
+export { ObjectInspector } from "./controls/ObjectInspector";
+
+// Items 1-4, 20: Node editing and snap utilities
+export {
+  convertShapeToPath, tracePathFromNodes, renderNodeHandles,
+  insertNodeOnSegment, deleteNode, setNodeType, moveHandle,
+  computeSnapTargets,
+} from "./engine/nodeEditor";
+export type { PathNode, NodeType, SnapTarget } from "./engine/nodeEditor";
 
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
