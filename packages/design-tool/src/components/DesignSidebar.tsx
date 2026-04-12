@@ -725,16 +725,16 @@ export function DesignSidebar({
                   Storefront Preview
                 </label>
                 <div style={{
-                  width: 220, margin: "0 auto", borderRadius: 14, overflow: "hidden",
+                  width: "100%", maxWidth: 240, margin: "0 auto", borderRadius: 14,
                   border: "1px solid rgba(0,0,0,0.08)", background: "#fff",
                   boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
                 }}>
-                  {/* Live mockup preview */}
-                  <div style={{ display: "flex", justifyContent: "center", padding: 8, background: "#f8fafc" }}>
+                  {/* Live mockup preview — full t-shirt visible */}
+                  <div style={{ padding: 6, background: "#f8fafc", borderRadius: "14px 14px 0 0" }}>
                     <MockupPreview
                       designImageUrl={previewDesignUrl}
                       tshirtColor={tshirtColor}
-                      width={204}
+                      width={228}
                       sideView={currentView}
                       mockupImageUrl={mockupImages?.[`${currentView}|${tshirtColor.toLowerCase()}`] ?? null}
                       safezone={safezones?.[currentView] ?? null}
