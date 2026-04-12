@@ -168,6 +168,55 @@ export type {
   AopSafezone, RhinestoneDot, DesignFork, ForkTreeNode,
 } from "./engine/specialtyPrint";
 
+// Performance tools (items 1-10)
+export {
+  createOffscreenRenderWorker,
+  imageDataToFloat32, float32ToImageData, chainFloat32Filters,
+  float32Brightness, float32Contrast,
+  AdaptiveQualityController, SizeClassCanvasPool, IdleCacheScheduler,
+  extractUsedGlyphs, generateUnicodeRange, loadFontSubset,
+  PredictiveImagePrefetcher, buildClipartAtlas, drawFromAtlas,
+  PathDependencyTracker, getMemoryState, MemoryPressureMonitor,
+} from "./engine/performanceTools";
+export type {
+  OffscreenRenderRequest, OffscreenRenderResponse,
+  AtlasEntry, TextureAtlas, MemoryPressureLevel, MemoryState,
+} from "./engine/performanceTools";
+
+// Fine detail (items 11-20)
+export {
+  renderGradientMesh, createDefaultGradientMesh,
+  renderVariableWidthStroke, renderCalligraphicStroke,
+  renderPressureStroke, pressureFromVelocity,
+  smoothPathChaikin, preserveHairline, applyMiterLimit,
+  generateSdfFromText, applyHalftone,
+  generateStippleFromImage, renderStipple,
+} from "./engine/fineDetail";
+export type {
+  GradientMeshPoint, GradientMesh, PressurePoint, Stipple,
+} from "./engine/fineDetail";
+
+// Professional export (items 21-26, 28)
+export {
+  srgbToAdobeRgb, adobeRgbToCmykPerceptual, chainSrgbToCmyk,
+  imageDataToChainedCmyk,
+  generateCmykPlates, generateSpotColorPlate,
+  halftoneScreenPlate, CMYK_HALFTONE_ANGLES,
+  autoBleed,
+  renderIsoCropMarks, renderIso12647ColorBar,
+} from "./engine/professionalExport";
+export type {
+  ColorPlate, IsoCropMarksOptions,
+} from "./engine/professionalExport";
+
+// Professional export part 2 (items 27, 29, 30)
+export {
+  lzwEncode, buildLayeredTiff, buildMultiPagePdf,
+} from "./engine/professionalExport2";
+export type {
+  TiffLayer, PdfPage, EmbeddedFontInfo, SpotColorMetadata,
+} from "./engine/professionalExport2";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
