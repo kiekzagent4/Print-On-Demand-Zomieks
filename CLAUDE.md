@@ -12,7 +12,7 @@ ZomieksPOD is a South African print-on-demand (POD) e-commerce platform. Sellers
 zomieks-pod/                    # npm workspaces monorepo
 ├── apps/
 │   ├── api/                    # Cloudflare Workers API (Hono framework)
-│   │   ├── src/                # 40 root route/utility files + admin/ + auth-routes/ subdirs
+│   │   ├── src/                # 44 root route/utility files + admin/, auth-routes/, types/ subdirs
 │   │   │   ├── index.ts        # App entry, middleware chain & route registration
 │   │   │   ├── auth.ts         # JWT middleware (HS256) + cookie-based auth
 │   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP, bot protection
@@ -35,14 +35,18 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   ├── campaigns.ts    # Marketing campaigns + growth tools + pro analytics
 │   │   │   ├── collections.ts  # Product collections
 │   │   │   ├── competitions.ts # Design competitions
+│   │   │   ├── fraud-detection.ts # Order/checkout fraud signals + scoring
 │   │   │   ├── fulfillment.ts  # Order fulfillment + print job creation
+│   │   │   ├── google-shopping.ts # Google Shopping feed export
 │   │   │   ├── insights.ts     # Store insights endpoints
+│   │   │   ├── marketplace.ts  # Supplier marketplace (sample ordering, supplier picker)
 │   │   │   ├── notifications.ts # In-app notifications
 │   │   │   ├── partner-api.ts  # Partner-facing endpoints (orders, shipping, finances)
 │   │   │   ├── partner-auth.ts # Partner login, contract signing, price management
 │   │   │   ├── partner-admin.ts # Admin partner ops + markup + margin + pricing sync
 │   │   │   ├── print-export.ts # Print file service (R2 storage, partner delivery)
 │   │   │   ├── design-marketplace.ts # Design Hub marketplace
+│   │   │   ├── push.ts         # Web push subscription management + delivery
 │   │   │   ├── stock-photos.ts # Pexels stock photo integration
 │   │   │   ├── assets.ts       # R2 asset upload/management
 │   │   │   ├── ledger.ts       # Financial ledger
@@ -53,6 +57,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   ├── static-routes.ts # Static/health endpoints
 │   │   │   ├── auto-migrate.ts # Self-healing DB schema (all tables + ALTER + indexes)
 │   │   │   ├── dev-routes.ts   # Dev-only routes (migrate, seed, seed-sales)
+│   │   │   ├── types/          # Shared API type definitions (mockup-bundle, etc.)
 │   │   │   ├── admin/          # 14 admin sub-route files
 │   │   │   │   ├── index.ts    # Admin router aggregator
 │   │   │   │   ├── sandbox.ts  # Sandbox demo system (create, seed, reset, stories)
@@ -68,7 +73,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   │   ├── garment-generation.ts # AI garment mockup generation
 │   │   │   │   ├── garment-prompts.ts # Garment generation prompts
 │   │   │   │   └── color-propagation.ts # Color variant propagation
-│   │   │   └── auth-routes/    # 13 auth-scoped route files
+│   │   │   └── auth-routes/    # 14 auth-scoped route files
 │   │   │       ├── index.ts    # Auth router aggregator
 │   │   │       ├── login.ts    # Email/password login
 │   │   │       ├── register.ts # User registration
@@ -78,16 +83,19 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │       ├── session.ts  # Session validation
 │   │   │       ├── email-verification.ts # Email verify flow
 │   │   │       ├── password-reset.ts # Password reset flow
+│   │   │       ├── data-deletion.ts # POPIA/GDPR data-deletion requests
 │   │   │       ├── seller-profile.ts # Seller profile + financial summary
 │   │   │       ├── products.ts # Authenticated product endpoints
 │   │   │       ├── admin-ledger.ts # Admin ledger access
 │   │   │       └── types.ts    # Shared auth route types
-│   │   ├── migrations/         # 57 D1 SQL migration files (0001–0057)
+│   │   ├── migrations/         # 61 D1 SQL migration files (0001–0061)
 │   │   └── wrangler.toml       # Cloudflare bindings (D1, R2, KV, vars, cron)
 │   │
 │   └── web/                    # React SPA (Vite)
 │       ├── src/
+│       │   ├── main.tsx         # App bootstrap + service worker registration
 │       │   ├── App.tsx          # Route definitions (all lazy-loaded via lazyRetry)
+│       │   ├── types.ts         # Shared frontend types
 │       │   ├── context/         # 4 context providers
 │       │   │   ├── AuthContext.tsx      # Cookie-based auth state
 │       │   │   ├── CartContext.tsx      # Shopping cart state
@@ -97,27 +105,32 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   │   ├── PublicLayout.tsx
 │       │   │   ├── DashboardLayout.tsx
 │       │   │   └── PartnerDashboardLayout.tsx
-│       │   ├── hooks/           # 55 custom hooks + supporting type/utility files
-│       │   ├── components/      # 46 shared UI components
-│       │   │   ├── (32 root components)  # EditableValue, GoogleSignInButton, Toast, etc.
+│       │   ├── hooks/           # 58 custom hooks + supporting type/utility files
+│       │   ├── components/      # ~58 shared UI components
+│       │   │   ├── (44 root components)  # EditableValue, GoogleSignInButton, Toast, InstallPrompt, MobileBottomSheet, OfflineBar, QrScanner, SampleCart, SupplierPicker, etc.
 │       │   │   ├── admin/       # 5 admin components (wizards, uploaders)
-│       │   │   └── premium-elements/ # 9 storefront premium elements + index.ts
-│       │   ├── pages/           # ~100 page components
-│       │   │   ├── (11 root pages)     # Landing, Login, Register, Error, etc.
+│       │   │   └── premium-elements/ # 8 storefront premium elements + index.ts (ConversionBar, CountdownTimer, FeaturedSpotlight, MarqueeTicker, ParallaxHero, ScrollAnimationWrapper, SeasonalParticles, SocialProofToast)
+│       │   ├── dev/             # Dev-mode helpers (claudeInspector support)
+│       │   ├── styles/          # Shared stylesheets
+│       │   ├── pages/           # ~110 page components
+│       │   │   ├── (12 root pages)     # Landing, Login, Register, Error, PartnerLogin, PartnerRegister, VerifyEmail, etc.
 │       │   │   ├── admin/       # 23 admin panel pages
-│       │   │   ├── dashboard/   # 15 seller dashboard pages
-│       │   │   │   ├── competitions/       # 10 competition sub-components
+│       │   │   ├── dashboard/   # 18 seller dashboard pages
+│       │   │   │   ├── competitions/       # 10 competition sub-components + helpers/hooks/types
+│       │   │   │   ├── onboarding/         # OnboardingWizard + 5 step components
 │       │   │   │   └── website-builder/    # 5 builder components + panels/ (7)
-│       │   │   ├── landing/     # 14 landing page sections
-│       │   │   ├── public/      # 7 public-facing pages
-│       │   │   └── partner/     # 8 printing partner portal pages
-│       │   └── lib/             # 7 utility files
+│       │   │   ├── landing/     # 17 landing page sections
+│       │   │   ├── public/      # 8 public-facing pages
+│       │   │   └── partner/     # 12 printing partner portal pages
+│       │   └── lib/             # 9 utility files
 │       │       ├── api.ts       # Base API URL + fetch wrapper
 │       │       ├── apiClient.ts # Typed API client
 │       │       ├── validation.ts # Form validation helpers
 │       │       ├── theme.ts     # Theme utilities
 │       │       ├── passwordStrength.ts # Password strength checker
 │       │       ├── generateFinancialReport.ts # PDF report generation
+│       │       ├── i18n.ts      # Localization helpers (ZA/EN)
+│       │       ├── sellerTools.ts # Seller-side utility helpers
 │       │       └── sw-register.ts # Service worker registration
 │       └── vite.config.ts       # React plugin, API proxy, code splitting, claudeInspector
 │
@@ -128,7 +141,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   ├── index.ts        # Package exports
 │       │   ├── tokens.ts       # Design tokens
 │       │   ├── viewModes.ts    # View mode definitions
-│       │   ├── engine/          # 17-file custom Canvas 2D renderer
+│       │   ├── engine/          # ~40-file custom Canvas 2D renderer (pro-grade)
 │       │   │   ├── CanvasEngine.ts       # Core renderer (RAF-throttled, dirty-rect)
 │       │   │   ├── BundleCompositor.ts   # 7-step layer compositing pipeline
 │       │   │   ├── ExportManager.ts      # Export orchestration
@@ -137,14 +150,30 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   │   ├── TextRenderer.ts       # Text rendering
 │       │   │   ├── SelectionRenderer.ts  # Selection UI overlay
 │       │   │   ├── printValidation.ts    # Preflight score (0-100)
+│       │   │   ├── printQualityUtils.ts  # Print quality checks + helpers
 │       │   │   ├── safezoneDetection.ts  # Per-garment-type safezone heuristics
 │       │   │   ├── previewPresets.ts     # 7 preview configs
 │       │   │   ├── displacementMap.ts    # Fabric displacement mapping
 │       │   │   ├── hitTest.ts            # Click/pointer hit detection
 │       │   │   ├── exportSVG.ts          # SVG vector export
 │       │   │   ├── exportWorker.ts       # Web worker export support
+│       │   │   ├── professionalExport.ts, professionalExport2.ts # Pro export pipelines
+│       │   │   ├── exportDeliveryPolish.ts # Final-pass polish on exports
 │       │   │   ├── versionHistory.ts     # Undo/redo
 │       │   │   ├── usePointerInteraction.ts # Pointer event handling
+│       │   │   ├── advancedTools.ts, advancedVector.ts # Advanced editing primitives
+│       │   │   ├── pathOperations.ts, nodeEditor.ts # Vector path editing
+│       │   │   ├── colorProfile.ts, colorScience.ts # Color management (CMYK, sRGB)
+│       │   │   ├── imageFilters.ts, imageProAnd3D.ts # Image filters + 3D effects
+│       │   │   ├── typographyPro.ts      # Pro typography features
+│       │   │   ├── aiQuality.ts          # AI-driven quality enhancements
+│       │   │   ├── fineDetail.ts         # Fine-detail rendering pass
+│       │   │   ├── gpuRenderer.ts        # GPU-accelerated rendering path
+│       │   │   ├── performanceTools.ts   # Runtime perf instrumentation
+│       │   │   ├── proGrade.ts, proTools.ts # Pro-tier gated tools
+│       │   │   ├── corelDrawParity.ts    # CorelDRAW feature parity helpers
+│       │   │   ├── specialtyPrint.ts     # Specialty print modes (foil, puff, etc.)
+│       │   │   ├── websiteQuality.ts     # Storefront asset quality checks
 │       │   │   └── types.ts              # Engine type definitions
 │       │   ├── components/      # 5 React UI components
 │       │   ├── controls/        # 18 control panel components
@@ -169,12 +198,14 @@ zomieks-pod/                    # npm workspaces monorepo
 │   ├── tests/                  # 6 spec files + auth.setup.ts
 │   └── helpers/credentials.ts
 │
-├── docs/                       # Detailed documentation (6 .md files)
+├── docs/                       # Detailed documentation (8 .md files)
 │   ├── ADMIN_PRODUCT_TEMPLATES.md
+│   ├── AI_FEATURE.md
 │   ├── BACKEND.md
 │   ├── CLOUDFLARE_DEPLOYMENT.md
 │   ├── DESIGN_ASSET_PROMPTS.md
 │   ├── FRONTEND.md
+│   ├── PARTNER_FEATURE.md
 │   └── USER_TUTORIAL.md
 │
 ├── scripts/deploy.sh           # Deployment script
@@ -233,7 +264,7 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Framework**: Hono on Cloudflare Workers
 - **Middleware chain** (in order): request timing → CORS → security headers → content-type validation → edge cache → bot protection/honeypot → auth context extraction → tiered rate limiting → error handler → env var checks → auto-migration → Ozow config from D1 → route handlers
 - **Auth**: JWT (HS256) with HttpOnly cookies; role-based access (`buyer`, `seller`, `admin`) + separate partner auth
-- **Database**: Cloudflare D1 (SQLite); auto-migrate.ts self-heals schema on first request; 57 incremental migrations
+- **Database**: Cloudflare D1 (SQLite); auto-migrate.ts self-heals schema on first request; 61 incremental migrations
 - **Storage**: R2 (`ASSETS` bucket) for file uploads (designs, assets, print files, KYC docs); KV (`CONFIG_CACHE`) for caching
 - **Payments**: Ozow (SA instant EFT) with webhook idempotency + refund integration; config loaded from D1 on startup (admin panel is single source of truth)
 - **Email**: Resend API with HTML templates (order confirmation, refund, shipping, etc.)
@@ -245,6 +276,12 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Withdrawal system**: KYC-gated, status CRUD (requested→processing→paid/rejected), payment references
 - **Sandbox demo**: Story-based scenarios, fake data seeding, impersonate with cookies
 - **Pro analytics**: Revenue forecast, customer insights, conversion funnel, product scorecard, peak hours heatmap
+- **Supplier marketplace**: Sample ordering, supplier picker, order-gated partner subscriptions (migrations 0059, 0060)
+- **Web push**: VAPID-based push subscriptions with delivery (migration 0061, `push.ts`)
+- **Fraud detection**: Signal extraction + scoring during checkout (`fraud-detection.ts`)
+- **Google Shopping**: Feed export for product syndication (`google-shopping.ts`)
+- **Onboarding wizard**: Guided seller setup (migration 0058, dashboard/onboarding pages)
+- **Data deletion**: POPIA/GDPR-compliant user data deletion requests (`auth-routes/data-deletion.ts`)
 - **Security**: Bot fingerprinting, known AI scraper blocking, honeypot trap (auto-blocks IPs via KV), X-Robots-Tag on all responses, CSP violation reporting, tiered rate limiting (in-memory for authenticated, KV-backed for anonymous)
 
 ### Frontend (Web)
@@ -252,24 +289,27 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Routing**: React Router v6; all pages lazy-loaded with `lazyRetry()` (auto-recovers from stale chunk failures after deploy)
 - **Layouts**: 3 layout shells — PublicLayout, DashboardLayout, PartnerDashboardLayout
 - **State**: ViewModel pattern via `DashboardContext`; consumers use `useDashboardViewModel()`
-- **Hooks-first**: 55 custom hooks + type/utility files; no class components
+- **Hooks-first**: 58 custom hooks + type/utility files; no class components
 - **Context providers**: Auth (cookie-based), Cart, Dashboard, PartnerAuth (4 contexts)
 - **Animation**: Framer Motion; **Charts**: Recharts (both vendor-chunked in build)
-- **~100 page components** across root (11), admin (23), dashboard (15 + sub-components), landing (14 sections), public (7), and partner (8)
-- **Premium elements**: 9 storefront enhancement components (parallax hero, countdown timer, social proof, etc.)
+- **~110 page components** across root (12), admin (23), dashboard (18 + sub-components), landing (17 sections), public (8), and partner (12)
+- **Premium elements**: 8 storefront enhancement components (ParallaxHero, CountdownTimer, SocialProofToast, ConversionBar, FeaturedSpotlight, MarqueeTicker, ScrollAnimationWrapper, SeasonalParticles)
 - **Website builder**: Drag-and-drop storefront builder with theme system and 7 config panels
-- **Partner portal**: 8 pages (dashboard, orders, order detail, shipping, finances, analytics, settings, contract)
+- **Partner portal**: 12 pages (dashboard, orders, order detail, shipping, finances, analytics, settings, contract, profile, subscription, templates list, template editor)
+- **PWA/mobile**: InstallPrompt, OfflineBar, MobileBottomNav/Sheet, QrScanner, push subscriptions, pull-to-refresh, haptics, swipe navigation
+- **Seller onboarding**: 5-step OnboardingWizard (store identity → theme → pricing → design → publish)
 - **Sandbox mode**: EditableValue double-click editing, SandboxChartEditor, live visitors counter
 - **Build optimization**: Manual chunk splitting (vendor-react, vendor-charts, vendor-motion), CSS code splitting, no source maps in production
 - **Dev tooling**: claudeInspectorPlugin for dev-mode element selection, API proxy to port 8787
 
 ### Design Tool
 
-- **Custom Canvas 2D engine**: 17-file engine, RAF-throttled, dirty-rect tracking, off-screen caching
+- **Custom Canvas 2D engine**: ~40-file engine, RAF-throttled, dirty-rect tracking, off-screen caching, optional GPU path (`gpuRenderer.ts`)
 - **BundleCompositor**: 7-step layer compositing for realistic mockups
-- **Print validation**: Preflight checks with score (0-100), neckline/hem proximity, font count
+- **Print validation**: Preflight checks with score (0-100), neckline/hem proximity, font count, plus `printQualityUtils.ts` helpers
 - **Safezone detection**: Per-garment-type heuristics for printable area
-- **Export**: PNG (mockup), SVG (vector), PDF (print-ready 300 DPI) — with web worker support
+- **Export**: PNG (mockup), SVG (vector), PDF (print-ready 300 DPI) — with web worker support, pro export pipelines (`professionalExport`, `exportDeliveryPolish`)
+- **Pro/CorelDRAW-parity tools**: Advanced vector path ops, node editor, typography pro, color science (CMYK/sRGB profiles), image filters + 3D, specialty print modes (foil, puff), AI quality pass
 - **Zero external canvas libs**: Entirely custom renderer
 - **18 control panels**: AI generate, bulk create, clipart browser, color picker, filters, gradients, history, image editor, layers, print queue, ruler, shapes, shortcuts, stock photos, text controls, toolbar
 - **3 preview modes**: Storefront, split-view, mockup
@@ -321,7 +361,13 @@ The API expects these bindings/secrets (defined in `wrangler.toml` and `.dev.var
 | Design editor | `packages/design-tool/src/DesignToolV2.tsx` |
 | Canvas engine | `packages/design-tool/src/engine/CanvasEngine.ts` |
 | Bundle compositor | `packages/design-tool/src/engine/BundleCompositor.ts` |
-| DB schema | `apps/api/migrations/` (57 files) + `apps/api/src/auto-migrate.ts` |
+| Fraud detection | `apps/api/src/fraud-detection.ts` |
+| Web push | `apps/api/src/push.ts`, `apps/web/src/hooks/usePushSubscription.ts` |
+| Supplier marketplace | `apps/api/src/marketplace.ts`, `apps/web/src/components/SupplierPicker.tsx` |
+| Google Shopping feed | `apps/api/src/google-shopping.ts` |
+| Onboarding wizard | `apps/web/src/pages/dashboard/onboarding/OnboardingWizard.tsx` |
+| Data deletion (POPIA/GDPR) | `apps/api/src/auth-routes/data-deletion.ts` |
+| DB schema | `apps/api/migrations/` (61 files) + `apps/api/src/auto-migrate.ts` |
 
 ## CI/CD Pipeline
 
