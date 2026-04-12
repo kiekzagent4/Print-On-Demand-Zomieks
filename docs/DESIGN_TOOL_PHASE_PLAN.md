@@ -14,20 +14,21 @@ Target: 7 features. Most of the engine code already exists in `packages/design-t
 |---|---|---|---|---|
 | 16 | PDF/X-1a + PDF/X-3 export modes | Mostly — needs `pdfXVariant` switch + RGB→CMYK plate for X-1a | ✅ | `src/export/exportPDF.ts` |
 | 27 | Global swatches library panel | Yes — `proGrade.ts` exposes `loadGlobalColors`, `saveGlobalColor`, `createGlobalColor`; needed `deleteGlobalColor` | ✅ | `src/controls/SwatchesPanel.tsx`, `src/engine/proGrade.ts` |
+| 10 | ICC profile chooser at export | No — export pipeline previously embedded sRGB only | ✅ | `src/export/exportPDF.ts` (registry + `iccProfile` option) |
 | 6 | CMYK soft-proof toggle | Yes — soft-proof path lives at `CanvasEngine.ts:2705` | ⬜ | needs new toolbar toggle + canvas-mode flag |
 | 7 | Color-blind proof modes | Yes — `applyColorBlindSim` in `advancedTools.ts` | ⬜ | needs picker control + render hook |
 | 8 | TAC / ink-limit overlay | Yes — `checkInkLimit` in `colorProfile.ts`, `generateInkHeatmap` in `printQualityUtils.ts` | ⬜ | needs overlay toggle + threshold slider |
 | 11 | Live per-image DPI badges | Partial — `aiQuality.ts` computes effective DPI; engine doesn't render badge yet | ⬜ | needs canvas overlay layer + threshold |
-| 10 | ICC profile chooser at export | No — export pipeline currently embeds sRGB only | ⬜ | needs profile registry + dropdown in export dialog |
 
 ### Acceptance for Phase 1 features (apply per item)
 - Typecheck passes for the design-tool workspace.
 - Test added or extended (vitest under `packages/design-tool/src/__tests__/`).
 - Re-export from `src/index.ts` so `apps/web` can mount the new control without poking package internals.
 
-### What shipped this round (commit `<hash>`)
+### What shipped (commits `ca758fe`, `<this commit>`)
 - **#16 PDF/X-1a + PDF/X-3** — `exportAsPDF` accepts a `pdfXVariant` option (`"X-4" | "X-3" | "X-1a"`, default `"X-4"`). X-3 emits a PDF 1.4 header with `/GTS_PDFXVersion (PDF/X-3:2002)`. X-1a emits PDF 1.3, converts the embedded image to DeviceCMYK using `imageDataToCmyk`, declares a CGATS-21 OutputIntent, and writes color bars in CMYK ink. Backwards compatible — existing callers default to X-4.
 - **#27 Global swatches** — new `SwatchesPanel.tsx` control + `deleteGlobalColor` in `proGrade.ts`. The panel offers create / rename / delete / apply via a callback the host app provides. Persistence is `localStorage` via the existing `proGrade` API. Auto-propagation across linked design objects is **deferred to Phase 2** (requires hooking into `DesignToolV2.tsx`'s render loop).
+- **#10 ICC profile chooser** — new `iccProfile` option on `exportAsPDF` lets callers pick from `sRGB | AdobeRGB | ProPhotoRGB | CGATS21_CRPC1 | Fogra39 | GRACoL2013`. Each profile carries its own OutputIntent metadata; sRGB stays embedded, others are declared by name and switch the image color space to `/DeviceRGB` or `/DeviceCMYK`. Compatibility is enforced — pairing an RGB profile with PDF/X-1a (or a CMYK profile with X-3/X-4) throws a clear error. New helpers `getIccProfileSpec`, `ICC_PROFILE_CHOICES` exported for UI dropdowns.
 
 ---
 

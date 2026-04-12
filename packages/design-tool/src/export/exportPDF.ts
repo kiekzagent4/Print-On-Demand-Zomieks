@@ -6,6 +6,10 @@
  *   • PDF/X-3:2002   PDF 1.4, RGB+CMYK with ICC, no transparency      *
  *   • PDF/X-4:2010   PDF 1.6, RGB with ICC + transparency (default)   *
  *                                                                      *
+ *  Caller may pick the OutputIntent ICC profile (#10): sRGB (embedded), *
+ *  Adobe RGB / ProPhoto RGB (declared), or one of the CMYK printing    *
+ *  conditions (CGATS21, Fogra39, GRACoL 2013) declared by name.        *
+ *                                                                      *
  *  Includes FlateDecode image data, crop/registration marks, and      *
  *  color bars. Uses raw PDF generation (no external dependency).      *
  * ------------------------------------------------------------------ */
@@ -15,6 +19,90 @@ import { getSrgbProfile, imageDataToCmyk } from "../engine/colorProfile";
 /** PDF/X variant for the exported PDF. */
 export type PdfXVariant = "X-1a" | "X-3" | "X-4";
 
+/**
+ * ICC profile choice for the OutputIntent. sRGB is the only profile whose
+ * binary is embedded today; all others are declared by name (printers
+ * substitute their own characterization). CMYK profiles are only valid
+ * with PDF/X-1a; RGB profiles are only valid with PDF/X-3 or PDF/X-4.
+ */
+export type IccProfileChoice =
+  | "sRGB"
+  | "AdobeRGB"
+  | "ProPhotoRGB"
+  | "CGATS21_CRPC1"
+  | "Fogra39"
+  | "GRACoL2013";
+
+export interface IccProfileSpec {
+  /** Color mode this profile applies to. */
+  colorMode: "rgb" | "cmyk";
+  /** True if the binary ICC profile is embedded in the PDF. */
+  embedded: boolean;
+  /** OutputIntent dictionary metadata. */
+  outputIntent: {
+    identifier: string;
+    info: string;
+    registry?: string;
+  };
+}
+
+const ICC_PROFILES: Record<IccProfileChoice, IccProfileSpec> = {
+  sRGB: {
+    colorMode: "rgb",
+    embedded: true,
+    outputIntent: {
+      identifier: "sRGB IEC61966-2.1",
+      info: "sRGB",
+      registry: "http://www.color.org",
+    },
+  },
+  AdobeRGB: {
+    colorMode: "rgb",
+    embedded: false,
+    outputIntent: {
+      identifier: "Adobe RGB (1998)",
+      info: "Adobe RGB (1998)",
+      registry: "http://www.color.org",
+    },
+  },
+  ProPhotoRGB: {
+    colorMode: "rgb",
+    embedded: false,
+    outputIntent: {
+      identifier: "ROMM RGB",
+      info: "ProPhoto RGB (ROMM-RGB)",
+      registry: "http://www.color.org",
+    },
+  },
+  CGATS21_CRPC1: {
+    colorMode: "cmyk",
+    embedded: false,
+    outputIntent: {
+      identifier: "CGATS21_CRPC1",
+      info: "Characterized Reference Printing Condition 1",
+      registry: "http://www.color.org",
+    },
+  },
+  Fogra39: {
+    colorMode: "cmyk",
+    embedded: false,
+    outputIntent: {
+      identifier: "FOGRA39",
+      info: "Coated FOGRA39 (ISO 12647-2:2004)",
+      registry: "http://www.color.org",
+    },
+  },
+  GRACoL2013: {
+    colorMode: "cmyk",
+    embedded: false,
+    outputIntent: {
+      identifier: "GRACoL2013_CRPC6",
+      info: "GRACoL 2013 CRPC6",
+      registry: "http://www.color.org",
+    },
+  },
+};
+
 export interface PdfXVariantSpec {
   /** PDF version header line (after %PDF-). */
   pdfVersion: string;
@@ -22,9 +110,11 @@ export interface PdfXVariantSpec {
   pdfXVersion: string;
   /** Optional /GTS_PDFXConformance value (X-1a only per ISO 15930-4). */
   pdfXConformance?: string;
-  /** "rgb" → embed sRGB ICC + RGB image; "cmyk" → embed DeviceCMYK image. */
+  /** "rgb" → image stays RGB; "cmyk" → image is converted to DeviceCMYK. */
   colorMode: "rgb" | "cmyk";
-  /** Subtype string for the OutputIntent dictionary. */
+  /** Default ICC profile choice when caller doesn't override. */
+  defaultIccProfile: IccProfileChoice;
+  /** Convenience accessor — same as getIccProfileSpec(defaultIccProfile).outputIntent. */
   outputIntent: {
     identifier: string;
     info: string;
@@ -37,21 +127,15 @@ const VARIANT_SPECS: Record<PdfXVariant, PdfXVariantSpec> = {
     pdfVersion: "1.6",
     pdfXVersion: "PDF/X-4",
     colorMode: "rgb",
-    outputIntent: {
-      identifier: "sRGB IEC61966-2.1",
-      info: "sRGB",
-      registry: "http://www.color.org",
-    },
+    defaultIccProfile: "sRGB",
+    outputIntent: ICC_PROFILES.sRGB.outputIntent,
   },
   "X-3": {
     pdfVersion: "1.4",
     pdfXVersion: "PDF/X-3:2002",
     colorMode: "rgb",
-    outputIntent: {
-      identifier: "sRGB IEC61966-2.1",
-      info: "sRGB",
-      registry: "http://www.color.org",
-    },
+    defaultIccProfile: "sRGB",
+    outputIntent: ICC_PROFILES.sRGB.outputIntent,
   },
   "X-1a": {
     pdfVersion: "1.3",
@@ -59,11 +143,8 @@ const VARIANT_SPECS: Record<PdfXVariant, PdfXVariantSpec> = {
     pdfXConformance: "PDF/X-1a:2003",
     colorMode: "cmyk",
     // CGATS-21 reference for SWOP-equivalent uncoated; printers typically substitute their own
-    outputIntent: {
-      identifier: "CGATS21_CRPC1",
-      info: "Characterized Reference Printing Condition 1",
-      registry: "http://www.color.org",
-    },
+    defaultIccProfile: "CGATS21_CRPC1",
+    outputIntent: ICC_PROFILES.CGATS21_CRPC1.outputIntent,
   },
 };
 
@@ -76,6 +157,12 @@ export async function exportAsPDF(
   options: {
     /** PDF/X variant. Default "X-4". */
     pdfXVariant?: PdfXVariant;
+    /**
+     * ICC profile for the OutputIntent. If omitted, uses the variant's
+     * default (sRGB for X-3/X-4, CGATS21_CRPC1 for X-1a). The profile's
+     * colorMode must match the variant's colorMode.
+     */
+    iccProfile?: IccProfileChoice;
     /** DPI for the output. Default 300. */
     dpi?: number;
     /** Whether to include crop marks. Default true. */
@@ -90,6 +177,7 @@ export async function exportAsPDF(
 ): Promise<Blob> {
   const {
     pdfXVariant = "X-4",
+    iccProfile,
     dpi = 300,
     cropMarks = true,
     registrationMarks = false,
@@ -97,6 +185,14 @@ export async function exportAsPDF(
     title = "Zomieks Design",
   } = options;
   const variant = getPdfXVariantSpec(pdfXVariant);
+  const profileChoice = iccProfile ?? variant.defaultIccProfile;
+  const profile = getIccProfileSpec(profileChoice);
+  if (profile.colorMode !== variant.colorMode) {
+    throw new Error(
+      `ICC profile "${profileChoice}" (${profile.colorMode}) is incompatible with PDF/${pdfXVariant} (${variant.colorMode}). ` +
+      `Use a ${variant.colorMode.toUpperCase()} profile or switch to a ${profile.colorMode.toUpperCase()} variant.`,
+    );
+  }
 
   // Read PNG dimensions from header
   const arrayBuffer = await printAreaBlob.arrayBuffer();
@@ -136,11 +232,13 @@ export async function exportAsPDF(
     currentOffset += b.length;
   };
 
-  // sRGB ICC profile (only embedded for RGB variants)
-  const needsIccObject = variant.colorMode === "rgb";
-  const iccProfile = needsIccObject ? getSrgbProfile() : new Uint8Array(0);
-  const { data: compressedIcc, compressed: iccCompressed } = needsIccObject
-    ? await deflateCompress(iccProfile)
+  // ICC profile binary — embedded only when the chosen profile is sRGB
+  // (the only profile whose binary we ship). All other choices declare
+  // intent by name and use Device color spaces for the image.
+  const embedIccBinary = profile.embedded;
+  const iccBinary = embedIccBinary ? getSrgbProfile() : new Uint8Array(0);
+  const { data: compressedIcc, compressed: iccCompressed } = embedIccBinary
+    ? await deflateCompress(iccBinary)
     : { data: new Uint8Array(0), compressed: false };
 
   // PDF Header — version is variant-specific (X-1a→1.3, X-3→1.4, X-4→1.6)
@@ -166,15 +264,18 @@ export async function exportAsPDF(
     `/Contents 5 0 R /Resources << /XObject << /Img 4 0 R >> >> >>\nendobj\n`
   );
 
-  // 4. Image XObject — color space depends on variant:
-  //    RGB variants reference the ICC profile stream (obj 7)
-  //    CMYK variant uses /DeviceCMYK directly
+  // 4. Image XObject — color space depends on the resolved ICC profile:
+  //    embedded sRGB → reference the ICC profile stream (obj 7)
+  //    declared RGB profile (Adobe RGB / ProPhoto) → /DeviceRGB
+  //    any CMYK profile → /DeviceCMYK
   // Item 5: Only include /Filter when compression succeeded
   offsets.push(currentOffset);
   const imgFilter = imgCompressed ? "/Filter /FlateDecode " : "";
-  const imgColorSpace = variant.colorMode === "cmyk"
+  const imgColorSpace = profile.colorMode === "cmyk"
     ? "/DeviceCMYK"
-    : "[/ICCBased 7 0 R]";
+    : embedIccBinary
+      ? "[/ICCBased 7 0 R]"
+      : "/DeviceRGB";
   const imgHeader =
     `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} ` +
     `/ColorSpace ${imgColorSpace} /BitsPerComponent 8 ${imgFilter}` +
@@ -278,31 +379,31 @@ export async function exportAsPDF(
     `/CreationDate (D:${pdfDate()}) /GTS_PDFXVersion (${variant.pdfXVersion})${conformanceTag} /Trapped /False >>\nendobj\n`
   );
 
-  // 7. ICC Profile stream (sRGB IEC61966-2.1) — kept in all variants for stable
-  // object numbering. Only referenced by OutputIntent for RGB variants.
+  // 7. ICC Profile stream (sRGB IEC61966-2.1) — written when the chosen
+  // profile is embedded; otherwise an empty placeholder keeps the xref
+  // table consistent.
   offsets.push(currentOffset);
-  if (needsIccObject) {
+  if (embedIccBinary) {
     const iccFilter = iccCompressed ? " /Filter /FlateDecode" : "";
     const iccHeader = `7 0 obj\n<< /N 3 /Alternate /DeviceRGB /Length ${compressedIcc.length}${iccFilter} >>\nstream\n`;
     writeStr(iccHeader);
     writeBytes(compressedIcc);
     writeStr("\nendstream\nendobj\n");
   } else {
-    // Empty placeholder so the cross-reference table stays consistent.
     writeStr("7 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n");
   }
 
-  // 8. OutputIntent — RGB variants reference the embedded ICC profile via
-  // DestOutputProfile; X-1a declares a CMYK characterization by name only.
+  // 8. OutputIntent — when the profile is embedded we link DestOutputProfile
+  // to obj 7; otherwise we declare the profile by name only.
   offsets.push(currentOffset);
-  const oiRegistry = variant.outputIntent.registry
-    ? ` /RegistryName (${variant.outputIntent.registry})`
+  const oiRegistry = profile.outputIntent.registry
+    ? ` /RegistryName (${profile.outputIntent.registry})`
     : "";
-  const destProfileRef = needsIccObject ? " /DestOutputProfile 7 0 R" : "";
+  const destProfileRef = embedIccBinary ? " /DestOutputProfile 7 0 R" : "";
   writeStr(
     `8 0 obj\n<< /Type /OutputIntent /S /GTS_PDFX ` +
-    `/OutputConditionIdentifier (${variant.outputIntent.identifier})` +
-    `${oiRegistry} /Info (${escPdfString(variant.outputIntent.info)})${destProfileRef} >>\nendobj\n`
+    `/OutputConditionIdentifier (${profile.outputIntent.identifier})` +
+    `${oiRegistry} /Info (${escPdfString(profile.outputIntent.info)})${destProfileRef} >>\nendobj\n`
   );
 
   // Cross-reference table
@@ -329,6 +430,25 @@ export async function exportAsPDF(
 export function getPdfXVariantSpec(variant: PdfXVariant): PdfXVariantSpec {
   return VARIANT_SPECS[variant];
 }
+
+/**
+ * Look up the spec for a given ICC profile choice.
+ * Exposed so callers (UI dropdowns, tests) can introspect colorMode and
+ * OutputIntent metadata without building a full PDF.
+ */
+export function getIccProfileSpec(profile: IccProfileChoice): IccProfileSpec {
+  return ICC_PROFILES[profile];
+}
+
+/** All ICC profile choices, in display order — useful for UI dropdowns. */
+export const ICC_PROFILE_CHOICES: readonly IccProfileChoice[] = [
+  "sRGB",
+  "AdobeRGB",
+  "ProPhotoRGB",
+  "CGATS21_CRPC1",
+  "Fogra39",
+  "GRACoL2013",
+];
 
 /* ---- Helpers -------------------------------------------------------- */
 

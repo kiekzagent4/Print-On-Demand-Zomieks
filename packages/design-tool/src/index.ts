@@ -58,8 +58,16 @@ export { validateDesign } from "./engine/printValidation";
 export type { ValidationResult, ValidationSeverity } from "./engine/printValidation";
 export { ImageEditor } from "./controls/ImageEditor";
 export { RulerOverlay } from "./controls/RulerOverlay";
-export { exportAsPDF, getPdfXVariantSpec } from "./export/exportPDF";
-export type { PdfXVariant, PdfXVariantSpec } from "./export/exportPDF";
+export {
+  exportAsPDF,
+  getPdfXVariantSpec,
+  getIccProfileSpec,
+  ICC_PROFILE_CHOICES,
+} from "./export/exportPDF";
+export type {
+  PdfXVariant, PdfXVariantSpec,
+  IccProfileChoice, IccProfileSpec,
+} from "./export/exportPDF";
 export { createZipFromBlobs, downloadBlob } from "./export/exportZip";
 export {
   downloadProPackage, downloadPrintVendorPackage, generateIllustratorSvg,
