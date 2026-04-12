@@ -3030,20 +3030,20 @@ export function DesignTool({
         background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center",
       }} onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}>
         <div style={{
-          background: "#1e293b", borderRadius: 16, padding: 20, maxWidth: "90vw", maxHeight: "90vh",
-          boxShadow: "0 24px 48px rgba(0,0,0,0.5)",
+          background: "#1e293b", borderRadius: 16, padding: 20, maxWidth: "90vw", maxHeight: "92vh",
+          overflow: "auto", boxShadow: "0 24px 48px rgba(0,0,0,0.5)",
         }} onClick={(e) => e.stopPropagation()}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, position: "sticky", top: 0, zIndex: 1 }}>
             <span style={{ color: "#f1f5f9", fontWeight: 700, fontSize: "0.85rem" }}>
               Print Preview ({exportDpi} DPI)
             </span>
             <button type="button" onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}
-              style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "1.2rem" }}>
+              style={{ background: "#1e293b", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "1.2rem", padding: "4px 8px", borderRadius: 6 }}>
               ✕
             </button>
           </div>
           <img src={printPreviewUrl} alt="Print preview"
-            style={{ maxWidth: "80vw", maxHeight: "70vh", borderRadius: 8, border: "1px solid rgba(255,255,255,0.1)" }} />
+            style={{ maxWidth: "80vw", maxHeight: "82vh", borderRadius: 8, border: "1px solid rgba(255,255,255,0.1)", display: "block" }} />
           <p style={{ color: "#94a3b8", fontSize: "0.68rem", marginTop: 8, textAlign: "center" }}>
             This is a preview of the print area. Colors may vary slightly on the actual garment.
           </p>
