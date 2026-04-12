@@ -244,6 +244,20 @@ export {
 } from "./engine/colorScience";
 export type { LabAdjustments } from "./engine/colorScience";
 
+// Advanced vector (Phase 3 items 11-15)
+export {
+  renderPathfinderPreview, drawPathfinderGhostPreview,
+  fitBezierCurve,
+  renderCompoundPath, createDonutPath,
+  generateSvgFilterDef, convertEffectsToSvgFilter,
+  sampleStrokeWidth, addWidthControlPoint, removeWidthControlPoint,
+  renderWidthProfileHandles,
+} from "./engine/advancedVector";
+export type {
+  PathfinderPreviewOp, PathfinderPreview,
+  CompoundPath, SvgFilterChain, StrokeWidthProfile,
+} from "./engine/advancedVector";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
