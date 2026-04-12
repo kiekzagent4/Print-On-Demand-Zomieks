@@ -60,6 +60,10 @@ export { ImageEditor } from "./controls/ImageEditor";
 export { RulerOverlay } from "./controls/RulerOverlay";
 export { exportAsPDF } from "./export/exportPDF";
 export { createZipFromBlobs, downloadBlob } from "./export/exportZip";
+export {
+  downloadProPackage, downloadPrintVendorPackage, generateIllustratorSvg,
+} from "./export/proPackage";
+export type { ProPackageOptions } from "./export/proPackage";
 
 export { PRODUCT_TEMPLATES } from "./templates/products";
 export type { ProductTemplate } from "./templates/products";

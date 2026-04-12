@@ -1011,6 +1011,149 @@ export function DesignTool({
     pushHistory();
   }, [pushHistory]);
 
+  /* ---- Pro Package Download (Phase 1 items 1-5) ------------------- */
+
+  const handleProDownload = useCallback(async () => {
+    if (!canvasHandle.current) return;
+    const engine = canvasHandle.current.getEngine();
+    if (!engine) return;
+
+    setExporting(true);
+    setExportProgress("Rendering front...");
+    setExportPercent(5);
+
+    try {
+      // Save current view state
+      viewsRef.current[currentView] = canvasHandle.current.toJSON();
+      const frontJson = viewsRef.current["front"];
+      const backJson = viewsRef.current["back"];
+      const hasBack = backJson && JSON.parse(backJson).objects?.length > 0;
+
+      // Switch to front
+      if (currentView !== "front") {
+        await canvasHandle.current.loadFromJSON(frontJson);
+      }
+      setExportPercent(15);
+
+      const [frontPrintArea, frontMockup, transparentFront] = await Promise.all([
+        canvasHandle.current.exportPrintArea(exportDpi),
+        canvasHandle.current.exportFullMockup(),
+        engine.exportTransparentMockup(6),
+      ]);
+      setExportPercent(35);
+
+      // CMYK (use the helper already in ExportManager)
+      let cmykFront: Blob | null = null;
+      try {
+        setExportProgress("Creating CMYK version...");
+        const mod = await import("./engine/ExportManager");
+        cmykFront = await mod.exportPrintAreaCMYK(
+          engine.getObjects(),
+          engine.getSafezone(),
+          (ctx, obj) => {
+            // basic image renderer — CMYK export uses engine's renderImage
+            const drawable = obj.imageElement || (obj.bitmap as unknown as CanvasImageSource);
+            if (drawable) ctx.drawImage(drawable, -obj.width / 2, -obj.height / 2, obj.width, obj.height);
+          },
+          exportDpi,
+        );
+      } catch { /* CMYK generation failed — omit from package */ }
+      setExportPercent(50);
+
+      // PDF (already has Phase 1 fixes)
+      let pdfFront: Blob | null = null;
+      try {
+        const pdfMod = await import("./export/exportPDF");
+        pdfFront = await pdfMod.exportAsPDF(frontPrintArea, {
+          dpi: exportDpi,
+          cropMarks: true,
+          registrationMarks: true,
+          title: "Front Design",
+        });
+      } catch { /* omit PDF */ }
+      setExportPercent(65);
+
+      // Back side (if exists)
+      let backPrintArea: Blob | null = null;
+      let backMockup: Blob | null = null;
+      let transparentBack: Blob | null = null;
+      let cmykBack: Blob | null = null;
+      let pdfBack: Blob | null = null;
+
+      if (hasBack) {
+        setExportProgress("Rendering back...");
+        engine.setSideView("back");
+        await canvasHandle.current.loadFromJSON(backJson);
+
+        [backPrintArea, backMockup, transparentBack] = await Promise.all([
+          canvasHandle.current.exportPrintArea(exportDpi),
+          canvasHandle.current.exportFullMockup(),
+          engine.exportTransparentMockup(6),
+        ]);
+
+        try {
+          const pdfMod = await import("./export/exportPDF");
+          pdfBack = await pdfMod.exportAsPDF(backPrintArea, {
+            dpi: exportDpi,
+            cropMarks: true,
+            registrationMarks: true,
+            title: "Back Design",
+          });
+        } catch { /* noop */ }
+
+        // Restore view
+        engine.setSideView(currentView);
+        await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
+      }
+      setExportPercent(85);
+
+      // Collect placed image originals for source bundle
+      const placedImages: Array<{ src: string; filename: string }> = [];
+      const seenSrcs = new Set<string>();
+      const allObjects = [...(JSON.parse(frontJson).objects || []), ...(hasBack ? JSON.parse(backJson!).objects || [] : [])];
+      for (const o of allObjects) {
+        if (o.type === "image" && o.src && !seenSrcs.has(o.src)) {
+          seenSrcs.add(o.src);
+          const ext = o.src.includes("image/png") ? "png" :
+                      o.src.includes("image/jpeg") ? "jpg" :
+                      o.src.includes("image/webp") ? "webp" : "png";
+          placedImages.push({ src: o.src, filename: `placed-image-${placedImages.length + 1}.${ext}` });
+        }
+      }
+
+      setExportProgress("Packaging ZIP...");
+      setExportPercent(95);
+
+      // Build the Pro Package
+      const proMod = await import("./export/proPackage");
+      await proMod.downloadProPackage({
+        productName: "design",
+        frontPrintArea,
+        backPrintArea,
+        frontMockup,
+        backMockup,
+        transparentFront,
+        transparentBack,
+        cmykFront,
+        cmykBack,
+        pdfFront,
+        pdfBack,
+        designJson: frontJson,
+        designJsonBack: hasBack ? backJson : null,
+        placedImages,
+        tshirtColor,
+        dpi: exportDpi,
+      });
+      setExportPercent(100);
+    } catch (err) {
+      console.error("Pro download failed:", err);
+    } finally {
+      setExportProgress("");
+      setExportPercent(0);
+      setExporting(false);
+    }
+  }, [currentView, tshirtColor, exportDpi]);
+
   /* ---- Keyboard shortcuts ----------------------------------------- */
 
   useEffect(() => {
@@ -1821,6 +1964,17 @@ export function DesignTool({
                   Rm BG
                 </button>
               )}
+              <button type="button" onClick={handleProDownload}
+                style={{
+                  background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
+                  color: "#fff", border: "none", borderRadius: 8,
+                  padding: "6px 10px", cursor: "pointer",
+                  fontWeight: 700, fontSize: "0.68rem",
+                  boxShadow: "0 2px 8px rgba(123,44,191,0.3)",
+                }}
+                title="Download complete project (print files, source, mockups, specs) as ZIP">
+                Pro ZIP
+              </button>
               <button type="button" onClick={handleExport}
                 style={{
                   background: "linear-gradient(135deg, #16a34a, #22c55e)",
