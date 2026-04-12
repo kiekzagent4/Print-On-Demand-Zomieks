@@ -168,6 +168,135 @@ export type {
   AopSafezone, RhinestoneDot, DesignFork, ForkTreeNode,
 } from "./engine/specialtyPrint";
 
+// Performance tools (items 1-10)
+export {
+  createOffscreenRenderWorker,
+  imageDataToFloat32, float32ToImageData, chainFloat32Filters,
+  float32Brightness, float32Contrast,
+  AdaptiveQualityController, SizeClassCanvasPool, IdleCacheScheduler,
+  extractUsedGlyphs, generateUnicodeRange, loadFontSubset,
+  PredictiveImagePrefetcher, buildClipartAtlas, drawFromAtlas,
+  PathDependencyTracker, getMemoryState, MemoryPressureMonitor,
+} from "./engine/performanceTools";
+export type {
+  OffscreenRenderRequest, OffscreenRenderResponse,
+  AtlasEntry, TextureAtlas, MemoryPressureLevel, MemoryState,
+} from "./engine/performanceTools";
+
+// Fine detail (items 11-20)
+export {
+  renderGradientMesh, createDefaultGradientMesh,
+  renderVariableWidthStroke, renderCalligraphicStroke,
+  renderPressureStroke, pressureFromVelocity,
+  smoothPathChaikin, preserveHairline, applyMiterLimit,
+  generateSdfFromText, applyHalftone,
+  generateStippleFromImage, renderStipple,
+} from "./engine/fineDetail";
+export type {
+  GradientMeshPoint, GradientMesh, PressurePoint, Stipple,
+} from "./engine/fineDetail";
+
+// Professional export (items 21-26, 28)
+export {
+  srgbToAdobeRgb, adobeRgbToCmykPerceptual, chainSrgbToCmyk,
+  imageDataToChainedCmyk,
+  generateCmykPlates, generateSpotColorPlate,
+  halftoneScreenPlate, CMYK_HALFTONE_ANGLES,
+  autoBleed,
+  renderIsoCropMarks, renderIso12647ColorBar,
+} from "./engine/professionalExport";
+export type {
+  ColorPlate, IsoCropMarksOptions,
+} from "./engine/professionalExport";
+
+// Professional export part 2 (items 27, 29, 30)
+export {
+  lzwEncode, buildLayeredTiff, buildMultiPagePdf,
+} from "./engine/professionalExport2";
+export type {
+  TiffLayer, PdfPage, EmbeddedFontInfo, SpotColorMetadata,
+} from "./engine/professionalExport2";
+
+// GPU rendering & LOD (Phase 1 items 1-5)
+export {
+  detectBestRenderer, createWebGpuDevice,
+  WEBGPU_QUAD_VERTEX_SHADER, WEBGPU_QUAD_FRAGMENT_SHADER,
+  RenderToTextureCache,
+  buildCssFilterString, applyCssFilterToCanvas, supportsCssFilter,
+  generateTextureLod, selectLodLevel, estimateLodSavings,
+  buildImagePyramid, selectPyramidTier, estimatePyramidSize,
+} from "./engine/gpuRenderer";
+export type {
+  RendererBackend, RendererCapabilities,
+  EffectCacheEntry, CssFilterSpec,
+  TextureLod, ImagePyramid,
+} from "./engine/gpuRenderer";
+
+// Color science (Phase 2 items 6-10)
+export {
+  srgbToXyz, xyzToSrgb, xyzToLab, labToXyz, hexToLab, labToHex,
+  deltaE2000, deltaE2000Hex, findClosestColor,
+  srgbToProPhoto, proPhotoToSrgb,
+  adjustColorInLab, applyLabAdjustments, labToLch, lchToLab,
+  bradfordD65ToD50, bradfordD50ToD65, chromaticAdaptation, ILLUMINANTS,
+  supportsRec2020, supportsP3, srgbToRec2020,
+  createWideGamutCanvas, toWideGamutCss,
+} from "./engine/colorScience";
+export type { LabAdjustments } from "./engine/colorScience";
+
+// Advanced vector (Phase 3 items 11-15)
+export {
+  renderPathfinderPreview, drawPathfinderGhostPreview,
+  fitBezierCurve,
+  renderCompoundPath, createDonutPath,
+  generateSvgFilterDef, convertEffectsToSvgFilter,
+  sampleStrokeWidth, addWidthControlPoint, removeWidthControlPoint,
+  renderWidthProfileHandles,
+} from "./engine/advancedVector";
+export type {
+  PathfinderPreviewOp, PathfinderPreview,
+  CompoundPath, SvgFilterChain, StrokeWidthProfile,
+} from "./engine/advancedVector";
+
+// Typography pro (Phase 4 items 16-20)
+export {
+  samplePath, renderTextOnPath,
+  buildFontFeatureSettings, applyOpenTypeFeatures, OPENTYPE_FEATURE_CATALOG,
+  buildFontVariantNumeric, buildNumericFeatures,
+  sampleVariableFontAtTime, buildFontVariationSettings,
+  renderVariableFontAnimationFrames,
+  shouldRotateInVertical, renderVerticalText, measureVerticalText, isCjkText,
+} from "./engine/typographyPro";
+export type {
+  TextOnPathOptions, OpenTypeFeatures, FigureStyle, NumericFigureOptions,
+  FontAxisKeyframe, VariableFontAnimation, WritingMode, CjkTextOptions,
+} from "./engine/typographyPro";
+
+// Export & delivery polish (Phase 6 items 26-30)
+export {
+  buildApng,
+  buildPdfOutlines, renderTocPage,
+  buildStructTree, generateAltTextCandidate,
+  supportsJpegXl, exportBestFormat, buildPictureElement,
+  PRINTER_PROFILES, selectPrinterProfile, validateAgainstProfile, buildProfileFilename,
+} from "./engine/exportDeliveryPolish";
+export type {
+  ApngFrame, PdfBookmark, PdfStructureElement,
+  PrintTechnique, PrinterOutputProfile,
+} from "./engine/exportDeliveryPolish";
+
+// Image pro & 3D (Phase 5 items 21-25)
+export {
+  createSmartObject, renderSmartObject, updateSmartObjectTransform,
+  imageDataTo16Bit, from16BitToImageData, apply16BitGain, chain16BitOps,
+  premultiplyAlpha, unpremultiplyAlpha, scaleWithCorrectAlpha,
+  buildUsdzPackage, generateTshirtMesh,
+  buildGltfPackage, downloadGltfFile, generateModelViewerEmbed,
+} from "./engine/imageProAnd3D";
+export type {
+  SmartObject, Pixel16, UsdzMeshData, GltfScene,
+} from "./engine/imageProAnd3D";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
