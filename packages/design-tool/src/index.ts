@@ -276,6 +276,25 @@ export type {
 } from "./hooks/useMeshGradientEditor";
 export { MeshGradientPanel } from "./controls/MeshGradientPanel";
 
+// Multi-page artboards (#19)
+export {
+  ARTBOARD_TEMPLATES,
+  createArtboard, createArtboardFromTemplate,
+  addArtboard, removeArtboard, renameArtboard, resizeArtboard,
+  setArtboardThumbnail, moveArtboard, duplicateArtboard,
+  findArtboard, findArtboardIndex,
+  exportArtboardsToPdf,
+} from "./engine/artboards";
+export type {
+  Artboard, ArtboardTemplate, ExportArtboardsOptions,
+  MoveDirection as ArtboardMoveDirection,
+} from "./engine/artboards";
+export { useArtboards } from "./hooks/useArtboards";
+export type {
+  UseArtboardsOptions, UseArtboardsApi,
+} from "./hooks/useArtboards";
+export { ArtboardsPanel } from "./controls/ArtboardsPanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
