@@ -14,7 +14,7 @@ describe("viewModes", () => {
   it("returns a safe-zone transform that centers and enlarges the editable area", () => {
     const focus = getViewportTransform("focus");
 
-    expect(focus.zoom).toBeGreaterThan(1.5);
+    expect(focus.zoom).toBeGreaterThan(1.0);
     expect(focus.zoom).toBeLessThanOrEqual(3);
     // The entire safezone (including label above) should fit within the canvas
     const sz = CHEST_SAFEZONE;

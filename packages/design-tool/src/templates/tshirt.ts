@@ -57,17 +57,17 @@ export type TshirtSide = "front" | "back";
  * Coordinates are relative to the 500x600 reference canvas.
  */
 export const FRONT_SAFEZONE: Rect = {
-  x: 170,
-  y: 110,
-  width: 160,
-  height: 226,
+  x: 130,
+  y: 90,
+  width: 240,
+  height: 339,
 };
 
 export const BACK_SAFEZONE: Rect = {
-  x: 170,
-  y: 130,
-  width: 160,
-  height: 226,
+  x: 130,
+  y: 110,
+  width: 240,
+  height: 339,
 };
 
 export const TSHIRT_SAFEZONES: Record<TshirtSide, Rect> = {
