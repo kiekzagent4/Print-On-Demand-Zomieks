@@ -241,21 +241,11 @@ export function MockupPreview({
     }
 
     if (designImg) {
-      const imgRatio = designImg.naturalWidth / designImg.naturalHeight;
-      const zoneRatio = safezone.width / safezone.height;
-      let drawW = safezone.width;
-      let drawH = safezone.height;
-      if (imgRatio > zoneRatio) {
-        drawH = safezone.width / imgRatio;
-      } else {
-        drawW = safezone.height * imgRatio;
-      }
-      const offsetX = safezone.x + (safezone.width - drawW) / 2;
-      const offsetY = safezone.y + (safezone.height - drawH) / 2;
-
+      // The design image IS the safezone content (exported from exportPrintArea).
+      // Draw it exactly into the safezone bounds — no aspect-fit shrinking.
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(designImg, offsetX, offsetY, drawW, drawH);
+      ctx.drawImage(designImg, safezone.x, safezone.y, safezone.width, safezone.height);
     }
   }, [sideView, tshirtColor, customSafezone, dpr]);
 
@@ -301,18 +291,6 @@ export function MockupPreview({
     }
   }, [img, mockupImg, loading, paint, cacheKey]);
 
-  // Crop region: zoom into the torso area (around the safezone) instead of
-  // showing the full 500×600 canvas with empty shoulders/hem. Adds padding
-  // around the safezone so the design is prominent but context is visible.
-  const safezone = customSafezone ?? getSafezoneForSide(sideView);
-  const pad = 30; // padding around safezone in canvas coords
-  const cropX = Math.max(0, safezone.x - pad - 40);
-  const cropY = Math.max(0, safezone.y - pad - 20);
-  const cropR = Math.min(CANVAS_W, safezone.x + safezone.width + pad + 40);
-  const cropB = Math.min(CANVAS_H, safezone.y + safezone.height + pad + 20);
-  const cropW = cropR - cropX;
-  const cropH = cropB - cropY;
-
   return (
     <div style={{ position: "relative", width: "100%", maxWidth: width || 600, margin: "0 auto", overflow: "hidden" }}>
       <canvas
@@ -320,12 +298,10 @@ export function MockupPreview({
         width={CANVAS_W * dpr}
         height={CANVAS_H * dpr}
         style={{
-          width: `${(CANVAS_W / cropW) * 100}%`,
+          width: "100%",
           height: "auto",
           aspectRatio: `${CANVAS_W} / ${CANVAS_H}`,
           display: "block",
-          marginLeft: `${(-cropX / cropW) * 100}%`,
-          marginTop: `${(-cropY / cropH) * 100}%`,
         }}
       />
       {loading && (
