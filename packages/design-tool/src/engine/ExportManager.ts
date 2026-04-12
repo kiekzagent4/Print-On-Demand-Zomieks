@@ -529,20 +529,15 @@ export async function exportPrintAreaMainThread(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // Set up transform: map safezone canvas coords → export pixel coords
+  // Map safezone canvas coords → export pixel coords
+  // Objects at (sz.x, sz.y) render at pixel (0,0), objects at
+  // (sz.x+sz.width, sz.y+sz.height) render at (exportW, exportH).
+  // Canvas bounds naturally clip objects outside the safezone.
   const scaleX = exportW / sz.width;
   const scaleY = exportH / sz.height;
-  const translateX = -sz.x * scaleX;
-  const translateY = -sz.y * scaleY;
-
-  // Clip to safezone bounds so objects overlapping edges show their inside portion
-  ctx.save();
-  ctx.rect(0, 0, exportW, exportH);
-  ctx.clip();
-  ctx.setTransform(scaleX, 0, 0, scaleY, translateX, translateY);
+  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
 
   renderUserObjects(ctx as CanvasRenderingContext2D, objects, renderImageFn);
-  ctx.restore();
 
   // #10: Print trim marks — L-shaped corner marks at each corner of the print area
   drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
