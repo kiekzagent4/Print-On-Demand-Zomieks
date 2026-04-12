@@ -20,6 +20,7 @@ import {
   type AppearanceStackLayer,
   type MoveDirection,
 } from "../engine/appearanceStack";
+import { useDragReorder } from "../hooks/useDragReorder";
 
 interface AppearanceStackPanelProps {
   stack: AppearanceStackLayer[];
@@ -27,6 +28,8 @@ interface AppearanceStackPanelProps {
   addStroke: (value: string, width: number) => void;
   remove: (id: string) => void;
   move: (id: string, direction: MoveDirection) => void;
+  /** Optional — when supplied, rows become draggable for reorder. */
+  moveByIndex?: (fromIndex: number, toIndex: number) => void;
   duplicate: (id: string) => void;
   toggleVisible: (id: string) => void;
   update: (
@@ -45,6 +48,7 @@ export const AppearanceStackPanel = memo(function AppearanceStackPanel({
   addStroke,
   remove,
   move,
+  moveByIndex,
   duplicate,
   toggleVisible,
   update,
@@ -55,6 +59,19 @@ export const AppearanceStackPanel = memo(function AppearanceStackPanel({
   const displayed = useMemo(() => stack.slice().reverse(), [stack]);
   const fillCount = stack.filter((l) => l.type === "fill").length;
   const strokeCount = stack.length - fillCount;
+
+  // Drag-reorder works in DISPLAY space. Convert each display-index pair
+  // back to stack-index pairs before forwarding to moveByIndex (which
+  // operates on the raw stack array, where 0 = bottom of paint order).
+  const drag = useDragReorder({
+    count: displayed.length,
+    onMove: (fromDisplayIdx, toDisplayIdx) => {
+      if (!moveByIndex) return;
+      const fromStackIdx = stack.length - 1 - fromDisplayIdx;
+      const toStackIdx = stack.length - 1 - toDisplayIdx;
+      moveByIndex(fromStackIdx, toStackIdx);
+    },
+  });
 
   return (
     <div style={panelStyle}>
@@ -74,8 +91,26 @@ export const AppearanceStackPanel = memo(function AppearanceStackPanel({
             const stackIdx = stack.length - 1 - displayIdx;
             const atTop = stackIdx === stack.length - 1;
             const atBottom = stackIdx === 0;
+            const isDragging = drag.draggingIndex === displayIdx;
+            const isDropTarget = drag.overIndex === displayIdx
+              && drag.draggingIndex >= 0
+              && drag.draggingIndex !== displayIdx;
+            const draggable = !!moveByIndex;
             return (
-              <li key={layer.id} style={rowStyle}>
+              <li
+                key={layer.id}
+                draggable={draggable}
+                onDragStart={draggable ? drag.onDragStart(displayIdx) : undefined}
+                onDragOver={draggable ? drag.onDragOver(displayIdx) : undefined}
+                onDrop={draggable ? drag.onDrop(displayIdx) : undefined}
+                onDragEnd={draggable ? drag.onDragEnd : undefined}
+                style={{
+                  ...rowStyle,
+                  opacity: isDragging ? 0.4 : 1,
+                  ...(isDropTarget && drag.draggingIndex > displayIdx ? { borderTop: "2px solid #7b2cbf" } : {}),
+                  ...(isDropTarget && drag.draggingIndex < displayIdx ? { borderBottom: "2px solid #7b2cbf" } : {}),
+                  cursor: draggable ? "grab" : undefined,
+                }}>
                 {/* Visibility toggle */}
                 <button
                   type="button"

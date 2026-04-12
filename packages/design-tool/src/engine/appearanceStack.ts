@@ -125,6 +125,25 @@ export function moveLayerInStack(
 }
 
 /**
+ * Reorder by absolute indices — built for drag-and-drop callers that
+ * already know "moving from row A to row B." Returns the same array
+ * reference when from === to or either index is out of range.
+ */
+export function moveLayerByIndex(
+  stack: AppearanceStackLayer[],
+  fromIndex: number,
+  toIndex: number,
+): AppearanceStackLayer[] {
+  if (fromIndex === toIndex) return stack;
+  if (fromIndex < 0 || fromIndex >= stack.length) return stack;
+  if (toIndex < 0 || toIndex >= stack.length) return stack;
+  const next = stack.slice();
+  const [layer] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, layer);
+  return next;
+}
+
+/**
  * Patch a layer's mutable fields. Type-narrowed at runtime so a stroke-only
  * field (width) doesn't accidentally land on a fill layer.
  */

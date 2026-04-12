@@ -19,6 +19,7 @@ import {
   duplicateArtboard,
   exportArtboardsToPdf,
   moveArtboard,
+  moveArtboardByIndex,
   removeArtboard,
   renameArtboard,
   resizeArtboard,
@@ -58,6 +59,8 @@ export interface UseArtboardsApi {
   setThumbnail: (id: string, thumbnail: string | undefined) => void;
   /** Reorder by direction. */
   move: (id: string, direction: MoveDirection) => void;
+  /** Reorder by absolute indices (drag-and-drop). */
+  moveByIndex: (fromIndex: number, toIndex: number) => void;
   /** Duplicate (inserted directly after the source, name "X copy" / "X copy 2"). */
   duplicate: (id: string) => void;
   /** Switch the active artboard. Pass null to clear. */
@@ -153,6 +156,10 @@ export function useArtboards(options: UseArtboardsOptions = {}): UseArtboardsApi
     apply((cur) => moveArtboard(cur, id, direction));
   }, [apply]);
 
+  const moveByIndex = useCallback((fromIndex: number, toIndex: number) => {
+    apply((cur) => moveArtboardByIndex(cur, fromIndex, toIndex));
+  }, [apply]);
+
   const duplicate = useCallback((id: string) => {
     apply((cur) => duplicateArtboard(cur, id));
   }, [apply]);
@@ -191,6 +198,7 @@ export function useArtboards(options: UseArtboardsOptions = {}): UseArtboardsApi
     resize,
     setThumbnail,
     move,
+    moveByIndex,
     duplicate,
     setActive,
     replace,

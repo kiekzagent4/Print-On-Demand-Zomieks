@@ -17,6 +17,7 @@ import {
   type ArtboardTemplate,
   type MoveDirection,
 } from "../engine/artboards";
+import { useDragReorder } from "../hooks/useDragReorder";
 
 interface ArtboardsPanelProps {
   artboards: Artboard[];
@@ -25,6 +26,8 @@ interface ArtboardsPanelProps {
   rename: (id: string, nextName: string) => void;
   remove: (id: string) => void;
   move: (id: string, direction: MoveDirection) => void;
+  /** Optional — when supplied, rows become draggable for reorder. */
+  moveByIndex?: (fromIndex: number, toIndex: number) => void;
   duplicate: (id: string) => void;
   addFromTemplate: (template: ArtboardTemplate) => Artboard;
   /**
@@ -44,6 +47,7 @@ export const ArtboardsPanel = memo(function ArtboardsPanel({
   rename,
   remove,
   move,
+  moveByIndex,
   duplicate,
   addFromTemplate,
   onExportPdf,
@@ -52,6 +56,13 @@ export const ArtboardsPanel = memo(function ArtboardsPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState<string>("");
   const [showTemplates, setShowTemplates] = useState(false);
+
+  // Display order = stack order, so the display index maps 1:1 to the
+  // artboard index — no remap needed before forwarding to moveByIndex.
+  const drag = useDragReorder({
+    count: artboards.length,
+    onMove: (from, to) => moveByIndex?.(from, to),
+  });
 
   const startRename = useCallback((artboard: Artboard) => {
     setEditingId(artboard.id);
@@ -138,13 +149,27 @@ export const ArtboardsPanel = memo(function ArtboardsPanel({
             const isEditing = artboard.id === editingId;
             const atTop = idx === 0;
             const atBottom = idx === artboards.length - 1;
+            const isDragging = drag.draggingIndex === idx;
+            const isDropTarget = drag.overIndex === idx
+              && drag.draggingIndex >= 0
+              && drag.draggingIndex !== idx;
+            const draggable = !!moveByIndex && !isEditing;
             return (
               <li
                 key={artboard.id}
+                draggable={draggable}
+                onDragStart={draggable ? drag.onDragStart(idx) : undefined}
+                onDragOver={draggable ? drag.onDragOver(idx) : undefined}
+                onDrop={draggable ? drag.onDrop(idx) : undefined}
+                onDragEnd={draggable ? drag.onDragEnd : undefined}
                 style={{
                   ...rowStyle,
                   background: isActive ? "#ede9fe" : "#f9fafb",
                   border: `1px solid ${isActive ? "#c4b5fd" : "#e5e7eb"}`,
+                  opacity: isDragging ? 0.4 : 1,
+                  ...(isDropTarget && drag.draggingIndex > idx ? { borderTop: "2px solid #7b2cbf" } : {}),
+                  ...(isDropTarget && drag.draggingIndex < idx ? { borderBottom: "2px solid #7b2cbf" } : {}),
+                  cursor: draggable ? "grab" : isEditing ? "text" : "pointer",
                 }}
                 onClick={() => !isEditing && setActive(artboard.id)}
               >

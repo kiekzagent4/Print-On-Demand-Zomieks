@@ -15,6 +15,7 @@ import {
   createFillLayer,
   createStrokeLayer,
   duplicateLayerInStack,
+  moveLayerByIndex,
   moveLayerInStack,
   removeLayerFromStack,
   toggleLayerVisibility,
@@ -38,6 +39,8 @@ export interface UseAppearanceStackApi {
   addStroke: (value: string, width: number, options?: CreateStrokeLayerOptions) => AppearanceStackLayer;
   remove: (id: string) => void;
   move: (id: string, direction: MoveDirection) => void;
+  /** Reorder by absolute indices (drag-and-drop). */
+  moveByIndex: (fromIndex: number, toIndex: number) => void;
   duplicate: (id: string) => void;
   toggleVisible: (id: string) => void;
   update: (id: string, patch: Parameters<typeof updateLayerInStack>[2]) => void;
@@ -95,6 +98,10 @@ export function useAppearanceStack(
     apply((s) => moveLayerInStack(s, id, direction));
   }, [apply]);
 
+  const moveByIndex = useCallback((fromIndex: number, toIndex: number) => {
+    apply((s) => moveLayerByIndex(s, fromIndex, toIndex));
+  }, [apply]);
+
   const duplicate = useCallback((id: string) => {
     apply((s) => duplicateLayerInStack(s, id));
   }, [apply]);
@@ -120,5 +127,5 @@ export function useAppearanceStack(
     });
   }, [onChange]);
 
-  return { stack, addFill, addStroke, remove, move, duplicate, toggleVisible, update, replace, clear };
+  return { stack, addFill, addStroke, remove, move, moveByIndex, duplicate, toggleVisible, update, replace, clear };
 }

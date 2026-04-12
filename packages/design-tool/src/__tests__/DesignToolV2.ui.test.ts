@@ -56,6 +56,7 @@ vi.mock("../canvas/DesignCanvasV2", async () => {
           getMultiSelectionBounds: () => null,
           setToolMode: () => {},
           canvasCoord: () => [0, 0],
+          getAvailableClipShapes: () => [],
         }),
         setShowGrid: () => {},
         resetView: () => {},

@@ -6,6 +6,13 @@ import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import SupplierPicker from "../../components/SupplierPicker";
 
+// Dev-mode HUD over the design tool — enabled in dev, on ?diag=1, or via
+// localStorage flag. Lazy-loaded so the diagnostics bundle is only fetched
+// when the HUD is actually shown.
+const LazyDesignToolDiagnostics = lazy(() =>
+  import("../../components/DesignToolDiagnostics")
+);
+
 const LazyDesignTool = lazy(() =>
   import("@zomieks/design-tool").then((m) => ({ default: m.DesignTool }))
 );
@@ -693,6 +700,11 @@ export function DesignPage() {
         />
       </Suspense>
       )}
+
+      {/* Dev-mode design-tool diagnostics HUD (auto-hides in production). */}
+      <Suspense fallback={null}>
+        <LazyDesignToolDiagnostics />
+      </Suspense>
 
       {/* ---- Enhanced Listing dialog --------------------------------- */}
       {/* Save success with sample option */}

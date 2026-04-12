@@ -206,7 +206,7 @@ export { QualitySettingsPanel } from "./controls/QualitySettingsPanel";
 export {
   APPEARANCE_BLEND_MODES,
   createFillLayer, createStrokeLayer,
-  addLayerToStack, removeLayerFromStack, moveLayerInStack,
+  addLayerToStack, removeLayerFromStack, moveLayerInStack, moveLayerByIndex,
   updateLayerInStack, duplicateLayerInStack, toggleLayerVisibility,
   findLayer, renderAppearanceStack,
 } from "./engine/appearanceStack";
@@ -281,7 +281,7 @@ export {
   ARTBOARD_TEMPLATES,
   createArtboard, createArtboardFromTemplate,
   addArtboard, removeArtboard, renameArtboard, resizeArtboard,
-  setArtboardThumbnail, moveArtboard, duplicateArtboard,
+  setArtboardThumbnail, moveArtboard, moveArtboardByIndex, duplicateArtboard,
   findArtboard, findArtboardIndex,
   exportArtboardsToPdf,
 } from "./engine/artboards";
@@ -329,6 +329,12 @@ export type {
   UseRendererBackendOptions, UseRendererBackendApi,
 } from "./hooks/useRendererBackend";
 export { RendererBackendPicker } from "./controls/RendererBackendPicker";
+
+// Drag-and-drop reorder hook (polish — used by AppearanceStackPanel + ArtboardsPanel)
+export { useDragReorder } from "./hooks/useDragReorder";
+export type {
+  UseDragReorderOptions, DragReorderApi,
+} from "./hooks/useDragReorder";
 
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";

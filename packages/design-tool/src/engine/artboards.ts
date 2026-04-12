@@ -171,6 +171,25 @@ export function moveArtboard(
   return next;
 }
 
+/**
+ * Reorder by absolute indices — built for drag-and-drop callers that
+ * already know "moving from row A to row B." Returns the same array
+ * reference when from === to or either index is out of range.
+ */
+export function moveArtboardByIndex(
+  artboards: Artboard[],
+  fromIndex: number,
+  toIndex: number,
+): Artboard[] {
+  if (fromIndex === toIndex) return artboards;
+  if (fromIndex < 0 || fromIndex >= artboards.length) return artboards;
+  if (toIndex < 0 || toIndex >= artboards.length) return artboards;
+  const next = artboards.slice();
+  const [a] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, a);
+  return next;
+}
+
 export function duplicateArtboard(
   artboards: Artboard[],
   id: string,
