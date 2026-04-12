@@ -127,6 +127,22 @@ export {
 } from "./engine/nodeEditor";
 export type { PathNode, NodeType, SnapTarget } from "./engine/nodeEditor";
 
+// Pro tools utilities (Phases 3-4)
+export {
+  getBaselineShiftAt, splitTextByTabs,
+  loadUserPalettes, saveUserPalette, deleteUserPalette,
+  createPalette, exportPaletteJson, importPaletteJson,
+  generateHarmony, getAlignReference, generateStepRepeat,
+  snapToHalfPixel, checkCanvasBufferLimit, calculateFitZoom,
+  renderGrid, snapToGridPoint, renderLockIndicator, applyPixelPerfect,
+  DEFAULT_GRID,
+} from "./engine/proTools";
+export type {
+  BaselineShift, TabStop, ColorPalette, HarmonyMode,
+  AlignMode, StepRepeatOptions, GridConfig,
+} from "./engine/proTools";
+export { ColorPalettePanel } from "./controls/ColorPalettePanel";
+
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
 export { PrintQueuePanel, printFileName } from "./controls/PrintQueuePanel";

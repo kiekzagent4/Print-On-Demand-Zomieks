@@ -36,6 +36,7 @@ import {
   measureTextCached as _measureTextCached,
 } from "./TextRenderer";
 import { applyPixelFilters } from "./imageFilters";
+import { renderLockIndicator as renderLockIcon } from "./proTools";
 
 /** Point-in-polygon test using ray casting algorithm. */
 function pointInPolygon(px: number, py: number, polygon: Array<{ x: number; y: number }>): boolean {
@@ -1012,6 +1013,12 @@ export class CanvasEngine {
     // Draw marquee selection rectangle
     if (this._marquee) {
       _drawMarquee(ctx, this._marquee);
+    }
+
+    // Item 29: Render lock indicators on locked objects
+    for (const obj of this.objects) {
+      if (!obj.visible || !obj.locked) continue;
+      renderLockIcon(ctx, obj.x, obj.y, obj.width, obj.height, obj.scaleX, obj.scaleY);
     }
 
     // Draw snap guides
@@ -3362,6 +3369,87 @@ export class CanvasEngine {
   setSelectedPathNodeIdx(idx: number): void {
     this._nodeEditIdx = idx;
     this.userDirty = true;
+  }
+
+  /* ---- Item 19: Step and Repeat ---------------------------------- */
+
+  /**
+   * Clone the selected object N times with configurable offset per copy.
+   */
+  stepAndRepeat(copies: number, offsetX: number, offsetY: number, rotationStepDeg = 0): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    const newIds: string[] = [];
+
+    for (let i = 1; i <= copies; i++) {
+      const clone: DesignObject = JSON.parse(JSON.stringify(sel));
+      clone.id = uid();
+      clone.x = sel.x + offsetX * i;
+      clone.y = sel.y + offsetY * i;
+      clone.rotation = sel.rotation + (rotationStepDeg * i * Math.PI / 180);
+      clone.zIndex = this.nextZIndex++;
+      this.objects.push(clone);
+      newIds.push(clone.id);
+    }
+
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- Item 28: Zoom to Fit ------------------------------------- */
+
+  /**
+   * Zoom and pan so all objects fit within the canvas viewport.
+   */
+  zoomToFitAll(padding = 0.1): void {
+    if (this.objects.length === 0) {
+      this.setZoom(1);
+      return;
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const o of this.objects) {
+      if (!o.visible) continue;
+      const hw = (o.width * o.scaleX) / 2;
+      const hh = (o.height * o.scaleY) / 2;
+      minX = Math.min(minX, o.x - hw);
+      maxX = Math.max(maxX, o.x + hw);
+      minY = Math.min(minY, o.y - hh);
+      maxY = Math.max(maxY, o.y + hh);
+    }
+    if (!isFinite(minX)) return;
+    const bw = (maxX - minX) * (1 + padding);
+    const bh = (maxY - minY) * (1 + padding);
+    const zoomX = CANVAS_W / bw;
+    const zoomY = CANVAS_H / bh;
+    const targetZoom = Math.min(3, Math.min(zoomX, zoomY));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    this.setZoom(targetZoom, cx, cy);
+  }
+
+  /**
+   * Zoom and pan so the current selection fits within the viewport.
+   */
+  zoomToFitSelection(padding = 0.15): void {
+    const selected = this.getSelectedObjects();
+    if (selected.length === 0) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const o of selected) {
+      const hw = (o.width * o.scaleX) / 2;
+      const hh = (o.height * o.scaleY) / 2;
+      minX = Math.min(minX, o.x - hw);
+      maxX = Math.max(maxX, o.x + hw);
+      minY = Math.min(minY, o.y - hh);
+      maxY = Math.max(maxY, o.y + hh);
+    }
+    const bw = (maxX - minX) * (1 + padding);
+    const bh = (maxY - minY) * (1 + padding);
+    const zoomX = CANVAS_W / bw;
+    const zoomY = CANVAS_H / bh;
+    const targetZoom = Math.min(3, Math.min(zoomX, zoomY));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    this.setZoom(targetZoom, cx, cy);
   }
 
   /* ---- Item 1: Eraser tool --------------------------------------- */
