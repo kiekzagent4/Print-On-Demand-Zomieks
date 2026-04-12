@@ -2,6 +2,7 @@ import { useCart } from "../context/CartContext";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { OptimizedImage } from "./OptimizedImage";
+import { CartCrossSell } from "./CartCrossSell";
 
 const SHIPPING_ESTIMATE = 65; // ZAR flat rate estimate
 const VAT_RATE = 0.15; // 15% VAT
@@ -232,6 +233,11 @@ export function CartDrawer() {
                 )}
               </AnimatePresence>
             </div>
+
+            {/* Cross-sell — same store, scored by similarity to cart contents */}
+            {items.length > 0 && items[0].storeSlug && (
+              <CartCrossSell items={items} storeSlug={items[0].storeSlug} />
+            )}
 
             {/* Footer */}
             {items.length > 0 && (

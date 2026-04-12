@@ -3,8 +3,9 @@
  *  Similarity scoring: same template + overlapping tags + seller bias *
  * ------------------------------------------------------------------ */
 
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { OptimizedImage } from "./OptimizedImage";
+import { pickRelated } from "../lib/relatedProducts";
 
 export interface RelatedProduct {
   id: string;
@@ -23,51 +24,13 @@ interface RelatedProductsProps {
   maxShown?: number;
 }
 
-/**
- * Score similarity between two products.
- * Higher score = more similar.
- */
-function similarityScore(a: RelatedProduct, b: RelatedProduct): number {
-  if (a.id === b.id) return 0;
-  let score = 0;
-
-  // Same product template (big signal)
-  if (a.templateId && b.templateId && a.templateId === b.templateId) {
-    score += 10;
-  }
-
-  // Same seller (moderate signal — keeps browsers on same storefront)
-  if (a.sellerSlug === b.sellerSlug) {
-    score += 5;
-  }
-
-  // Overlapping tags
-  if (a.tags && b.tags) {
-    const aTags = new Set(a.tags);
-    for (const tag of b.tags) {
-      if (aTags.has(tag)) score += 2;
-    }
-  }
-
-  // Similar price range (within 30%)
-  if (a.price > 0 && b.price > 0) {
-    const ratio = Math.min(a.price, b.price) / Math.max(a.price, b.price);
-    if (ratio > 0.7) score += 3;
-    else if (ratio > 0.5) score += 1;
-  }
-
-  return score;
-}
-
 export const RelatedProducts = memo(function RelatedProducts({
   currentProduct, allProducts, onProductClick, maxShown = 6,
 }: RelatedProductsProps) {
-  const scored = allProducts
-    .filter((p) => p.id !== currentProduct.id)
-    .map((p) => ({ product: p, score: similarityScore(currentProduct, p) }))
-    .filter((s) => s.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, maxShown);
+  const scored = useMemo(
+    () => pickRelated([currentProduct], allProducts, new Set([currentProduct.id]), maxShown),
+    [currentProduct, allProducts, maxShown],
+  );
 
   if (scored.length === 0) return null;
 
@@ -81,7 +44,7 @@ export const RelatedProducts = memo(function RelatedProducts({
         gridTemplateColumns: `repeat(auto-fill, minmax(180px, 1fr))`,
         gap: "1rem",
       }}>
-        {scored.map(({ product }) => (
+        {scored.map((product) => (
           <button
             key={product.id}
             type="button"

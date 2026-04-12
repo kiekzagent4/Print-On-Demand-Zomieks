@@ -2,7 +2,7 @@
  *  ProductDetailPage — PDP with themed nav/footer via StorefrontShell  *
  * ------------------------------------------------------------------ */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE, resolveAssetUrl } from "../../lib/api";
@@ -167,7 +167,7 @@ export function ProductDetailPage() {
   const { storeSlug, productId } = useParams<{ storeSlug: string; productId: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { addItem } = useCart();
+  const { addItem, isOpen: cartOpen } = useCart();
 
   const [store, setStore] = useState<StoreData | null>(null);
   const [product, setProduct] = useState<StoreProduct | null>(null);
@@ -181,6 +181,8 @@ export function ProductDetailPage() {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
+  const addToCartButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [showStickyBar, setShowStickyBar] = useState(false);
 
   useEffect(() => {
     if (!storeSlug) return;
@@ -236,6 +238,19 @@ export function ProductDetailPage() {
       }
     } catch { /* silent */ }
   }, [store, storeSlug, productId]);
+
+  /* Sticky mobile Buy bar: show only after main Add-to-Cart scrolls out of view */
+  useEffect(() => {
+    if (!product) return;
+    const target = addToCartButtonRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowStickyBar(!entry.isIntersecting),
+      { rootMargin: "0px 0px -20% 0px", threshold: 0 },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [product]);
 
   /* Prevent context menu on the entire PDP area */
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
@@ -601,6 +616,7 @@ export function ProductDetailPage() {
             <motion.button custom={5.5} initial="hidden" animate="visible" variants={fadeUp}
               whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
               type="button"
+              ref={addToCartButtonRef}
               onClick={() => {
                 addItem({
                   productId: product.id,
@@ -809,52 +825,69 @@ export function ProductDetailPage() {
         )}
       </AnimatePresence>
 
-      {/* Mobile sticky Add to Cart */}
-      <div className="pdp-sticky-cart" style={{
-        position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 100,
-        background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
-        borderTop: "1px solid #e5e7eb", padding: "12px 20px",
-        display: "none", alignItems: "center", gap: "12px",
-      }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {product.name}
-          </div>
-          <div style={{ fontWeight: 800, color: primary, fontSize: "1.05rem" }}>R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}</div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", border: "1px solid #d1d5db", borderRadius: 8, overflow: "hidden" }}>
-          <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-            style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", cursor: "pointer", fontSize: "1rem", fontWeight: 700, color: "#374151" }}>
-            &minus;
-          </button>
-          <span style={{ width: 28, textAlign: "center", fontWeight: 700, fontSize: "0.85rem" }}>{quantity}</span>
-          <button type="button" onClick={() => setQuantity((q) => Math.min(10, q + 1))}
-            style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", cursor: "pointer", fontSize: "1rem", fontWeight: 700, color: "#374151" }}>
-            +
-          </button>
-        </div>
-        <button type="button"
-          onClick={() => {
-            addItem({
-              productId: product.id,
-              productName: product.name,
-              price: product.salePrice,
-              sellerId: store.sellerId,
-              storeSlug: storeSlug || "",
-              imageUrl: product.mockupImageUrlFront || product.designImageUrl || undefined,
-              tshirtColor: selectedColor,
-              size: selectedSize,
-            }, quantity);
-          }}
-          style={{
-            background: `linear-gradient(135deg, ${primary}, ${secondary})`,
-            color: "#fff", border: "none", borderRadius: 12,
-            padding: "12px 24px", fontWeight: 700, fontSize: "0.9rem",
-            cursor: "pointer", whiteSpace: "nowrap",
-          }}>
-          Add to Cart
-        </button>
-      </div>
+      {/* Mobile sticky Add to Cart — appears after main button scrolls out, hides when cart drawer opens */}
+      <AnimatePresence>
+        {showStickyBar && !cartOpen && (
+          <motion.div
+            key="pdp-sticky-cart"
+            className="pdp-sticky-cart"
+            initial={{ y: "110%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "110%" }}
+            transition={{ type: "spring", stiffness: 420, damping: 36 }}
+            style={{
+              position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 1100,
+              background: "rgba(255,255,255,0.96)", backdropFilter: "blur(12px)",
+              borderTop: "1px solid #e5e7eb",
+              padding: "12px 20px",
+              paddingBottom: "calc(12px + env(safe-area-inset-bottom, 0px))",
+              display: "none", alignItems: "center", gap: "12px",
+              boxShadow: "0 -4px 16px rgba(0,0,0,0.08)",
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {product.name}
+              </div>
+              <div style={{ fontWeight: 800, color: primary, fontSize: "1.05rem" }}>R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}</div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", border: "1px solid #d1d5db", borderRadius: 8, overflow: "hidden" }}>
+              <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                aria-label="Decrease quantity"
+                style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", cursor: "pointer", fontSize: "1rem", fontWeight: 700, color: "#374151" }}>
+                &minus;
+              </button>
+              <span style={{ width: 28, textAlign: "center", fontWeight: 700, fontSize: "0.85rem" }}>{quantity}</span>
+              <button type="button" onClick={() => setQuantity((q) => Math.min(10, q + 1))}
+                aria-label="Increase quantity"
+                style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", cursor: "pointer", fontSize: "1rem", fontWeight: 700, color: "#374151" }}>
+                +
+              </button>
+            </div>
+            <button type="button"
+              onClick={() => {
+                addItem({
+                  productId: product.id,
+                  productName: product.name,
+                  price: product.salePrice,
+                  sellerId: store.sellerId,
+                  storeSlug: storeSlug || "",
+                  imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || undefined,
+                  tshirtColor: selectedColor,
+                  size: selectedSize,
+                }, quantity);
+              }}
+              style={{
+                background: `linear-gradient(135deg, ${primary}, ${secondary})`,
+                color: "#fff", border: "none", borderRadius: 12,
+                padding: "12px 24px", fontWeight: 700, fontSize: "0.9rem",
+                cursor: "pointer", whiteSpace: "nowrap",
+              }}>
+              Add to Cart
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile responsive styles */}
       <style>{`
