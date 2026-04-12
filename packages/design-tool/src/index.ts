@@ -295,6 +295,19 @@ export type {
 } from "./hooks/useArtboards";
 export { ArtboardsPanel } from "./controls/ArtboardsPanel";
 
+// Texture atlas + LOD upload manager (#3) — Phase 3
+export {
+  TextureManager, recommendedBudgetForPressure,
+} from "./engine/textureManager";
+export type {
+  TextureKind, TextureCacheEntry, TextureManagerOptions, TextureManagerStats,
+} from "./engine/textureManager";
+export { useTextureManager } from "./hooks/useTextureManager";
+export type {
+  UseTextureManagerOptions, UseTextureManagerApi,
+} from "./hooks/useTextureManager";
+export { TextureManagerPanel } from "./controls/TextureManagerPanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
