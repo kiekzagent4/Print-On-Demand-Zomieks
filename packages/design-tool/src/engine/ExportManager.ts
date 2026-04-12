@@ -507,18 +507,47 @@ export async function exportPrintAreaMainThread(
   const sz = safezone;
   // Print area maps to A4 (210×297mm = 8.27×11.69in).
   // At 300 DPI the target is 2480×3508 px. The canvas safezone is ~160×226 px.
-  // printPixelsPerCanvasPixel = (printWidthInches * dpi) / safezoneCanvasWidth
-  // For A4: (8.27 * 300) / 160 ≈ 15.5 at 300 DPI — scales linearly with DPI.
   const PRINT_WIDTH_INCHES = 8.27; // A4 width
   const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
   const multiplier = (dpi / 300) * baseScale;
-  // Item 2: Use Math.ceil to avoid sub-pixel loss from rounding down
   const exportW = Math.ceil(sz.width * multiplier);
   const exportH = Math.ceil(sz.height * multiplier);
 
+  // Add bleed margin so objects touching the safezone edges are fully captured.
+  // Objects centered AT the boundary extend half their size outside — the bleed
+  // ensures they render, then we clip to the exact safezone at the end.
+  const BLEED_PX = 40; // canvas pixels of bleed on each side
+  const bleedW = Math.ceil((sz.width + BLEED_PX * 2) * multiplier);
+  const bleedH = Math.ceil((sz.height + BLEED_PX * 2) * multiplier);
+
+  let bleedCanvas: HTMLCanvasElement | OffscreenCanvas;
+  let bleedCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+  if (typeof OffscreenCanvas !== "undefined") {
+    bleedCanvas = new OffscreenCanvas(bleedW, bleedH);
+    bleedCtx = bleedCanvas.getContext("2d")!;
+  } else {
+    bleedCanvas = document.createElement("canvas");
+    bleedCanvas.width = bleedW;
+    bleedCanvas.height = bleedH;
+    bleedCtx = bleedCanvas.getContext("2d")!;
+  }
+
+  bleedCtx.imageSmoothingEnabled = true;
+  bleedCtx.imageSmoothingQuality = "high";
+
+  // Transform: map (safezone - bleed) to export canvas origin
+  const scaleX = exportW / sz.width;
+  const scaleY = exportH / sz.height;
+  const translateX = Math.round(-(sz.x - BLEED_PX) * scaleX);
+  const translateY = Math.round(-(sz.y - BLEED_PX) * scaleY);
+  bleedCtx.setTransform(scaleX, 0, 0, scaleY, translateX, translateY);
+
+  renderUserObjects(bleedCtx as CanvasRenderingContext2D, objects, renderImageFn);
+
+  // Clip to exact safezone (remove bleed margin)
   let canvas: HTMLCanvasElement | OffscreenCanvas;
   let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
   if (typeof OffscreenCanvas !== "undefined") {
     canvas = new OffscreenCanvas(exportW, exportH);
     ctx = canvas.getContext("2d")!;
@@ -528,19 +557,8 @@ export async function exportPrintAreaMainThread(
     canvas.height = exportH;
     ctx = canvas.getContext("2d")!;
   }
-
-  // Item 1: CRITICAL — enable high-quality antialiasing for print export
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-
-  // Item 2: Snap translation to whole pixels to prevent sub-pixel text blur
-  const scaleX = exportW / sz.width;
-  const scaleY = exportH / sz.height;
-  const translateX = Math.round(-sz.x * scaleX);
-  const translateY = Math.round(-sz.y * scaleY);
-  ctx.setTransform(scaleX, 0, 0, scaleY, translateX, translateY);
-
-  renderUserObjects(ctx as CanvasRenderingContext2D, objects, renderImageFn);
+  const bleedOffset = Math.round(BLEED_PX * scaleX);
+  ctx.drawImage(bleedCanvas as HTMLCanvasElement, bleedOffset, bleedOffset, exportW, exportH, 0, 0, exportW, exportH);
 
   // #10: Print trim marks — L-shaped corner marks at each corner of the print area
   drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
