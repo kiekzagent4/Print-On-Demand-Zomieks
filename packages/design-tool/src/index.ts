@@ -131,6 +131,13 @@ export {
 } from "./engine/nodeEditor";
 export type { PathNode, NodeType, SnapTarget } from "./engine/nodeEditor";
 
+// Phase 2: Advanced path operations (pathfinder, offset, simplify, split)
+export {
+  pathfinderRaster, offsetPath, outlineStroke, simplifyPath,
+  joinPaths, splitPathAtNode, scissorsSplitSegment, knifeCut,
+} from "./engine/pathOperations";
+export type { PathfinderOp } from "./engine/pathOperations";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
