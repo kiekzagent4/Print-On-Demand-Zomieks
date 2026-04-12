@@ -1,0 +1,81 @@
+# Design-Tool Pro Roadmap
+
+A phased plan for the 16 features picked from the 30-option menu. Phase 1 lands UI surfacing of code that already exists in the engine. Phases 2 and 3 introduce real new infrastructure (worker-driven render path, WebGPU, mesh-gradient editing, multi-page artboards) and each warrant their own dedicated implementation session.
+
+Status legend: ✅ shipped · 🚧 partial / planned · ⬜ not started
+
+---
+
+## Phase 1 — Surface existing engine power in the UI
+
+Target: 7 features. Most of the engine code already exists in `packages/design-tool/src/engine/`; the work is exposing it through clean controls in `packages/design-tool/src/controls/` and re-exporting from `packages/design-tool/src/index.ts`.
+
+| # | Feature | Engine API ready? | Status | File(s) |
+|---|---|---|---|---|
+| 16 | PDF/X-1a + PDF/X-3 export modes | Mostly — needs `pdfXVariant` switch + RGB→CMYK plate for X-1a | ✅ | `src/export/exportPDF.ts` |
+| 27 | Global swatches library panel | Yes — `proGrade.ts` exposes `loadGlobalColors`, `saveGlobalColor`, `createGlobalColor`; needed `deleteGlobalColor` | ✅ | `src/controls/SwatchesPanel.tsx`, `src/engine/proGrade.ts` |
+| 6 | CMYK soft-proof toggle | Yes — soft-proof path lives at `CanvasEngine.ts:2705` | ⬜ | needs new toolbar toggle + canvas-mode flag |
+| 7 | Color-blind proof modes | Yes — `applyColorBlindSim` in `advancedTools.ts` | ⬜ | needs picker control + render hook |
+| 8 | TAC / ink-limit overlay | Yes — `checkInkLimit` in `colorProfile.ts`, `generateInkHeatmap` in `printQualityUtils.ts` | ⬜ | needs overlay toggle + threshold slider |
+| 11 | Live per-image DPI badges | Partial — `aiQuality.ts` computes effective DPI; engine doesn't render badge yet | ⬜ | needs canvas overlay layer + threshold |
+| 10 | ICC profile chooser at export | No — export pipeline currently embeds sRGB only | ⬜ | needs profile registry + dropdown in export dialog |
+
+### Acceptance for Phase 1 features (apply per item)
+- Typecheck passes for the design-tool workspace.
+- Test added or extended (vitest under `packages/design-tool/src/__tests__/`).
+- Re-export from `src/index.ts` so `apps/web` can mount the new control without poking package internals.
+
+### What shipped this round (commit `<hash>`)
+- **#16 PDF/X-1a + PDF/X-3** — `exportAsPDF` accepts a `pdfXVariant` option (`"X-4" | "X-3" | "X-1a"`, default `"X-4"`). X-3 emits a PDF 1.4 header with `/GTS_PDFXVersion (PDF/X-3:2002)`. X-1a emits PDF 1.3, converts the embedded image to DeviceCMYK using `imageDataToCmyk`, declares a CGATS-21 OutputIntent, and writes color bars in CMYK ink. Backwards compatible — existing callers default to X-4.
+- **#27 Global swatches** — new `SwatchesPanel.tsx` control + `deleteGlobalColor` in `proGrade.ts`. The panel offers create / rename / delete / apply via a callback the host app provides. Persistence is `localStorage` via the existing `proGrade` API. Auto-propagation across linked design objects is **deferred to Phase 2** (requires hooking into `DesignToolV2.tsx`'s render loop).
+
+---
+
+## Phase 2 — Real new features (one focused session each)
+
+| # | Feature | Effort | Notes |
+|---|---|---|---|
+| 4 | Adaptive quality scaler | M | `AdaptiveQualityController` exists (`performanceTools.ts`) — wire to drag/zoom event sources, gate CMYK proof + unsharp during interaction. |
+| 1 | Worker-offload main render | M | `createOffscreenRenderWorker` exists; needs message-protocol stabilisation + fallback path when `OffscreenCanvas` unsupported (Safari < 17). |
+| 17 | Plate separations export | M | `generateCmykPlates` + `halftoneScreenPlate` exist in `professionalExport.ts`. UI: add separations option to export dialog, output a ZIP with C/M/Y/K (+ spot) plates as PNG or TIFF via existing `exportZip`. |
+| 21 | Bezier weight nodes (variable-width strokes UI) | M | `addWidthControlPoint` / `removeWidthControlPoint` / `renderWidthProfileHandles` exist (`advancedVector.ts`). Needs new selection-mode in canvas + handle drag. |
+| 26 | Appearance stack panel | M | `AppearanceLayer` type + `applyLiveEffects` exist. Needs panel UI + per-object data-model field. |
+| 27-followup | Auto-propagate global swatches across design | S | After Phase 1 panel ships, hook `linkedObjects` into `CanvasEngine` re-render so renaming / recoloring a swatch updates every linked object. |
+
+## Phase 3 — Infrastructure / large features
+
+| # | Feature | Effort | Notes |
+|---|---|---|---|
+| 2 | WebGPU default render path | L | `detectBestRenderer` + WebGPU shaders exist in `gpuRenderer.ts`; needs full integration into `CanvasEngine`'s draw loop with feature-flag rollback. |
+| 3 | Texture atlas + LOD pyramid | L | `buildClipartAtlas`, `generateTextureLod`, `buildImagePyramid` exist; needs upload manager + LRU eviction tied to GPU memory pressure. |
+| 19 | Multi-page artboards | L | New data-model concept (current engine assumes single canvas). Needs page tabs, per-page state, multi-page PDF export via `buildMultiPagePdf`. |
+| 22 | On-canvas mesh-gradient editing | L | `renderGradientMesh` already renders mesh; needs interactive control points, drag handles, and persistence. |
+
+---
+
+## Phase 1 verification (this commit)
+
+1. `npx vitest run packages/design-tool/src/__tests__/exportPDF.test.ts` — checks PDF/X variant headers, CMYK fallback for X-1a.
+2. `npx vitest run packages/design-tool/src/__tests__/swatches.test.ts` — checks `createGlobalColor`, `saveGlobalColor`, `deleteGlobalColor` round-trip via `localStorage`.
+3. `npm run typecheck --workspace @zomieks/design-tool` — clean for changed files.
+4. Manual: integrate `SwatchesPanel` into a host page (next session) and verify `localStorage` persistence across reloads.
+
+---
+
+## Critical files in scope across all 3 phases
+
+- `packages/design-tool/src/engine/CanvasEngine.ts` — main render loop (Phase 1 #6/#11; Phase 2 #1/#4; Phase 3 #2/#3)
+- `packages/design-tool/src/engine/proGrade.ts` — swatches, graphic styles, appearance stack data
+- `packages/design-tool/src/engine/colorProfile.ts` — ICC + CMYK conversion (Phase 1 #16/#10; Phase 2 #17)
+- `packages/design-tool/src/engine/professionalExport.ts` — CMYK plates, halftone (Phase 2 #17)
+- `packages/design-tool/src/engine/advancedTools.ts` — color-blind sim, curves/levels (Phase 1 #7)
+- `packages/design-tool/src/engine/printQualityUtils.ts` — ink heatmap, dirty-rect (Phase 1 #8)
+- `packages/design-tool/src/engine/gpuRenderer.ts` — WebGPU + LOD (Phase 3 #2/#3)
+- `packages/design-tool/src/engine/performanceTools.ts` — worker pool, atlas (Phase 2 #1; Phase 3 #3)
+- `packages/design-tool/src/engine/advancedVector.ts` — variable-width stroke (Phase 2 #21)
+- `packages/design-tool/src/export/exportPDF.ts` — PDF generation (Phase 1 #16/#10)
+- `packages/design-tool/src/index.ts` — public package surface; every new control/util needs an export here
+
+## Out of the original 30 (not picked, parked for later)
+
+#5 incremental filter caching, #9 Lab/ΔE picker, #12 overprint/auto-trap, #13 moiré warning, #14 transparency-flatten preview, #15 bleed visualizer, #18 embroidery DST/PES, #20 print-marks toggle in export dialog, #23 text-on-path live handles, #24 optical kerning + tracking, #25 paragraph composer, #28 curves & levels dialog, #29 envelope distort + perspective tool, #30 page/artboard manager (subsumed under Phase 3 #19).

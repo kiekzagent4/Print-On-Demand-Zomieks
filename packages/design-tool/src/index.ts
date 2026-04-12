@@ -58,7 +58,8 @@ export { validateDesign } from "./engine/printValidation";
 export type { ValidationResult, ValidationSeverity } from "./engine/printValidation";
 export { ImageEditor } from "./controls/ImageEditor";
 export { RulerOverlay } from "./controls/RulerOverlay";
-export { exportAsPDF } from "./export/exportPDF";
+export { exportAsPDF, getPdfXVariantSpec } from "./export/exportPDF";
+export type { PdfXVariant, PdfXVariantSpec } from "./export/exportPDF";
 export { createZipFromBlobs, downloadBlob } from "./export/exportZip";
 export {
   downloadProPackage, downloadPrintVendorPackage, generateIllustratorSvg,
@@ -141,7 +142,7 @@ export type { PathfinderOp } from "./engine/pathOperations";
 // Phases 3-6: Pro-grade features
 export {
   loadGraphicStyles, saveGraphicStyle, deleteGraphicStyle, createGraphicStyle,
-  loadGlobalColors, saveGlobalColor, createGlobalColor,
+  loadGlobalColors, saveGlobalColor, createGlobalColor, deleteGlobalColor,
   traceRectWithCorners, markGroupAsCompound,
   applyLiveEffects, reshapePath, envelopeDistort, perspectiveDistort,
   findSmartGuides, distributeEqualSpacing,
@@ -150,6 +151,7 @@ export {
   cacheImageTile, getCachedTile,
   computeVisibleRange, TileCache,
 } from "./engine/proGrade";
+export { SwatchesPanel } from "./controls/SwatchesPanel";
 export type {
   GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
   LiveEffect, LiveEffectsChain, SmartGuide,
