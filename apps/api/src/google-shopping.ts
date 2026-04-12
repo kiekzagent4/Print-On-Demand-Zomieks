@@ -5,8 +5,7 @@
  * ------------------------------------------------------------------ */
 
 import { Hono } from "hono";
-import type { Env } from "./db";
-import { getDb } from "./db";
+import { requireDatabase } from "./db";
 
 interface FeedProduct {
   id: string;
@@ -84,7 +83,7 @@ function generateGoogleFeed(
   return lines.join("\n");
 }
 
-export const googleShoppingRouter = new Hono<{ Bindings: Env }>();
+export const googleShoppingRouter = new Hono();
 
 /**
  * GET /products.xml — Google Shopping feed
@@ -92,7 +91,8 @@ export const googleShoppingRouter = new Hono<{ Bindings: Env }>();
  */
 googleShoppingRouter.get("/products.xml", async (c) => {
   try {
-    const db = getDb(c);
+    const db = requireDatabase(c);
+    if (!db) return c.text("Database not configured", 503);
     const siteBaseUrl = c.env.SITE_BASE_URL || "https://www.zomieks.com";
 
     // Fetch all published products from active sellers

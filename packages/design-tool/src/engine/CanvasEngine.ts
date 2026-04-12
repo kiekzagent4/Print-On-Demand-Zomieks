@@ -266,7 +266,7 @@ export class CanvasEngine {
   private _comments: DesignComment[] = [];
 
   /* ---- Freehand draw mode (#13) ----------------------------------- */
-  private _toolMode: "select" | "draw" | "pen" | "eyedropper" = "select";
+  private _toolMode: "select" | "draw" | "pen" | "eyedropper" | "eraser" | "lasso" = "select";
   private _drawingPoints: { x: number; y: number }[] = [];
   private _isDrawing = false;
   private _drawColor = "#000000";
@@ -1321,6 +1321,7 @@ export class CanvasEngine {
     // Measure text to set width/height
     this.measureText(obj);
     this.objects.push(obj);
+    invalidateSpatialCache();
     this.selectObject(obj.id);
     this.userDirty = true;
     return obj;
@@ -1469,6 +1470,7 @@ export class CanvasEngine {
     };
 
     this.objects.push(obj);
+    invalidateSpatialCache();
     this.selectObject(obj.id);
     this.userDirty = true;
 
@@ -1668,6 +1670,7 @@ export class CanvasEngine {
     // Replace text with image
     this.objects = this.objects.filter((o) => o.id !== textObj.id);
     this.objects.push(imgObj);
+    invalidateSpatialCache();
     this.selectObject(imgObj.id);
     this.userDirty = true;
     this.onModified?.();
@@ -1702,6 +1705,7 @@ export class CanvasEngine {
       svgPath: options?.svgPath,
     };
     this.objects.push(obj);
+    invalidateSpatialCache();
     this.selectObject(obj.id);
     this.userDirty = true;
     return obj;
@@ -1711,6 +1715,7 @@ export class CanvasEngine {
   addObjectDirect(obj: DesignObject): void {
     obj.zIndex = this.nextZIndex++;
     this.objects.push(obj);
+    invalidateSpatialCache();
     if (obj.type === "text") this.measureText(obj as TextObject);
     this.selectObject(obj.id);
     this.userDirty = true;
@@ -2064,6 +2069,8 @@ export class CanvasEngine {
         this._scaledBitmapCache.delete(key);
       }
     }
+    // Invalidate spatial index so hit-testing finds updated/new objects
+    invalidateSpatialCache();
   }
 
   /* ---- Object updates --------------------------------------------- */
@@ -2550,6 +2557,7 @@ export class CanvasEngine {
     // Remove originals, add result
     this.objects = this.objects.filter((o) => o.id !== shapeA.id && o.id !== shapeB.id);
     this.objects.push(resultObj);
+    invalidateSpatialCache();
     this.selectObject(resultObj.id);
     this.userDirty = true;
     this.onModified?.();
@@ -2581,6 +2589,7 @@ export class CanvasEngine {
       };
       this.measureText(tObj);
       this.objects.push(tObj);
+      invalidateSpatialCache();
       this.selectObject(newId);
       this.userDirty = true;
       return tObj;
@@ -2594,6 +2603,7 @@ export class CanvasEngine {
         imageElement: (sel as ImageObject).imageElement,
       };
       this.objects.push(imgObj);
+      invalidateSpatialCache();
       this.selectObject(newId);
       this.userDirty = true;
       return imgObj;
@@ -2604,6 +2614,7 @@ export class CanvasEngine {
         locked: false,
       };
       this.objects.push(shapeObj);
+      invalidateSpatialCache();
       this.selectObject(newId);
       this.userDirty = true;
       return shapeObj;
@@ -2755,6 +2766,7 @@ export class CanvasEngine {
       this.nextZIndex = result.nextZIndex;
       this.selectedId = null;
       this.selectedIds.clear();
+      invalidateSpatialCache();
       this.markDirty();
     } catch {
       console.warn("Failed to parse design JSON");
@@ -3124,10 +3136,10 @@ export class CanvasEngine {
    *  #13: FREEHAND DRAW MODE                                          *
    * ================================================================ */
 
-  getToolMode(): "select" | "draw" | "pen" | "eyedropper" { return this._toolMode; }
+  getToolMode(): "select" | "draw" | "pen" | "eyedropper" | "eraser" | "lasso" { return this._toolMode; }
 
   setToolMode(mode: "select" | "draw" | "pen" | "eraser" | "lasso" | "eyedropper"): void {
-    this._toolMode = mode as "select" | "draw" | "pen" | "eyedropper";
+    this._toolMode = mode;
     if (mode === "draw" || mode === "eraser") {
       this._drawingPoints = [];
       this._isDrawing = false;
@@ -3418,6 +3430,7 @@ export class CanvasEngine {
       newIds.push(clone.id);
     }
 
+    invalidateSpatialCache();
     this.userDirty = true;
     this.onModified?.();
   }
@@ -3883,6 +3896,7 @@ export class CanvasEngine {
       };
       this.measureText(tObj);
       this.objects.push(tObj);
+      invalidateSpatialCache();
       this.selectObject(newId);
       this.userDirty = true;
       this.onModified?.();
@@ -3896,6 +3910,7 @@ export class CanvasEngine {
         imageElement: (master as ImageObject).imageElement ?? null,
       };
       this.objects.push(imgObj);
+      invalidateSpatialCache();
       this.selectObject(newId);
       this.userDirty = true;
       this.onModified?.();
@@ -3907,6 +3922,7 @@ export class CanvasEngine {
         locked: false,
       };
       this.objects.push(shapeObj);
+      invalidateSpatialCache();
       this.selectObject(newId);
       this.userDirty = true;
       this.onModified?.();
