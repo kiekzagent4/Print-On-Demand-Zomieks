@@ -156,6 +156,18 @@ export type {
   RulerOrigin, WorkerPool, VirtualScrollState,
 } from "./engine/proGrade";
 
+// Specialty print techniques (items 21-23, 25)
+export {
+  convertToAopSafezone, tileAopPattern,
+  applyEmbroideryPreview,
+  generateRhinestonePattern, renderRhinestonePreview, exportRhinestoneSvg,
+  loadDesignForks, saveDesignForks, createFork, buildForkTree,
+  diffDesignForks, deleteFork,
+} from "./engine/specialtyPrint";
+export type {
+  AopSafezone, RhinestoneDot, DesignFork, ForkTreeNode,
+} from "./engine/specialtyPrint";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,

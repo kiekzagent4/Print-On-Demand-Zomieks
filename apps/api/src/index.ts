@@ -28,6 +28,7 @@ import { designMarketplaceRouter } from "./design-marketplace";
 import { collectionsRouter } from "./collections";
 import { campaignsRouter } from "./campaigns";
 import { marketplaceRouter } from "./marketplace";
+import { googleShoppingRouter } from "./google-shopping";
 import {
   securityHeaders,
   checkRateLimit,
@@ -394,6 +395,7 @@ app.route("/", designMarketplaceRouter);
 app.route("/", collectionsRouter);
 app.route("/", campaignsRouter);
 app.route("/", marketplaceRouter);
+app.route("/", googleShoppingRouter);
 
 export default {
   fetch: app.fetch,
