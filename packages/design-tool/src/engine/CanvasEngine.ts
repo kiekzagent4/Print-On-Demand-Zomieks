@@ -2783,16 +2783,9 @@ export class CanvasEngine {
    * Falls back to main-thread OffscreenCanvas or HTMLCanvasElement.
    */
   async exportPrintArea(dpi = 300): Promise<Blob> {
-    // A1: Try Web Worker path
-    const serialized = JSON.parse(this.toJSON()).objects as SerializedObject[];
-    if (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined") {
-      try {
-        return await this.exportViaWorker(serialized, dpi);
-      } catch {
-        // Fall through to main-thread export
-      }
-    }
-
+    // Always use main-thread export — the Web Worker path cannot render
+    // image objects (no DOM access for HTMLImageElement/ImageBitmap loading),
+    // which causes images to silently disappear from exports.
     return _exportPrintAreaMainThread(
       this.objects,
       this.getActiveSafezone(),
