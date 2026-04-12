@@ -239,6 +239,27 @@ export type {
 } from "./hooks/useWidthProfileEditor";
 export { WidthProfilePanel } from "./controls/WidthProfilePanel";
 
+// Worker-offload main render (#1) — typed scene + worker client + main-thread fallback
+export {
+  renderScene, getRenderSceneSource,
+} from "./engine/sceneRenderer";
+export type {
+  Scene, SceneObject, SceneTransform, SceneRenderContext,
+  RectSceneObject, CircleSceneObject, LineSceneObject,
+  PolygonSceneObject, ImageSceneObject,
+} from "./engine/sceneRenderer";
+export {
+  createOffscreenRenderer, isOffscreenSupported, buildWorkerSource,
+} from "./engine/offscreenRenderClient";
+export type {
+  OffscreenRendererClient, RendererStatus, CreateOffscreenRendererOptions,
+} from "./engine/offscreenRenderClient";
+export { useOffscreenRenderer } from "./hooks/useOffscreenRenderer";
+export type {
+  UseOffscreenRendererOptions, UseOffscreenRendererApi,
+} from "./hooks/useOffscreenRenderer";
+export { RendererStatusBadge } from "./controls/RendererStatusBadge";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
