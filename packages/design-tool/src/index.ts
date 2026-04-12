@@ -188,6 +188,20 @@ export type {
 } from "./engine/plateSeparations";
 export { PlateSeparationsPanel } from "./controls/PlateSeparationsPanel";
 
+// Adaptive quality scaler (#4) — interaction-aware render-quality profile
+export {
+  qualityProfileFor, profileFromController,
+  DEFAULT_INTERACTION_GATES,
+} from "./engine/qualityScaler";
+export type {
+  InteractionMode, QualityProfile, QualityScalerOptions, InteractionGates,
+} from "./engine/qualityScaler";
+export { useAdaptiveQuality } from "./hooks/useAdaptiveQuality";
+export type {
+  UseAdaptiveQualityOptions, UseAdaptiveQualityApi,
+} from "./hooks/useAdaptiveQuality";
+export { QualitySettingsPanel } from "./controls/QualitySettingsPanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
