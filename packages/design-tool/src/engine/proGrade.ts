@@ -91,6 +91,11 @@ export function createGlobalColor(name: string, hex: string): GlobalColor {
   };
 }
 
+export function deleteGlobalColor(id: string): void {
+  const filtered = loadGlobalColors().filter((c) => c.id !== id);
+  localStorage.setItem(GLOBAL_COLORS_KEY, JSON.stringify(filtered));
+}
+
 /* --- ITEM 16: Live Corners (per-corner radius) --------------------- */
 
 export interface CornerRadii {
