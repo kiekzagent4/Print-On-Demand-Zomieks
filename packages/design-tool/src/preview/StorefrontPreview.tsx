@@ -42,9 +42,9 @@ export function StorefrontPreview({
         boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
       }}>
         {/* Product image */}
-        <div style={{ width: "100%", aspectRatio: "4/5", background: "#f8fafc", position: "relative" }}>
+        <div style={{ width: "100%", aspectRatio: "1/1", background: "#f8fafc", position: "relative" }}>
           {mockupUrl ? (
-            <img src={mockupUrl} alt={title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <img src={mockupUrl} alt={title} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "0.8rem" }}>
               Preview
