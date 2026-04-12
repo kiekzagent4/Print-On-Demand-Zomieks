@@ -217,6 +217,21 @@ export type {
   TiffLayer, PdfPage, EmbeddedFontInfo, SpotColorMetadata,
 } from "./engine/professionalExport2";
 
+// GPU rendering & LOD (Phase 1 items 1-5)
+export {
+  detectBestRenderer, createWebGpuDevice,
+  WEBGPU_QUAD_VERTEX_SHADER, WEBGPU_QUAD_FRAGMENT_SHADER,
+  RenderToTextureCache,
+  buildCssFilterString, applyCssFilterToCanvas, supportsCssFilter,
+  generateTextureLod, selectLodLevel, estimateLodSavings,
+  buildImagePyramid, selectPyramidTier, estimatePyramidSize,
+} from "./engine/gpuRenderer";
+export type {
+  RendererBackend, RendererCapabilities,
+  EffectCacheEntry, CssFilterSpec,
+  TextureLod, ImagePyramid,
+} from "./engine/gpuRenderer";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
