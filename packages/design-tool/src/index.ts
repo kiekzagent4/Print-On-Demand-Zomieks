@@ -221,6 +221,24 @@ export type {
 } from "./hooks/useAppearanceStack";
 export { AppearanceStackPanel } from "./controls/AppearanceStackPanel";
 
+// Variable-width stroke editor (#21) — Bezier weight nodes
+export {
+  defaultStrokeWidthProfile, uniformStrokeWidthProfile,
+  pointAlongPath, cumulativeLengths, totalPathLength,
+  computeWidthHandlePositions, hitTestWidthHandle,
+  updateWidthControlPoint, tNearestPoint,
+  sampleProfileToArray,
+} from "./engine/widthProfileEditor";
+export type {
+  HandleSide, WidthHandlePosition, PathPoint as WidthPathPoint,
+  PointAlongPath, HandleHit,
+} from "./engine/widthProfileEditor";
+export { useWidthProfileEditor } from "./hooks/useWidthProfileEditor";
+export type {
+  UseWidthProfileEditorOptions, UseWidthProfileEditorApi,
+} from "./hooks/useWidthProfileEditor";
+export { WidthProfilePanel } from "./controls/WidthProfilePanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
