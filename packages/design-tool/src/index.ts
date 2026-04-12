@@ -260,6 +260,22 @@ export type {
 } from "./hooks/useOffscreenRenderer";
 export { RendererStatusBadge } from "./controls/RendererStatusBadge";
 
+// On-canvas mesh-gradient editing (#22) — Phase 3
+export {
+  MESH_GRADIENT_PRESETS,
+  getMeshIndex, getMeshGridCoord, isValidGridCoord,
+  listMeshHandlePositions, hitTestMeshHandle,
+  updateMeshPoint, resizeMeshGrid, applyMeshPreset, getMeshCornerColors,
+} from "./engine/meshGradientEditor";
+export type {
+  MeshHandlePosition, MeshHandleHit, MeshGradientPreset,
+} from "./engine/meshGradientEditor";
+export { useMeshGradientEditor } from "./hooks/useMeshGradientEditor";
+export type {
+  UseMeshGradientEditorOptions, UseMeshGradientEditorApi,
+} from "./hooks/useMeshGradientEditor";
+export { MeshGradientPanel } from "./controls/MeshGradientPanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
