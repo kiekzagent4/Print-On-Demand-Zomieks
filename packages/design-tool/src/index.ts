@@ -168,6 +168,15 @@ export type {
 } from "./engine/imageDpi";
 export { DpiBadgeOverlay } from "./controls/DpiBadgeOverlay";
 export type { DpiBadge } from "./controls/DpiBadgeOverlay";
+
+// Color-blind proof modes (#7)
+export {
+  cvdSvgMatrix, cvdFilterId, CVD_LABELS, CVD_TYPES,
+} from "./engine/colorBlindFilter";
+export type { CVDType as ColorBlindType } from "./engine/colorBlindFilter";
+export {
+  ColorBlindProofShield, ColorBlindProofPicker,
+} from "./controls/ColorBlindProof";
 export type {
   GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
   LiveEffect, LiveEffectsChain, SmartGuide,

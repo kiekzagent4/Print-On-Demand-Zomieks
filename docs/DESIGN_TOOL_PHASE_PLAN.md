@@ -16,8 +16,8 @@ Target: 7 features. Most of the engine code already exists in `packages/design-t
 | 27 | Global swatches library panel | Yes — `proGrade.ts` exposes `loadGlobalColors`, `saveGlobalColor`, `createGlobalColor`; needed `deleteGlobalColor` | ✅ | `src/controls/SwatchesPanel.tsx`, `src/engine/proGrade.ts` |
 | 10 | ICC profile chooser at export | No — export pipeline previously embedded sRGB only | ✅ | `src/export/exportPDF.ts` (registry + `iccProfile` option) |
 | 11 | Live per-image DPI badges | Partial — `aiQuality.ts` is hidden, so we re-derived the math | ✅ | `src/engine/imageDpi.ts`, `src/controls/DpiBadgeOverlay.tsx` |
+| 7 | Color-blind proof modes | Yes — Brettel/Viénot matrices in `advancedTools.ts`; SVG `feColorMatrix` overlay avoids touching the render loop | ✅ | `src/engine/colorBlindFilter.ts`, `src/controls/ColorBlindProof.tsx` |
 | 6 | CMYK soft-proof toggle | Yes — soft-proof path lives at `CanvasEngine.ts:2705` | ⬜ | needs new toolbar toggle + canvas-mode flag |
-| 7 | Color-blind proof modes | Yes — `applyColorBlindSim` in `advancedTools.ts` | ⬜ | needs picker control + render hook |
 | 8 | TAC / ink-limit overlay | Yes — `checkInkLimit` in `colorProfile.ts`, `generateInkHeatmap` in `printQualityUtils.ts` | ⬜ | needs overlay toggle + threshold slider |
 
 ### Acceptance for Phase 1 features (apply per item)
@@ -30,6 +30,7 @@ Target: 7 features. Most of the engine code already exists in `packages/design-t
 - **#27 Global swatches** — new `SwatchesPanel.tsx` control + `deleteGlobalColor` in `proGrade.ts`. The panel offers create / rename / delete / apply via a callback the host app provides. Persistence is `localStorage` via the existing `proGrade` API. Auto-propagation across linked design objects is **deferred to Phase 2** (requires hooking into `DesignToolV2.tsx`'s render loop).
 - **#10 ICC profile chooser** — new `iccProfile` option on `exportAsPDF` lets callers pick from `sRGB | AdobeRGB | ProPhotoRGB | CGATS21_CRPC1 | Fogra39 | GRACoL2013`. Each profile carries its own OutputIntent metadata; sRGB stays embedded, others are declared by name and switch the image color space to `/DeviceRGB` or `/DeviceCMYK`. Compatibility is enforced — pairing an RGB profile with PDF/X-1a (or a CMYK profile with X-3/X-4) throws a clear error. New helpers `getIccProfileSpec`, `ICC_PROFILE_CHOICES` exported for UI dropdowns.
 - **#11 Live per-image DPI badges** — new `engine/imageDpi.ts` exports `effectiveDpi`, `dpiSeverity`, `summarizeDpi` (pure math, no canvas/DOM). New `<DpiBadgeOverlay />` control renders absolutely-positioned colour-coded pills (green ≥300 DPI, amber 150–299, red <150) over the canvas. Host integration mirrors the `SwatchesPanel` pattern: caller computes screen-space bounds + `summarizeDpi(...)` per image and passes the array in. The math intentionally re-derives `aiQuality.ts:79`'s formula because the AI-quality module is intentionally not exported.
+- **#7 Color-blind proof modes** — new `engine/colorBlindFilter.ts` converts the existing Brettel/Viénot matrices in `advancedTools.ts:CVD_MATRICES` to SVG `feColorMatrix` value strings. `<ColorBlindProofShield type={…}>` wraps the canvas with a CSS `filter: url(#…)` (zero-cost when `type` is `null`). `<ColorBlindProofPicker />` is a stateless segmented control. GPU-accelerated and avoids touching `CanvasEngine`'s pixel pipeline; agrees with the CPU-side `applyColorBlindSim` used by export pipelines.
 
 ---
 
