@@ -138,6 +138,24 @@ export {
 } from "./engine/pathOperations";
 export type { PathfinderOp } from "./engine/pathOperations";
 
+// Phases 3-6: Pro-grade features
+export {
+  loadGraphicStyles, saveGraphicStyle, deleteGraphicStyle, createGraphicStyle,
+  loadGlobalColors, saveGlobalColor, createGlobalColor,
+  traceRectWithCorners, markGroupAsCompound,
+  applyLiveEffects, reshapePath, envelopeDistort, perspectiveDistort,
+  findSmartGuides, distributeEqualSpacing,
+  getRulerOrigin, setRulerOrigin, toRulerCoords, lockGroup,
+  detectWebGLSupport, createWorkerPool,
+  cacheImageTile, getCachedTile,
+  computeVisibleRange, TileCache,
+} from "./engine/proGrade";
+export type {
+  GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
+  LiveEffect, LiveEffectsChain, SmartGuide,
+  RulerOrigin, WorkerPool, VirtualScrollState,
+} from "./engine/proGrade";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
