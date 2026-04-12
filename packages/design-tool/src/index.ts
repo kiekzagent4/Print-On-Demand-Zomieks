@@ -160,6 +160,14 @@ export {
   computeVisibleRange, TileCache,
 } from "./engine/proGrade";
 export { SwatchesPanel } from "./controls/SwatchesPanel";
+
+// Live per-image DPI badges (#11)
+export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
+export type {
+  DpiSeverity, DpiSeverityThresholds, DpiBadgeInfo,
+} from "./engine/imageDpi";
+export { DpiBadgeOverlay } from "./controls/DpiBadgeOverlay";
+export type { DpiBadge } from "./controls/DpiBadgeOverlay";
 export type {
   GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
   LiveEffect, LiveEffectsChain, SmartGuide,
