@@ -202,6 +202,25 @@ export type {
 } from "./hooks/useAdaptiveQuality";
 export { QualitySettingsPanel } from "./controls/QualitySettingsPanel";
 
+// Appearance stack — multi-fill / multi-stroke per object (#26)
+export {
+  APPEARANCE_BLEND_MODES,
+  createFillLayer, createStrokeLayer,
+  addLayerToStack, removeLayerFromStack, moveLayerInStack,
+  updateLayerInStack, duplicateLayerInStack, toggleLayerVisibility,
+  findLayer, renderAppearanceStack,
+} from "./engine/appearanceStack";
+export type {
+  AppearanceStackLayer, AppearanceBlendMode,
+  AppearanceRenderContext, MoveDirection,
+  CreateFillLayerOptions, CreateStrokeLayerOptions,
+} from "./engine/appearanceStack";
+export { useAppearanceStack } from "./hooks/useAppearanceStack";
+export type {
+  UseAppearanceStackOptions, UseAppearanceStackApi,
+} from "./hooks/useAppearanceStack";
+export { AppearanceStackPanel } from "./controls/AppearanceStackPanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
