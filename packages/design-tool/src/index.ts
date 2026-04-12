@@ -175,6 +175,19 @@ export type {
   UseSwatchPropagationOptions, UseSwatchPropagationApi,
 } from "./hooks/useSwatchPropagation";
 
+// Plate separations export (#17) — orchestrator + panel
+export {
+  DEFAULT_SPOT_HALFTONE_ANGLE,
+  slugifyPlateName, plateFilename, resolveHalftoneAngle,
+  validatePlateSeparationsOptions, buildPlateManifest,
+  canvasToPngBlob, generatePlateCanvases, exportPlateSeparationsAsZip,
+} from "./engine/plateSeparations";
+export type {
+  SpotColorSpec, HalftoneOptions, PlateSeparationsOptions,
+  PlateKind, PlateManifestEntry, PlateManifest,
+} from "./engine/plateSeparations";
+export { PlateSeparationsPanel } from "./controls/PlateSeparationsPanel";
+
 // Live per-image DPI badges (#11)
 export { effectiveDpi, dpiSeverity, summarizeDpi } from "./engine/imageDpi";
 export type {
