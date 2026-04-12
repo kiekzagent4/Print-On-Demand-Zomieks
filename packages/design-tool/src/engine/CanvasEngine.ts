@@ -915,38 +915,22 @@ export class CanvasEngine {
         }
       }
 
-      // P8: Use per-object render cache for unchanged objects without effects
-      // DPR-aware: cache at device resolution to avoid blurry text on retina displays
+      // P8: Use per-object render cache for unchanged shapes (NOT text — bitmap
+      // caching degrades text quality due to DPR/zoom transform mismatch)
       const hasEffects = obj.dropShadow || obj.glowEffect || obj.innerShadow ||
         (obj.blendMode && obj.blendMode !== "normal");
-      const cacheDpr = window.devicePixelRatio || 1;
-      if (this._renderCacheEnabled && unchanged && !hasEffects && obj.type !== "image") {
+      if (this._renderCacheEnabled && unchanged && !hasEffects && obj.type === "shape") {
         const cached = this._objectRenderCache.get(obj.id);
         if (cached && cached.hash === objHash) {
-          // Draw cached bitmap, scaling back from device pixels to CSS pixels
-          ctx.drawImage(cached.canvas, -obj.width / 2, -obj.height / 2, obj.width + 4 / cacheDpr, obj.height + 4 / cacheDpr);
+          ctx.drawImage(cached.canvas, -obj.width / 2, -obj.height / 2);
           ctx.restore();
           continue;
         }
       }
 
       if (obj.type === "text") {
+        // Always render text directly — never from bitmap cache (subpixel rendering)
         _renderTextObject(ctx, obj as TextObject);
-        // P8: Cache text renders at DPR resolution (expensive for warped/arc text)
-        if (this._renderCacheEnabled && !hasEffects) {
-          try {
-            const cw = Math.ceil(obj.width * cacheDpr) + 4;
-            const ch = Math.ceil(obj.height * cacheDpr) + 4;
-            if (cw > 0 && ch > 0 && cw < 4096 && ch < 4096) {
-              const osc = new OffscreenCanvas(cw, ch);
-              const octx = osc.getContext("2d")! as unknown as CanvasRenderingContext2D;
-              octx.scale(cacheDpr, cacheDpr);
-              octx.translate((obj.width + 4 / cacheDpr) / 2, (obj.height + 4 / cacheDpr) / 2);
-              _renderTextObject(octx, obj as TextObject);
-              this._objectRenderCache.set(obj.id, { hash: objHash, canvas: osc });
-            }
-          } catch { /* OffscreenCanvas not available */ }
-        }
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj as ImageObject, unchanged);
       } else if (obj.type === "shape") {

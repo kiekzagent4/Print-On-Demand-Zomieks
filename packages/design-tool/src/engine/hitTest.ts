@@ -109,6 +109,19 @@ export function hitTest(
     }
   }
 
+  // Fallback: linear scan in case QuadTree missed (e.g. stale bounds)
+  // This is O(n) but only runs when QuadTree finds nothing
+  const sorted = [...objects]
+    .filter((o) => o.visible && !o.locked)
+    .sort((a, b) => b.zIndex - a.zIndex);
+  for (const obj of sorted) {
+    if (hitTestBody(canvasX, canvasY, obj)) {
+      // QuadTree missed this — invalidate so it rebuilds next time
+      invalidateSpatialCache();
+      return { objectId: obj.id, handle: "body" };
+    }
+  }
+
   return { objectId: null, handle: null };
 }
 
