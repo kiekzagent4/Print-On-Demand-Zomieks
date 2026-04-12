@@ -378,7 +378,7 @@ export function GradientPicker({ value, onChange }: GradientPickerProps) {
           <div>
             <label style={labelStyle}>Type</label>
             <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
-              {(["linear", "radial"] as const).map((t) => (
+              {(["linear", "radial", "conic"] as const).map((t) => (
                 <button key={t} type="button"
                   onClick={() => updateGradient({ type: t })}
                   style={{

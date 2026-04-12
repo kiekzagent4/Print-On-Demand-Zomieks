@@ -59,36 +59,37 @@ type AiGeneratePanelProps = {
   onImageGenerated: (dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => void;
   /** Called when auth token is expired (403). Should refresh and return new token, or null. */
   onTokenRefresh?: () => Promise<string | null>;
+  /** Enhancement 2: When true, only SVG models are available (print-destined product). */
+  printOnly?: boolean;
 };
 
-/* Model descriptions for the selector cards */
+/* Model descriptions — print-ready models only */
 const MODEL_INFO: Record<string, { desc: string; badge: string; color: string; icon: string }> = {
-  "gpt-image-mini": { desc: "Fast PNG images. Best for quick iterations.", badge: "Fast", color: "#10b981", icon: "\u26A1" },
-  "gpt-image-full": { desc: "Highest quality PNG with fine detail.", badge: "HD", color: "#3b82f6", icon: "\uD83D\uDC8E" },
-  "gpt-image-1-hd": { desc: "HD quality PNG with fine detail.", badge: "HD", color: "#3b82f6", icon: "\uD83D\uDC8E" },
-  "claude-haiku-svg": { desc: "Clean SVG vector art. Scalable logos & icons.", badge: "Vector", color: "#f59e0b", icon: "\u2702\uFE0F" },
-  "claude-sonnet-svg": { desc: "Premium SVG with complex detail.", badge: "Pro Vector", color: "#8b5cf6", icon: "\uD83C\uDFAD" },
-  "gemini-flash-image": { desc: "Google Gemini fast. Great speed & quality.", badge: "Fast", color: "#06b6d4", icon: "\uD83C\uDF1F" },
-  "gemini-pro-image": { desc: "Google Gemini Pro \u2014 highest creative quality.", badge: "Best", color: "#ec4899", icon: "\uD83C\uDFA8" },
-  "gpt-image-1": { desc: "Standard PNG with good detail.", badge: "Standard", color: "#6366f1", icon: "\u2B50" },
-  "gpt-image-1.5": { desc: "Latest GPT \u2014 best detail & creativity.", badge: "Latest", color: "#dc2626", icon: "\uD83D\uDE80" },
+  // HD PNG models (require 2x upscale for full 300 DPI — auto-handled by enhance pipeline)
+  "gpt-image-1-hd": { desc: "HD PNG (1536\u00d72048) \u2014 auto-enhanced to print quality.", badge: "HD Print", color: "#3b82f6", icon: "\uD83D\uDC8E" },
+  "gpt-image-1.5": { desc: "Latest GPT (1536\u00d72048) \u2014 best AI creativity + print detail.", badge: "Latest HD", color: "#dc2626", icon: "\uD83D\uDE80" },
+  // SVG vector models (native print resolution — no upscaling needed)
+  "claude-haiku-svg": { desc: "Vector art \u2014 infinite resolution, always 300+ DPI. Best value for print.", badge: "Print Ready", color: "#16a34a", icon: "\u2705" },
+  "claude-sonnet-svg": { desc: "Premium vector \u2014 complex detail at infinite resolution. Best overall print quality.", badge: "Print Pro", color: "#16a34a", icon: "\uD83C\uDFAF" },
 };
 
 /* Fallback models when API can't be reached — matches API defaults */
 const FALLBACK_MODELS: AiModel[] = [
   { id: "gpt-image-mini", label: "Quick (Fast & Cheap)", provider: "openai", credits: 1, quality: "medium" },
-  { id: "gpt-image-1", label: "Standard", provider: "openai", credits: 3, quality: "medium" },
-  { id: "gpt-image-1-hd", label: "HD (Best Quality)", provider: "openai", credits: 5, quality: "high" },
-  { id: "gpt-image-1.5", label: "Latest (GPT 1.5)", provider: "openai", credits: 7, quality: "high" },
-  { id: "gemini-flash-image", label: "Gemini Flash (Fast)", provider: "gemini", credits: 1, quality: "medium" },
-  { id: "gemini-pro-image", label: "Gemini Pro (Best)", provider: "gemini", credits: 4, quality: "high" },
-  { id: "claude-haiku-svg", label: "Claude Haiku (SVG Art)", provider: "anthropic", credits: 1, quality: "svg" },
-  { id: "claude-sonnet-svg", label: "Claude Sonnet (SVG Art)", provider: "anthropic", credits: 2, quality: "svg" },
+  // Print-ready models only (removed: gpt-image-mini, gpt-image-1, gemini-flash, gemini-pro)
+  { id: "claude-haiku-svg", label: "Vector Art — Print Ready", provider: "anthropic", credits: 1, quality: "svg" },
+  { id: "claude-sonnet-svg", label: "Premium Vector — Best Print", provider: "anthropic", credits: 2, quality: "svg" },
+  { id: "gpt-image-1-hd", label: "HD Quality (1536×2048)", provider: "openai", credits: 5, quality: "high" },
+  { id: "gpt-image-1.5", label: "Latest GPT (1536×2048)", provider: "openai", credits: 7, quality: "high" },
 ];
 
-export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh }: AiGeneratePanelProps) {
-  const [models, setModels] = useState<AiModel[]>(FALLBACK_MODELS);
-  const [selectedModelId, setSelectedModelId] = useState(FALLBACK_MODELS[0].id);
+export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenRefresh, printOnly }: AiGeneratePanelProps) {
+  // Enhancement 2: Filter to SVG-only models when printOnly is set
+  const availableModels = printOnly
+    ? FALLBACK_MODELS.filter((m) => m.quality === "svg")
+    : FALLBACK_MODELS;
+  const [models, setModels] = useState<AiModel[]>(availableModels);
+  const [selectedModelId, setSelectedModelId] = useState(availableModels[0].id);
   const [prompt, setPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
   const [credits, setCredits] = useState({ balance: 0, freeMonthlyBalance: 0 });
@@ -163,9 +164,11 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
 
       if (modelsRes.ok) {
         const mData = await modelsRes.json();
-        const availableModels: AiModel[] = (mData.models || []);
-        if (availableModels.length > 0) {
-          setModels(availableModels);
+        let fetchedModels: AiModel[] = (mData.models || []);
+        // Enhancement 2: filter to SVG only when printOnly
+        if (printOnly) fetchedModels = fetchedModels.filter((m: AiModel) => m.quality === "svg");
+        if (fetchedModels.length > 0) {
+          setModels(fetchedModels);
           if (!selectedModelId || selectedModelId === FALLBACK_MODELS[0].id) {
             setSelectedModelId(availableModels[0].id);
           }
@@ -555,6 +558,15 @@ export function AiGeneratePanel({ apiBase, authToken, onImageGenerated, onTokenR
         }}>
           Choose Model
         </div>
+        {printOnly && (
+          <div style={{
+            background: "#ecfdf5", border: "1px solid #86efac", borderRadius: 8,
+            padding: "6px 10px", marginBottom: 8, fontSize: "0.7rem", color: "#166534",
+            fontWeight: 600, textAlign: "center",
+          }}>
+            Print mode: Only vector models shown (guaranteed 300+ DPI output)
+          </div>
+        )}
         <div style={{
           borderRadius: 10, border: "1px solid #e5e7eb",
           background: "#fff", overflow: "hidden", marginBottom: 10,

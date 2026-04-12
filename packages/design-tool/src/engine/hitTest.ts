@@ -1,12 +1,45 @@
 /* ------------------------------------------------------------------ *
  *  Hit-testing — determine which object / handle the pointer is on    *
  *  Works with rotation-aware bounding boxes.                          *
+ *  Uses QuadTree spatial index for O(log n) performance.              *
  * ------------------------------------------------------------------ */
 
 import type { DesignObject, HandleType } from "./types";
+import { QuadTree } from "./SpatialIndex";
 
 const HANDLE_RADIUS = 7;   // CSS-px radius for corner handles
 const ROTATE_OFFSET = 24;  // px above top-centre for the rotation handle
+
+/* ---- Spatial index cache ------------------------------------------ */
+
+let _cachedTree: QuadTree<DesignObject> | null = null;
+let _cachedObjectsHash = "";
+
+/**
+ * Build or reuse QuadTree from the current objects list.
+ * Rebuilds only when the objects array changes (new hash).
+ */
+function getOrBuildTree(objects: DesignObject[]): QuadTree<DesignObject> {
+  // Simple hash: count + first/last IDs + total
+  const hash = `${objects.length}|${objects[0]?.id ?? ""}|${objects[objects.length - 1]?.id ?? ""}|${objects.reduce((s, o) => s + o.zIndex, 0)}`;
+  if (_cachedTree && _cachedObjectsHash === hash) return _cachedTree;
+
+  const tree = new QuadTree<DesignObject>({ x: -500, y: -500, w: 1500, h: 1700 });
+  for (const obj of objects) {
+    if (!obj.visible || obj.locked) continue;
+    const aabb = getAABB(obj);
+    tree.insert(obj, { x: aabb.x, y: aabb.y, w: aabb.width, h: aabb.height });
+  }
+  _cachedTree = tree;
+  _cachedObjectsHash = hash;
+  return tree;
+}
+
+/** Invalidate the spatial index cache (call after object changes). */
+export function invalidateSpatialCache(): void {
+  _cachedTree = null;
+  _cachedObjectsHash = "";
+}
 
 /* ---- Geometry helpers -------------------------------------------- */
 
@@ -63,12 +96,14 @@ export function hitTest(
     }
   }
 
-  // Sort by zIndex descending (top-first)
-  const sorted = [...objects]
-    .filter((o) => o.visible && !o.locked)
-    .sort((a, b) => b.zIndex - a.zIndex);
+  // Use QuadTree for spatial lookup — only test nearby objects
+  const tree = getOrBuildTree(objects);
+  const candidates = tree.queryPoint(canvasX, canvasY);
 
-  for (const obj of sorted) {
+  // Sort candidates by zIndex descending (top-first)
+  candidates.sort((a, b) => b.zIndex - a.zIndex);
+
+  for (const obj of candidates) {
     if (hitTestBody(canvasX, canvasY, obj)) {
       return { objectId: obj.id, handle: "body" };
     }

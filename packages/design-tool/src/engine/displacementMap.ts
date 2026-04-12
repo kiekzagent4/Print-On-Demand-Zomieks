@@ -62,6 +62,69 @@ function fbmNoise(x: number, y: number, octaves = 5): number {
  * @param displacementUrl — Grayscale wrinkle/fabric texture URL
  * @param intensity — Overall effect strength (0-1, default 0.35)
  */
+/**
+ * Item 11: True per-pixel geometric displacement mapping.
+ * Unlike blend overlay (which only changes brightness), this actually
+ * remaps pixel positions based on displacement map values — creating
+ * real fabric deformation like CorelDRAW/Photoshop displacement filters.
+ *
+ * @param source - Source design canvas
+ * @param dispMap - Grayscale displacement map (128=neutral, 0=max negative, 255=max positive)
+ * @param maxOffset - Maximum pixel offset at full displacement (default 3px)
+ */
+export function applyGeometricDisplacement(
+  source: HTMLCanvasElement,
+  dispMap: HTMLCanvasElement | HTMLImageElement,
+  maxOffset = 3,
+): HTMLCanvasElement {
+  const w = source.width;
+  const h = source.height;
+
+  // Read source pixels
+  const srcCtx = source.getContext("2d")!;
+  const srcData = srcCtx.getImageData(0, 0, w, h);
+  const src = srcData.data;
+
+  // Read displacement map
+  const dCanvas = document.createElement("canvas");
+  dCanvas.width = w;
+  dCanvas.height = h;
+  const dCtx = dCanvas.getContext("2d")!;
+  dCtx.drawImage(dispMap, 0, 0, w, h);
+  const dData = dCtx.getImageData(0, 0, w, h).data;
+
+  // Create output
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = h;
+  const outCtx = out.getContext("2d")!;
+  const outData = outCtx.createImageData(w, h);
+  const dst = outData.data;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const di = (y * w + x) * 4;
+      // Displacement value: 128=neutral, <128=negative offset, >128=positive
+      const dispVal = (dData[di] - 128) / 128; // -1 to +1
+      const offsetX = Math.round(dispVal * maxOffset);
+      const offsetY = Math.round(dispVal * maxOffset * 0.7); // less vertical
+
+      // Sample from offset position with bounds clamping
+      const sx = Math.max(0, Math.min(w - 1, x + offsetX));
+      const sy = Math.max(0, Math.min(h - 1, y + offsetY));
+      const si = (sy * w + sx) * 4;
+
+      dst[di]     = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = src[si + 3];
+    }
+  }
+
+  outCtx.putImageData(outData, 0, 0);
+  return out;
+}
+
 export async function applyDisplacementOverlay(
   designCanvas: HTMLCanvasElement | OffscreenCanvas,
   displacementUrl: string,
@@ -235,22 +298,45 @@ export function generateHDWrinkleMap(
       const nx = x / width;
       const ny = y / height;
 
-      // More octaves for HD
-      const fold1 = fbmNoise(nx * 3.0, ny * 2.5, 5) * 22 - 11;
-      const fold2 = fbmNoise(nx * 10.0 + 5.3, ny * 8.0 + 2.1, 5) * 14 - 7;
-      const fold3 = fbmNoise(nx * 20.0 + 9.1, ny * 18.0 + 7.3, 4) * 6 - 3;
-      const weave = (Math.sin(x * 0.6) * Math.cos(y * 0.6)) * 2;
-      const grain = (Math.random() - 0.5) * 2;
+      // Multi-octave noise for realistic fabric wrinkles
+      const fold1 = fbmNoise(nx * 3.0, ny * 2.5, 6) * 24 - 12;
+      const fold2 = fbmNoise(nx * 10.0 + 5.3, ny * 8.0 + 2.1, 5) * 16 - 8;
+      const fold3 = fbmNoise(nx * 20.0 + 9.1, ny * 18.0 + 7.3, 4) * 8 - 4;
+      // Fine fabric weave texture (more pronounced for cotton feel)
+      const weave = (Math.sin(x * 0.8) * Math.cos(y * 0.8)) * 2.5;
+      const microWeave = (Math.sin(x * 2.4 + 0.7) * Math.cos(y * 2.4 + 0.3)) * 1.2;
+      const grain = (Math.random() - 0.5) * 1.5;
 
+      // Item 21: Procedural seam & stitch detail
+      // Center seam line (vertical stitch)
       const distFromCenter = Math.abs(x - cx) / width;
-      const seamLine = distFromCenter < 0.003 ? 6 : 0;
+      const seamLine = distFromCenter < 0.003 ? 8 : 0;
+
+      // Collar shadow (top area darkening for depth)
+      const collarDark = ny < 0.15 ? (0.15 - ny) * 30 : 0;
+
+      // Collar stitch (curved line near neckline)
+      const collarDist = Math.abs(ny - 0.12);
+      const collarCurve = Math.abs(nx - 0.5) * 0.8; // flatter at center
+      const collarStitch = collarDist + collarCurve < 0.03 ? Math.abs(Math.sin(nx * 120)) * 5 : 0;
+
+      // Sleeve seam lines (left and right edges at ~25% and ~75% width)
+      const leftSleeve = Math.abs(nx - 0.22);
+      const rightSleeve = Math.abs(nx - 0.78);
+      const sleeveSeam = (leftSleeve < 0.004 || rightSleeve < 0.004) && ny > 0.08 && ny < 0.55 ? 6 : 0;
+
+      // Hem stitch (bottom edge texture)
+      const hemStitch = ny > 0.92 ? Math.abs(Math.sin(nx * 80)) * 4 : 0;
+
+      // Shoulder seam (horizontal line across top)
+      const shoulderSeam = Math.abs(ny - 0.10) < 0.003 && nx > 0.2 && nx < 0.8 ? 5 : 0;
 
       const dx = (x - cx) / width;
       const dy = (y - cy) / height;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      const edgeIntensity = 1 + dist * 0.35;
+      const edgeIntensity = 1 + dist * 0.4;
 
-      const val = 128 + (fold1 + fold2 + fold3 + weave + grain + seamLine) * edgeIntensity;
+      const val = 128 + (fold1 + fold2 + fold3 + weave + microWeave + grain + seamLine + collarStitch + sleeveSeam + shoulderSeam - collarDark + hemStitch) * edgeIntensity;
       const clamped = Math.max(0, Math.min(255, val));
       data[i] = clamped;
       data[i + 1] = clamped;

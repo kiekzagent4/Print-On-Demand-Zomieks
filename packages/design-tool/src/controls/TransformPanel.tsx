@@ -202,6 +202,44 @@ export function TransformPanel({ selectedObject, onUpdate }: TransformPanelProps
           <span style={{ fontSize: "0.65rem", color: "#94a3b8" }}>%</span>
         </div>
       </div>
+
+      {/* Row 4: Skew X / Skew Y */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginTop: 4 }}>
+        <div style={rowStyle}>
+          <span style={labelStyle}>SX</span>
+          <input
+            type="number"
+            value={Math.round(selectedObject.skewX ?? 0)}
+            min={-45}
+            max={45}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (isFinite(v)) handleUpdate({ skewX: Math.max(-45, Math.min(45, v)) } as Partial<DesignObject>);
+            }}
+            style={inputStyle}
+            onFocus={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; }}
+            onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
+          />
+          <span style={{ fontSize: "0.65rem", color: "#94a3b8" }}>deg</span>
+        </div>
+        <div style={rowStyle}>
+          <span style={labelStyle}>SY</span>
+          <input
+            type="number"
+            value={Math.round(selectedObject.skewY ?? 0)}
+            min={-45}
+            max={45}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (isFinite(v)) handleUpdate({ skewY: Math.max(-45, Math.min(45, v)) } as Partial<DesignObject>);
+            }}
+            style={inputStyle}
+            onFocus={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; }}
+            onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.08)"; }}
+          />
+          <span style={{ fontSize: "0.65rem", color: "#94a3b8" }}>deg</span>
+        </div>
+      </div>
     </div>
   );
 }

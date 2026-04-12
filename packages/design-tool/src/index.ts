@@ -59,6 +59,11 @@ export type { ValidationResult, ValidationSeverity } from "./engine/printValidat
 export { ImageEditor } from "./controls/ImageEditor";
 export { RulerOverlay } from "./controls/RulerOverlay";
 export { exportAsPDF } from "./export/exportPDF";
+export { createZipFromBlobs, downloadBlob } from "./export/exportZip";
+export {
+  downloadProPackage, downloadPrintVendorPackage, generateIllustratorSvg,
+} from "./export/proPackage";
+export type { ProPackageOptions } from "./export/proPackage";
 
 export { PRODUCT_TEMPLATES } from "./templates/products";
 export type { ProductTemplate } from "./templates/products";
@@ -77,6 +82,107 @@ export {
 export type { DesignVersion, VersionHistory } from "./engine/versionHistory";
 
 export { exportDesignAsPng, exportPrintArea } from "./export/exportDesignV2";
+export { rgbToCmyk, cmykToRgb, getSrgbProfile } from "./engine/colorProfile";
+export { findClosestSpotColor, SPOT_COLORS } from "./engine/printValidation";
+export { PreflightChecklist } from "./controls/PreflightChecklist";
+export { verifyExportResolution, getPrintFormatInfo, buildPrintDeliveryMetadata } from "./engine/ExportManager";
+export type { PrintFormat, PrintDeliveryMetadata } from "./engine/ExportManager";
+
+// Batch 1: Image filters
+export { applyPixelate, applyPosterize, applyInvert, applyNoise, applyEmboss, applyPixelFilters } from "./engine/imageFilters";
+
+// Batch 4-6: Advanced tools
+export {
+  buildCurveLUT, applyCurves, applyLevels, extractPalette,
+  applyColorBlindSim, detectEdges,
+  saveStylePreset, loadStylePresets, deleteStylePreset,
+  generateRepeatPattern, renderDimensionLine,
+} from "./engine/advancedTools";
+export type { CurvePoint, CVDType, StylePreset, DimensionAnnotation } from "./engine/advancedTools";
+
+// Print quality utilities (items 16-30)
+export {
+  mergeDirtyRects, rectsOverlap,
+  hexToOklab, oklabToHex, interpolateOklab,
+  generateGamutWarning, generateInkHeatmap,
+  simulateWhiteUnderbase, applyTrapping,
+  cacheBitmapToIDB, getCachedBitmapFromIDB,
+  designToSVG,
+} from "./engine/printQualityUtils";
+export type { DirtyRect } from "./engine/printQualityUtils";
+export { applyGeometricDisplacement } from "./engine/displacementMap";
+
+// CorelDRAW parity utilities
+export {
+  wrapText, checkTextFrameOverflow,
+  splitIntoRuns, renderRichTextLine,
+  sampleCanvasColor,
+  applyPivotRotation, renderPivotIndicator,
+} from "./engine/corelDrawParity";
+export type { TextRun } from "./engine/corelDrawParity";
+export { TransformPanel } from "./controls/TransformPanel";
+export { ObjectInspector } from "./controls/ObjectInspector";
+
+// Items 1-4, 20: Node editing and snap utilities
+export {
+  convertShapeToPath, tracePathFromNodes, renderNodeHandles,
+  insertNodeOnSegment, deleteNode, setNodeType, moveHandle,
+  computeSnapTargets,
+} from "./engine/nodeEditor";
+export type { PathNode, NodeType, SnapTarget } from "./engine/nodeEditor";
+
+// Phase 2: Advanced path operations (pathfinder, offset, simplify, split)
+export {
+  pathfinderRaster, offsetPath, outlineStroke, simplifyPath,
+  joinPaths, splitPathAtNode, scissorsSplitSegment, knifeCut,
+} from "./engine/pathOperations";
+export type { PathfinderOp } from "./engine/pathOperations";
+
+// Phases 3-6: Pro-grade features
+export {
+  loadGraphicStyles, saveGraphicStyle, deleteGraphicStyle, createGraphicStyle,
+  loadGlobalColors, saveGlobalColor, createGlobalColor,
+  traceRectWithCorners, markGroupAsCompound,
+  applyLiveEffects, reshapePath, envelopeDistort, perspectiveDistort,
+  findSmartGuides, distributeEqualSpacing,
+  getRulerOrigin, setRulerOrigin, toRulerCoords, lockGroup,
+  detectWebGLSupport, createWorkerPool,
+  cacheImageTile, getCachedTile,
+  computeVisibleRange, TileCache,
+} from "./engine/proGrade";
+export type {
+  GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
+  LiveEffect, LiveEffectsChain, SmartGuide,
+  RulerOrigin, WorkerPool, VirtualScrollState,
+} from "./engine/proGrade";
+
+// Specialty print techniques (items 21-23, 25)
+export {
+  convertToAopSafezone, tileAopPattern,
+  applyEmbroideryPreview,
+  generateRhinestonePattern, renderRhinestonePreview, exportRhinestoneSvg,
+  loadDesignForks, saveDesignForks, createFork, buildForkTree,
+  diffDesignForks, deleteFork,
+} from "./engine/specialtyPrint";
+export type {
+  AopSafezone, RhinestoneDot, DesignFork, ForkTreeNode,
+} from "./engine/specialtyPrint";
+
+// Pro tools utilities (Phases 3-4)
+export {
+  getBaselineShiftAt, splitTextByTabs,
+  loadUserPalettes, saveUserPalette, deleteUserPalette,
+  createPalette, exportPaletteJson, importPaletteJson,
+  generateHarmony, getAlignReference, generateStepRepeat,
+  snapToHalfPixel, checkCanvasBufferLimit, calculateFitZoom,
+  renderGrid, snapToGridPoint, renderLockIndicator, applyPixelPerfect,
+  DEFAULT_GRID,
+} from "./engine/proTools";
+export type {
+  BaselineShift, TabStop, ColorPalette, HarmonyMode,
+  AlignMode, StepRepeatOptions, GridConfig,
+} from "./engine/proTools";
+export { ColorPalettePanel } from "./controls/ColorPalettePanel";
 
 export { StorefrontPreview } from "./preview/StorefrontPreview";
 export { SplitViewPreview } from "./preview/SplitViewPreview";
@@ -93,4 +199,18 @@ export { MeasureTool } from "./controls/MeasureTool";
 export { HslColorPicker } from "./controls/HslColorPicker";
 export { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
 export { useColorHistory } from "./hooks/useColorHistory";
+export { recoverFromIDB } from "./hooks/useAutoSave";
+
+// Website quality utilities
+export {
+  generateOgImage, preloadColorVariants, preloadCheckoutImages,
+  createLazyLoadObserver, animateZoom, triggerSnapFeedback,
+  preloadDesignFonts, isFontReady, isTextOverflowing,
+  safeParseDesignJson, createShallowSnapshot,
+  getPublishProgress, generateVersionThumbnail,
+} from "./engine/websiteQuality";
+export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
+
+// [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate
+// AI image quality utilities preserved in engine/aiQuality.ts but not exported
 

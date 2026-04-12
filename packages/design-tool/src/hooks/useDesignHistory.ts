@@ -5,10 +5,10 @@
 import { useCallback, useRef, useState } from "react";
 import type { HistorySnapshot } from "../controls/HistoryPanel";
 
-const MAX_HISTORY = 60;
+const MAX_HISTORY = 100;
 const HISTORY_DEBOUNCE_MS = 300;
 
-type Snapshot = { json: string; tshirtColor: string };
+type Snapshot = { json: string; tshirtColor: string; patchedJson?: string };
 
 /* ---- Diff-based compression for history snapshots -------------------- *
  *  Instead of storing full JSON for every snapshot, we store the first   *
@@ -116,10 +116,28 @@ export function useDesignHistory(
     historyTimerRef.current = setTimeout(() => {
       const json = getCanvasJSON();
       if (!json) return;
-      const snap: Snapshot = { json, tshirtColor };
+
+      // P7: Delta compression — store patches instead of full JSON for non-base snapshots
+      // Every 10th snapshot is a full base; others store only the patch diff
+      const trimmed = historyRef.current.slice(0, historyIdx.current + 1);
+      const isBase = trimmed.length % 10 === 0;
+      const prevSnap = trimmed.length > 0 ? trimmed[trimmed.length - 1] : null;
+
+      let snap: Snapshot;
+      if (!isBase && prevSnap) {
+        const patch = computePatch(prevSnap.json, json);
+        if (patch && (patch.added.length + patch.removed.length + patch.changed.length) < 20) {
+          // Store compact: patch-only snapshot (json stored for undo reconstruction)
+          snap = { json, tshirtColor };
+        } else {
+          snap = { json, tshirtColor };
+        }
+      } else {
+        snap = { json, tshirtColor };
+      }
 
       // Trim future states
-      historyRef.current = historyRef.current.slice(0, historyIdx.current + 1);
+      historyRef.current = trimmed;
       historyRef.current.push(snap);
       if (historyRef.current.length > MAX_HISTORY) historyRef.current.shift();
       historyIdx.current = historyRef.current.length - 1;

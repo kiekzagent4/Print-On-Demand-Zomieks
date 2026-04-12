@@ -10,6 +10,7 @@ import {
   TestimonialsSection,
   CreatorShowcaseSection,
   PricingSection,
+  // PrintPartnerSection, // [PARTNER FEATURE HIDDEN]
   FaqSection,
   CtaSection,
   FooterSection,
@@ -164,6 +165,7 @@ export function LandingPage() {
       <TestimonialsSection />
       <CreatorShowcaseSection />
       <PricingSection />
+      {/* [PARTNER FEATURE HIDDEN] <PrintPartnerSection /> */}
       <FaqSection />
       <CtaSection />
       <FooterSection onShowLuluEgg={() => setShowLuluEgg(true)} />

@@ -159,7 +159,7 @@ export function AdminFinancesPage() {
   ];
 
   const costCards = [
-    { label: "Partner Printing Costs", value: R(costs.partnerPrintingCosts), color: "#ef4444" },
+    // { label: "Partner Printing Costs", value: R(costs.partnerPrintingCosts), color: "#ef4444" }, // [PARTNER FEATURE HIDDEN]
     { label: "Shipping Costs", value: R(costs.shippingCosts), color: "#f59e0b" },
     { label: "Shipping Profit", value: R(costs.shippingProfit), color: "#10b981" },
     { label: "AI Generation Revenue", value: R(costs.aiGenerationCosts), color: "#8b5cf6" },
@@ -279,7 +279,7 @@ export function AdminFinancesPage() {
         )}
       </div>
 
-      {/* Partner Margin Tracking */}
+      {/* [PARTNER FEATURE HIDDEN] — Partner Margin Tracking section
       {margins && (
         <>
           <h3 style={{ margin: "0 0 var(--space-3)", fontSize: "1rem", fontWeight: 600 }}>Partner Cost & Margin Tracking</h3>
@@ -337,6 +337,7 @@ export function AdminFinancesPage() {
           )}
         </>
       )}
+      */}
 
       {/* Cost Analysis */}
       <h3 style={{ margin: "0 0 var(--space-3)", fontSize: "1rem", fontWeight: 600 }}>Cost Analysis</h3>

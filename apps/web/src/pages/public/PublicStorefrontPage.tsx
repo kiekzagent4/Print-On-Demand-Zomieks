@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE, resolveAssetUrl } from "../../lib/api";
 import { StorefrontShell } from "../../components/StorefrontShell";
 import { MockupPreview } from "@zomieks/design-tool";
+import { OptimizedImage } from "../../components/OptimizedImage";
 import { SearchBar } from "../../components/SearchBar";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
@@ -796,14 +797,16 @@ export function PublicStorefrontPage() {
                   >
                     <div
                       onContextMenu={(e) => e.preventDefault()}
-                      style={{ width: "100%", aspectRatio: "4/5", background: "#fafafa", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0" }}
+                      style={{ width: "100%", aspectRatio: "4/5", background: "#fafafa", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", borderRadius: "12px 12px 0 0", transition: "transform 0.25s ease" }}
+                      onMouseEnter={(e) => { const img = e.currentTarget.querySelector("img, div[style*='width']") as HTMLElement; if (img) img.style.transform = "scale(1.06)"; }}
+                      onMouseLeave={(e) => { const img = e.currentTarget.querySelector("img, div[style*='width']") as HTMLElement; if (img) img.style.transform = "scale(1)"; }}
                     >
                       {/* Transparent overlay to prevent save-as */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
                         if (bestMockup) {
-                          return <img src={bestMockup} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", padding: "8px" }} loading="lazy" decoding="async" draggable={false} />;
+                          return <OptimizedImage src={bestMockup} alt={p.name} sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 280px" style={{ width: "100%", height: "100%", pointerEvents: "none", userSelect: "none", padding: "8px" }} />;
                         }
                         if (p.designImageUrl) {
                           return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#FFFFFF"} safezone={p.safezones?.front ?? null} width={300} />;
@@ -1074,7 +1077,7 @@ export function PublicStorefrontPage() {
                   })();
                   const resolvedMockup = qvMockup ? resolveAssetUrl(qvMockup) : null;
                   if (resolvedMockup) {
-                    return <img src={resolvedMockup} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} decoding="async" />;
+                    return <OptimizedImage src={resolvedMockup} alt={quickViewProduct.name} sizes="(max-width: 640px) 90vw, 500px" style={{ width: "100%", height: "100%" }} priority />;
                   }
                   const designUrl = quickViewSide === "back" ? quickViewProduct.designImageUrlBack : quickViewProduct.designImageUrl;
                   if (designUrl) {

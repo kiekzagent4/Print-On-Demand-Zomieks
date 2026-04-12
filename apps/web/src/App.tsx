@@ -8,10 +8,13 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
-import { PartnerAuthProvider } from "./context/PartnerAuthContext";
-import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
+// [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
+// import { PartnerAuthProvider } from "./context/PartnerAuthContext";
+// import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { PartnerProtectedRoute } from "./components/PartnerProtectedRoute";
+// import { PartnerProtectedRoute } from "./components/PartnerProtectedRoute";
+import { InstallPrompt } from "./components/InstallPrompt";
+import { OfflineBar } from "./components/OfflineBar";
 
 /* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,31 +83,40 @@ const AdminFinancesPage = lazyRetry(() => import("./pages/admin/AdminFinancesPag
 const AdminAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminAnalyticsPage").then(m => ({ default: m.AdminAnalyticsPage })));
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
+const OrderTrackingPage = lazyRetry(() => import("./pages/public/OrderTrackingPage").then(m => ({ default: m.OrderTrackingPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
 const PolicyPage = lazyRetry(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
 const ProductDetailPage = lazyRetry(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
 const SettingsPage = lazyRetry(() => import("./pages/dashboard/SettingsPage").then(m => ({ default: m.SettingsPage })));
 const KycPage = lazyRetry(() => import("./pages/dashboard/KycPage").then(m => ({ default: m.KycPage })));
-const PartnerLoginPage = lazyRetry(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
-const PartnerContractPage = lazyRetry(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
-const PartnerDashboardPage = lazyRetry(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
-const PartnerOrdersPage = lazyRetry(() => import("./pages/partner/PartnerOrdersPage").then(m => ({ default: m.PartnerOrdersPage })));
-const PartnerOrderDetailPage = lazyRetry(() => import("./pages/partner/PartnerOrderDetailPage").then(m => ({ default: m.PartnerOrderDetailPage })));
-const PartnerShippingPage = lazyRetry(() => import("./pages/partner/PartnerShippingPage").then(m => ({ default: m.PartnerShippingPage })));
-const PartnerFinancesPage = lazyRetry(() => import("./pages/partner/PartnerFinancesPage").then(m => ({ default: m.PartnerFinancesPage })));
-const PartnerAnalyticsPage = lazyRetry(() => import("./pages/partner/PartnerAnalyticsPage").then(m => ({ default: m.PartnerAnalyticsPage })));
-const PartnerSettingsPage = lazyRetry(() => import("./pages/partner/PartnerSettingsPage").then(m => ({ default: m.PartnerSettingsPage })));
-const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
-const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
-const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
-const CreditsPage = lazyRetry(() => import("./pages/dashboard/CreditsPage").then(m => ({ default: m.CreditsPage })));
+// [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
+// const PartnerLoginPage = lazyRetry(() => import("./pages/PartnerLoginPage").then(m => ({ default: m.PartnerLoginPage })));
+// const PartnerRegisterPage = lazyRetry(() => import("./pages/PartnerRegisterPage").then(m => ({ default: m.PartnerRegisterPage })));
+// const PartnerContractPage = lazyRetry(() => import("./pages/partner/PartnerContractPage").then(m => ({ default: m.PartnerContractPage })));
+// const PartnerDashboardPage = lazyRetry(() => import("./pages/partner/PartnerDashboardPage").then(m => ({ default: m.PartnerDashboardPage })));
+// const PartnerOrdersPage = lazyRetry(() => import("./pages/partner/PartnerOrdersPage").then(m => ({ default: m.PartnerOrdersPage })));
+// const PartnerOrderDetailPage = lazyRetry(() => import("./pages/partner/PartnerOrderDetailPage").then(m => ({ default: m.PartnerOrderDetailPage })));
+// const PartnerShippingPage = lazyRetry(() => import("./pages/partner/PartnerShippingPage").then(m => ({ default: m.PartnerShippingPage })));
+// const PartnerFinancesPage = lazyRetry(() => import("./pages/partner/PartnerFinancesPage").then(m => ({ default: m.PartnerFinancesPage })));
+// const PartnerAnalyticsPage = lazyRetry(() => import("./pages/partner/PartnerAnalyticsPage").then(m => ({ default: m.PartnerAnalyticsPage })));
+// const PartnerSettingsPage = lazyRetry(() => import("./pages/partner/PartnerSettingsPage").then(m => ({ default: m.PartnerSettingsPage })));
+// const PartnerProfilePage = lazyRetry(() => import("./pages/partner/PartnerProfilePage"));
+// const PartnerTemplatesPage = lazyRetry(() => import("./pages/partner/PartnerTemplatesPage"));
+// const PartnerTemplateEditorPage = lazyRetry(() => import("./pages/partner/PartnerTemplateEditorPage"));
+// const PartnerSubscriptionPage = lazyRetry(() => import("./pages/partner/PartnerSubscriptionPage"));
+// const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
+// const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
+// [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate
+// const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
+// const CreditsPage = lazyRetry(() => import("./pages/dashboard/CreditsPage").then(m => ({ default: m.CreditsPage })));
 const CompetitionsPage = lazyRetry(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
 const MarketplacePage = lazyRetry(() => import("./pages/dashboard/MarketplacePage").then(m => ({ default: m.MarketplacePage })));
 const AdminDesignHubPage = lazyRetry(() => import("./pages/admin/AdminDesignHubPage").then(m => ({ default: m.AdminDesignHubPage })));
 const AdminCompetitionsPage = lazyRetry(() => import("./pages/admin/AdminCompetitionsPage").then(m => ({ default: m.AdminCompetitionsPage })));
 const AdminLedgerPage = lazyRetry(() => import("./pages/admin/AdminLedgerPage").then(m => ({ default: m.AdminLedgerPage })));
 const AdminWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminWithdrawalsPage").then(m => ({ default: m.AdminWithdrawalsPage })));
-const AdminPartnerWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminPartnerWithdrawalsPage").then(m => ({ default: m.AdminPartnerWithdrawalsPage })));
+// [PARTNER FEATURE HIDDEN]
+// const AdminPartnerWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminPartnerWithdrawalsPage").then(m => ({ default: m.AdminPartnerWithdrawalsPage })));
 const CheckoutReturnPage = lazyRetry(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
 const RefundRequestPage = lazyRetry(() => import("./pages/public/RefundRequestPage").then(m => ({ default: m.RefundRequestPage })));
 const VerifyEmailPage = lazyRetry(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
@@ -137,6 +149,8 @@ export function App() {
       <CartProvider>
       <BrowserRouter>
         <CartDrawer />
+        <InstallPrompt />
+        <OfflineBar />
         <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* ---- Public routes ------------------------------------ */}
@@ -149,6 +163,8 @@ export function App() {
             <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
             <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
+            <Route path="/track" element={<OrderTrackingPage />} />
+            <Route path="/track/:orderRef" element={<OrderTrackingPage />} />
             <Route path="/refund" element={<RefundRequestPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>
@@ -161,7 +177,9 @@ export function App() {
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/verify-email-required" element={<VerifyEmailRequiredPage />} />
+          {/* [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
           <Route path="/partner/login" element={<PartnerLoginPage />} />
+          <Route path="/partner/register" element={<PartnerRegisterPage />} />
           <Route path="/partner" element={<PartnerAuthProvider><PartnerProtectedRoute /></PartnerAuthProvider>}>
             <Route path="contract" element={<PartnerContractPage />} />
           </Route>
@@ -174,8 +192,13 @@ export function App() {
               <Route path="finances" element={<PartnerFinancesPage />} />
               <Route path="analytics" element={<PartnerAnalyticsPage />} />
               <Route path="settings" element={<PartnerSettingsPage />} />
+              <Route path="profile" element={<PartnerProfilePage />} />
+              <Route path="templates" element={<PartnerTemplatesPage />} />
+              <Route path="templates/:templateId/edit" element={<PartnerTemplateEditorPage />} />
+              <Route path="subscription" element={<PartnerSubscriptionPage />} />
             </Route>
           </Route>
+          */}
 
           {/* ---- Seller Dashboard (protected) --------------------- */}
           <Route element={<ProtectedRoute allowedRoles={["seller", "admin"]} />}>
@@ -192,7 +215,7 @@ export function App() {
               <Route path="/dashboard/settings" element={<SettingsPage />} />
               <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
               <Route path="/dashboard/marketplace" element={<MarketplacePage />} />
-              <Route path="/dashboard/credits" element={<CreditsPage />} />
+              {/* [AI FEATURE HIDDEN] <Route path="/dashboard/credits" element={<CreditsPage />} /> */}
               <Route path="/dashboard/design-hub" element={<DesignHubPage />} />
               <Route path="/dashboard/design-hub/:designId" element={<DesignHubDetailPage />} />
               <Route path="/dashboard/kyc" element={<KycPage />} />
@@ -213,13 +236,15 @@ export function App() {
               <Route path="/admin/templates" element={<AdminProductTemplatesPage />} />
               <Route path="/admin/themes" element={<AdminThemesPage />} />
               <Route path="/admin/users" element={<AdminUsersPage />} />
+              {/* [PARTNER FEATURE HIDDEN]
               <Route path="/admin/partners" element={<AdminPartnersPage />} />
               <Route path="/admin/partner-analytics" element={<AdminPartnerAnalyticsPage />} />
-              <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} />
+              */}
+              {/* [AI FEATURE HIDDEN] <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} /> */}
               <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
               <Route path="/admin/ledger" element={<AdminLedgerPage />} />
               <Route path="/admin/withdrawals" element={<AdminWithdrawalsPage />} />
-              <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} />
+              {/* [PARTNER FEATURE HIDDEN] <Route path="/admin/partner-withdrawals" element={<AdminPartnerWithdrawalsPage />} /> */}
               <Route path="/admin/design-hub" element={<AdminDesignHubPage />} />
               <Route path="/admin/admin-users" element={<AdminAdminUsersPage />} />
               <Route path="/admin/finances" element={<AdminFinancesPage />} />

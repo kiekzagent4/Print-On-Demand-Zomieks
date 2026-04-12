@@ -21,6 +21,116 @@ import type {
 import { generateHDWrinkleMap, applyDisplacementOverlay } from "./displacementMap";
 import { renderTextObject } from "./TextRenderer";
 import { renderShape } from "./ShapeRenderer";
+import { getSrgbProfile, imageDataToCmyk } from "./colorProfile";
+
+/* ================================================================ *
+ *  ITEM 27: RESOLUTION VERIFICATION                                  *
+ * ================================================================ */
+
+/**
+ * Verify an export blob meets minimum quality standards before upload.
+ * Returns validation result with dimensions and estimated DPI.
+ */
+export async function verifyExportResolution(
+  blob: Blob,
+  minWidth = 2000,
+  minHeight = 2000,
+): Promise<{ valid: boolean; width: number; height: number; reason?: string }> {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const w = bmp.width;
+    const h = bmp.height;
+    bmp.close();
+
+    if (w < minWidth || h < minHeight) {
+      return {
+        valid: false, width: w, height: h,
+        reason: `Image resolution ${w}x${h} is below minimum ${minWidth}x${minHeight}`,
+      };
+    }
+    if (blob.size < 1000) {
+      return { valid: false, width: w, height: h, reason: "Export appears corrupt (< 1KB)" };
+    }
+    return { valid: true, width: w, height: h };
+  } catch {
+    return { valid: false, width: 0, height: 0, reason: "Failed to decode exported image" };
+  }
+}
+
+/* ================================================================ *
+ *  ITEM 29: PRINT FORMAT SELECTOR TYPES                              *
+ * ================================================================ */
+
+export type PrintFormat = "png" | "pdf" | "tiff" | "cmyk-tiff";
+
+/**
+ * Get human-readable description and recommended use case for each format.
+ */
+export function getPrintFormatInfo(format: PrintFormat): { label: string; description: string; extension: string } {
+  switch (format) {
+    case "png": return { label: "PNG (RGB)", description: "Lossless RGB — universal compatibility", extension: ".png" };
+    case "pdf": return { label: "PDF/X-4", description: "Print-ready with ICC profile and crop marks", extension: ".pdf" };
+    case "tiff": return { label: "TIFF (RGB)", description: "Professional print format with PackBits compression", extension: ".tiff" };
+    case "cmyk-tiff": return { label: "TIFF (CMYK)", description: "CMYK color separation for offset/DTG printing", extension: ".tiff" };
+  }
+}
+
+/* ================================================================ *
+ *  ITEM 30: PRINT DELIVERY METADATA                                   *
+ * ================================================================ */
+
+export interface PrintDeliveryMetadata {
+  /** Product ID this print file belongs to */
+  productId: string;
+  /** Design side: front or back */
+  side: "front" | "back";
+  /** Export format */
+  format: PrintFormat;
+  /** DPI of the exported file */
+  dpi: number;
+  /** Pixel dimensions */
+  width: number;
+  height: number;
+  /** File size in bytes */
+  fileSize: number;
+  /** Color space */
+  colorSpace: "sRGB" | "CMYK";
+  /** Whether ICC profile is embedded */
+  iccProfileEmbedded: boolean;
+  /** Whether crop marks are included (PDF only) */
+  cropMarks: boolean;
+  /** Timestamp of generation */
+  generatedAt: string;
+  /** Checksum for integrity verification */
+  checksum?: string;
+}
+
+/**
+ * Build delivery metadata for a print file export.
+ */
+export function buildPrintDeliveryMetadata(
+  productId: string,
+  side: "front" | "back",
+  format: PrintFormat,
+  dpi: number,
+  blob: Blob,
+  width: number,
+  height: number,
+): PrintDeliveryMetadata {
+  return {
+    productId,
+    side,
+    format,
+    dpi,
+    width,
+    height,
+    fileSize: blob.size,
+    colorSpace: format === "cmyk-tiff" ? "CMYK" : "sRGB",
+    iccProfileEmbedded: format === "pdf",
+    cropMarks: format === "pdf",
+    generatedAt: new Date().toISOString(),
+  };
+}
 
 /* ================================================================ *
  *  SERIALISATION                                                    *
@@ -270,6 +380,64 @@ function drawNeutralBackground(
  * Marks extend 10px outward from the corner with 0.5px black lines.
  * The scaleX parameter compensates for the export transform.
  */
+/**
+ * Item 29: Inject pHYs chunk into PNG binary to set physical DPI metadata.
+ * Print software (Photoshop, CorelDRAW, Illustrator) reads this to size the image correctly.
+ * Without it, print software defaults to 72 DPI making the print sizing wrong.
+ */
+async function injectPngDpi(blob: Blob, dpi: number): Promise<Blob> {
+  try {
+    const buf = await blob.arrayBuffer();
+    const src = new Uint8Array(buf);
+
+    // PNG signature = 8 bytes, then chunks start
+    // Each chunk: 4 bytes length + 4 bytes type + data + 4 bytes CRC
+    // We need to insert pHYs before the first IDAT chunk
+
+    // Build pHYs chunk: 9 bytes data (4+4+1)
+    const ppm = Math.round(dpi / 0.0254); // pixels per meter
+    const phys = new Uint8Array(21); // 4 len + 4 type + 9 data + 4 crc
+    const pv = new DataView(phys.buffer);
+    pv.setUint32(0, 9); // data length
+    phys[4] = 0x70; phys[5] = 0x48; phys[6] = 0x59; phys[7] = 0x73; // "pHYs"
+    pv.setUint32(8, ppm);  // X pixels per unit
+    pv.setUint32(12, ppm); // Y pixels per unit
+    phys[16] = 1; // unit = meter
+    // CRC over type + data (bytes 4-16)
+    const crc = crc32Png(phys.subarray(4, 17));
+    pv.setUint32(17, crc);
+
+    // Find first IDAT chunk to insert before it
+    let offset = 8; // skip PNG signature
+    while (offset < src.length - 8) {
+      const chunkLen = (src[offset] << 24) | (src[offset + 1] << 16) | (src[offset + 2] << 8) | src[offset + 3];
+      const chunkType = String.fromCharCode(src[offset + 4], src[offset + 5], src[offset + 6], src[offset + 7]);
+      if (chunkType === "IDAT") {
+        // Insert pHYs here
+        const result = new Uint8Array(src.length + 21);
+        result.set(src.subarray(0, offset), 0);
+        result.set(phys, offset);
+        result.set(src.subarray(offset), offset + 21);
+        return new Blob([result], { type: "image/png" });
+      }
+      offset += 12 + chunkLen; // 4 len + 4 type + data + 4 crc
+    }
+  } catch { /* fallback: return original blob without DPI */ }
+  return blob;
+}
+
+/** CRC-32 for PNG chunks (same polynomial as ZIP). */
+function crc32Png(data: Uint8Array): number {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+    }
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
 function drawTrimMarks(
   ctx: CanvasRenderingContext2D,
   exportW: number,
@@ -337,9 +505,16 @@ export async function exportPrintAreaMainThread(
   dpi = 300,
 ): Promise<Blob> {
   const sz = safezone;
-  const multiplier = (dpi / 300) * 15.5;
-  const exportW = Math.round(sz.width * multiplier);
-  const exportH = Math.round(sz.height * multiplier);
+  // Print area maps to A4 (210×297mm = 8.27×11.69in).
+  // At 300 DPI the target is 2480×3508 px. The canvas safezone is ~160×226 px.
+  // printPixelsPerCanvasPixel = (printWidthInches * dpi) / safezoneCanvasWidth
+  // For A4: (8.27 * 300) / 160 ≈ 15.5 at 300 DPI — scales linearly with DPI.
+  const PRINT_WIDTH_INCHES = 8.27; // A4 width
+  const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+  const multiplier = (dpi / 300) * baseScale;
+  // Item 2: Use Math.ceil to avoid sub-pixel loss from rounding down
+  const exportW = Math.ceil(sz.width * multiplier);
+  const exportH = Math.ceil(sz.height * multiplier);
 
   let canvas: HTMLCanvasElement | OffscreenCanvas;
   let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -354,25 +529,36 @@ export async function exportPrintAreaMainThread(
     ctx = canvas.getContext("2d")!;
   }
 
+  // Item 1: CRITICAL — enable high-quality antialiasing for print export
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  // Item 2: Snap translation to whole pixels to prevent sub-pixel text blur
   const scaleX = exportW / sz.width;
   const scaleY = exportH / sz.height;
-  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  const translateX = Math.round(-sz.x * scaleX);
+  const translateY = Math.round(-sz.y * scaleY);
+  ctx.setTransform(scaleX, 0, 0, scaleY, translateX, translateY);
 
   renderUserObjects(ctx as CanvasRenderingContext2D, objects, renderImageFn);
 
   // #10: Print trim marks — L-shaped corner marks at each corner of the print area
   drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
 
+  // Item 29: Convert to PNG and inject pHYs DPI metadata for print software
+  let rawBlob: Blob;
   if (canvas instanceof OffscreenCanvas) {
-    return canvas.convertToBlob({ type: "image/png" });
+    rawBlob = await canvas.convertToBlob({ type: "image/png" });
+  } else {
+    rawBlob = await new Promise<Blob>((resolve, reject) => {
+      (canvas as HTMLCanvasElement).toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
+        "image/png",
+        1.0,
+      );
+    });
   }
-  return new Promise<Blob>((resolve, reject) => {
-    (canvas as HTMLCanvasElement).toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-      "image/png",
-      1.0,
-    );
-  });
+  return injectPngDpi(rawBlob, dpi);
 }
 
 /**
@@ -391,7 +577,7 @@ export async function exportFullMockup(
   renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
   adminMockup?: HTMLImageElement | ImageBitmap | null,
 ): Promise<Blob> {
-  const scale = 4; // 4x for HD quality
+  const scale = 6; // 6x for ultra-HD PDP quality (3000×3600 px)
   const exportW = CANVAS_W * scale;
   const exportH = CANVAS_H * scale;
   const canvas = document.createElement("canvas");
@@ -415,38 +601,73 @@ export async function exportFullMockup(
 }
 
 /**
- * Convert canvas to WebP (quality 0.95) with automatic PNG fallback.
- * WebP produces 30-50% smaller files than PNG with near-identical quality.
+ * E9: Export design objects on a transparent background (no garment/mockup).
+ * Perfect for marketplace listings, social media, or layered compositions.
+ * Returns PNG (not WebP) to preserve alpha channel.
+ */
+export async function exportTransparentMockup(
+  objects: DesignObject[],
+  safezone: { x: number; y: number; width: number; height: number },
+  renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
+  scale = 4,
+): Promise<Blob> {
+  const exportW = Math.round(safezone.width * scale);
+  const exportH = Math.round(safezone.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = exportW;
+  canvas.height = exportH;
+  const ctx = canvas.getContext("2d")!;
+
+  // Scale and offset so objects render relative to safezone origin
+  ctx.setTransform(scale, 0, 0, scale, -safezone.x * scale, -safezone.y * scale);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  // Render only user objects — no background, no mockup garment
+  renderUserObjects(ctx, objects, renderImageFn);
+
+  // Use PNG to preserve transparency
+  return new Promise<Blob>((resolve) => {
+    canvas.toBlob((blob) => resolve(blob!), "image/png");
+  });
+}
+
+/**
+ * Convert canvas to the smallest high-quality format available.
+ * Priority: WebP (0.95) → JPEG (0.92) → PNG (lossless).
+ * WebP is 30-50% smaller than PNG; JPEG is universal fallback for older clients.
  */
 async function canvasToOptimalBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   const toBlobTimeout = 10_000;
 
-  // Try WebP first for smaller file size
-  const webpPromise = new Promise<Blob | null>((resolve) => {
-    canvas.toBlob(
-      (blob) => resolve(blob && blob.size > 0 ? blob : null),
-      "image/webp",
-      0.95,
-    );
-  });
-  const webpTimeout = new Promise<Blob | null>((_, reject) =>
-    setTimeout(() => reject(new Error("toBlob timeout")), toBlobTimeout),
-  );
-  const webpBlob = await Promise.race([webpPromise, webpTimeout]).catch(() => null);
+  const tryFormat = (type: string, quality: number): Promise<Blob | null> => {
+    return new Promise<Blob | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), toBlobTimeout);
+      canvas.toBlob(
+        (blob) => {
+          clearTimeout(timer);
+          resolve(blob && blob.size > 0 ? blob : null);
+        },
+        type,
+        quality,
+      );
+    });
+  };
+
+  // Try WebP first (best compression)
+  const webpBlob = await tryFormat("image/webp", 0.95);
   if (webpBlob) return webpBlob;
 
-  // Fallback to PNG (guaranteed support)
-  const pngPromise = new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("toBlob failed")),
-      "image/png",
-      1.0,
-    );
-  });
-  const pngTimeout = new Promise<Blob>((_, reject) =>
-    setTimeout(() => reject(new Error("toBlob timeout")), toBlobTimeout),
-  );
-  return Promise.race([pngPromise, pngTimeout]);
+  // JPEG fallback (universal browser support, good quality at 0.92)
+  const jpegBlob = await tryFormat("image/jpeg", 0.92);
+  if (jpegBlob) return jpegBlob;
+
+  // PNG fallback (guaranteed support, lossless)
+  const pngBlob = await tryFormat("image/png", 1.0);
+  if (pngBlob) return pngBlob;
+
+  throw new Error("All image export formats failed");
 }
 
 /**
@@ -465,7 +686,7 @@ export async function exportRealisticMockup(
   renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
   displacementUrl?: string,
 ): Promise<Blob> {
-  const scale = 4; // 4x for HD
+  const scale = 6; // 6x for ultra-HD PDP quality
   const exportW = CANVAS_W * scale;
   const exportH = CANVAS_H * scale;
   const baseCanvas = document.createElement("canvas");
@@ -482,14 +703,14 @@ export async function exportRealisticMockup(
   renderUserObjects(ctx, objects, renderImageFn);
 
   // Apply displacement overlay with HD wrinkle map
+  // Increased intensity for more realistic fabric texture on PDP images
   let resultCanvas: HTMLCanvasElement;
   if (displacementUrl) {
-    resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.35);
+    resultCanvas = await applyDisplacementOverlay(baseCanvas, displacementUrl, 0.45);
   } else {
-    // Use HD wrinkle map for better quality
     const wrinkleMap = generateHDWrinkleMap(exportW, exportH);
     const wrinkleUrl = wrinkleMap.toDataURL("image/png");
-    resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.28);
+    resultCanvas = await applyDisplacementOverlay(baseCanvas, wrinkleUrl, 0.38);
   }
 
   return canvasToOptimalBlob(resultCanvas);
@@ -507,46 +728,97 @@ export async function exportPrintAreaTIFF(
   dpi = 300,
 ): Promise<Blob> {
   const sz = safezone;
-  const multiplier = (dpi / 300) * 15.5;
-  const exportW = Math.round(sz.width * multiplier);
-  const exportH = Math.round(sz.height * multiplier);
+  const PRINT_WIDTH_INCHES = 8.27;
+  const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+  const multiplier = (dpi / 300) * baseScale;
+  const exportW = Math.ceil(sz.width * multiplier);
+  const exportH = Math.ceil(sz.height * multiplier);
 
   const canvas = document.createElement("canvas");
   canvas.width = exportW;
   canvas.height = exportH;
   const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   const scaleX = exportW / sz.width;
   const scaleY = exportH / sz.height;
-  ctx.setTransform(scaleX, 0, 0, scaleY, -sz.x * scaleX, -sz.y * scaleY);
+  ctx.setTransform(scaleX, 0, 0, scaleY, Math.round(-sz.x * scaleX), Math.round(-sz.y * scaleY));
   renderUserObjects(ctx, objects, renderImageFn);
 
   const imageData = ctx.getImageData(0, 0, exportW, exportH);
   return buildTiffBlob(imageData.data, exportW, exportH, dpi);
 }
 
-/** Build a minimal uncompressed TIFF file from RGBA pixel data */
-function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: number): Blob {
+/**
+ * Export the print area as a CMYK TIFF at specified DPI.
+ * Converts RGB to CMYK using simple UCR/GCR algorithm.
+ * CMYK TIFF is preferred by professional offset and DTG print houses.
+ */
+export async function exportPrintAreaCMYK(
+  objects: DesignObject[],
+  safezone: { x: number; y: number; width: number; height: number },
+  renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
+  dpi = 300,
+): Promise<Blob> {
+  const sz = safezone;
+  const PRINT_WIDTH_INCHES = 8.27;
+  const baseScale = (PRINT_WIDTH_INCHES * 300) / sz.width;
+  const multiplier = (dpi / 300) * baseScale;
+  const exportW = Math.ceil(sz.width * multiplier);
+  const exportH = Math.ceil(sz.height * multiplier);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = exportW;
+  canvas.height = exportH;
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const scaleX = exportW / sz.width;
+  const scaleY = exportH / sz.height;
+  ctx.setTransform(scaleX, 0, 0, scaleY, Math.round(-sz.x * scaleX), Math.round(-sz.y * scaleY));
+  renderUserObjects(ctx, objects, renderImageFn);
+
+  const imageData = ctx.getImageData(0, 0, exportW, exportH);
+  const pixelCount = exportW * exportH;
+  const cmykData = imageDataToCmyk(imageData.data, pixelCount);
+  return buildCmykTiffBlob(cmykData, exportW, exportH, dpi);
+}
+
+/** Build a CMYK TIFF (4 channels, PhotometricInterpretation=5). */
+function buildCmykTiffBlob(cmyk: Uint8Array, w: number, h: number, dpi: number): Blob {
   const pixelCount = w * h;
-  const rgbSize = pixelCount * 3; // Strip TIFF uses RGB, not RGBA
-  const headerSize = 8; // TIFF header
-  const numTags = 12;
-  const ifdSize = 2 + numTags * 12 + 4; // tag count + tags + next IFD pointer
+  const rowSize = w * 4; // 4 channels: C, M, Y, K
+
+  // PackBits compress row by row
+  const compressedRows: Uint8Array[] = [];
+  let totalCompressedSize = 0;
+  for (let y = 0; y < h; y++) {
+    const row = cmyk.subarray(y * rowSize, (y + 1) * rowSize);
+    const packed = packBitsEncode(row);
+    compressedRows.push(packed);
+    totalCompressedSize += packed.length;
+  }
+
+  // TIFF structure with CMYK tags
+  const headerSize = 8;
+  const numTags = 13; // 12 standard + InkSet
+  const ifdSize = 2 + numTags * 12 + 4;
   const dpiOffset = headerSize + ifdSize;
-  const bpsOffset = dpiOffset + 16; // BitsPerSample: 3 x SHORT (6 bytes, padded to 8)
-  const stripOffset = bpsOffset + 6; // after BitsPerSample data
-  const totalSize = stripOffset + rgbSize;
+  const bpsOffset = dpiOffset + 16;
+  const stripOffsetsStart = bpsOffset + 8; // 4 SHORT values (8,8,8,8)
+  const stripCountsStart = stripOffsetsStart + h * 4;
+  const stripDataStart = stripCountsStart + h * 4;
+  const totalSize = stripDataStart + totalCompressedSize;
 
   const buf = new ArrayBuffer(totalSize);
   const view = new DataView(buf);
   const u8 = new Uint8Array(buf);
 
-  // TIFF header (little-endian)
-  u8[0] = 0x49; u8[1] = 0x49; // "II" little-endian
-  view.setUint16(2, 42, true); // magic
-  view.setUint32(4, 8, true);  // offset to first IFD
+  u8[0] = 0x49; u8[1] = 0x49;
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
 
   let offset = 8;
-  // IFD entry count
   view.setUint16(offset, numTags, true); offset += 2;
 
   const writeTag = (tag: number, type: number, count: number, value: number) => {
@@ -558,39 +830,190 @@ function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: numbe
 
   writeTag(256, 3, 1, w);                    // ImageWidth
   writeTag(257, 3, 1, h);                    // ImageLength
-  writeTag(258, 3, 3, bpsOffset);             // BitsPerSample: offset to 3 SHORT values (8,8,8)
-  writeTag(259, 3, 1, 1);                    // Compression: none
-  writeTag(262, 3, 1, 2);                    // PhotometricInterpretation: RGB
-  writeTag(273, 4, 1, stripOffset);          // StripOffsets
-  writeTag(277, 3, 1, 3);                    // SamplesPerPixel
-  writeTag(278, 4, 1, h);                    // RowsPerStrip
-  writeTag(279, 4, 1, rgbSize);             // StripByteCounts
-  writeTag(282, 5, 1, dpiOffset);           // XResolution offset
-  writeTag(283, 5, 1, dpiOffset + 8);       // YResolution offset
+  writeTag(258, 3, 4, bpsOffset);             // BitsPerSample → offset to (8,8,8,8)
+  writeTag(259, 3, 1, 32773);                // Compression: PackBits
+  writeTag(262, 3, 1, 5);                    // PhotometricInterpretation: CMYK (5)
+  writeTag(273, 4, h, stripOffsetsStart);    // StripOffsets
+  writeTag(277, 3, 1, 4);                    // SamplesPerPixel: 4 (CMYK)
+  writeTag(278, 4, 1, 1);                    // RowsPerStrip: 1
+  writeTag(279, 4, h, stripCountsStart);     // StripByteCounts
+  writeTag(282, 5, 1, dpiOffset);            // XResolution
+  writeTag(283, 5, 1, dpiOffset + 8);        // YResolution
   writeTag(296, 3, 1, 2);                    // ResolutionUnit: inch
+  writeTag(332, 3, 1, 1);                    // InkSet: CMYK (1)
 
-  view.setUint32(offset, 0, true); // next IFD (none)
+  view.setUint32(offset, 0, true); // next IFD
 
-  // DPI rationals (XRes, YRes) at dpiOffset
+  // DPI rationals
   view.setUint32(dpiOffset, dpi, true);
   view.setUint32(dpiOffset + 4, 1, true);
   view.setUint32(dpiOffset + 8, dpi, true);
   view.setUint32(dpiOffset + 12, 1, true);
 
-  // BitsPerSample: 3 SHORT values (8, 8, 8) at bpsOffset
+  // BitsPerSample: 4 SHORT values (8, 8, 8, 8)
+  view.setUint16(bpsOffset, 8, true);
+  view.setUint16(bpsOffset + 2, 8, true);
+  view.setUint16(bpsOffset + 4, 8, true);
+  view.setUint16(bpsOffset + 6, 8, true);
+
+  // Write strip offsets, byte counts, and compressed data
+  let dataOffset = stripDataStart;
+  for (let y = 0; y < h; y++) {
+    view.setUint32(stripOffsetsStart + y * 4, dataOffset, true);
+    view.setUint32(stripCountsStart + y * 4, compressedRows[y].length, true);
+    u8.set(compressedRows[y], dataOffset);
+    dataOffset += compressedRows[y].length;
+  }
+
+  return new Blob([buf], { type: "image/tiff" });
+}
+
+/**
+ * Build a TIFF file from RGBA pixel data.
+ * Uses PackBits compression (RLE) for 2-3x file size reduction vs uncompressed.
+ * PackBits is universally supported and fast to encode.
+ */
+function buildTiffBlob(rgba: Uint8ClampedArray, w: number, h: number, dpi: number): Blob {
+  const pixelCount = w * h;
+
+  // Convert RGBA → RGB first
+  const rgb = new Uint8Array(pixelCount * 3);
+  let si = 0;
+  let di = 0;
+  for (let i = 0; i < pixelCount; i++) {
+    rgb[di++] = rgba[si++]; // R
+    rgb[di++] = rgba[si++]; // G
+    rgb[di++] = rgba[si++]; // B
+    si++; // skip A
+  }
+
+  // PackBits compress row by row
+  const rowSize = w * 3;
+  const compressedRows: Uint8Array[] = [];
+  let totalCompressedSize = 0;
+
+  for (let y = 0; y < h; y++) {
+    const row = rgb.subarray(y * rowSize, (y + 1) * rowSize);
+    const packed = packBitsEncode(row);
+    compressedRows.push(packed);
+    totalCompressedSize += packed.length;
+  }
+
+  // Build TIFF structure
+  const headerSize = 8;
+  const numTags = 12;
+  const ifdSize = 2 + numTags * 12 + 4;
+  const dpiOffset = headerSize + ifdSize;
+  const bpsOffset = dpiOffset + 16;
+
+  // Strip offsets and byte counts (one strip per row)
+  const stripOffsetsStart = bpsOffset + 6;
+  const stripCountsStart = stripOffsetsStart + h * 4;
+  const stripDataStart = stripCountsStart + h * 4;
+  const totalSize = stripDataStart + totalCompressedSize;
+
+  const buf = new ArrayBuffer(totalSize);
+  const view = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+
+  // TIFF header (little-endian)
+  u8[0] = 0x49; u8[1] = 0x49; // "II" little-endian
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+
+  let offset = 8;
+  view.setUint16(offset, numTags, true); offset += 2;
+
+  const writeTag = (tag: number, type: number, count: number, value: number) => {
+    view.setUint16(offset, tag, true); offset += 2;
+    view.setUint16(offset, type, true); offset += 2;
+    view.setUint32(offset, count, true); offset += 4;
+    view.setUint32(offset, value, true); offset += 4;
+  };
+
+  writeTag(256, 3, 1, w);                    // ImageWidth
+  writeTag(257, 3, 1, h);                    // ImageLength
+  writeTag(258, 3, 3, bpsOffset);             // BitsPerSample → offset to (8,8,8)
+  writeTag(259, 3, 1, 32773);                // Compression: PackBits
+  writeTag(262, 3, 1, 2);                    // PhotometricInterpretation: RGB
+  writeTag(273, 4, h, stripOffsetsStart);    // StripOffsets → offset array
+  writeTag(277, 3, 1, 3);                    // SamplesPerPixel
+  writeTag(278, 4, 1, 1);                    // RowsPerStrip: 1 row
+  writeTag(279, 4, h, stripCountsStart);     // StripByteCounts → offset array
+  writeTag(282, 5, 1, dpiOffset);            // XResolution
+  writeTag(283, 5, 1, dpiOffset + 8);        // YResolution
+  writeTag(296, 3, 1, 2);                    // ResolutionUnit: inch
+
+  view.setUint32(offset, 0, true); // next IFD (none)
+
+  // DPI rationals
+  view.setUint32(dpiOffset, dpi, true);
+  view.setUint32(dpiOffset + 4, 1, true);
+  view.setUint32(dpiOffset + 8, dpi, true);
+  view.setUint32(dpiOffset + 12, 1, true);
+
+  // BitsPerSample values
   view.setUint16(bpsOffset, 8, true);
   view.setUint16(bpsOffset + 2, 8, true);
   view.setUint16(bpsOffset + 4, 8, true);
 
-  // Strip data — convert RGBA to RGB
-  let si = 0;
-  let di = stripOffset;
-  for (let i = 0; i < pixelCount; i++) {
-    u8[di++] = rgba[si++]; // R
-    u8[di++] = rgba[si++]; // G
-    u8[di++] = rgba[si++]; // B
-    si++; // skip A
+  // Write strip offsets and byte counts, then compressed data
+  let dataOffset = stripDataStart;
+  for (let y = 0; y < h; y++) {
+    view.setUint32(stripOffsetsStart + y * 4, dataOffset, true);
+    view.setUint32(stripCountsStart + y * 4, compressedRows[y].length, true);
+    u8.set(compressedRows[y], dataOffset);
+    dataOffset += compressedRows[y].length;
   }
 
   return new Blob([buf], { type: "image/tiff" });
+}
+
+/**
+ * PackBits (RLE) encoder — TIFF compression type 32773.
+ * Simple run-length encoding: 2-3x compression on typical t-shirt designs
+ * (large areas of solid color compress very well).
+ */
+function packBitsEncode(input: Uint8Array): Uint8Array {
+  const output: number[] = [];
+  let i = 0;
+  const len = input.length;
+
+  while (i < len) {
+    // Look for a run of identical bytes
+    let runLen = 1;
+    while (i + runLen < len && runLen < 128 && input[i + runLen] === input[i]) {
+      runLen++;
+    }
+
+    if (runLen >= 3) {
+      // Encode as a run: header byte = -(runLen - 1), then the repeated byte
+      output.push(256 - (runLen - 1));
+      output.push(input[i]);
+      i += runLen;
+    } else {
+      // Encode as literals: collect non-repeating bytes
+      const litStart = i;
+      let litLen = 0;
+      while (i + litLen < len && litLen < 128) {
+        // Check if next 3 bytes are identical (start a run instead)
+        if (i + litLen + 2 < len &&
+            input[i + litLen] === input[i + litLen + 1] &&
+            input[i + litLen] === input[i + litLen + 2]) {
+          break;
+        }
+        litLen++;
+      }
+      if (litLen === 0) litLen = 1; // Safety: always advance
+
+      // Header byte = litLen - 1, followed by the literal bytes
+      output.push(litLen - 1);
+      for (let j = 0; j < litLen; j++) {
+        output.push(input[litStart + j]);
+      }
+      i += litLen;
+    }
+  }
+
+  return new Uint8Array(output);
 }

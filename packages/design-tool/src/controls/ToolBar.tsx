@@ -32,6 +32,9 @@ type ToolBarProps = {
   canUngroup?: boolean;
   onGroup?: () => void;
   onUngroup?: () => void;
+  /** C4: Distribute */
+  onDistribute?: (axis: "horizontal" | "vertical") => void;
+  canDistribute?: boolean;
   /** #15: Symbols */
   canCreateSymbol?: boolean;
   canAddInstance?: boolean;
@@ -101,6 +104,8 @@ export function ToolBar({
   onUngroup,
   canCreateSymbol,
   canAddInstance,
+  onDistribute,
+  canDistribute = false,
   onCreateSymbol,
   onAddInstance,
 }: ToolBarProps) {
@@ -196,6 +201,15 @@ export function ToolBar({
             <button key={type} type="button" onClick={() => onAlign(type)} title={title}
               style={btnSmall}>{icon}</button>
           ))}
+          {onDistribute && canDistribute && (
+            <>
+              <span style={separatorStyle} />
+              <button type="button" onClick={() => onDistribute("horizontal")} title="Distribute Horizontally (3+ objects)"
+                style={btnSmall}>⫼</button>
+              <button type="button" onClick={() => onDistribute("vertical")} title="Distribute Vertically (3+ objects)"
+                style={btnSmall}>⫻</button>
+            </>
+          )}
         </>
       )}
 

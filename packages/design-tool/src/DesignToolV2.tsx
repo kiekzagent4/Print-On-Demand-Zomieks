@@ -152,6 +152,9 @@ export function DesignTool({
   const [markup, setMarkup] = useState(60);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState("");
+  const [exportPercent, setExportPercent] = useState(0);
+  const exportCancelledRef = useRef(false);
+  const [printPreviewUrl, setPrintPreviewUrl] = useState<string | null>(null);
   const [showGrid, setShowGrid] = useState(false); // C14
   const [showRulers, setShowRulers] = useState(false); // F14: Ruler overlay
   const [rulerGuides, setRulerGuides] = useState<Array<{ axis: "x" | "y"; position: number }>>(initialState?.guides ?? []);
@@ -212,6 +215,9 @@ export function DesignTool({
   /* ---- Mobile properties panel collapse state ----------------------- */
   const [propsCollapsed, setPropsCollapsed] = useState(false);
   const propsTouchStartY = useRef<number | null>(null);
+
+  /* ---- Export DPI setting ------------------------------------------ */
+  const [exportDpi, setExportDpi] = useState(300);
 
   /* ---- Mobile FAB (floating action button) state ------------------- */
   const [fabOpen, setFabOpen] = useState(false);
@@ -492,6 +498,18 @@ export function DesignTool({
     [pushHistory],
   );
 
+  /* ---- C4: Smart distribute ---------------------------------------- */
+
+  const onDistribute = useCallback(
+    (axis: "horizontal" | "vertical") => {
+      const eng = canvasHandle.current?.getEngine();
+      if (!eng) return;
+      eng.distributeObjects(axis);
+      pushHistory();
+    },
+    [pushHistory],
+  );
+
   /* ---- C12: Duplicate --------------------------------------------- */
 
   const onDuplicate = useCallback(() => {
@@ -750,6 +768,39 @@ export function DesignTool({
     else if ((action === "lock" || action === "unlock") && selectedObject) { eng.updateObject(selectedObject.id, { locked: !selectedObject.locked }); const u = eng.getObject(selectedObject.id); if (u) setSelectedObject({ ...u }); handleCanvasModified(); }
     else if (action === "flipH" && selectedObject) { eng.updateObject(selectedObject.id, { scaleX: -selectedObject.scaleX }); handleCanvasModified(); }
     else if (action === "flipV" && selectedObject) { eng.updateObject(selectedObject.id, { scaleY: -selectedObject.scaleY }); handleCanvasModified(); }
+    else if (action === "clipToShape" && selectedObject?.type === "image") {
+      // C5: Clip image to the first available shape
+      const shapes = eng.getAvailableClipShapes();
+      if (shapes.length > 0) {
+        eng.setClipMask(selectedObject.id, shapes[0].id);
+        const u = eng.getObject(selectedObject.id);
+        if (u) setSelectedObject({ ...u });
+        handleCanvasModified();
+      }
+    }
+    else if (action === "releaseClip" && selectedObject?.type === "image") {
+      eng.removeClipMask(selectedObject.id);
+      const u = eng.getObject(selectedObject.id);
+      if (u) setSelectedObject({ ...u });
+      handleCanvasModified();
+    }
+    else if (action === "boolUnion") { eng.booleanOperation("union"); handleCanvasModified(); }
+    else if (action === "boolSubtract") { eng.booleanOperation("subtract"); handleCanvasModified(); }
+    else if (action === "boolIntersect") { eng.booleanOperation("intersect"); handleCanvasModified(); }
+    else if (action === "textToPath") { eng.textToPath().then(() => handleCanvasModified()); }
+    else if (action === "convertToCurves") { eng.convertShapeToCurves(); handleCanvasModified(); }
+    else if (action === "stepRepeat") {
+      const input = prompt("Step and Repeat — copies,offsetX,offsetY,rotationDeg", "5,20,0,0");
+      if (input) {
+        const parts = input.split(",").map((p) => Number(p.trim()));
+        if (parts.length >= 3 && parts.every((n) => !isNaN(n))) {
+          eng.stepAndRepeat(parts[0], parts[1], parts[2], parts[3] || 0);
+          handleCanvasModified();
+        }
+      }
+    }
+    else if (action === "zoomFit") { eng.zoomToFitAll(); setZoomState(eng.getZoom()); }
+    else if (action === "zoomFitSelection") { eng.zoomToFitSelection(); setZoomState(eng.getZoom()); }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
 
   // #19: Comment placement handler
@@ -836,6 +887,8 @@ export function DesignTool({
     }
 
     setExporting(true);
+    setExportPercent(0);
+    exportCancelledRef.current = false;
     try {
       // Save current view state
       viewsRef.current[currentView] = canvasHandle.current.toJSON();
@@ -858,39 +911,49 @@ export function DesignTool({
 
       // If enhanced export callback is provided, generate full payload
       if (onFullExport) {
-        // Switch to front view to export front assets
+        // E4: Export with progress tracking + cancel checks
         setExportProgress("Rendering front...");
+        setExportPercent(10);
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
+        if (exportCancelledRef.current) throw new Error("cancelled");
 
         // Export front print area and mockup in parallel
+        setExportPercent(20);
         const [frontPrintArea, frontMockup] = await Promise.all([
-          canvasHandle.current.exportPrintArea(300),
+          canvasHandle.current.exportPrintArea(exportDpi),
           canvasHandle.current.exportFullMockup(),
         ]);
+        setExportPercent(50);
+        if (exportCancelledRef.current) throw new Error("cancelled");
 
         let backPrintArea: Blob | null = null;
         let backMockup: Blob | null = null;
 
         if (hasBackDesign) {
-          // Switch to back view
           setExportProgress("Rendering back...");
+          setExportPercent(55);
           const engine = canvasHandle.current.getEngine();
           if (engine) engine.setSideView("back");
           await canvasHandle.current.loadFromJSON(backJson);
+          if (exportCancelledRef.current) throw new Error("cancelled");
 
+          setExportPercent(65);
           [backPrintArea, backMockup] = await Promise.all([
-            canvasHandle.current.exportPrintArea(300),
+            canvasHandle.current.exportPrintArea(exportDpi),
             canvasHandle.current.exportFullMockup(),
           ]);
+          setExportPercent(85);
 
           // Restore original view
           if (engine) engine.setSideView(currentView);
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
+        if (exportCancelledRef.current) throw new Error("cancelled");
 
         setExportProgress("Finalizing...");
+        setExportPercent(90);
         onFullExport({
           frontPrintArea,
           backPrintArea,
@@ -904,7 +967,7 @@ export function DesignTool({
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(frontJson);
         }
-        const blob = await canvasHandle.current.exportPrintArea(300);
+        const blob = await canvasHandle.current.exportPrintArea(exportDpi);
         if (currentView !== "front") {
           await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
         }
@@ -915,12 +978,181 @@ export function DesignTool({
       // Clear auto-save on successful export
       clearAutoSave();
     } catch (err) {
-      console.error("Design export failed:", err);
+      if (err instanceof Error && err.message === "cancelled") {
+        // E4: User cancelled export — silent cleanup
+      } else {
+        console.error("Design export failed:", err);
+      }
     } finally {
       setExportProgress("");
+      setExportPercent(0);
+      setExporting(false);
+      exportCancelledRef.current = false;
+    }
+  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport, exportDpi]);
+
+  /* ---- E6: Print quality preview ----------------------------------- */
+
+  const handlePrintPreview = useCallback(async () => {
+    if (!canvasHandle.current) return;
+    try {
+      const blob = await canvasHandle.current.exportPrintArea(72); // quick low-res preview
+      const url = URL.createObjectURL(blob);
+      setPrintPreviewUrl(url);
+    } catch { /* noop */ }
+  }, []);
+
+  /* ---- C8: Background removal ------------------------------------- */
+
+  const handleRemoveBackground = useCallback(async () => {
+    const eng = canvasHandle.current?.getEngine();
+    if (!eng) return;
+    await eng.removeBackground();
+    pushHistory();
+  }, [pushHistory]);
+
+  /* ---- Pro Package Download (Phase 1 items 1-5) ------------------- */
+
+  const handleProDownload = useCallback(async () => {
+    if (!canvasHandle.current) return;
+    const engine = canvasHandle.current.getEngine();
+    if (!engine) return;
+
+    setExporting(true);
+    setExportProgress("Rendering front...");
+    setExportPercent(5);
+
+    try {
+      // Save current view state
+      viewsRef.current[currentView] = canvasHandle.current.toJSON();
+      const frontJson = viewsRef.current["front"];
+      const backJson = viewsRef.current["back"];
+      const hasBack = backJson && JSON.parse(backJson).objects?.length > 0;
+
+      // Switch to front
+      if (currentView !== "front") {
+        await canvasHandle.current.loadFromJSON(frontJson);
+      }
+      setExportPercent(15);
+
+      const [frontPrintArea, frontMockup, transparentFront] = await Promise.all([
+        canvasHandle.current.exportPrintArea(exportDpi),
+        canvasHandle.current.exportFullMockup(),
+        engine.exportTransparentMockup(6),
+      ]);
+      setExportPercent(35);
+
+      // CMYK (use the helper already in ExportManager)
+      let cmykFront: Blob | null = null;
+      try {
+        setExportProgress("Creating CMYK version...");
+        const mod = await import("./engine/ExportManager");
+        cmykFront = await mod.exportPrintAreaCMYK(
+          engine.getObjects(),
+          engine.getSafezone(),
+          (ctx, obj) => {
+            // basic image renderer — CMYK export uses engine's renderImage
+            const drawable = obj.imageElement || (obj.bitmap as unknown as CanvasImageSource);
+            if (drawable) ctx.drawImage(drawable, -obj.width / 2, -obj.height / 2, obj.width, obj.height);
+          },
+          exportDpi,
+        );
+      } catch { /* CMYK generation failed — omit from package */ }
+      setExportPercent(50);
+
+      // PDF (already has Phase 1 fixes)
+      let pdfFront: Blob | null = null;
+      try {
+        const pdfMod = await import("./export/exportPDF");
+        pdfFront = await pdfMod.exportAsPDF(frontPrintArea, {
+          dpi: exportDpi,
+          cropMarks: true,
+          registrationMarks: true,
+          title: "Front Design",
+        });
+      } catch { /* omit PDF */ }
+      setExportPercent(65);
+
+      // Back side (if exists)
+      let backPrintArea: Blob | null = null;
+      let backMockup: Blob | null = null;
+      let transparentBack: Blob | null = null;
+      let cmykBack: Blob | null = null;
+      let pdfBack: Blob | null = null;
+
+      if (hasBack) {
+        setExportProgress("Rendering back...");
+        engine.setSideView("back");
+        await canvasHandle.current.loadFromJSON(backJson);
+
+        [backPrintArea, backMockup, transparentBack] = await Promise.all([
+          canvasHandle.current.exportPrintArea(exportDpi),
+          canvasHandle.current.exportFullMockup(),
+          engine.exportTransparentMockup(6),
+        ]);
+
+        try {
+          const pdfMod = await import("./export/exportPDF");
+          pdfBack = await pdfMod.exportAsPDF(backPrintArea, {
+            dpi: exportDpi,
+            cropMarks: true,
+            registrationMarks: true,
+            title: "Back Design",
+          });
+        } catch { /* noop */ }
+
+        // Restore view
+        engine.setSideView(currentView);
+        await canvasHandle.current.loadFromJSON(viewsRef.current[currentView]);
+      }
+      setExportPercent(85);
+
+      // Collect placed image originals for source bundle
+      const placedImages: Array<{ src: string; filename: string }> = [];
+      const seenSrcs = new Set<string>();
+      const allObjects = [...(JSON.parse(frontJson).objects || []), ...(hasBack ? JSON.parse(backJson!).objects || [] : [])];
+      for (const o of allObjects) {
+        if (o.type === "image" && o.src && !seenSrcs.has(o.src)) {
+          seenSrcs.add(o.src);
+          const ext = o.src.includes("image/png") ? "png" :
+                      o.src.includes("image/jpeg") ? "jpg" :
+                      o.src.includes("image/webp") ? "webp" : "png";
+          placedImages.push({ src: o.src, filename: `placed-image-${placedImages.length + 1}.${ext}` });
+        }
+      }
+
+      setExportProgress("Packaging ZIP...");
+      setExportPercent(95);
+
+      // Build the Pro Package
+      const proMod = await import("./export/proPackage");
+      await proMod.downloadProPackage({
+        productName: "design",
+        frontPrintArea,
+        backPrintArea,
+        frontMockup,
+        backMockup,
+        transparentFront,
+        transparentBack,
+        cmykFront,
+        cmykBack,
+        pdfFront,
+        pdfBack,
+        designJson: frontJson,
+        designJsonBack: hasBack ? backJson : null,
+        placedImages,
+        tshirtColor,
+        dpi: exportDpi,
+      });
+      setExportPercent(100);
+    } catch (err) {
+      console.error("Pro download failed:", err);
+    } finally {
+      setExportProgress("");
+      setExportPercent(0);
       setExporting(false);
     }
-  }, [currentView, tshirtColor, sellableColors, previewColor, onDesignExport, onFullExport]);
+  }, [currentView, tshirtColor, exportDpi]);
 
   /* ---- Keyboard shortcuts ----------------------------------------- */
 
@@ -1028,6 +1260,58 @@ export function DesignTool({
       if (e.key === "0" && !e.ctrlKey && !e.metaKey) {
         const engine = canvasHandle.current?.getEngine();
         if (engine) { engine.setZoom(1); }
+      }
+      // Item 11: I key — toggle eyedropper tool
+      if (e.key === "i" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          const current = engine.getToolMode();
+          engine.setToolMode(current === "eyedropper" ? "select" : "eyedropper");
+        }
+      }
+      // Items 1-4: N key — toggle bezier node edit mode for selected shape
+      if (e.key === "n" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        const engine = canvasHandle.current?.getEngine();
+        if (engine && selectedObject?.type === "shape") {
+          if (engine.isInNodeEditMode()) {
+            engine.exitNodeEditMode();
+          } else {
+            engine.enterNodeEditMode();
+          }
+        }
+      }
+      // Item 28: Ctrl+Shift+E — zoom to fit all objects
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.zoomToFitAll();
+          setZoomState(engine.getZoom());
+        }
+      }
+      // Item 28: Ctrl+Shift+F — zoom to fit selection
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          engine.zoomToFitSelection();
+          setZoomState(engine.getZoom());
+        }
+      }
+      // Item 19: Ctrl+Shift+D — step and repeat with 10px/10px default
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        const engine = canvasHandle.current?.getEngine();
+        if (engine) {
+          const input = prompt("Step and Repeat — enter: copies,offsetX,offsetY,rotationDeg\nExample: 5,20,0,0", "5,20,0,0");
+          if (input) {
+            const parts = input.split(",").map((p) => Number(p.trim()));
+            if (parts.length >= 3 && parts.every((n) => !isNaN(n))) {
+              engine.stepAndRepeat(parts[0], parts[1], parts[2], parts[3] || 0);
+              handleCanvasModified();
+            }
+          }
+        }
       }
       // F11: ? — show shortcuts overlay
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
@@ -1386,6 +1670,8 @@ export function DesignTool({
           canUngroup={canUngroup}
           onGroup={onGroup}
           onUngroup={onUngroup}
+          onDistribute={onDistribute}
+          canDistribute={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.length ?? 0) >= 3}
           canCreateSymbol={canCreateSymbol}
           canAddInstance={canAddInstance}
           onCreateSymbol={onCreateSymbol}
@@ -1624,19 +1910,83 @@ export function DesignTool({
             <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
             <span style={{ color: "#94a3b8" }}>+ R{pricing.shipping.toFixed(2)} shipping</span>
           </div>
-          <span style={{ fontSize: "0.68rem", color: "#94a3b8", fontStyle: "italic" }}>
-            {currentViewLabel} · {viewportCopy.badge}
-          </span>
-          <button type="button" onClick={handleExport} disabled={exporting}
-            style={{
-              background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
-              color: "#fff", border: "none", borderRadius: 12,
-              padding: "6px 18px", cursor: exporting ? "wait" : "pointer",
-              fontWeight: 700, fontSize: "0.78rem",
-              boxShadow: exporting ? "none" : "0 4px 16px rgba(22,163,74,0.2)",
-            }}>
-            {exporting ? (exportProgress || "Exporting...") : editMode ? "Save Design" : "Finish Design"}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.68rem", color: "#94a3b8" }}>
+            <span style={{ fontStyle: "italic" }}>{currentViewLabel} · {viewportCopy.badge}</span>
+            <select
+              value={exportDpi}
+              onChange={(e) => setExportDpi(Number(e.target.value))}
+              style={{
+                background: "#1e293b", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)",
+                borderRadius: 6, padding: "2px 4px", fontSize: "0.68rem", cursor: "pointer",
+              }}
+              title="Export DPI (higher = larger file, sharper print)"
+            >
+              <option value={150}>150 DPI</option>
+              <option value={300}>300 DPI</option>
+              <option value={600}>600 DPI</option>
+            </select>
+          </div>
+          {exporting ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ position: "relative", width: 120, height: 24, background: "#334155", borderRadius: 12, overflow: "hidden" }}>
+                <div style={{
+                  position: "absolute", left: 0, top: 0, bottom: 0,
+                  width: `${exportPercent}%`, background: "linear-gradient(90deg, #16a34a, #22c55e)",
+                  borderRadius: 12, transition: "width 0.3s ease",
+                }} />
+                <span style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", height: "100%", fontSize: "0.65rem", fontWeight: 700, color: "#fff" }}>
+                  {exportProgress || `${exportPercent}%`}
+                </span>
+              </div>
+              <button type="button" onClick={() => { exportCancelledRef.current = true; }}
+                style={{ background: "#ef4444", color: "#fff", border: "none", borderRadius: 8, padding: "4px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700 }}
+                title="Cancel export">
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <button type="button" onClick={handlePrintPreview}
+                style={{
+                  background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
+                }}
+                title="Preview print quality">
+                Preview
+              </button>
+              {selectedObject?.type === "image" && (
+                <button type="button" onClick={handleRemoveBackground}
+                  style={{
+                    background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
+                    borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
+                  }}
+                  title="Remove image background">
+                  Rm BG
+                </button>
+              )}
+              <button type="button" onClick={handleProDownload}
+                style={{
+                  background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
+                  color: "#fff", border: "none", borderRadius: 8,
+                  padding: "6px 10px", cursor: "pointer",
+                  fontWeight: 700, fontSize: "0.68rem",
+                  boxShadow: "0 2px 8px rgba(123,44,191,0.3)",
+                }}
+                title="Download complete project (print files, source, mockups, specs) as ZIP">
+                Pro ZIP
+              </button>
+              <button type="button" onClick={handleExport}
+                style={{
+                  background: "linear-gradient(135deg, #16a34a, #22c55e)",
+                  color: "#fff", border: "none", borderRadius: 12,
+                  padding: "6px 18px", cursor: "pointer",
+                  fontWeight: 700, fontSize: "0.78rem",
+                  boxShadow: "0 4px 16px rgba(22,163,74,0.2)",
+                }}>
+                {editMode ? "Save Design" : "Finish Design"}
+              </button>
+            </div>
+          )}
         </div>
         )}
       </div>
@@ -2673,6 +3023,34 @@ export function DesignTool({
       )}
     </div>
 
+    {/* E6: Print quality preview modal */}
+    {printPreviewUrl && (
+      <div style={{
+        position: "fixed", inset: 0, zIndex: 1000,
+        background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center",
+      }} onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}>
+        <div style={{
+          background: "#1e293b", borderRadius: 16, padding: 20, maxWidth: "90vw", maxHeight: "90vh",
+          boxShadow: "0 24px 48px rgba(0,0,0,0.5)",
+        }} onClick={(e) => e.stopPropagation()}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <span style={{ color: "#f1f5f9", fontWeight: 700, fontSize: "0.85rem" }}>
+              Print Preview ({exportDpi} DPI)
+            </span>
+            <button type="button" onClick={() => { URL.revokeObjectURL(printPreviewUrl); setPrintPreviewUrl(null); }}
+              style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: "1.2rem" }}>
+              ✕
+            </button>
+          </div>
+          <img src={printPreviewUrl} alt="Print preview"
+            style={{ maxWidth: "80vw", maxHeight: "70vh", borderRadius: 8, border: "1px solid rgba(255,255,255,0.1)" }} />
+          <p style={{ color: "#94a3b8", fontSize: "0.68rem", marginTop: 8, textAlign: "center" }}>
+            This is a preview of the print area. Colors may vary slightly on the actual garment.
+          </p>
+        </div>
+      </div>
+    )}
+
     {/* #16: Right-click context menu */}
     <ContextMenu
       x={contextMenu?.x ?? 0}
@@ -2683,6 +3061,12 @@ export function DesignTool({
       canGroup={canGroup}
       canUngroup={canUngroup}
       hasClipboard={!!clipboardRef.current}
+      isImage={selectedObject?.type === "image"}
+      isText={selectedObject?.type === "text"}
+      isShape={selectedObject?.type === "shape"}
+      hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as Record<string, unknown>).clipMaskId)}
+      hasShapesAvailable={(canvasHandle.current?.getEngine()?.getAvailableClipShapes()?.length ?? 0) > 0}
+      hasTwoShapesSelected={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.filter(o => o.type === "shape")?.length ?? 0) === 2}
       onAction={handleCtxAction}
       onClose={() => setContextMenu(null)}
     />

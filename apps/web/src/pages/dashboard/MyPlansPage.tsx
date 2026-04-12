@@ -14,7 +14,7 @@ const FREE_FEATURES = [
   { text: "Basic design tool", included: true },
   { text: "Basic analytics", included: true },
   { text: "Zomieks subdomain store", included: true },
-  { text: "10 free AI credits/month", included: true },
+  // { text: "10 free AI credits/month", included: true }, // [AI FEATURE HIDDEN]
   { text: "Premium themes", included: false },
   { text: "Remove Zomieks branding", included: false },
   { text: "Advanced analytics & growth tools", included: false },
@@ -25,13 +25,13 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
   "200 product listings",
-  "Full design tool + 200 AI credits/month",
+  "Full design tool with HD export",
   "Advanced analytics & growth tools",
   "Premium theme library",
   "Remove Zomieks branding",
   "SEO & OG image tools",
   "Campaign tracker & ROI calculators",
-  "AI-powered growth advisor",
+  "Growth advisor & smart tips",
   "Goal tracker & projections",
 ];
 
@@ -48,8 +48,8 @@ const WHY_PRO = [
   },
   {
     icon: "\u2728",
-    title: "AI-Powered",
-    desc: "200 AI credits per month, a growth advisor, and smart design tips.",
+    title: "Pro Tools",
+    desc: "Growth advisor, smart design tips, and advanced export options.",
   },
   {
     icon: "\uD83D\uDD27",

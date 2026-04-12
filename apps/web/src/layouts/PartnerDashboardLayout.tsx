@@ -19,6 +19,9 @@ const ShippingIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><rect x="1" y="6
 const FinancesIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20" /><path d="M6 15h4" /></SidebarGlyph>);
 const AnalyticsIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><path d="M4 19h16" /><path d="M7 16v-5" /><path d="M12 16V9" /><path d="M17 16V5" /></SidebarGlyph>);
 const SettingsIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><circle cx="12" cy="12" r="3" /><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" /></SidebarGlyph>);
+const ProfileIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><circle cx="12" cy="8" r="5" /><path d="M3 21v-2a7 7 0 0114 0v2" /></SidebarGlyph>);
+const TemplatesIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></SidebarGlyph>);
+const SubscriptionIcon = (p: NavIconProps) => (<SidebarGlyph {...p}><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M3 10h18" /><path d="M7 15h4" /></SidebarGlyph>);
 
 type NavItem = { to: string; icon: (p: NavIconProps) => ReactNode; label: string; end?: boolean };
 
@@ -27,7 +30,10 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/partner/dashboard/orders", icon: OrdersIcon, label: "Orders" },
   { to: "/partner/dashboard/shipping", icon: ShippingIcon, label: "Shipping" },
   { to: "/partner/dashboard/finances", icon: FinancesIcon, label: "Finances" },
+  { to: "/partner/dashboard/profile", icon: ProfileIcon, label: "Profile" },
+  { to: "/partner/dashboard/templates", icon: TemplatesIcon, label: "Products" },
   { to: "/partner/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
+  { to: "/partner/dashboard/subscription", icon: SubscriptionIcon, label: "Subscription" },
   { to: "/partner/dashboard/settings", icon: SettingsIcon, label: "Settings" },
 ];
 

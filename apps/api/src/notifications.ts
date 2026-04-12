@@ -160,3 +160,69 @@ notificationsRouter.put("/seller/notifications/read-all", async (c) => {
 
   return c.json({ ok: true });
 });
+
+/* ================================================================== */
+/* Web Push Notification Endpoints                                     */
+/* ================================================================== */
+
+/* GET /push/vapid-key — return VAPID public key (no auth required) */
+notificationsRouter.get("/push/vapid-key", (c) => {
+  const publicKey = (c.env as Record<string, string>).VAPID_PUBLIC_KEY;
+  if (!publicKey) return c.json({ error: "Push notifications not configured." }, 503);
+  return c.json({ publicKey });
+});
+
+/* POST /push/subscribe — store push subscription */
+notificationsRouter.post("/push/subscribe", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const user = getUserContext(c);
+  const body = await c.req.json<{
+    subscription?: {
+      endpoint?: string;
+      keys?: { auth?: string; p256dh?: string };
+    };
+  }>();
+
+  const sub = body.subscription;
+  if (!sub?.endpoint || !sub?.keys?.auth || !sub?.keys?.p256dh) {
+    return c.json({ error: "Invalid push subscription data." }, 400);
+  }
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO push_subscriptions (id, user_id, user_type, endpoint, auth_key, p256dh_key)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT(endpoint) DO UPDATE SET user_id = ?2, user_type = ?3, auth_key = ?5, p256dh_key = ?6`
+    )
+    .bind(id, user.id, user.role === "admin" ? "seller" : user.role, sub.endpoint, sub.keys.auth, sub.keys.p256dh)
+    .run();
+
+  return c.json({ ok: true });
+});
+
+/* DELETE /push/unsubscribe — remove push subscription */
+notificationsRouter.delete("/push/unsubscribe", async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database unavailable." }, 503);
+
+  const user = getUserContext(c);
+  const body = await c.req.json<{ endpoint?: string }>();
+
+  if (!body.endpoint) return c.json({ error: "Endpoint required." }, 400);
+
+  await db
+    .prepare("DELETE FROM push_subscriptions WHERE user_id = ?1 AND endpoint = ?2")
+    .bind(user.id, body.endpoint)
+    .run();
+
+  return c.json({ ok: true });
+});

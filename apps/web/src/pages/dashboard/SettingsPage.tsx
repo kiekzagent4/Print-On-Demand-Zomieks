@@ -235,7 +235,7 @@ export function SettingsPage() {
                 </span>
               </div>
               <p style={{ color: "#065f46", fontSize: "0.88rem", lineHeight: 1.5, margin: 0 }}>
-                Your payment was successful. Your Pro plan is now active. You now have access to 200 product listings, premium themes, HD AI models, advanced analytics, and more.
+                Your payment was successful. Your Pro plan is now active. You now have access to 200 product listings, premium themes, HD exports, advanced analytics, and more.
               </p>
               <button type="button" onClick={() => setPaymentStatus(null)} style={{
                 marginTop: "0.75rem", padding: "0.25rem 0.75rem", borderRadius: 6,
@@ -423,7 +423,7 @@ export function SettingsPage() {
                     "Premium theme library",
                     "Remove Zomieks branding",
                     "Advanced analytics & growth tools",
-                    "200 AI credits/month",
+                    "HD print-ready exports",
                     "SEO & OG image tools",
                     "Campaign tracker & ROI tools",
                   ].map((f) => (

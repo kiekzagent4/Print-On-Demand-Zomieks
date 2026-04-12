@@ -5,6 +5,27 @@
 import type { TextObject } from "./types";
 
 /**
+ * Items 13-15: Apply professional typography settings to a canvas context.
+ * Enables kerning, ligatures, and optical sizing for print-quality text.
+ */
+function applyTypographySettings(ctx: CanvasRenderingContext2D, obj: TextObject, fontSize: number): void {
+  // Item 15: Optical sizing — heavier weight for small text readability
+  const opticalWeight = fontSize < 14 ? "600" : obj.fontWeight;
+  ctx.font = `${obj.fontStyle} ${opticalWeight} ${fontSize}px ${obj.fontFamily}`;
+
+  // C7: Variable font settings
+  if (obj.fontVariationSettings) {
+    (ctx as any).fontVariationSettings = obj.fontVariationSettings;
+  }
+
+  // Item 13: Kerning pairs (AV, To, Wa spacing)
+  (ctx as any).fontKerning = "normal";
+
+  // Item 14: Ligatures (fi, fl, ffi) + contextual alternates
+  (ctx as any).textRendering = "optimizeLegibility";
+}
+
+/**
  * F8: Apply text transform (visual only — does not modify the original text on the object).
  */
 function applyTextTransform(text: string, transform?: TextObject["textTransform"]): string {
@@ -43,10 +64,29 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
     }
   }
 
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${fontSize}px ${obj.fontFamily}`;
+  // Item 15: Optical sizing — slightly heavier strokes for small text
+  const opticalWeight = fontSize < 14 ? "600" : obj.fontWeight;
+  const style = `${obj.fontStyle} ${opticalWeight} ${fontSize}px ${obj.fontFamily}`;
   ctx.font = style;
+
+  // C7: Apply variable font settings (weight, width, slant axes)
+  if (obj.fontVariationSettings) {
+    (ctx as any).fontVariationSettings = obj.fontVariationSettings;
+  }
+
+  // Item 13: Enable native kerning (adjusts spacing between character pairs)
+  (ctx as any).fontKerning = "normal";
+
+  // Item 14: Enable ligatures and contextual alternates via OpenType features
+  // "liga" = standard ligatures (fi, fl, ffi, ffl)
+  // "calt" = contextual alternates
+  // "kern" = kerning (redundant with fontKerning but ensures coverage)
+  (ctx as any).textRendering = "optimizeLegibility";
+
   ctx.textAlign = obj.textAlign;
-  ctx.textBaseline = "middle";
+  // Item 3: Use "alphabetic" baseline for professional print alignment
+  // "middle" causes inconsistent vertical positioning across fonts
+  ctx.textBaseline = "alphabetic";
 
   // Enable sub-pixel rendering
   (ctx as any).imageSmoothingEnabled = true;
@@ -67,7 +107,10 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
   const lineHeightMultiplier = obj.lineHeight ?? 1.25;
   const lineHeight = obj.fontSize * lineHeightMultiplier;
   const totalHeight = lines.length * lineHeight;
-  let startY = -totalHeight / 2 + lineHeight / 2;
+  // Item 3: With "alphabetic" baseline, offset Y so text centers in bounding box.
+  // Ascent ≈ 0.8 * fontSize for most Latin fonts; baseline sits at ascent from top.
+  const ascentOffset = fontSize * 0.35; // approximate center offset for alphabetic baseline
+  let startY = -totalHeight / 2 + lineHeight / 2 + ascentOffset;
 
   // Alignment x-offset
   let alignX = 0;
@@ -101,7 +144,9 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
   }
 
   for (const line of lines) {
-    // Shadow
+    // Item 8: Shadow with scale-aware blur (prevents over-blurring at export resolution)
+    // The canvas transform already scales coordinates, so shadow offsets/blur need
+    // to be specified in object-local units (they'll be scaled by the transform).
     if (obj.shadow) {
       ctx.save();
       ctx.shadowOffsetX = obj.shadow.offsetX;
@@ -113,15 +158,21 @@ export function renderText(ctx: CanvasRenderingContext2D, obj: TextObject): void
       ctx.restore();
     }
 
-    // Outline / stroke
+    // Item 10: High-quality text outline — stroke FIRST (behind), then fill ON TOP
+    // This ensures the stroke acts as a clean border without covering fill edges.
+    // Use round lineJoin and lineCap for smooth corners on all characters.
     if (obj.outline) {
+      ctx.save();
       ctx.strokeStyle = obj.outline.color;
-      ctx.lineWidth = obj.outline.width;
+      ctx.lineWidth = obj.outline.width * 2; // double width since half is covered by fill
       ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.miterLimit = 2;
       ctx.strokeText(line, alignX, startY);
+      ctx.restore();
     }
 
-    // Fill
+    // Fill (drawn AFTER stroke so it sits cleanly on top)
     ctx.fillStyle = obj.fill;
     ctx.fillText(line, alignX, startY);
 
@@ -171,8 +222,7 @@ export function renderCurvedText(ctx: CanvasRenderingContext2D, obj: TextObject)
   if (radius < 1) return; // Prevent division by zero / near-zero producing Infinity in trig
   const clockwise = obj.arcRadius > 0;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -246,8 +296,7 @@ export function renderWarpedText(ctx: CanvasRenderingContext2D, obj: TextObject)
   const warpType = obj.warpType ?? "none";
   const intensity = (obj.warpIntensity ?? 50) / 100;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -365,8 +414,7 @@ function renderCirclePathText(ctx: CanvasRenderingContext2D, obj: TextObject): v
   if (radius < 1) return;
   const clockwise = obj.arcRadius >= 0;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -408,8 +456,7 @@ function renderWavePathText(ctx: CanvasRenderingContext2D, obj: TextObject): voi
   const amplitude = obj.pathAmplitude ?? 20;
   const frequency = obj.pathFrequency ?? 2;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
@@ -590,8 +637,7 @@ function pointAtDistance(
 function renderCustomPathText(ctx: CanvasRenderingContext2D, obj: TextObject): void {
   if (!obj.customPath) return;
   const text = applyTextTransform(obj.text, obj.textTransform);
-  const style = `${obj.fontStyle} ${obj.fontWeight} ${obj.fontSize}px ${obj.fontFamily}`;
-  ctx.font = style;
+  applyTypographySettings(ctx, obj, obj.fontSize);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 

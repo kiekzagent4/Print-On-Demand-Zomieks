@@ -9,7 +9,11 @@ export type ContextMenuAction =
   | "group" | "ungroup"
   | "bringToFront" | "sendToBack"
   | "lock" | "unlock"
-  | "flipH" | "flipV";
+  | "flipH" | "flipV"
+  | "clipToShape" | "releaseClip"
+  | "boolUnion" | "boolSubtract" | "boolIntersect"
+  | "textToPath"
+  | "convertToCurves" | "stepRepeat" | "zoomFit" | "zoomFitSelection";
 
 type ContextMenuProps = {
   x: number;
@@ -20,6 +24,12 @@ type ContextMenuProps = {
   canGroup?: boolean;
   canUngroup?: boolean;
   hasClipboard?: boolean;
+  isImage?: boolean;
+  isText?: boolean;
+  isShape?: boolean;
+  hasClipMask?: boolean;
+  hasShapesAvailable?: boolean;
+  hasTwoShapesSelected?: boolean;
   onAction: (action: ContextMenuAction) => void;
   onClose: () => void;
 };
@@ -43,6 +53,12 @@ export function ContextMenu({
   canGroup = false,
   canUngroup = false,
   hasClipboard = false,
+  isImage = false,
+  hasClipMask = false,
+  hasShapesAvailable = false,
+  isText = false,
+  isShape = false,
+  hasTwoShapesSelected = false,
   onAction,
   onClose,
 }: ContextMenuProps) {
@@ -87,6 +103,20 @@ export function ContextMenu({
     { action: isLocked ? "unlock" : "lock", label: isLocked ? "Unlock" : "Lock", icon: isLocked ? "🔓" : "🔒", show: hasSelection },
     { action: "flipH", label: "Flip Horizontal", icon: "↔", show: hasSelection },
     { action: "flipV", label: "Flip Vertical", icon: "↕", show: hasSelection },
+    DIVIDER,
+    { action: "clipToShape", label: "Clip to Shape", icon: "✂", show: isImage && !hasClipMask && hasShapesAvailable },
+    { action: "releaseClip", label: "Release Clip Mask", icon: "⊡", show: isImage && hasClipMask },
+    DIVIDER,
+    { action: "boolUnion", label: "Union Shapes", icon: "⊎", show: hasTwoShapesSelected },
+    { action: "boolSubtract", label: "Subtract Shapes", icon: "⊖", show: hasTwoShapesSelected },
+    { action: "boolIntersect", label: "Intersect Shapes", icon: "⊓", show: hasTwoShapesSelected },
+    DIVIDER,
+    { action: "textToPath", label: "Convert to Image", icon: "⚯", show: isText },
+    { action: "convertToCurves", label: "Convert to Curves", icon: "◯", show: isShape },
+    DIVIDER,
+    { action: "stepRepeat", label: "Step and Repeat…", icon: "⫍", show: hasSelection },
+    { action: "zoomFit", label: "Zoom to Fit All", icon: "⛶", show: true },
+    { action: "zoomFitSelection", label: "Zoom to Selection", icon: "⊟", show: hasSelection },
   ];
 
   // Filter out hidden items and consecutive/leading/trailing dividers

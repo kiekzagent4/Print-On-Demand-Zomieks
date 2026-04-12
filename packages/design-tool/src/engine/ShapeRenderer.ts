@@ -97,6 +97,35 @@ function createPatternCanvas(pf: PatternFill): HTMLCanvasElement {
 /**
  * Create a CanvasGradient, CanvasPattern, or return a solid color string from a Fill value.
  */
+/**
+ * Item 6: Apply ordered dithering to break 8-bit color banding on gradients.
+ * Uses a 4x4 Bayer matrix to add sub-LSB noise that the eye perceives as smooth.
+ */
+export function applyGradientDither(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return;
+  try {
+    const imgData = ctx.getImageData(x, y, w, h);
+    const d = imgData.data;
+    // 4x4 Bayer dither matrix (normalized to ±0.5 LSB)
+    const bayer = [
+       0, 8, 2, 10,
+      12, 4, 14, 6,
+       3, 11, 1, 9,
+      15, 7, 13, 5,
+    ];
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        const i = (py * w + px) * 4;
+        const threshold = (bayer[(py % 4) * 4 + (px % 4)] / 16 - 0.5) * 1.5;
+        d[i]     = Math.max(0, Math.min(255, d[i] + threshold));
+        d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + threshold));
+        d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + threshold));
+      }
+    }
+    ctx.putImageData(imgData, x, y);
+  } catch { /* security or cross-origin — skip dithering */ }
+}
+
 export function createFillStyle(
   ctx: CanvasRenderingContext2D,
   fill: Fill,
@@ -117,6 +146,13 @@ export function createFillStyle(
   if (!isGradientFill(fill)) return fill;
   if (fill.type === "radial") {
     const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(w, h) / 2);
+    for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
+    return grad;
+  }
+  // C9: Conic (angular) gradient
+  if (fill.type === "conic") {
+    const startAngle = (fill.angle * Math.PI) / 180;
+    const grad = ctx.createConicGradient(startAngle, 0, 0);
     for (const stop of fill.stops) grad.addColorStop(stop.offset, stop.color);
     return grad;
   }
@@ -162,6 +198,47 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
   const hw = obj.width / 2;
   const hh = obj.height / 2;
 
+  // Items 1-4: If shape has been converted to bezier path, render from pathNodes
+  if (obj.pathNodes && obj.pathNodes.length > 0) {
+    ctx.beginPath();
+    const nodes = obj.pathNodes;
+    ctx.moveTo(nodes[0].x, nodes[0].y);
+    for (let i = 1; i < nodes.length; i++) {
+      const prev = nodes[i - 1];
+      const curr = nodes[i];
+      if (prev.cp2x !== undefined && curr.cp1x !== undefined) {
+        ctx.bezierCurveTo(prev.cp2x, prev.cp2y!, curr.cp1x, curr.cp1y!, curr.x, curr.y);
+      } else if (curr.cp1x !== undefined) {
+        ctx.quadraticCurveTo(curr.cp1x, curr.cp1y!, curr.x, curr.y);
+      } else {
+        ctx.lineTo(curr.x, curr.y);
+      }
+    }
+    if (obj.pathClosed !== false && nodes.length > 2) {
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (last.cp2x !== undefined && first.cp1x !== undefined) {
+        ctx.bezierCurveTo(last.cp2x, last.cp2y!, first.cp1x, first.cp1y!, first.x, first.y);
+      } else {
+        ctx.closePath();
+      }
+    }
+    // Apply fill and stroke
+    if (obj.fill && obj.fill !== "transparent") {
+      const fillStyle = createFillStyle(ctx, obj.fill, obj.width, obj.height);
+      ctx.fillStyle = fillStyle as string;
+      ctx.fill();
+    }
+    if (obj.stroke && obj.strokeWidth > 0) {
+      ctx.strokeStyle = obj.stroke;
+      ctx.lineWidth = obj.strokeWidth;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+    return;
+  }
+
   // SVG path clipart: scale path from viewBox 0 0 100 100 into object bounds
   if (obj.svgPath) {
     ctx.save();
@@ -174,6 +251,8 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
     if (obj.stroke && obj.strokeWidth > 0) {
       ctx.strokeStyle = obj.stroke;
       ctx.lineWidth = obj.strokeWidth * (100 / Math.max(obj.width, obj.height));
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
       ctx.stroke(path);
     }
     ctx.restore();
@@ -411,23 +490,29 @@ export function renderShape(ctx: CanvasRenderingContext2D, obj: ShapeObject): vo
     const fillStyle = createFillStyle(ctx, obj.fill, obj.width, obj.height);
     ctx.fillStyle = fillStyle as string;
     ctx.fill();
+    // Item 6: Apply dithering to gradient fills to prevent visible banding
+    if (isGradientFill(obj.fill) && obj.width > 100) {
+      const hw = obj.width / 2, hh = obj.height / 2;
+      applyGradientDither(ctx, Math.round(-hw), Math.round(-hh), Math.round(obj.width), Math.round(obj.height));
+    }
   }
 
-  // Stroke
+  // Item 7: Stroke with proper lineJoin/lineCap for professional output
   if (obj.stroke && obj.strokeWidth > 0) {
     ctx.strokeStyle = obj.stroke;
     ctx.lineWidth = obj.strokeWidth;
-    // Apply stroke dash pattern
+    ctx.lineJoin = "round";   // smooth corners instead of harsh miter points
+    ctx.lineCap = "round";    // rounded line ends instead of flat butt caps
     if (obj.strokeDash === "dashed") ctx.setLineDash([8, 4]);
     else if (obj.strokeDash === "dotted") ctx.setLineDash([2, 3]);
     ctx.stroke();
     ctx.setLineDash([]);
   } else if (obj.shapeType === "line" || obj.shapeType === "arrow" || obj.shapeType === "spiral") {
-    // Lines/spirals always have a stroke
     const fillStyle = createFillStyle(ctx, obj.fill, obj.width, obj.height);
     ctx.strokeStyle = fillStyle as string;
     ctx.lineWidth = obj.strokeWidth || 3;
-    // Apply stroke dash pattern
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     if (obj.strokeDash === "dashed") ctx.setLineDash([8, 4]);
     else if (obj.strokeDash === "dotted") ctx.setLineDash([2, 3]);
     ctx.stroke();

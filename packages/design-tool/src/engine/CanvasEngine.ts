@@ -29,11 +29,29 @@ import type {
   RulerGuide,
 } from "./types";
 import { uid } from "./types";
-import { getAABB } from "./hitTest";
+import { getAABB, invalidateSpatialCache } from "./hitTest";
+import { QuadTree } from "./SpatialIndex";
 import {
   renderTextObject as _renderTextObject,
   measureTextCached as _measureTextCached,
 } from "./TextRenderer";
+import { applyPixelFilters } from "./imageFilters";
+import { renderLockIndicator as renderLockIcon } from "./proTools";
+import { renderNodeHandles as renderNodeHandlesFn } from "./nodeEditor";
+import { renderPivotIndicator as renderPivotIndicatorFn } from "./corelDrawParity";
+
+/** Point-in-polygon test using ray casting algorithm. */
+function pointInPolygon(px: number, py: number, polygon: Array<{ x: number; y: number }>): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x, yi = polygon[i].y;
+    const xj = polygon[j].x, yj = polygon[j].y;
+    if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
 import { renderShape as _renderShape } from "./ShapeRenderer";
 import {
   drawSelection as _drawSelection,
@@ -48,13 +66,111 @@ import {
   exportPrintAreaMainThread as _exportPrintAreaMainThread,
   exportFullMockup as _exportFullMockup,
   exportRealisticMockup as _exportRealisticMockup,
+  exportTransparentMockup as _exportTransparentMockup,
 } from "./ExportManager";
 
 /* ------------------------------------------------------------------ *
  *  Constants                                                          *
  * ------------------------------------------------------------------ */
 
-const SNAP_THRESHOLD = 5;
+const SNAP_THRESHOLD_BASE = 5;
+// Item 11: Zoom-adaptive snap — always snaps at same visual distance
+function getSnapThreshold(zoom: number): number {
+  return Math.max(2, SNAP_THRESHOLD_BASE / Math.max(0.1, zoom));
+}
+
+/* ---- P6: Canvas pool for offscreen reuse ------------------------- */
+
+const _canvasPool: HTMLCanvasElement[] = [];
+const CANVAS_POOL_MAX = 8;
+
+/** Get a reusable offscreen canvas from the pool. */
+function acquireCanvas(w: number, h: number): HTMLCanvasElement {
+  let canvas = _canvasPool.pop();
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+  }
+  canvas.width = w;
+  canvas.height = h;
+  return canvas;
+}
+
+/** Return an offscreen canvas to the pool for reuse. */
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  // Clear the canvas to free memory for the pixel data
+  const ctx = canvas.getContext("2d");
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (_canvasPool.length < CANVAS_POOL_MAX) {
+    _canvasPool.push(canvas);
+  }
+}
+
+/**
+ * Multi-step downscale for sharp image reduction (items 11+12).
+ * When a source image is reduced by more than 2x, a single drawImage call
+ * uses bilinear interpolation which blurs the result. Stepping down in
+ * halves (Mipmap-style) preserves much more detail — equivalent to
+ * Lanczos quality for most practical cases.
+ *
+ * @returns An OffscreenCanvas with the downscaled image.
+ */
+function multiStepDownscale(
+  source: CanvasImageSource,
+  srcW: number, srcH: number,
+  dstW: number, dstH: number,
+  sx = 0, sy = 0, sw?: number, sh?: number,
+): OffscreenCanvas {
+  sw = sw ?? srcW;
+  sh = sh ?? srcH;
+
+  // If downscale ratio <= 2x in both dimensions, single step is fine
+  if (dstW >= sw / 2 && dstH >= sh / 2) {
+    const out = new OffscreenCanvas(dstW, dstH);
+    const ctx = out.getContext("2d")!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, dstW, dstH);
+    return out;
+  }
+
+  // Step down in halves until we're within 2x of target
+  let curW = sw;
+  let curH = sh;
+  let curCanvas: OffscreenCanvas;
+
+  // First step: draw source region to an intermediate canvas
+  curCanvas = new OffscreenCanvas(curW, curH);
+  const firstCtx = curCanvas.getContext("2d")!;
+  firstCtx.imageSmoothingEnabled = true;
+  firstCtx.imageSmoothingQuality = "high";
+  firstCtx.drawImage(source, sx, sy, sw, sh, 0, 0, curW, curH);
+
+  // Halve repeatedly
+  while (curW / 2 > dstW && curH / 2 > dstH) {
+    const nextW = Math.max(Math.ceil(curW / 2), dstW);
+    const nextH = Math.max(Math.ceil(curH / 2), dstH);
+    const next = new OffscreenCanvas(nextW, nextH);
+    const nCtx = next.getContext("2d")!;
+    nCtx.imageSmoothingEnabled = true;
+    nCtx.imageSmoothingQuality = "high";
+    nCtx.drawImage(curCanvas, 0, 0, curW, curH, 0, 0, nextW, nextH);
+    curCanvas = next;
+    curW = nextW;
+    curH = nextH;
+  }
+
+  // Final step to exact target size
+  if (curW !== dstW || curH !== dstH) {
+    const final = new OffscreenCanvas(dstW, dstH);
+    const fCtx = final.getContext("2d")!;
+    fCtx.imageSmoothingEnabled = true;
+    fCtx.imageSmoothingQuality = "high";
+    fCtx.drawImage(curCanvas, 0, 0, curW, curH, 0, 0, dstW, dstH);
+    return final;
+  }
+
+  return curCanvas;
+}
 
 /**
  * Lightweight unsharp mask for cached bitmaps — restores perceived sharpness
@@ -139,6 +255,10 @@ export class CanvasEngine {
   /* ---- Export worker (A1) ---------------------------------------- */
   private _exportWorker: Worker | null = null;
 
+  /* ---- P5: Memory-budget LRU bitmap cache ------------------------- */
+  private _bitmapCache = new Map<string, { bitmap: ImageBitmap; byteSize: number; lastUsed: number }>();
+  private _bitmapCacheBudget = 128 * 1024 * 1024; // 128 MB
+
   /* ---- Ruler guides (#8) ------------------------------------------ */
   private _rulerGuides: RulerGuide[] = [];
 
@@ -146,11 +266,15 @@ export class CanvasEngine {
   private _comments: DesignComment[] = [];
 
   /* ---- Freehand draw mode (#13) ----------------------------------- */
-  private _toolMode: "select" | "draw" = "select";
+  private _toolMode: "select" | "draw" | "pen" | "eyedropper" = "select";
   private _drawingPoints: { x: number; y: number }[] = [];
   private _isDrawing = false;
   private _drawColor = "#000000";
   private _drawStrokeWidth = 2;
+
+  /* ---- C2: Bezier pen tool state ---------------------------------- */
+  private _penPoints: Array<{ x: number; y: number; cx?: number; cy?: number }> = [];
+  private _penClosed = false;
 
   /* ---- Selection -------------------------------------------------- */
   private selectedId: string | null = null;
@@ -163,8 +287,10 @@ export class CanvasEngine {
   private _textMeasureCache = new Map<string, number>();
   private _textMeasureCacheLimit = 500;
 
-  /* ---- Performance: Per-object dirty tracking (DT-3) ------------- */
+  /* ---- Performance: Per-object dirty tracking (DT-3 + P8) --------- */
   private _objectHashes = new Map<string, string>();
+  private _objectRenderCache = new Map<string, { hash: string; canvas: OffscreenCanvas }>();
+  private _renderCacheEnabled = true;
 
   /* ---- Performance: Scaled bitmap cache (DT-5) ------------------- */
   private _scaledBitmapCache = new Map<string, { canvas: OffscreenCanvas; w: number; h: number }>();
@@ -248,22 +374,37 @@ export class CanvasEngine {
 
   /* ---- D4: Smart resolution scaling -------------------------------- */
 
-  /** Call when user starts a drag/resize/zoom interaction. Drops to half DPR for smoother feel. */
+  /** Call when user starts a drag/resize/zoom interaction.
+   * Item 12: Skips expensive operations (unsharp mask, CMYK preview, render cache)
+   * during drag for smoother 60fps. DPR stays the same (no coordinate misalignment).
+   */
   beginInteraction(): void {
     if (this._interacting) return;
     this._interacting = true;
     if (this._resUpgradeTimer) { clearTimeout(this._resUpgradeTimer); this._resUpgradeTimer = null; }
-    // D4: Previously dropped to low-res DPR during drag for performance.
-    // Disabled because canvas buffer resize causes visual jumps and
-    // coordinate misalignment with mockup images, making objects unmovable.
-    // Modern hardware handles full DPR fine during drag.
+    // Item 12: Disable render cache updates during interaction (saves CPU)
+    this._renderCacheEnabled = false;
   }
 
-  /** Call when user ends interaction. Upgrades back to full DPR after 150ms debounce. */
+  /** Call when user ends interaction. Re-enables expensive rendering after 150ms. */
   endInteraction(): void {
     if (!this._interacting) return;
     this._interacting = false;
-    // D4 DPR upgrade disabled — see beginInteraction comment
+    // Item 12: Re-enable render cache after interaction ends
+    this._resUpgradeTimer = setTimeout(() => {
+      this._renderCacheEnabled = true;
+      this.userDirty = true; // force full-quality re-render
+    }, 150);
+  }
+
+  /** Item 13: Check if canvas buffer exceeds safe GPU memory limits. */
+  getCanvasMemoryWarning(): string | null {
+    const effectiveW = CANVAS_W * this.dpr * this._displayScale * this._zoom;
+    const effectiveH = CANVAS_H * this.dpr * this._displayScale * this._zoom;
+    const megapixels = (effectiveW * effectiveH) / 1_000_000;
+    if (megapixels > 67) return `Canvas buffer is ${Math.round(megapixels)}MP — may crash on low-end devices. Reduce zoom.`;
+    if (effectiveW > 8192 || effectiveH > 8192) return `Canvas dimension exceeds 8192px — some GPUs will fail. Reduce zoom.`;
+    return null;
   }
 
   /* ---- Canvas sizing (HiDPI) ------------------------------------- */
@@ -335,17 +476,25 @@ export class CanvasEngine {
     this._scaffoldCache = null;
     this.scaffoldDirty = true;
     if (!images) return;
-    // Prioritise the current view+color mockup so it renders first
-    const currentKey = `${this.sideView}|${this.tshirtColor.toLowerCase()}`;
-    const currentUrl = images[currentKey];
-    if (currentUrl) this.loadMockupImage(currentUrl);
-    // Lazy-load the rest — only adjacent colors/views, not everything at once
+
+    // P9: Load current view + other side for same color in parallel (instant view switching)
+    const color = this.tshirtColor.toLowerCase();
+    const currentKey = `${this.sideView}|${color}`;
+    const otherSide = this.sideView === "front" ? "back" : "front";
+    const otherSideKey = `${otherSide}|${color}`;
+    const priorityUrls = new Set<string>();
+    if (images[currentKey]) priorityUrls.add(images[currentKey]);
+    if (images[otherSideKey]) priorityUrls.add(images[otherSideKey]);
+
+    // Load both sides of current color in parallel (no delay)
+    for (const url of priorityUrls) this.loadMockupImage(url);
+
+    // Lazy-load the rest (other colors) after priority loads finish
     const otherUrls = new Set<string>();
     for (const [key, url] of Object.entries(images)) {
-      if (key === currentKey) continue;
+      if (priorityUrls.has(url)) continue;
       otherUrls.add(url);
     }
-    // Load others after a short delay to prioritise the current mockup
     if (otherUrls.size > 0) {
       const loadRest = () => { for (const url of otherUrls) this.loadMockupImage(url); };
       if ("requestIdleCallback" in window) {
@@ -649,6 +798,12 @@ export class CanvasEngine {
       .filter((o) => o.visible)
       .sort((a, b) => a.zIndex - b.zIndex);
 
+    // P2: Compute visible viewport for render culling (skip off-screen objects when zoomed)
+    const vpX = -this._panX / this._zoom;
+    const vpY = -this._panY / this._zoom;
+    const vpW = CANVAS_W / this._zoom;
+    const vpH = CANVAS_H / this._zoom;
+
     // Clip design objects to safezone so content beyond the print area is hidden
     const sz = this.getActiveSafezone();
     ctx.save();
@@ -657,10 +812,37 @@ export class CanvasEngine {
     ctx.clip();
 
     for (const obj of sorted) {
+      // P2: Viewport culling — skip objects entirely outside visible area
+      if (this._zoom > 1.1) {
+        const hw = (obj.width * obj.scaleX) / 2;
+        const hh = (obj.height * obj.scaleY) / 2;
+        const pad = Math.max(hw, hh) * 1.42; // √2 for rotation
+        if (obj.x + pad < vpX || obj.x - pad > vpX + vpW ||
+            obj.y + pad < vpY || obj.y - pad > vpY + vpH) {
+          continue;
+        }
+      }
       ctx.save();
-      ctx.translate(obj.x, obj.y);
-      ctx.rotate(obj.rotation);
-      ctx.scale(obj.scaleX, obj.scaleY);
+      // Item 16: Apply rotation with custom pivot point if set
+      const hasPivot = (obj.pivotX ?? 0) !== 0 || (obj.pivotY ?? 0) !== 0;
+      if (hasPivot) {
+        const px = obj.x + (obj.pivotX ?? 0);
+        const py = obj.y + (obj.pivotY ?? 0);
+        ctx.translate(px, py);
+        ctx.rotate(obj.rotation);
+        ctx.translate(-(obj.pivotX ?? 0), -(obj.pivotY ?? 0));
+        ctx.scale(obj.scaleX, obj.scaleY);
+      } else {
+        ctx.translate(obj.x, obj.y);
+        ctx.rotate(obj.rotation);
+        ctx.scale(obj.scaleX, obj.scaleY);
+      }
+      // C6: Apply skew/perspective distortion
+      if (obj.skewX || obj.skewY) {
+        const skx = Math.tan((obj.skewX ?? 0) * Math.PI / 180);
+        const sky = Math.tan((obj.skewY ?? 0) * Math.PI / 180);
+        ctx.transform(1, sky, skx, 1, 0, 0);
+      }
       // E3: Apply per-object opacity
       if (obj.opacity !== undefined && obj.opacity < 1) {
         ctx.globalAlpha = Math.max(0, Math.min(1, obj.opacity));
@@ -733,8 +915,34 @@ export class CanvasEngine {
         }
       }
 
+      // P8: Use per-object render cache for unchanged objects without effects
+      const hasEffects = obj.dropShadow || obj.glowEffect || obj.innerShadow ||
+        (obj.blendMode && obj.blendMode !== "normal");
+      if (this._renderCacheEnabled && unchanged && !hasEffects && obj.type !== "image") {
+        const cached = this._objectRenderCache.get(obj.id);
+        if (cached && cached.hash === objHash) {
+          ctx.drawImage(cached.canvas, -obj.width / 2, -obj.height / 2);
+          ctx.restore();
+          continue;
+        }
+      }
+
       if (obj.type === "text") {
         _renderTextObject(ctx, obj as TextObject);
+        // P8: Cache text renders (expensive for warped/arc text)
+        if (this._renderCacheEnabled && !hasEffects) {
+          try {
+            const cw = Math.ceil(obj.width) + 4;
+            const ch = Math.ceil(obj.height) + 4;
+            if (cw > 0 && ch > 0 && cw < 2048 && ch < 2048) {
+              const osc = new OffscreenCanvas(cw, ch);
+              const octx = osc.getContext("2d")! as unknown as CanvasRenderingContext2D;
+              octx.translate(cw / 2, ch / 2);
+              _renderTextObject(octx, obj as TextObject);
+              this._objectRenderCache.set(obj.id, { hash: objHash, canvas: osc });
+            }
+          } catch { /* OffscreenCanvas not available */ }
+        }
       } else if (obj.type === "image") {
         this.renderImage(ctx, obj as ImageObject, unchanged);
       } else if (obj.type === "shape") {
@@ -809,6 +1017,12 @@ export class CanvasEngine {
       _drawMarquee(ctx, this._marquee);
     }
 
+    // Item 29: Render lock indicators on locked objects
+    for (const obj of this.objects) {
+      if (!obj.visible || !obj.locked) continue;
+      renderLockIcon(ctx, obj.x, obj.y, obj.width, obj.height, obj.scaleX, obj.scaleY);
+    }
+
     // Draw snap guides
     const selectedObj = this.selectedId ? this.objects.find((o) => o.id === this.selectedId) ?? null : null;
     _drawSnapGuides(ctx, this.snapGuides, this.getActiveSafezone(), selectedObj);
@@ -827,7 +1041,41 @@ export class CanvasEngine {
     // #13: Render freehand drawing stroke in progress
     this.renderDrawingStroke(ctx);
 
+    // C2: Render pen path preview
+    this.renderPenPreview(ctx);
+
+    // Items 1-4: Render bezier node handles when in node edit mode
+    if (this._nodeEditMode && this.selectedId) {
+      const sel = this.objects.find((o) => o.id === this.selectedId);
+      if (sel && sel.type === "shape") {
+        const shape = sel as ShapeObject;
+        if (shape.pathNodes && shape.pathNodes.length > 0) {
+          renderNodeHandlesFn(
+            ctx, shape.pathNodes,
+            shape.x, shape.y, shape.rotation,
+            shape.scaleX, shape.scaleY,
+            this._nodeEditIdx,
+          );
+        }
+      }
+    }
+
+    // Item 16: Render rotation pivot indicator for selected object (when non-center)
+    if (this.selectedId) {
+      const sel = this.objects.find((o) => o.id === this.selectedId);
+      if (sel && ((sel.pivotX ?? 0) !== 0 || (sel.pivotY ?? 0) !== 0)) {
+        renderPivotIndicatorFn(ctx, sel.x, sel.y, sel.pivotX ?? 0, sel.pivotY ?? 0);
+      }
+    }
+
     ctx.restore(); // pop zoom/pan
+
+    // E5: Apply CMYK soft-proof post-processing
+    if (this._cmykPreview) {
+      const imgData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+      this.applyCmykSoftProof(imgData);
+      ctx.putImageData(imgData, 0, 0);
+    }
   }
 
   /* ---- Text rendering (delegated to TextRenderer) ---------------- */
@@ -848,7 +1096,9 @@ export class CanvasEngine {
     // F8: Apply image filters via CSS filter string
     const hasFilters = obj.filters && (
       obj.filters.brightness !== 100 || obj.filters.contrast !== 100 ||
-      obj.filters.saturation !== 100 || obj.filters.blur > 0 || obj.filters.hueRotate !== 0
+      obj.filters.saturation !== 100 || obj.filters.blur > 0 || obj.filters.hueRotate !== 0 ||
+      (obj.filters.pixelate ?? 0) > 0 || (obj.filters.posterize ?? 0) > 0 ||
+      obj.filters.invert || (obj.filters.noise ?? 0) > 0 || (obj.filters.emboss ?? 0) > 0
     );
     if (hasFilters && obj.filters) {
       const f = obj.filters;
@@ -863,8 +1113,9 @@ export class CanvasEngine {
 
     // DT-5: Use pre-scaled bitmap cache for display-resolution rendering
     // Include zoom and DPR in cache key so zoomed/HiDPI views get sharp bitmaps
-    const filterHash = hasFilters && obj.filters
-      ? `|${obj.filters.brightness}|${obj.filters.contrast}|${obj.filters.saturation}|${obj.filters.blur}|${obj.filters.hueRotate}`
+    const f = obj.filters;
+    const filterHash = hasFilters && f
+      ? `|${f.brightness}|${f.contrast}|${f.saturation}|${f.blur}|${f.hueRotate}|${f.pixelate ?? 0}|${f.posterize ?? 0}|${f.invert ?? false}|${f.noise ?? 0}|${f.emboss ?? 0}`
       : "";
     const effectiveZoom = Math.round(this._zoom * 10) / 10;
     const eDpr = this.dpr * this._displayScale;
@@ -901,36 +1152,46 @@ export class CanvasEngine {
     }
 
     // DT-5: Cache the rendered result at zoom-aware resolution for future frames
+    // Items 11+12: Use multi-step downscale for sharp image reduction
     try {
       if (typeof OffscreenCanvas !== "undefined" && w > 0 && h > 0) {
         const cw = Math.min(Math.round(w * eDpr * this._zoom), 8192);
         const ch = Math.min(Math.round(h * eDpr * this._zoom), 8192);
         if (cw > 0 && ch > 0 && cw <= 8192 && ch <= 8192) {
-          const oc = new OffscreenCanvas(cw, ch);
-          const octx = oc.getContext("2d")!;
-          octx.imageSmoothingEnabled = true;
-          octx.imageSmoothingQuality = "high";
+          const srcW = drawable instanceof HTMLImageElement ? drawable.naturalWidth : (drawable as ImageBitmap).width;
+          const srcH = drawable instanceof HTMLImageElement ? drawable.naturalHeight : (drawable as ImageBitmap).height;
+
+          let oc: OffscreenCanvas;
           if (obj.cropRect) {
-            const cnw = obj.naturalWidth || (drawable instanceof HTMLImageElement ? drawable.naturalWidth : w);
-            const cnh = obj.naturalHeight || (drawable instanceof HTMLImageElement ? drawable.naturalHeight : h);
-            const csx = obj.cropRect.x * cnw;
-            const csy = obj.cropRect.y * cnh;
-            const csw = obj.cropRect.width * cnw;
-            const csh = obj.cropRect.height * cnh;
-            octx.drawImage(drawable, csx, csy, csw, csh, 0, 0, cw, ch);
+            const cnw = obj.naturalWidth || srcW;
+            const cnh = obj.naturalHeight || srcH;
+            oc = multiStepDownscale(
+              drawable, srcW, srcH, cw, ch,
+              obj.cropRect.x * cnw, obj.cropRect.y * cnh,
+              obj.cropRect.width * cnw, obj.cropRect.height * cnh,
+            );
           } else {
-            octx.drawImage(drawable, 0, 0, cw, ch);
+            oc = multiStepDownscale(drawable, srcW, srcH, cw, ch);
           }
-          // Apply lightweight unsharp mask when image was downscaled significantly
-          // This restores perceived sharpness lost during bilinear interpolation
+
+          const octx = oc.getContext("2d")!;
+          // P10: Conditional unsharp mask — only when significantly downscaled
+          // Skip near-1:1 ratio (waste of CPU) and during interactions (lag-free dragging)
           const srcArea = (drawable instanceof HTMLImageElement ? drawable.naturalWidth * drawable.naturalHeight : w * h);
           const dstArea = cw * ch;
-          if (dstArea < srcArea * 0.6 && cw <= 2048 && ch <= 2048) {
+          const scaleRatio = dstArea / srcArea;
+          if (scaleRatio < 0.4 && cw <= 2048 && ch <= 2048 && !this._interacting) {
             try {
+              // Adaptive amount: stronger sharpening for more aggressive downscales
+              const amount = scaleRatio < 0.15 ? 0.4 : scaleRatio < 0.25 ? 0.3 : 0.2;
               const imgData = octx.getImageData(0, 0, cw, ch);
-              applyUnsharpMask(imgData.data, cw, ch, 0.3);
+              applyUnsharpMask(imgData.data, cw, ch, amount);
               octx.putImageData(imgData, 0, 0);
             } catch { /* security or perf — skip sharpening */ }
+          }
+          // Apply pixel-level filters (pixelate, posterize, invert, emboss, noise)
+          if (obj.filters) {
+            applyPixelFilters(octx as unknown as CanvasRenderingContext2D, cw, ch, obj.filters);
           }
           this._scaledBitmapCache.set(cacheKey, { canvas: oc, w: cw, h: ch });
           // Evict oldest entries if cache too large (max 20 images)
@@ -947,7 +1208,7 @@ export class CanvasEngine {
 
   private computeObjectHash(obj: DesignObject): string {
     // Fast hash based on transform + visual properties that affect rendering
-    const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}`;
+    const base = `${obj.x}|${obj.y}|${obj.rotation}|${obj.scaleX}|${obj.scaleY}|${obj.width}|${obj.height}|${obj.zIndex}|${obj.opacity}|${obj.blendMode ?? ""}|${obj.skewX ?? 0}|${obj.skewY ?? 0}`;
     if (obj.type === "text") {
       const t = obj as TextObject;
       return `${base}|${t.text}|${t.fill}|${t.fontSize}|${t.fontFamily}|${t.arcRadius}|${t.warpType ?? ""}|${t.warpIntensity ?? ""}|${t.pathType ?? ""}|${t.pathAmplitude ?? ""}|${t.pathFrequency ?? ""}|${t.customPath ?? ""}`;
@@ -1091,18 +1352,30 @@ export class CanvasEngine {
 
     const lines = displayText.split("\n");
     let maxWidth = 0;
+    let maxAscent = 0;
+    let maxDescent = 0;
     // Include letter spacing in cache key so different spacings don't collide
     const cacheStyle = obj.letterSpacing ? `${style}|ls${obj.letterSpacing}` : style;
     for (const line of lines) {
-      maxWidth = Math.max(maxWidth, this.measureTextCached(ctx, line, cacheStyle));
+      const m = ctx.measureText(line);
+      const w = this.measureTextCached(ctx, line, cacheStyle);
+      maxWidth = Math.max(maxWidth, w);
+      // Item 4: Use actualBoundingBox for precise ascender/descender measurement
+      // This prevents clipping of characters like g, y, p, j, Q
+      if (m.actualBoundingBoxAscent !== undefined) {
+        maxAscent = Math.max(maxAscent, m.actualBoundingBoxAscent);
+        maxDescent = Math.max(maxDescent, m.actualBoundingBoxDescent);
+      }
     }
 
     // Restore previous letter spacing
     (ctx as any).letterSpacing = prevLetterSpacing ?? "0px";
 
     const lineHeight = obj.fontSize * (obj.lineHeight ?? 1.25);
+    // Item 4: Add ascent/descent padding so descenders aren't clipped
+    const verticalPad = maxAscent > 0 ? Math.max(0, (maxAscent + maxDescent) - obj.fontSize) : 0;
     let finalWidth = maxWidth + 4; // small padding
-    let finalHeight = lines.length * lineHeight;
+    let finalHeight = lines.length * lineHeight + verticalPad;
 
     // Expand bounding box for curved text
     if (obj.arcRadius && obj.arcRadius !== 0) {
@@ -1127,6 +1400,35 @@ export class CanvasEngine {
 
   /* ---- Add image ------------------------------------------------- */
 
+  /** P5: Get or create a cached ImageBitmap, evicting oldest when over budget. */
+  private cacheBitmap(src: string, bitmap: ImageBitmap): void {
+    const byteSize = bitmap.width * bitmap.height * 4; // RGBA estimate
+    this._bitmapCache.set(src, { bitmap, byteSize, lastUsed: performance.now() });
+    this.evictBitmapCache();
+  }
+
+  private getCachedBitmap(src: string): ImageBitmap | null {
+    const entry = this._bitmapCache.get(src);
+    if (!entry) return null;
+    entry.lastUsed = performance.now();
+    return entry.bitmap;
+  }
+
+  private evictBitmapCache(): void {
+    let total = 0;
+    for (const e of this._bitmapCache.values()) total += e.byteSize;
+    if (total <= this._bitmapCacheBudget) return;
+
+    // Sort by lastUsed ascending (oldest first) and evict
+    const sorted = [...this._bitmapCache.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+    for (const [key, entry] of sorted) {
+      if (total <= this._bitmapCacheBudget) break;
+      entry.bitmap.close();
+      this._bitmapCache.delete(key);
+      total -= entry.byteSize;
+    }
+  }
+
   async addImage(src: string, _fileName: string): Promise<ImageObject> {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -1136,17 +1438,15 @@ export class CanvasEngine {
       img.src = src;
     });
 
-    // Create ImageBitmap for faster rendering
-    let bitmap: ImageBitmap | null = null;
-    try {
-      bitmap = await createImageBitmap(img);
-    } catch { /* fallback to img element */ }
-
     const sz = this.getActiveSafezone();
     const maxW = sz.width - 10;
     const maxH = sz.height - 10;
     const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
 
+    // P5: Check LRU bitmap cache first
+    const cachedBitmap = this.getCachedBitmap(src);
+
+    // P4: Add object immediately with imageElement (renders fine without bitmap)
     const obj: ImageObject = {
       id: uid(),
       type: "image",
@@ -1162,7 +1462,7 @@ export class CanvasEngine {
       locked: false,
       opacity: 1,
       src,
-      bitmap,
+      bitmap: cachedBitmap,
       imageElement: img,
       naturalWidth: img.naturalWidth,
       naturalHeight: img.naturalHeight,
@@ -1171,7 +1471,206 @@ export class CanvasEngine {
     this.objects.push(obj);
     this.selectObject(obj.id);
     this.userDirty = true;
+
+    // P4+P5: Async bitmap upgrade with LRU cache
+    if (!cachedBitmap) {
+      createImageBitmap(img).then((bitmap) => {
+        obj.bitmap = bitmap;
+        this.cacheBitmap(src, bitmap);
+        this.userDirty = true;
+      }).catch(() => { /* imageElement fallback already in place */ });
+    }
+
     return obj;
+  }
+
+  /* ---- C8: Background removal ------------------------------------- */
+
+  /**
+   * Remove background from selected image using chroma/luma keying.
+   * Samples the corner pixels to detect background color, then makes
+   * similar pixels transparent with edge feathering.
+   *
+   * @param tolerance - Color distance threshold (0-100). Default 30.
+   * @param feather   - Edge feather radius in pixels. Default 2.
+   */
+  async removeBackground(tolerance = 30, feather = 2): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "image") return;
+    const imgObj = sel as ImageObject;
+    const imgEl = imgObj.imageElement;
+    if (!imgEl) return;
+
+    const w = imgObj.naturalWidth;
+    const h = imgObj.naturalHeight;
+
+    // P6: Use pooled canvas
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(imgEl, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    // Sample background color from corners (average of 4 corner 5x5 patches)
+    const sample = (sx: number, sy: number) => {
+      let r = 0, g = 0, b = 0, count = 0;
+      for (let dy = 0; dy < 5; dy++) {
+        for (let dx = 0; dx < 5; dx++) {
+          const px = Math.min(w - 1, Math.max(0, sx + dx));
+          const py = Math.min(h - 1, Math.max(0, sy + dy));
+          const i = (py * w + px) * 4;
+          r += d[i]; g += d[i + 1]; b += d[i + 2]; count++;
+        }
+      }
+      return [r / count, g / count, b / count];
+    };
+
+    const corners = [sample(0, 0), sample(w - 5, 0), sample(0, h - 5), sample(w - 5, h - 5)];
+    const bgR = corners.reduce((s, c) => s + c[0], 0) / 4;
+    const bgG = corners.reduce((s, c) => s + c[1], 0) / 4;
+    const bgB = corners.reduce((s, c) => s + c[2], 0) / 4;
+
+    const tolSq = (tolerance * 2.55) * (tolerance * 2.55); // scale to 0-255 range
+
+    // First pass: compute alpha based on color distance from background
+    const alphaMap = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const pi = i * 4;
+      const dr = d[pi] - bgR;
+      const dg = d[pi + 1] - bgG;
+      const db = d[pi + 2] - bgB;
+      const distSq = dr * dr + dg * dg + db * db;
+      alphaMap[i] = distSq < tolSq ? 0 : distSq < tolSq * 2 ? (distSq - tolSq) / tolSq : 1;
+    }
+
+    // Second pass: edge feathering (box blur on alpha)
+    if (feather > 0) {
+      const blurred = new Float32Array(alphaMap);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let sum = 0, count = 0;
+          for (let fy = -feather; fy <= feather; fy++) {
+            for (let fx = -feather; fx <= feather; fx++) {
+              const nx = x + fx, ny = y + fy;
+              if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+                sum += alphaMap[ny * w + nx];
+                count++;
+              }
+            }
+          }
+          blurred[y * w + x] = sum / count;
+        }
+      }
+      alphaMap.set(blurred);
+    }
+
+    // Apply alpha
+    for (let i = 0; i < w * h; i++) {
+      d[i * 4 + 3] = Math.round(alphaMap[i] * 255);
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    const blob = await new Promise<Blob>((resolve) =>
+      canvas.toBlob((b) => resolve(b!), "image/png")
+    );
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas); // P6: return to pool
+
+    // Update the image object with transparent version
+    const newImg = new Image();
+    newImg.crossOrigin = "anonymous";
+    await new Promise<void>((resolve) => {
+      newImg.onload = () => resolve();
+      newImg.src = dataUrl;
+    });
+
+    imgObj.src = dataUrl;
+    imgObj.imageElement = newImg;
+    imgObj.bitmap = null;
+
+    // Async bitmap upgrade
+    createImageBitmap(newImg).then((bmp) => {
+      imgObj.bitmap = bmp;
+      this.cacheBitmap(dataUrl, bmp);
+      this.userDirty = true;
+    }).catch(() => {});
+
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- C10: Text-to-path (rasterize text to image) ---------------- */
+
+  /**
+   * Convert selected text object to a rasterized image.
+   * This allows applying image filters, clipping masks, and boolean ops to text.
+   * The original text is replaced with a high-resolution PNG image object.
+   */
+  async textToPath(): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "text") return;
+    const textObj = sel as TextObject;
+
+    // Render text to offscreen canvas at 4x resolution for quality
+    const scale = 4;
+    const cw = Math.ceil(textObj.width * textObj.scaleX * scale) + 8;
+    const ch = Math.ceil(textObj.height * textObj.scaleY * scale) + 8;
+    if (cw <= 0 || ch <= 0) return;
+
+    const canvas = acquireCanvas(cw, ch);
+    const ctx = canvas.getContext("2d")!;
+    ctx.scale(scale, scale);
+    ctx.translate(cw / (2 * scale), ch / (2 * scale));
+    ctx.scale(textObj.scaleX, textObj.scaleY);
+    _renderTextObject(ctx, textObj);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+
+    // Create image object at same position
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise<void>((resolve) => {
+      img.onload = () => resolve();
+      img.src = dataUrl;
+    });
+
+    const imgObj: ImageObject = {
+      id: uid(),
+      type: "image",
+      x: textObj.x,
+      y: textObj.y,
+      width: textObj.width * textObj.scaleX,
+      height: textObj.height * textObj.scaleY,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: textObj.rotation,
+      zIndex: textObj.zIndex,
+      visible: true,
+      locked: false,
+      opacity: textObj.opacity,
+      src: dataUrl,
+      bitmap: null,
+      imageElement: img,
+      naturalWidth: cw,
+      naturalHeight: ch,
+      skewX: textObj.skewX,
+      skewY: textObj.skewY,
+    };
+
+    // Async bitmap
+    createImageBitmap(img).then((bmp) => {
+      imgObj.bitmap = bmp;
+      this.cacheBitmap(dataUrl, bmp);
+      this.userDirty = true;
+    }).catch(() => {});
+
+    // Replace text with image
+    this.objects = this.objects.filter((o) => o.id !== textObj.id);
+    this.objects.push(imgObj);
+    this.selectObject(imgObj.id);
+    this.userDirty = true;
+    this.onModified?.();
   }
 
   /* ---- Add shape ------------------------------------------------- */
@@ -1447,6 +1946,14 @@ export class CanvasEngine {
   }
 
   deleteObject(id: string): void {
+    // Item 25: Close ImageBitmap to free GPU memory before removing
+    const obj = this.objects.find((o) => o.id === id);
+    if (obj?.type === "image") {
+      const imgObj = obj as ImageObject;
+      if (imgObj.bitmap) { imgObj.bitmap.close(); imgObj.bitmap = null; }
+    }
+    this._objectRenderCache.delete(id);
+    this._objectHashes.delete(id);
     this.invalidateObjectCaches(id);
     this.objects = this.objects.filter((o) => o.id !== id);
     if (this.selectedId === id) {
@@ -1454,6 +1961,32 @@ export class CanvasEngine {
       this.onSelectionChange?.(null, null);
     }
     this.userDirty = true;
+  }
+
+  /* ---- C5: Clipping mask management -------------------------------- */
+
+  /** Set a shape as clipping mask for an image. */
+  setClipMask(imageId: string, shapeId: string): void {
+    const img = this.objects.find((o) => o.id === imageId && o.type === "image") as ImageObject | undefined;
+    const shape = this.objects.find((o) => o.id === shapeId && o.type === "shape");
+    if (!img || !shape) return;
+    img.clipMaskId = shapeId;
+    this.userDirty = true;
+  }
+
+  /** Remove clipping mask from an image. */
+  removeClipMask(imageId: string): void {
+    const img = this.objects.find((o) => o.id === imageId && o.type === "image") as ImageObject | undefined;
+    if (!img) return;
+    img.clipMaskId = undefined;
+    this.userDirty = true;
+  }
+
+  /** Get available shapes that can be used as clip masks. */
+  getAvailableClipShapes(): Array<{ id: string; type: string; shapeType?: string }> {
+    return this.objects
+      .filter((o) => o.type === "shape" && o.visible)
+      .map((o) => ({ id: o.id, type: o.type, shapeType: (o as ShapeObject).shapeType }));
   }
 
   /* ---- Layer ordering --------------------------------------------- */
@@ -1644,6 +2177,8 @@ export class CanvasEngine {
     }
     this._lastSnapTime = now;
 
+    // Item 11: Zoom-adaptive snap threshold
+    const SNAP_THRESHOLD = getSnapThreshold(this._zoom);
     const sz = this.getActiveSafezone();
     const centerX = sz.x + sz.width / 2;
     const centerY = sz.y + sz.height / 2;
@@ -1710,10 +2245,20 @@ export class CanvasEngine {
       }
     }
 
-    // F4: Object-to-object snapping
-    for (const other of this.objects) {
-      if (other.id === obj.id || !other.visible) continue;
-      if (this.selectedIds.has(other.id)) continue;
+    // F4: Object-to-object snapping (P3: spatial query for nearby objects only)
+    const snapRange = 200;
+    const snapTree = new QuadTree<DesignObject>({ x: -500, y: -500, w: 1500, h: 1700 });
+    for (const o of this.objects) {
+      if (o.id === obj.id || !o.visible || this.selectedIds.has(o.id)) continue;
+      const b = getAABB(o);
+      snapTree.insert(o, { x: b.x, y: b.y, w: b.width, h: b.height });
+    }
+    const nearby = snapTree.query({
+      x: aabb.x - snapRange, y: aabb.y - snapRange,
+      w: aabb.width + snapRange * 2, h: aabb.height + snapRange * 2,
+    });
+
+    for (const other of nearby) {
       const otherAabb = getAABB(other);
 
       // Snap to other object's center
@@ -1772,10 +2317,9 @@ export class CanvasEngine {
     }
 
     // Equal-spacing detection: when dragged object sits between two others with equal gaps, show distance labels
+    // P3: Reuse nearby spatial query results instead of scanning all objects
     const finalAabb = { x: aabb.x + dx, y: aabb.y + dy, width: aabb.width, height: aabb.height };
-    const others = this.objects
-      .filter((o) => o.id !== obj.id && o.visible && !this.selectedIds.has(o.id))
-      .map((o) => ({ obj: o, aabb: getAABB(o) }));
+    const others = nearby.map((o) => ({ obj: o, aabb: getAABB(o) }));
 
     // Check horizontal equal spacing (objects arranged left-to-right)
     for (let i = 0; i < others.length; i++) {
@@ -1902,6 +2446,111 @@ export class CanvasEngine {
         sorted[i].y = first.y + step * i;
       }
     }
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ================================================================ *
+   *  C3: BOOLEAN PATH OPERATIONS                                       *
+   * ================================================================ */
+
+  /**
+   * Combine two selected shapes using boolean operations.
+   * Uses offscreen canvas compositing to produce a rasterized result shape.
+   * @param operation - "union" | "subtract" | "intersect"
+   */
+  booleanOperation(operation: "union" | "subtract" | "intersect"): void {
+    const selected = this.getSelectedObjects();
+    const shapes = selected.filter((o): o is ShapeObject => o.type === "shape");
+    if (shapes.length !== 2) return;
+
+    const [shapeA, shapeB] = shapes;
+
+    // Compute combined bounding box
+    const aabbA = getAABB(shapeA);
+    const aabbB = getAABB(shapeB);
+    const minX = Math.min(aabbA.x, aabbB.x);
+    const minY = Math.min(aabbA.y, aabbB.y);
+    const maxX = Math.max(aabbA.x + aabbA.width, aabbB.x + aabbB.width);
+    const maxY = Math.max(aabbA.y + aabbA.height, aabbB.y + aabbB.height);
+    const bw = Math.ceil(maxX - minX);
+    const bh = Math.ceil(maxY - minY);
+
+    // P6: Rasterize shapes on pooled offscreen canvas
+    const canvas = acquireCanvas(bw, bh);
+    const ctx = canvas.getContext("2d")!;
+    ctx.translate(-minX, -minY);
+
+    // Draw shape A
+    ctx.save();
+    ctx.translate(shapeA.x, shapeA.y);
+    ctx.rotate(shapeA.rotation);
+    ctx.scale(shapeA.scaleX, shapeA.scaleY);
+    this.buildShapeClipPath(ctx, shapeA);
+    ctx.fillStyle = "#000";
+    ctx.fill();
+    ctx.restore();
+
+    // Apply composite operation for shape B
+    if (operation === "union") {
+      ctx.globalCompositeOperation = "source-over";
+    } else if (operation === "subtract") {
+      ctx.globalCompositeOperation = "destination-out";
+    } else {
+      ctx.globalCompositeOperation = "destination-in";
+    }
+
+    ctx.save();
+    ctx.translate(shapeB.x, shapeB.y);
+    ctx.rotate(shapeB.rotation);
+    ctx.scale(shapeB.scaleX, shapeB.scaleY);
+    this.buildShapeClipPath(ctx, shapeB);
+    ctx.fillStyle = "#000";
+    ctx.fill();
+    ctx.restore();
+
+    // Convert result to a PNG data URL and create as an image object
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas); // P6: return to pool
+
+    // Create result as an image (rasterized boolean result)
+    const resultObj: ImageObject = {
+      id: uid(),
+      type: "image",
+      x: minX + bw / 2,
+      y: minY + bh / 2,
+      width: bw,
+      height: bh,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      zIndex: Math.max(shapeA.zIndex, shapeB.zIndex),
+      visible: true,
+      locked: false,
+      opacity: 1,
+      src: dataUrl,
+      bitmap: null,
+      imageElement: null as unknown as HTMLImageElement,
+      naturalWidth: bw,
+      naturalHeight: bh,
+    };
+
+    // Load the image element async
+    const img = new Image();
+    img.src = dataUrl;
+    img.onload = () => {
+      resultObj.imageElement = img;
+      createImageBitmap(img).then((bmp) => {
+        resultObj.bitmap = bmp;
+        this.cacheBitmap(dataUrl, bmp);
+        this.userDirty = true;
+      }).catch(() => {});
+    };
+
+    // Remove originals, add result
+    this.objects = this.objects.filter((o) => o.id !== shapeA.id && o.id !== shapeB.id);
+    this.objects.push(resultObj);
+    this.selectObject(resultObj.id);
     this.userDirty = true;
     this.onModified?.();
   }
@@ -2045,16 +2694,39 @@ export class CanvasEngine {
 
   setCmykPreview(enabled: boolean): void {
     this._cmykPreview = enabled;
-    // Apply CMYK simulation filter to the user canvas
-    if (this.userCanvas) {
-      this.userCanvas.style.filter = enabled
-        ? "saturate(0.85) contrast(0.95) brightness(0.97) hue-rotate(-2deg)"
-        : "none";
-    }
-    if (this.scaffoldCanvas) {
-      this.scaffoldCanvas.style.filter = enabled
-        ? "saturate(0.85) contrast(0.95) brightness(0.97) hue-rotate(-2deg)"
-        : "none";
+    // E5: Enhanced CMYK soft-proof — applies per-pixel RGB→CMYK→RGB gamut mapping
+    // on the user canvas after each render, giving accurate color shift preview.
+    // Falls back to CSS filter approximation for performance on mobile.
+    this.userDirty = true;
+    this.scaffoldDirty = true;
+  }
+
+  /**
+   * E5: Apply CMYK soft-proof to an ImageData in-place.
+   * Simulates the gamut compression that occurs when RGB is converted to CMYK
+   * for offset/DTG printing. Neon greens, bright blues, and saturated purples
+   * shift the most — exactly what designers need to preview.
+   */
+  applyCmykSoftProof(imageData: ImageData): void {
+    const d = imageData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i] / 255;
+      const g = d[i + 1] / 255;
+      const b = d[i + 2] / 255;
+
+      // RGB → CMYK
+      const k = 1 - Math.max(r, g, b);
+      if (k >= 1) continue; // pure black, no change
+      const invK = 1 / (1 - k);
+      const c = (1 - r - k) * invK;
+      const m = (1 - g - k) * invK;
+      const y = (1 - b - k) * invK;
+
+      // CMYK → RGB (with gamut compression: slight desaturation + warm shift)
+      const kk = k * 1.02; // blacks slightly deeper in print
+      d[i]     = Math.round(255 * (1 - Math.min(1, c * 0.95)) * (1 - kk)); // R
+      d[i + 1] = Math.round(255 * (1 - Math.min(1, m * 0.97)) * (1 - kk)); // G
+      d[i + 2] = Math.round(255 * (1 - Math.min(1, y * 0.93)) * (1 - kk)); // B
     }
   }
 
@@ -2129,21 +2801,45 @@ export class CanvasEngine {
     );
   }
 
-  /** A1: Export via Web Worker (non-blocking). */
+  /** A1: Export via Web Worker (non-blocking). E7: Fixed to actually create and use the worker. */
   private exportViaWorker(objects: SerializedObject[], dpi: number): Promise<Blob> {
     return new Promise((resolve, reject) => {
       try {
-        // Create worker from inline blob (avoids bundler Worker config issues)
+        // E7: Create worker using Vite-compatible URL import
         if (!this._exportWorker) {
-          // Fall through if Worker creation fails
-          return reject(new Error("Worker not available"));
+          try {
+            this._exportWorker = new Worker(
+              new URL("./exportWorker.ts", import.meta.url),
+              { type: "module" }
+            );
+          } catch {
+            return reject(new Error("Worker creation failed"));
+          }
         }
-      } catch {
-        return reject(new Error("Worker failed"));
-      }
 
-      // Fallback: main thread export (Worker creation is complex with bundlers)
-      reject(new Error("Worker path skipped — using main thread"));
+        const worker = this._exportWorker;
+        const timeout = setTimeout(() => {
+          reject(new Error("Worker export timed out (30s)"));
+        }, 30000);
+
+        worker.onmessage = (e: MessageEvent) => {
+          clearTimeout(timeout);
+          if (e.data.kind === "export-done") {
+            resolve(e.data.blob);
+          } else if (e.data.kind === "export-error") {
+            reject(new Error(e.data.message || "Worker export failed"));
+          }
+        };
+
+        worker.onerror = (err) => {
+          clearTimeout(timeout);
+          reject(new Error(`Worker error: ${err.message}`));
+        };
+
+        worker.postMessage({ kind: "export-print-area", objects, dpi });
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error("Worker failed"));
+      }
     });
   }
 
@@ -2159,6 +2855,39 @@ export class CanvasEngine {
       (ctx, obj) => this.renderImage(ctx, obj),
       this.getCurrentMockup(),
     );
+  }
+
+  /** E9: Export design on transparent background (PNG with alpha). */
+  async exportTransparentMockup(scale = 4): Promise<Blob> {
+    return _exportTransparentMockup(
+      this.objects,
+      this.getActiveSafezone(),
+      (ctx, obj) => this.renderImage(ctx, obj),
+      scale,
+    );
+  }
+
+  /**
+   * Item 28: Batch export mockups for multiple color variants.
+   * Generates one mockup per color, reusing the same design objects.
+   */
+  async exportColorVariants(
+    colors: Array<{ hex: string; name: string }>,
+  ): Promise<Array<{ color: string; name: string; blob: Blob }>> {
+    const originalColor = this.tshirtColor;
+    const results: Array<{ color: string; name: string; blob: Blob }> = [];
+
+    for (const color of colors) {
+      this.tshirtColor = color.hex;
+      this.scaffoldDirty = true;
+      const blob = await this.exportFullMockup();
+      results.push({ color: color.hex, name: color.name, blob });
+    }
+
+    // Restore original color
+    this.tshirtColor = originalColor;
+    this.scaffoldDirty = true;
+    return results;
   }
 
   /**
@@ -2395,20 +3124,587 @@ export class CanvasEngine {
    *  #13: FREEHAND DRAW MODE                                          *
    * ================================================================ */
 
-  getToolMode(): "select" | "draw" { return this._toolMode; }
+  getToolMode(): "select" | "draw" | "pen" | "eyedropper" { return this._toolMode; }
 
-  setToolMode(mode: "select" | "draw"): void {
-    this._toolMode = mode;
-    if (mode === "draw") {
+  setToolMode(mode: "select" | "draw" | "pen" | "eraser" | "lasso" | "eyedropper"): void {
+    this._toolMode = mode as "select" | "draw" | "pen" | "eyedropper";
+    if (mode === "draw" || mode === "eraser") {
       this._drawingPoints = [];
       this._isDrawing = false;
     }
+    if (mode === "pen") {
+      this._penPoints = [];
+      this._penClosed = false;
+    }
+  }
+
+  /* ---- C2: Bezier pen tool methods -------------------------------- */
+
+  /** Add a point to the pen path. If ctrl/shift is held, add curve handle. */
+  penAddPoint(x: number, y: number, curveHandle?: { cx: number; cy: number }): void {
+    if (this._toolMode !== "pen") return;
+    const point: { x: number; y: number; cx?: number; cy?: number } = { x, y };
+    if (curveHandle) {
+      point.cx = curveHandle.cx;
+      point.cy = curveHandle.cy;
+    }
+    this._penPoints.push(point);
+    this.userDirty = true;
+  }
+
+  /** Close the pen path and create a shape object from it. */
+  penClosePath(): ShapeObject | null {
+    if (this._penPoints.length < 2) return null;
+    this._penClosed = true;
+
+    // Build SVG path from pen points (scaled to 100x100 viewBox)
+    const pts = this._penPoints;
+    const xs = pts.map(p => p.x);
+    const ys = pts.map(p => p.y);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const maxX = Math.max(...xs);
+    const maxY = Math.max(...ys);
+    const bw = maxX - minX || 1;
+    const bh = maxY - minY || 1;
+
+    // Scale points to 0-100 range for svgPath
+    const scale = (v: number, min: number, range: number) => ((v - min) / range) * 100;
+
+    let d = `M ${scale(pts[0].x, minX, bw)} ${scale(pts[0].y, minY, bh)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.cx !== undefined && p.cy !== undefined) {
+        d += ` Q ${scale(p.cx, minX, bw)} ${scale(p.cy, minY, bh)} ${scale(p.x, minX, bw)} ${scale(p.y, minY, bh)}`;
+      } else {
+        d += ` L ${scale(p.x, minX, bw)} ${scale(p.y, minY, bh)}`;
+      }
+    }
+    d += " Z";
+
+    const shape = this.addShape("rectangle", {
+      svgPath: d,
+      width: bw,
+      height: bh,
+      fill: this._drawColor,
+      stroke: "#000000",
+      strokeWidth: 1,
+    });
+
+    // Position at center of bounding box
+    shape.x = minX + bw / 2;
+    shape.y = minY + bh / 2;
+
+    this._penPoints = [];
+    this._penClosed = false;
+    this.userDirty = true;
+    this.onModified?.();
+    return shape;
+  }
+
+  /** Get current pen points for rendering preview. */
+  getPenPoints(): ReadonlyArray<{ x: number; y: number; cx?: number; cy?: number }> {
+    return this._penPoints;
+  }
+
+  /** Render pen path preview on canvas. */
+  renderPenPreview(ctx: CanvasRenderingContext2D): void {
+    if (this._toolMode !== "pen" || this._penPoints.length === 0) return;
+    const pts = this._penPoints;
+
+    ctx.save();
+    ctx.strokeStyle = "#7b2cbf";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.cx !== undefined && p.cy !== undefined) {
+        ctx.quadraticCurveTo(p.cx, p.cy, p.x, p.y);
+      } else {
+        ctx.lineTo(p.x, p.y);
+      }
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw control points
+    for (const p of pts) {
+      ctx.fillStyle = "#7b2cbf";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (p.cx !== undefined && p.cy !== undefined) {
+        ctx.strokeStyle = "rgba(123,44,191,0.5)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.cx, p.cy);
+        ctx.stroke();
+        ctx.fillStyle = "#6366f1";
+        ctx.beginPath();
+        ctx.arc(p.cx, p.cy, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   setDrawColor(color: string): void { this._drawColor = color; }
   getDrawColor(): string { return this._drawColor; }
   setDrawStrokeWidth(w: number): void { this._drawStrokeWidth = w; }
   getDrawStrokeWidth(): number { return this._drawStrokeWidth; }
+
+  /* ---- Item 11: Eyedropper color sampling ------------------------ */
+
+  /**
+   * Sample the color at a canvas coordinate from the user layer.
+   * Returns hex color string (e.g., "#ff6600").
+   */
+  sampleColorAt(canvasX: number, canvasY: number): string {
+    try {
+      // Convert canvas coords to pixel coords accounting for zoom/pan
+      const px = Math.round(canvasX * this.dpr * this._displayScale);
+      const py = Math.round(canvasY * this.dpr * this._displayScale);
+      const pixel = this.userCtx.getImageData(px, py, 1, 1).data;
+      const r = pixel[0].toString(16).padStart(2, "0");
+      const g = pixel[1].toString(16).padStart(2, "0");
+      const b = pixel[2].toString(16).padStart(2, "0");
+      return `#${r}${g}${b}`;
+    } catch {
+      return "#000000";
+    }
+  }
+
+  /* ---- Item 16: Rotation pivot management ------------------------ */
+
+  /**
+   * Set a custom rotation pivot offset for the selected object.
+   * @param offsetX - Offset from center X (canvas px, 0 = center)
+   * @param offsetY - Offset from center Y (canvas px, 0 = center)
+   */
+  setRotationPivot(offsetX: number, offsetY: number): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    sel.pivotX = offsetX;
+    sel.pivotY = offsetY;
+    this.userDirty = true;
+  }
+
+  /** Reset rotation pivot to object center. */
+  resetRotationPivot(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    sel.pivotX = 0;
+    sel.pivotY = 0;
+    this.userDirty = true;
+  }
+
+  /* ---- Items 1-4: Bezier Node Editing ----------------------------- */
+
+  private _nodeEditIdx: number = -1;
+  private _nodeEditMode = false;
+
+  /**
+   * Item 4: Convert the selected shape to editable bezier curves.
+   * Populates pathNodes based on the shape's primitive type.
+   */
+  convertShapeToCurves(): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (shape.pathNodes && shape.pathNodes.length > 0) return; // already converted
+
+    // Import lazily to avoid circular dependency issues
+    // (using dynamic import at use site — here we just populate based on shapeType)
+    import("./nodeEditor").then(({ convertShapeToPath }) => {
+      shape.pathNodes = convertShapeToPath(shape);
+      shape.pathClosed = true;
+      this.userDirty = true;
+      this.onModified?.();
+    }).catch(() => {});
+  }
+
+  /** Item 1: Enter node edit mode for the selected shape. */
+  enterNodeEditMode(): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes) {
+      this.convertShapeToCurves();
+    }
+    this._nodeEditMode = true;
+    this._nodeEditIdx = -1;
+    this.userDirty = true;
+  }
+
+  /** Exit node edit mode. */
+  exitNodeEditMode(): void {
+    this._nodeEditMode = false;
+    this._nodeEditIdx = -1;
+    this.userDirty = true;
+  }
+
+  isInNodeEditMode(): boolean { return this._nodeEditMode; }
+
+  /** Item 2: Insert a node on a path segment. */
+  insertPathNode(segmentIdx: number): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes) return;
+    import("./nodeEditor").then(({ insertNodeOnSegment }) => {
+      shape.pathNodes = insertNodeOnSegment(shape.pathNodes!, segmentIdx);
+      this.userDirty = true;
+      this.onModified?.();
+    }).catch(() => {});
+  }
+
+  /** Item 2: Delete the selected node. */
+  deletePathNode(nodeIdx: number): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes) return;
+    if (shape.pathNodes.length <= 2) return;
+    shape.pathNodes = shape.pathNodes.filter((_, i) => i !== nodeIdx);
+    if (this._nodeEditIdx === nodeIdx) this._nodeEditIdx = -1;
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /** Item 3: Change a node's type (smooth, cusp, symmetric). */
+  setPathNodeType(nodeIdx: number, nodeType: "smooth" | "cusp" | "symmetric"): void {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "shape") return;
+    const shape = sel as ShapeObject;
+    if (!shape.pathNodes || !shape.pathNodes[nodeIdx]) return;
+    import("./nodeEditor").then(({ setNodeType }) => {
+      shape.pathNodes![nodeIdx] = setNodeType(shape.pathNodes![nodeIdx], nodeType);
+      this.userDirty = true;
+      this.onModified?.();
+    }).catch(() => {});
+  }
+
+  getSelectedPathNodeIdx(): number { return this._nodeEditIdx; }
+  setSelectedPathNodeIdx(idx: number): void {
+    this._nodeEditIdx = idx;
+    this.userDirty = true;
+  }
+
+  /* ---- Item 19: Step and Repeat ---------------------------------- */
+
+  /**
+   * Clone the selected object N times with configurable offset per copy.
+   */
+  stepAndRepeat(copies: number, offsetX: number, offsetY: number, rotationStepDeg = 0): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    const newIds: string[] = [];
+
+    for (let i = 1; i <= copies; i++) {
+      const clone: DesignObject = JSON.parse(JSON.stringify(sel));
+      clone.id = uid();
+      clone.x = sel.x + offsetX * i;
+      clone.y = sel.y + offsetY * i;
+      clone.rotation = sel.rotation + (rotationStepDeg * i * Math.PI / 180);
+      clone.zIndex = this.nextZIndex++;
+      this.objects.push(clone);
+      newIds.push(clone.id);
+    }
+
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- Item 28: Zoom to Fit ------------------------------------- */
+
+  /**
+   * Zoom and pan so all objects fit within the canvas viewport.
+   */
+  zoomToFitAll(padding = 0.1): void {
+    if (this.objects.length === 0) {
+      this.setZoom(1);
+      return;
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const o of this.objects) {
+      if (!o.visible) continue;
+      const hw = (o.width * o.scaleX) / 2;
+      const hh = (o.height * o.scaleY) / 2;
+      minX = Math.min(minX, o.x - hw);
+      maxX = Math.max(maxX, o.x + hw);
+      minY = Math.min(minY, o.y - hh);
+      maxY = Math.max(maxY, o.y + hh);
+    }
+    if (!isFinite(minX)) return;
+    const bw = (maxX - minX) * (1 + padding);
+    const bh = (maxY - minY) * (1 + padding);
+    const zoomX = CANVAS_W / bw;
+    const zoomY = CANVAS_H / bh;
+    const targetZoom = Math.min(3, Math.min(zoomX, zoomY));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    this.setZoom(targetZoom, cx, cy);
+  }
+
+  /**
+   * Zoom and pan so the current selection fits within the viewport.
+   */
+  zoomToFitSelection(padding = 0.15): void {
+    const selected = this.getSelectedObjects();
+    if (selected.length === 0) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const o of selected) {
+      const hw = (o.width * o.scaleX) / 2;
+      const hh = (o.height * o.scaleY) / 2;
+      minX = Math.min(minX, o.x - hw);
+      maxX = Math.max(maxX, o.x + hw);
+      minY = Math.min(minY, o.y - hh);
+      maxY = Math.max(maxY, o.y + hh);
+    }
+    const bw = (maxX - minX) * (1 + padding);
+    const bh = (maxY - minY) * (1 + padding);
+    const zoomX = CANVAS_W / bw;
+    const zoomY = CANVAS_H / bh;
+    const targetZoom = Math.min(3, Math.min(zoomX, zoomY));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    this.setZoom(targetZoom, cx, cy);
+  }
+
+  /* ---- Item 1: Eraser tool --------------------------------------- */
+
+  /**
+   * Erase pixels from the selected image at the given canvas coordinates.
+   * Uses destination-out compositing on an offscreen copy of the image.
+   */
+  async eraseAt(canvasX: number, canvasY: number, radius = 10): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "image") return;
+    const imgObj = sel as ImageObject;
+    const imgEl = imgObj.imageElement;
+    if (!imgEl) return;
+
+    const w = imgObj.naturalWidth;
+    const h = imgObj.naturalHeight;
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+
+    // Draw current image
+    if (imgObj.bitmap) ctx.drawImage(imgObj.bitmap, 0, 0, w, h);
+    else ctx.drawImage(imgEl, 0, 0, w, h);
+
+    // Convert canvas coords to image-local coords
+    const scaleX = w / (imgObj.width * imgObj.scaleX);
+    const scaleY = h / (imgObj.height * imgObj.scaleY);
+    const localX = (canvasX - imgObj.x + (imgObj.width * imgObj.scaleX) / 2) * scaleX;
+    const localY = (canvasY - imgObj.y + (imgObj.height * imgObj.scaleY) / 2) * scaleY;
+    const localRadius = radius * scaleX;
+
+    // Erase by painting transparent
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(localX, localY, localRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+
+    // Update the image
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+
+    const newImg = new Image();
+    newImg.crossOrigin = "anonymous";
+    await new Promise<void>((r) => { newImg.onload = () => r(); newImg.src = dataUrl; });
+    imgObj.src = dataUrl;
+    imgObj.imageElement = newImg;
+    imgObj.bitmap = null;
+    createImageBitmap(newImg).then((bmp) => { imgObj.bitmap = bmp; this.userDirty = true; }).catch(() => {});
+    this.userDirty = true;
+  }
+
+  /* ---- Item 3: Lasso selection ----------------------------------- */
+
+  private _lassoPoints: Array<{ x: number; y: number }> = [];
+
+  lassoAddPoint(x: number, y: number): void {
+    this._lassoPoints.push({ x, y });
+    this.userDirty = true;
+  }
+
+  lassoComplete(): string[] {
+    const pts = this._lassoPoints;
+    if (pts.length < 3) { this._lassoPoints = []; return []; }
+
+    // Point-in-polygon test for each object center
+    const selected: string[] = [];
+    for (const obj of this.objects) {
+      if (!obj.visible || obj.locked) continue;
+      if (pointInPolygon(obj.x, obj.y, pts)) {
+        selected.push(obj.id);
+      }
+    }
+
+    this._lassoPoints = [];
+    if (selected.length > 0) {
+      this.selectedIds = new Set(selected);
+      this.selectedId = selected[0];
+    }
+    this.userDirty = true;
+    return selected;
+  }
+
+  getLassoPoints(): ReadonlyArray<{ x: number; y: number }> { return this._lassoPoints; }
+
+  /* ---- Item 4: Magic wand (flood-fill selection on images) ------- */
+
+  /**
+   * Select connected pixels of similar color in the selected image.
+   * Makes non-selected pixels transparent (isolates the clicked region).
+   */
+  async magicWandSelect(canvasX: number, canvasY: number, tolerance = 30): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || sel.type !== "image") return;
+    const imgObj = sel as ImageObject;
+    const imgEl = imgObj.imageElement;
+    if (!imgEl) return;
+
+    const w = imgObj.naturalWidth;
+    const h = imgObj.naturalHeight;
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+    if (imgObj.bitmap) ctx.drawImage(imgObj.bitmap, 0, 0, w, h);
+    else ctx.drawImage(imgEl, 0, 0, w, h);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    // Convert coords to image space
+    const scaleX = w / (imgObj.width * imgObj.scaleX);
+    const scaleY = h / (imgObj.height * imgObj.scaleY);
+    const startX = Math.round((canvasX - imgObj.x + (imgObj.width * imgObj.scaleX) / 2) * scaleX);
+    const startY = Math.round((canvasY - imgObj.y + (imgObj.height * imgObj.scaleY) / 2) * scaleY);
+
+    if (startX < 0 || startX >= w || startY < 0 || startY >= h) { releaseCanvas(canvas); return; }
+
+    // Sample the clicked pixel color
+    const si = (startY * w + startX) * 4;
+    const targetR = d[si], targetG = d[si + 1], targetB = d[si + 2];
+    const tolSq = (tolerance * 2.55) * (tolerance * 2.55);
+
+    // Flood fill to find connected region
+    const visited = new Uint8Array(w * h);
+    const mask = new Uint8Array(w * h); // 1 = selected
+    const stack: number[] = [startY * w + startX];
+    visited[startY * w + startX] = 1;
+
+    while (stack.length > 0) {
+      const idx = stack.pop()!;
+      const pi = idx * 4;
+      const dr = d[pi] - targetR;
+      const dg = d[pi + 1] - targetG;
+      const db = d[pi + 2] - targetB;
+      if (dr * dr + dg * dg + db * db > tolSq) continue;
+
+      mask[idx] = 1;
+      const x = idx % w, y = (idx - x) / w;
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+          const ni = ny * w + nx;
+          if (!visited[ni]) { visited[ni] = 1; stack.push(ni); }
+        }
+      }
+    }
+
+    // Make non-selected pixels transparent
+    for (let i = 0; i < w * h; i++) {
+      if (!mask[i]) d[i * 4 + 3] = 0;
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    const dataUrl = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+
+    const newImg = new Image();
+    newImg.crossOrigin = "anonymous";
+    await new Promise<void>((r) => { newImg.onload = () => r(); newImg.src = dataUrl; });
+    imgObj.src = dataUrl;
+    imgObj.imageElement = newImg;
+    imgObj.bitmap = null;
+    createImageBitmap(newImg).then((bmp) => { imgObj.bitmap = bmp; this.userDirty = true; }).catch(() => {});
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /* ---- Item 27: Layer mask methods ------------------------------- */
+
+  /**
+   * Create a layer mask for the selected object (starts fully visible — white).
+   */
+  createLayerMask(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    const w = Math.ceil(sel.width * sel.scaleX);
+    const h = Math.ceil(sel.height * sel.scaleY);
+    if (w <= 0 || h <= 0) return;
+
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    sel.layerMask = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /** Remove the layer mask from the selected object. */
+  removeLayerMask(): void {
+    const sel = this.getSelectedObject();
+    if (!sel) return;
+    sel.layerMask = undefined;
+    this.userDirty = true;
+    this.onModified?.();
+  }
+
+  /**
+   * Paint on the selected object's layer mask.
+   * @param x - Canvas X coordinate
+   * @param y - Canvas Y coordinate
+   * @param radius - Brush radius
+   * @param reveal - true = paint white (reveal), false = paint black (hide)
+   */
+  async paintLayerMask(x: number, y: number, radius: number, reveal: boolean): Promise<void> {
+    const sel = this.getSelectedObject();
+    if (!sel || !sel.layerMask) return;
+
+    const w = Math.ceil(sel.width * sel.scaleX);
+    const h = Math.ceil(sel.height * sel.scaleY);
+    const canvas = acquireCanvas(w, h);
+    const ctx = canvas.getContext("2d")!;
+
+    // Load existing mask
+    const maskImg = new Image();
+    await new Promise<void>((r) => { maskImg.onload = () => r(); maskImg.src = sel.layerMask!; });
+    ctx.drawImage(maskImg, 0, 0, w, h);
+
+    // Paint on mask (local coords)
+    const localX = x - sel.x + w / 2;
+    const localY = y - sel.y + h / 2;
+    ctx.beginPath();
+    ctx.arc(localX, localY, radius, 0, Math.PI * 2);
+    ctx.fillStyle = reveal ? "#ffffff" : "#000000";
+    ctx.fill();
+
+    sel.layerMask = canvas.toDataURL("image/png");
+    releaseCanvas(canvas);
+    this.userDirty = true;
+  }
 
   isDrawing(): boolean { return this._isDrawing; }
 

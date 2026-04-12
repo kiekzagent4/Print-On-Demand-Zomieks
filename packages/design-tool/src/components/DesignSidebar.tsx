@@ -3,6 +3,7 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useRef, useState } from "react";
+// [AI FEATURE HIDDEN] import { enhanceForPrint } from "../engine/aiQuality";
 import type {
   DesignObject,
   TextObject,
@@ -18,11 +19,12 @@ import type { CanvasHandle } from "../canvas/DesignCanvasV2";
 
 import { TSHIRT_COLORS, FRONT_SAFEZONE } from "../templates/tshirt";
 import { ColorPicker } from "../controls/ColorPicker";
+import { ColorPalettePanel } from "../controls/ColorPalettePanel";
 import { TextControls } from "../controls/TextControlsV2";
 import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
-import { AiGeneratePanel } from "../controls/AiGeneratePanel";
+// [AI FEATURE HIDDEN] import { AiGeneratePanel } from "../controls/AiGeneratePanel";
 // StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
@@ -37,7 +39,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai" | "comments" | "assets"
+  | "preview" | "ai" | "comments" | "assets" | "palette"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -196,8 +198,9 @@ export function DesignSidebar({
 
   /* ---- Sidebar tab definitions -------------------------------------- */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
-    { id: "ai", icon: "\u{1F9E0}", label: "AI Design" },
+    // { id: "ai", icon: "\u{1F9E0}", label: "AI Design" }, // [AI FEATURE HIDDEN]
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
+    { id: "palette", icon: "\u{1F308}", label: "Palettes" },
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "images", icon: "\u{1F5BC}", label: "Images" },
@@ -448,6 +451,26 @@ export function DesignSidebar({
                 ))}
               </div>
             </>
+          )}
+
+          {/* Item 12: USER PALETTE PANEL */}
+          {activeTab === "palette" && (
+            <ColorPalettePanel
+              currentColor={selectedObject && selectedObject.type === "shape" && typeof (selectedObject as ShapeObject).fill === "string"
+                ? (selectedObject as ShapeObject).fill as string
+                : tshirtColor}
+              onColorSelect={(hex) => {
+                if (selectedObject?.type === "shape") {
+                  canvasHandle.current?.getEngine()?.updateObject(selectedObject.id, { fill: hex });
+                  handleCanvasModified();
+                } else if (selectedObject?.type === "text") {
+                  canvasHandle.current?.getEngine()?.updateObject(selectedObject.id, { fill: hex });
+                  handleCanvasModified();
+                } else {
+                  onColorChange(hex);
+                }
+              }}
+            />
           )}
 
           {/* TEXT PANEL */}
@@ -756,27 +779,7 @@ export function DesignSidebar({
             </div>
           )}
 
-          {/* AI GENERATE PANEL */}
-          {activeTab === "ai" && aiApiBase && (
-            <AiGeneratePanel
-              apiBase={aiApiBase}
-              authToken={aiAuthToken || ""}
-              onTokenRefresh={aiTokenRefresh}
-              onImageGenerated={(dataUrl: string, placement?: { x: number; y: number; width: number; height: number }) => {
-                const engine = canvasHandle.current;
-                if (engine) {
-                  engine.addImage(dataUrl, "ai-generated.png").then(() => {
-                    handleCanvasModified();
-                  }).catch(() => { /* ignore load errors */ });
-                }
-                // Track in AI gallery for quick re-access
-                setAiGalleryImages((prev) => {
-                  if (prev.some((p) => p.dataUrl === dataUrl)) return prev;
-                  return [{ dataUrl, prompt: "AI Generated" }, ...prev].slice(0, 20);
-                });
-              }}
-            />
-          )}
+          {/* [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate */}
 
           {/* #19: Comments panel */}
           {activeTab === "comments" && (

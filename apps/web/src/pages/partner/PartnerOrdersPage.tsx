@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE } from "../../lib/api";
 import { usePartnerAuth } from "../../context/PartnerAuthContext";
+import { QrScanner } from "../../components/QrScanner";
 
 interface PartnerOrder {
   id: string;
@@ -34,10 +35,19 @@ const COLOR_NAMES: Record<string, string> = {
 };
 
 const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
+  funds_clearing: { bg: "rgba(148,163,184,0.1)", color: "#94a3b8" },
   assigned: { bg: "rgba(245,158,11,0.1)", color: "#f59e0b" },
   accepted: { bg: "rgba(59,130,246,0.1)", color: "#3b82f6" },
   printing: { bg: "rgba(139,92,246,0.1)", color: "#8b5cf6" },
   completed: { bg: "rgba(16,185,129,0.1)", color: "#10b981" },
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  funds_clearing: "Awaiting Funds",
+  assigned: "Assigned",
+  accepted: "Accepted",
+  printing: "Printing",
+  completed: "Completed",
 };
 
 export function PartnerOrdersPage() {
@@ -48,6 +58,7 @@ export function PartnerOrdersPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
 
   const fetchOrders = useCallback(async () => {
     if (!partnerToken) return;
@@ -112,7 +123,36 @@ export function PartnerOrdersPage() {
 
   return (
     <div>
-      <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1f2937", marginBottom: "1.5rem" }}>Orders</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 800, color: "#1f2937", margin: 0 }}>Orders</h1>
+        <button
+          type="button"
+          onClick={() => setShowQrScanner(true)}
+          style={{
+            padding: "8px 16px", borderRadius: 10, border: "1px solid #e5e7eb",
+            background: "white", color: "#374151", fontWeight: 600, fontSize: "0.82rem",
+            cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
+          }}
+        >
+          <span style={{ fontSize: "1.1rem" }}>&#128247;</span> Scan QR
+        </button>
+      </div>
+
+      {showQrScanner && (
+        <QrScanner
+          onScan={(value) => {
+            setShowQrScanner(false);
+            // QR code contains order ref — find matching order and navigate
+            const match = orders.find((o) => o.orderRef === value || o.orderId === value);
+            if (match) {
+              navigate(`/partner/dashboard/orders/${match.orderId}`);
+            } else {
+              navigate(`/partner/dashboard/orders?search=${encodeURIComponent(value)}`);
+            }
+          }}
+          onClose={() => setShowQrScanner(false)}
+        />
+      )}
 
       {/* Stats */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
@@ -131,7 +171,7 @@ export function PartnerOrdersPage() {
 
       {/* Filters + bulk actions */}
       <div style={{ display: "flex", gap: 8, marginBottom: "1rem", flexWrap: "wrap", alignItems: "center" }}>
-        {["all", "assigned", "accepted", "printing", "completed"].map((f) => (
+        {["all", "funds_clearing", "assigned", "accepted", "printing", "completed"].map((f) => (
           <button key={f} type="button" onClick={() => setStatusFilter(f)} style={{
             padding: "6px 14px", borderRadius: 20, border: "1px solid #e5e7eb",
             background: statusFilter === f ? "#4338ca" : "white",

@@ -11,6 +11,8 @@ import { StorefrontShell } from "../../components/StorefrontShell";
 import { useCart } from "../../context/CartContext";
 import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
+import { OptimizedImage } from "../../components/OptimizedImage";
+import { ImageZoomModal } from "../../components/ImageZoomModal";
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
 
 /* ---- Types ------------------------------------------------------- */
@@ -175,6 +177,7 @@ export function ProductDetailPage() {
   const [selectedColor, setSelectedColor] = useState<string>("#1A1A1A");
   const [selectedSize, setSelectedSize] = useState<string>("M");
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
@@ -341,8 +344,16 @@ export function ProductDetailPage() {
               margin: "0 auto",
             }}
           >
-            {/* Transparent overlay to prevent save-as */}
-            <div style={{ position: "absolute", inset: 0, zIndex: 2 }} />
+            {/* Item 1: Click to open zoom lightbox */}
+            <div
+              style={{ position: "absolute", inset: 0, zIndex: 2, cursor: "zoom-in" }}
+              onClick={() => {
+                const imgUrl = (viewSide === "front" ? currentMockupFront : currentMockupBack)
+                  || product.mockupImageUrlFront || product.designImageUrl;
+                if (imgUrl) setZoomImageUrl(imgUrl);
+              }}
+              title="Click to zoom"
+            />
 
             <AnimatePresence mode="wait">
               <motion.div
@@ -674,8 +685,9 @@ export function ProductDetailPage() {
                       {/* Transparent overlay for protection */}
                       <div style={{ position: "absolute", inset: 0, zIndex: 1 }} />
                       {rp.mockupImageUrlFront ? (
-                        <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy" decoding="async"
-                          style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }} />
+                        <OptimizedImage src={rp.mockupImageUrlFront} alt={rp.name}
+                          sizes="(max-width: 640px) 200px, 280px"
+                          style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
                       ) : rp.designImageUrl ? (
                         <MockupPreview designImageUrl={rp.designImageUrl} tshirtColor={rp.tshirtColor || "#FFFFFF"} width={200} />
                       ) : (
@@ -710,7 +722,9 @@ export function ProductDetailPage() {
                   onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; }}>
                   <div style={{ height: 140, display: "flex", alignItems: "center", justifyContent: "center", background: "#f3f4f6" }}>
                     {rp.mockupImageUrlFront ? (
-                      <img src={rp.mockupImageUrlFront} alt={rp.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                      <OptimizedImage src={rp.mockupImageUrlFront} alt={rp.name}
+                        sizes="140px"
+                        style={{ width: "100%", height: "100%" }} />
                     ) : <span style={{ fontSize: "2rem" }}>👕</span>}
                   </div>
                   <div style={{ padding: "0.5rem 0.75rem" }}>
@@ -863,6 +877,15 @@ export function ProductDetailPage() {
           }
         }
       `}</style>
+
+      {/* Item 1: Image zoom lightbox */}
+      {zoomImageUrl && (
+        <ImageZoomModal
+          src={zoomImageUrl}
+          alt={product?.name || "Product"}
+          onClose={() => setZoomImageUrl(null)}
+        />
+      )}
     </StorefrontShell>
   );
 }

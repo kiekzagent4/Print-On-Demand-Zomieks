@@ -2,8 +2,9 @@
  *  F23: Print Validation — check design for print readiness           *
  * ------------------------------------------------------------------ */
 
-import type { DesignObject, TextObject, ImageObject } from "./types";
+import type { DesignObject, TextObject, ImageObject, ShapeObject } from "./types";
 import { getSafezoneForSide, CANVAS_W, CANVAS_H } from "../templates/tshirt";
+import { rgbToCmyk } from "./colorProfile";
 
 export type ValidationSeverity = "error" | "warning" | "info";
 
@@ -101,7 +102,7 @@ export function validateDesign(
       });
     }
 
-    // Image DPI check
+    // Image DPI check — 300 DPI required for print quality, <150 is an error
     if (obj.type === "image") {
       const img = obj as ImageObject;
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -109,11 +110,19 @@ export function validateDesign(
         const effectiveDpi = (img.naturalWidth / printWidth) * 300;
         if (effectiveDpi < 150) {
           results.push({
+            severity: "error",
+            code: "VERY_LOW_DPI",
+            message: `Image resolution is too low (~${Math.round(effectiveDpi)} DPI). Minimum 150 DPI required — will appear pixelated in print`,
+            objectId: obj.id,
+            suggestion: "Replace with a higher resolution image (at least 150 DPI, ideally 300 DPI)",
+          });
+        } else if (effectiveDpi < 300) {
+          results.push({
             severity: "warning",
             code: "LOW_DPI",
-            message: `Image resolution is low (~${Math.round(effectiveDpi)} DPI). Recommended: 150+ DPI for quality prints`,
+            message: `Image resolution (~${Math.round(effectiveDpi)} DPI) is below print quality standard of 300 DPI`,
             objectId: obj.id,
-            suggestion: "Use a higher resolution image or make the element smaller",
+            suggestion: "Use a higher resolution image or reduce the element size for sharper prints",
           });
         }
       }
@@ -187,7 +196,127 @@ export function validateDesign(
     });
   }
 
+  // Bleed edge proximity — design elements touching the very edge of safezone
+  // will get cut off in printing without bleed margin
+  const BLEED_MARGIN = 3; // 3px from safezone edge
+  for (const obj of objects) {
+    if (!obj.visible) continue;
+    const hw = (obj.width * obj.scaleX) / 2;
+    const hh = (obj.height * obj.scaleY) / 2;
+    const left = obj.x - hw;
+    const right = obj.x + hw;
+    const top = obj.y - hh;
+    const bottom = obj.y + hh;
+
+    if (left < sz.x + BLEED_MARGIN || right > sz.x + sz.width - BLEED_MARGIN ||
+        top < sz.y + BLEED_MARGIN || bottom > sz.y + sz.height - BLEED_MARGIN) {
+      if (left >= sz.x && right <= sz.x + sz.width &&
+          top >= sz.y && bottom <= sz.y + sz.height) {
+        results.push({
+          severity: "info",
+          code: "NO_BLEED_MARGIN",
+          message: "Design element is very close to the print edge — it may get clipped during production",
+          objectId: obj.id,
+          suggestion: "Leave at least 3mm margin from the edge for safe printing",
+        });
+        break; // Only warn once
+      }
+    }
+  }
+
+  // Item 16: Ink limit check — total area coverage (C+M+Y+K) should be < 300%
+  // Checks solid fill colors on shapes and text for excessive ink coverage
+  for (const obj of objects) {
+    if (!obj.visible) continue;
+    let fillColor: string | null = null;
+
+    if (obj.type === "text") {
+      fillColor = (obj as TextObject).fill;
+    } else if (obj.type === "shape") {
+      const shape = obj as ShapeObject;
+      if (typeof shape.fill === "string") fillColor = shape.fill;
+    }
+
+    if (fillColor) {
+      const rgb = hexToRgb(fillColor);
+      if (rgb) {
+        const [c, m, y, k] = rgbToCmyk(rgb.r, rgb.g, rgb.b);
+        const tac = (c + m + y + k) * 100;
+        if (tac > 300) {
+          results.push({
+            severity: "warning",
+            code: "HIGH_INK_COVERAGE",
+            message: `Element color has ${Math.round(tac)}% ink coverage (max 300% recommended for DTG)`,
+            objectId: obj.id,
+            suggestion: "Use a slightly lighter shade to reduce ink density and prevent bleeding",
+          });
+          break; // Only warn once
+        }
+      }
+    }
+  }
+
+  // Item 18: Dark garment warning — designs on dark backgrounds need white underbase
+  if (isDark(tshirtColor)) {
+    const hasLightElements = objects.some((o) => {
+      if (!o.visible) return false;
+      if (o.type === "text") {
+        return isLight((o as TextObject).fill);
+      }
+      if (o.type === "shape" && typeof (o as ShapeObject).fill === "string") {
+        return isLight((o as ShapeObject).fill as string);
+      }
+      return false;
+    });
+    if (hasLightElements) {
+      results.push({
+        severity: "info",
+        code: "DARK_GARMENT_UNDERBASE",
+        message: "Light design elements on a dark garment will require a white underbase layer during printing",
+        suggestion: "Preview may differ from print — white ink is printed first, then colors on top",
+      });
+    }
+  }
+
   return results;
+}
+
+/** Item 19: Spot color reference — common Pantone-like named colors for brand consistency. */
+export const SPOT_COLORS: Record<string, { hex: string; pantone: string }> = {
+  "Zomieks Purple": { hex: "#7b2cbf", pantone: "PMS 2685 C" },
+  "Safety Orange": { hex: "#ff6600", pantone: "PMS 151 C" },
+  "Coca-Cola Red": { hex: "#f40009", pantone: "PMS 484 C" },
+  "Tiffany Blue": { hex: "#0abab5", pantone: "PMS 1837 C" },
+  "Barbie Pink": { hex: "#da1884", pantone: "PMS 219 C" },
+  "Racing Green": { hex: "#004225", pantone: "PMS 350 C" },
+  "Royal Blue": { hex: "#002366", pantone: "PMS 280 C" },
+  "Gold": { hex: "#ffd700", pantone: "PMS 116 C" },
+  "Pure Black": { hex: "#000000", pantone: "PMS Black C" },
+  "Rich Black": { hex: "#0a0a0a", pantone: "PMS Black 6 C" },
+};
+
+/** Find the closest spot color match for a given hex color (within ΔE < 15). */
+export function findClosestSpotColor(hex: string): { name: string; pantone: string } | null {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return null;
+
+  let bestMatch: { name: string; pantone: string } | null = null;
+  let bestDist = 15; // max acceptable distance
+
+  for (const [name, { hex: spotHex, pantone }] of Object.entries(SPOT_COLORS)) {
+    const spotRgb = hexToRgb(spotHex);
+    if (!spotRgb) continue;
+    const dr = rgb.r - spotRgb.r;
+    const dg = rgb.g - spotRgb.g;
+    const db = rgb.b - spotRgb.b;
+    const dist = Math.sqrt(dr * dr + dg * dg + db * db) / 4.42; // normalize to ~0-100
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestMatch = { name, pantone };
+    }
+  }
+
+  return bestMatch;
 }
 
 // Simple color brightness helpers

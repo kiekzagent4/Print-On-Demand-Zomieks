@@ -18,9 +18,9 @@ export interface GradientStop {
 }
 
 export interface GradientFill {
-  type: "linear" | "radial";
+  type: "linear" | "radial" | "conic";
   stops: GradientStop[];
-  /** Angle in degrees (for linear gradients). */
+  /** Angle in degrees (for linear/conic gradients). */
   angle: number;
 }
 
@@ -42,7 +42,7 @@ export type Fill = string | GradientFill | PatternFill;
 export function isGradientFill(fill: Fill): fill is GradientFill {
   if (typeof fill !== "object" || fill === null || !("type" in fill)) return false;
   const t = (fill as { type: string }).type;
-  return t === "linear" || t === "radial";
+  return t === "linear" || t === "radial" || t === "conic";
 }
 
 /** Type guard for pattern fills. */
@@ -80,7 +80,9 @@ export interface BaseObject {
   /** Object opacity (0-1). Default 1. */
   opacity: number;
   /** Blend mode for compositing. */
-  blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten";
+  blendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten"
+    | "color-dodge" | "color-burn" | "hard-light" | "soft-light"
+    | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
   /** Group identifier for grouped objects. */
   groupId?: string;
   /** Layer color tag for visual organization. */
@@ -93,6 +95,14 @@ export interface BaseObject {
   innerShadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   /** Outer glow effect (large blur + bright color). */
   glowEffect?: { blur: number; color: string; opacity?: number } | null;
+  /** C6: Skew/perspective distortion angles (degrees). */
+  skewX?: number;
+  skewY?: number;
+  /** Item 27: Layer mask data URL (grayscale PNG — white=visible, black=hidden). */
+  layerMask?: string;
+  /** Item 16: Custom rotation pivot offset from center (canvas px). */
+  pivotX?: number;
+  pivotY?: number;
   /** Symbol/smart object: master ID for linked instances. */
   symbolId?: string;
   /** Whether this object is the symbol master (true) or an instance (false/undefined). */
@@ -147,6 +157,24 @@ export interface TextObject extends BaseObject {
   pathFrequency?: number;
   /** Custom SVG path string for pathType: "custom". */
   customPath?: string;
+  /** C7: Variable font settings string (e.g. "'wght' 700, 'wdth' 120"). */
+  fontVariationSettings?: string;
+  /** Item 11: Drop cap scale multiplier (0=off, 2-4). */
+  dropCapScale?: number;
+  /** Item 13: Number of text columns (1=normal, 2-3). */
+  columns?: number;
+  /** Item 13: Gutter width between columns in px. */
+  columnGap?: number;
+  /** Item 14: Gradient stroke on text (overrides outline color). */
+  strokeGradient?: { type: "linear" | "radial"; stops: Array<{ offset: number; color: string }>; angle: number } | null;
+  /** Item 6: Paragraph text frame — when set, text wraps within this width. */
+  frameWidth?: number;
+  /** Item 6: Paragraph text frame height (overflow detection). */
+  frameHeight?: number;
+  /** Item 6: Is text overflowing the frame? (computed, not stored). */
+  isOverflowing?: boolean;
+  /** Item 8: Rich text runs — character-level formatting. */
+  richTextRuns?: Array<{ start: number; end: number; bold?: boolean; italic?: boolean; color?: string; fontSize?: number }>;
 }
 
 /* ---- Image filters ----------------------------------------------- */
@@ -157,6 +185,16 @@ export interface ImageFilters {
   saturation: number;  // 0-200, default 100
   blur: number;        // 0-20, default 0
   hueRotate: number;   // 0-360, default 0
+  /** Pixelate: block size in px (0=off, 4-32). */
+  pixelate: number;
+  /** Posterize: number of color levels per channel (0=off, 2-16). */
+  posterize: number;
+  /** Invert colors (true/false). */
+  invert: boolean;
+  /** Noise/grain amount (0=off, 1-100). */
+  noise: number;
+  /** Emboss intensity (0=off, 0.1-2.0). */
+  emboss: number;
 }
 
 /* ---- Image object ------------------------------------------------ */
@@ -230,6 +268,19 @@ export interface ShapeObject extends BaseObject {
   shadow?: { offsetX: number; offsetY: number; blur: number; color: string } | null;
   /** SVG path data (d attribute) for clipart shapes. viewBox 0 0 100 100. */
   svgPath?: string;
+  /** Items 1-4: Editable bezier path nodes (when shape is converted to curves). */
+  pathNodes?: Array<{
+    /** Node position (shape-local coords) */
+    x: number; y: number;
+    /** Control point 1 (incoming curve handle) */
+    cp1x?: number; cp1y?: number;
+    /** Control point 2 (outgoing curve handle) */
+    cp2x?: number; cp2y?: number;
+    /** Node type: smooth (handles linked), cusp (independent), symmetric (equal opposite) */
+    nodeType?: "smooth" | "cusp" | "symmetric";
+  }>;
+  /** Whether the path is closed (last node connects to first). */
+  pathClosed?: boolean;
 }
 
 /* ---- Union ------------------------------------------------------- */

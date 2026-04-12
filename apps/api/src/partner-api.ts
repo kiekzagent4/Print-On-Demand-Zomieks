@@ -533,7 +533,7 @@ partnerApiRouter.get("/partner/balance", async (c) => {
 
   const [earned, paid, pendingWithdrawals] = await Promise.all([
     db.prepare(
-      "SELECT COALESCE(SUM(partner_price), 0) AS total FROM partner_orders WHERE partner_id = ?1 AND status = 'completed'",
+      "SELECT COALESCE(SUM(partner_price + shipping_amount), 0) AS total FROM partner_orders WHERE partner_id = ?1 AND status = 'completed'",
     ).bind(partner.id).first<{ total: number }>(),
     db.prepare(
       "SELECT COALESCE(SUM(amount), 0) AS total FROM partner_payments WHERE partner_id = ?1 AND status = 'paid'",
@@ -725,7 +725,7 @@ partnerApiRouter.get("/partner/analytics", async (c) => {
     // Monthly earnings (last 12 months)
     db.prepare(
       `SELECT strftime('%Y-%m', po.completed_at) AS month,
-        COALESCE(SUM(po.partner_price), 0) AS total_earned,
+        COALESCE(SUM(po.partner_price + po.shipping_amount), 0) AS total_earned,
         COUNT(*) AS order_count
        FROM partner_orders po
        WHERE po.partner_id = ?1 AND po.status = 'completed' AND po.completed_at IS NOT NULL
@@ -741,7 +741,7 @@ partnerApiRouter.get("/partner/analytics", async (c) => {
         (SELECT COUNT(*) FROM partner_orders WHERE partner_id = ?1 AND status = 'completed') AS completed_orders,
         (SELECT COUNT(*) FROM partner_orders WHERE partner_id = ?1 AND status = 'assigned') AS pending_orders,
         (SELECT COUNT(*) FROM partner_orders WHERE partner_id = ?1 AND status IN ('accepted', 'printing')) AS active_orders,
-        (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE partner_id = ?1 AND status = 'completed') AS total_earned,
+        (SELECT COALESCE(SUM(partner_price + shipping_amount), 0) FROM partner_orders WHERE partner_id = ?1 AND status = 'completed') AS total_earned,
         (SELECT COALESCE(AVG(
           CAST((julianday(completed_at) - julianday(assigned_at)) * 24 AS REAL)
         ), 0) FROM partner_orders WHERE partner_id = ?1 AND status = 'completed' AND completed_at IS NOT NULL AND assigned_at IS NOT NULL) AS avg_fulfillment_hours`,
