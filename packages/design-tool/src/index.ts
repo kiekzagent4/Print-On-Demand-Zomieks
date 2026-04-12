@@ -188,6 +188,20 @@ export type {
 export {
   InkLimitOverlay, InkLimitPicker, useInkUsageSummary,
 } from "./controls/InkLimitOverlay";
+
+// CMYK soft-proof (#6) — pure CSS shield + optional engine-flag hook
+export {
+  CMYK_SOFT_PROOF_MATRIX,
+  cmykSoftProofSvgMatrix,
+  cmykSoftProofFilterId,
+} from "./engine/cmykSoftProof";
+export {
+  CmykSoftProofShield, CmykSoftProofToggle,
+} from "./controls/CmykSoftProof";
+export { useCmykSoftProofToggle } from "./hooks/useCmykSoftProofToggle";
+export type {
+  CmykSoftProofEngine, CmykSoftProofState,
+} from "./hooks/useCmykSoftProofToggle";
 export type {
   GraphicStyle, AppearanceLayer, GlobalColor, CornerRadii,
   LiveEffect, LiveEffectsChain, SmartGuide,
