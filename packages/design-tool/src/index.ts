@@ -258,6 +258,32 @@ export type {
   CompoundPath, SvgFilterChain, StrokeWidthProfile,
 } from "./engine/advancedVector";
 
+// Typography pro (Phase 4 items 16-20)
+export {
+  samplePath, renderTextOnPath,
+  buildFontFeatureSettings, applyOpenTypeFeatures, OPENTYPE_FEATURE_CATALOG,
+  buildFontVariantNumeric, buildNumericFeatures,
+  sampleVariableFontAtTime, buildFontVariationSettings,
+  renderVariableFontAnimationFrames,
+  shouldRotateInVertical, renderVerticalText, measureVerticalText, isCjkText,
+} from "./engine/typographyPro";
+export type {
+  TextOnPathOptions, OpenTypeFeatures, FigureStyle, NumericFigureOptions,
+  FontAxisKeyframe, VariableFontAnimation, WritingMode, CjkTextOptions,
+} from "./engine/typographyPro";
+
+// Image pro & 3D (Phase 5 items 21-25)
+export {
+  createSmartObject, renderSmartObject, updateSmartObjectTransform,
+  imageDataTo16Bit, from16BitToImageData, apply16BitGain, chain16BitOps,
+  premultiplyAlpha, unpremultiplyAlpha, scaleWithCorrectAlpha,
+  buildUsdzPackage, generateTshirtMesh,
+  buildGltfPackage, downloadGltfFile, generateModelViewerEmbed,
+} from "./engine/imageProAnd3D";
+export type {
+  SmartObject, Pixel16, UsdzMeshData, GltfScene,
+} from "./engine/imageProAnd3D";
+
 // Pro tools utilities (Phases 3-4)
 export {
   getBaselineShiftAt, splitTextByTabs,
