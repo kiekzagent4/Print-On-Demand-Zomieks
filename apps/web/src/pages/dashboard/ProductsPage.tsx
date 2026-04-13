@@ -680,11 +680,11 @@ export function ProductsPage() {
                                 await vm.saveProduct({ ...product, id: newId, name: `${product.name} (Copy)`, status: "draft" });
                                 addToast("Product duplicated as draft", "success");
                               }}>Duplicate</button>
-                            {product.status === "published" && storeSlug && (
-                              <a href={`/store/${storeSlug}/product/${product.id}`} target="_blank" rel="noopener noreferrer"
-                                className="btn-outline btn-sm" style={{ textDecoration: "none", fontSize: "0.78rem" }}>
+                            {storeSlug && (
+                              <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
+                                onClick={() => window.open(`/store/${storeSlug}/product/${product.id}`, "_blank")}>
                                 Live Preview
-                              </a>
+                              </button>
                             )}
                             {product.status === "published" && (
                               <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
