@@ -728,6 +728,34 @@ export function DesignPage() {
                 style={{ width: "100%", padding: "12px", borderRadius: 10, border: "2px solid #7c3aed", background: "#fff", color: "#7c3aed", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
                 Order a Sample
               </button>
+              {/* Social share buttons */}
+              {storeSlug && (
+                <div style={{ marginTop: 8 }}>
+                  <p style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: 8 }}>Share your product:</p>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                    {(() => {
+                      const productUrl = `${window.location.origin}/store/${storeSlug}/product/${resolvedEditId || ""}`;
+                      const text = encodeURIComponent(`Check out my new design on Zomieks! ${productUrl}`);
+                      return (
+                        <>
+                          <a href={`https://wa.me/?text=${text}`} target="_blank" rel="noopener noreferrer"
+                            style={{ padding: "6px 14px", borderRadius: 8, background: "#25D366", color: "#fff", fontWeight: 600, fontSize: "0.78rem", textDecoration: "none" }}>
+                            WhatsApp
+                          </a>
+                          <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(productUrl)}`} target="_blank" rel="noopener noreferrer"
+                            style={{ padding: "6px 14px", borderRadius: 8, background: "#1877F2", color: "#fff", fontWeight: 600, fontSize: "0.78rem", textDecoration: "none" }}>
+                            Facebook
+                          </a>
+                          <a href={`https://twitter.com/intent/tweet?text=${text}`} target="_blank" rel="noopener noreferrer"
+                            style={{ padding: "6px 14px", borderRadius: 8, background: "#1DA1F2", color: "#fff", fontWeight: 600, fontSize: "0.78rem", textDecoration: "none" }}>
+                            Twitter
+                          </a>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
               <button type="button" onClick={() => setSaveSuccess(false)}
                 style={{ background: "none", border: "none", color: "#9ca3af", fontSize: "0.82rem", cursor: "pointer", marginTop: 4 }}>
                 Continue Editing

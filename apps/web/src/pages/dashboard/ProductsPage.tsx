@@ -187,6 +187,38 @@ export function ProductsPage() {
               {selected.size === vm.products.length ? "Deselect All" : "Select All"}
             </button>
           )}
+          <label className="btn-outline btn-sm" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, fontSize: "0.82rem" }}>
+            CSV Import
+            <input type="file" accept=".csv" style={{ display: "none" }} onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const text = await file.text();
+              const lines = text.split("\n").filter((l) => l.trim());
+              if (lines.length < 2) { addToast("CSV must have header + at least 1 row", "error"); return; }
+              const headers = lines[0].split(",").map((h) => h.trim().toLowerCase());
+              const nameIdx = headers.indexOf("name");
+              const markupIdx = headers.indexOf("markup");
+              const descIdx = headers.indexOf("description");
+              if (nameIdx < 0) { addToast("CSV must have a 'name' column", "error"); return; }
+              let created = 0;
+              for (let i = 1; i < lines.length && i <= 50; i++) {
+                const cols = lines[i].split(",").map((c) => c.trim());
+                const name = cols[nameIdx];
+                if (!name) continue;
+                const id = await vm.addProduct();
+                if (!id) break;
+                await vm.saveProduct({
+                  ...vm.products.find((p) => p.id === id)!,
+                  name,
+                  markup: markupIdx >= 0 ? Number(cols[markupIdx]) || 60 : 60,
+                  description: descIdx >= 0 ? cols[descIdx] || "" : "",
+                });
+                created++;
+              }
+              addToast(`Imported ${created} products as drafts`, "success");
+              e.target.value = "";
+            }} />
+          </label>
           <motion.button
             type="button"
             className="btn btn-lg btn-shimmer"
