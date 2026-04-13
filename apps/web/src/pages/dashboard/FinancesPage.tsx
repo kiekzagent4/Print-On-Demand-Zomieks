@@ -39,6 +39,80 @@ interface MonthlySummary {
   total_earnings: number;
 }
 
+function AffiliateSection() {
+  const [stats, setStats] = useState<{
+    referralCode: string; referralLink: string; totalReferred: number;
+    totalSubscribed: number; totalEarnings: number; commissionPercent: number;
+    recentCommissions: Array<{ id: string; referredName: string; amount: number; date: string }>;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    authFetch(`${API_BASE}/seller/affiliate/stats`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data) setStats(data); })
+      .catch(() => {});
+  }, []);
+
+  if (!stats) return null;
+
+  return (
+    <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+      <h3 style={{ marginBottom: "var(--space-4)", display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: "1.1rem" }}>&#129309;</span> Affiliate Program
+      </h3>
+      <p style={{ fontSize: "0.82rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
+        Earn {stats.commissionPercent}% commission when someone you refer subscribes to Pro.
+      </p>
+
+      {/* Referral link */}
+      <div style={{ display: "flex", gap: 8, marginBottom: "var(--space-4)" }}>
+        <input type="text" readOnly value={stats.referralLink}
+          style={{ flex: 1, padding: "8px 12px", borderRadius: 8, border: "1px solid var(--color-border)", fontSize: "0.82rem", background: "var(--color-surface-hover)", color: "var(--color-text)" }} />
+        <button type="button" className="btn btn-sm"
+          onClick={() => { navigator.clipboard.writeText(stats.referralLink).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
+          {copied ? "Copied!" : "Copy"}
+        </button>
+      </div>
+
+      {/* Stats grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12, marginBottom: "var(--space-4)" }}>
+        <div style={{ textAlign: "center", padding: 12, background: "var(--color-surface-hover)", borderRadius: 10 }}>
+          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--color-primary)" }}>{stats.totalReferred}</div>
+          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Referred</div>
+        </div>
+        <div style={{ textAlign: "center", padding: 12, background: "var(--color-surface-hover)", borderRadius: 10 }}>
+          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--color-success)" }}>{stats.totalSubscribed}</div>
+          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Pro Subs</div>
+        </div>
+        <div style={{ textAlign: "center", padding: 12, background: "var(--color-surface-hover)", borderRadius: 10 }}>
+          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--color-success)" }}>R{stats.totalEarnings.toFixed(2)}</div>
+          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Earned</div>
+        </div>
+        <div style={{ textAlign: "center", padding: 12, background: "var(--color-surface-hover)", borderRadius: 10 }}>
+          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--color-primary)" }}>{stats.commissionPercent}%</div>
+          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Commission</div>
+        </div>
+      </div>
+
+      {/* Recent commissions */}
+      {stats.recentCommissions.length > 0 && (
+        <div>
+          <h4 style={{ fontSize: "0.78rem", fontWeight: 600, marginBottom: 8 }}>Recent Commissions</h4>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {stats.recentCommissions.map((c) => (
+              <div key={c.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 10px", borderRadius: 6, background: "var(--color-surface-hover)", fontSize: "0.8rem" }}>
+                <span>{c.referredName}</span>
+                <span style={{ fontWeight: 600, color: "var(--color-success)" }}>+R{c.amount.toFixed(2)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FinancesPage() {
   const vm = useDashboard();
   const { user } = useAuth();
@@ -289,6 +363,9 @@ export function FinancesPage() {
           {summaryError}
         </div>
       )}
+
+      {/* Affiliate Program */}
+      <AffiliateSection />
 
       {/* Monthly Summary */}
       {summary.length > 0 && (

@@ -855,3 +855,80 @@ payoutsRouter.put("/bank_details", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ------------------------------------------------------------------ */
+/*  AFFILIATE PROGRAM — stats + referral link                          */
+/* ------------------------------------------------------------------ */
+
+payoutsRouter.get("/seller/affiliate/stats", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+  const siteUrl = (context.env as Record<string, string>).SITE_BASE_URL || "https://www.zomieks.com";
+
+  // Get or create referral code
+  let codeRow = await database
+    .prepare("SELECT id, code, conversions_count FROM referral_codes WHERE seller_id = ?1 AND active = 1 LIMIT 1")
+    .bind(user.id)
+    .first<{ id: string; code: string; conversions_count: number }>();
+
+  if (!codeRow) {
+    const code = user.id.slice(0, 8).toUpperCase();
+    const id = crypto.randomUUID();
+    await database
+      .prepare("INSERT OR IGNORE INTO referral_codes (id, seller_id, code, active) VALUES (?1, ?2, ?3, 1)")
+      .bind(id, user.id, code)
+      .run();
+    codeRow = { id, code, conversions_count: 0 };
+  }
+
+  // Count referred sellers
+  const referred = await database
+    .prepare("SELECT COUNT(*) as cnt FROM sellers WHERE referred_by_code = ?1")
+    .bind(codeRow.code)
+    .first<{ cnt: number }>();
+
+  // Count subscribed referrals + total commission earned
+  const commissions = await database
+    .prepare(
+      `SELECT COUNT(*) as cnt, COALESCE(SUM(commission_amount), 0) as total
+       FROM referral_commissions WHERE referrer_seller_id = ?1`
+    )
+    .bind(user.id)
+    .first<{ cnt: number; total: number }>();
+
+  // Recent commissions
+  const recent = await database
+    .prepare(
+      `SELECT rc.id, rc.commission_amount, rc.created_at, s.name as referred_name
+       FROM referral_commissions rc
+       JOIN sellers s ON s.id = rc.referred_seller_id
+       WHERE rc.referrer_seller_id = ?1
+       ORDER BY rc.created_at DESC LIMIT 10`
+    )
+    .bind(user.id)
+    .all();
+
+  // Get commission rate from settings
+  const commSetting = await database
+    .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_percent'")
+    .first<{ value: string }>();
+  const commissionPercent = Number(commSetting?.value) || 20;
+
+  return context.json({
+    referralCode: codeRow.code,
+    referralLink: `${siteUrl}/register?ref=${codeRow.code}`,
+    totalReferred: referred?.cnt ?? 0,
+    totalSubscribed: commissions?.cnt ?? 0,
+    totalEarnings: commissions?.total ?? 0,
+    commissionPercent,
+    recentCommissions: (recent.results || []).map((r: Record<string, unknown>) => ({
+      id: r.id,
+      referredName: r.referred_name,
+      amount: r.commission_amount,
+      date: r.created_at,
+    })),
+  });
+});

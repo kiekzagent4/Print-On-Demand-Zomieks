@@ -31,9 +31,10 @@ settingsRouter.get("/admin/settings", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  const rows = await database
-    .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'shipping_flat_zar', 'vat_rate_percent')`)
-    .all();
+  const [platformRows, sysRows] = await Promise.all([
+    database.prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'shipping_flat_zar', 'vat_rate_percent')`).all(),
+    database.prepare(`SELECT key, value FROM sys_settings WHERE key IN ('pro_plan_price_monthly', 'affiliate_commission_percent')`).all().catch(() => ({ results: [] })),
+  ]);
 
   const defaults: Record<string, number> = {
     hold_period_days: 14,
@@ -41,10 +42,15 @@ settingsRouter.get("/admin/settings", async (context) => {
     withdrawal_min_zar: 100,
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
+    pro_plan_price_monthly: 499,
+    affiliate_commission_percent: 20,
   };
 
   const settings: Record<string, number> = { ...defaults };
-  for (const r of (rows.results || []) as { key: string; value: string }[]) {
+  for (const r of (platformRows.results || []) as { key: string; value: string }[]) {
+    settings[r.key] = Number(r.value);
+  }
+  for (const r of (sysRows.results || []) as { key: string; value: string }[]) {
     settings[r.key] = Number(r.value);
   }
 
@@ -70,6 +76,8 @@ settingsRouter.put("/admin/settings", async (context) => {
     withdrawal_min_zar?: number;
     shipping_flat_zar?: number;
     vat_rate_percent?: number;
+    pro_plan_price_monthly?: number;
+    affiliate_commission_percent?: number;
   }>();
 
   // Input validation — enforce safe numeric bounds
@@ -106,15 +114,46 @@ settingsRouter.put("/admin/settings", async (context) => {
   if (body.shipping_flat_zar !== undefined) updates.push({ key: "shipping_flat_zar", value: String(body.shipping_flat_zar) });
   if (body.vat_rate_percent !== undefined) updates.push({ key: "vat_rate_percent", value: String(body.vat_rate_percent) });
 
+  // Affiliate/subscription settings go to sys_settings table
+  const sysUpdates: { key: string; value: string }[] = [];
+  if (body.pro_plan_price_monthly !== undefined) {
+    if (!Number.isFinite(body.pro_plan_price_monthly) || body.pro_plan_price_monthly < 0 || body.pro_plan_price_monthly > 5000) {
+      return context.json({ error: "pro_plan_price_monthly must be between 0 and 5000." }, 400);
+    }
+    sysUpdates.push({ key: "pro_plan_price_monthly", value: String(body.pro_plan_price_monthly) });
+  }
+  if (body.affiliate_commission_percent !== undefined) {
+    if (!Number.isFinite(body.affiliate_commission_percent) || body.affiliate_commission_percent < 0 || body.affiliate_commission_percent > 50) {
+      return context.json({ error: "affiliate_commission_percent must be between 0 and 50." }, 400);
+    }
+    sysUpdates.push({ key: "affiliate_commission_percent", value: String(body.affiliate_commission_percent) });
+  }
+
+  const allBatch: D1PreparedStatement[] = [];
+
   if (updates.length > 0) {
-    // Batch all settings updates in a single D1 round-trip
-    await database.batch(
-      updates.map((u) =>
+    // Batch all platform_settings updates
+    allBatch.push(
+      ...updates.map((u) =>
         database
           .prepare(`INSERT INTO platform_settings (key, value, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP`)
           .bind(u.key, u.value)
       )
     );
+  }
+  if (sysUpdates.length > 0) {
+    // Batch sys_settings updates
+    allBatch.push(
+      ...sysUpdates.map((u) =>
+        database
+          .prepare(`INSERT INTO sys_settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2`)
+          .bind(u.key, u.value)
+      )
+    );
+  }
+
+  if (allBatch.length > 0) {
+    await database.batch(allBatch);
     // Invalidate KV caches that depend on platform settings
     const kv = (context.env as Record<string, unknown>).CONFIG_CACHE as KVNamespace | undefined;
     await kvCacheInvalidate(kv, "pricing-settings");

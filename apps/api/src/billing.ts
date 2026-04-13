@@ -92,7 +92,12 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     return context.json({ error: "Unsupported plan." }, 400);
   }
 
-  const amount = payload.billingCycle === "yearly" ? 2990 : 299;
+  // Read Pro plan pricing from admin settings (configurable)
+  const priceSetting = await database
+    .prepare("SELECT value FROM sys_settings WHERE key = 'pro_plan_price_monthly'")
+    .first<{ value: string }>().catch(() => null);
+  const monthlyPrice = Number(priceSetting?.value) || 499;
+  const amount = payload.billingCycle === "yearly" ? monthlyPrice * 10 : monthlyPrice;
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
   // Build real Ozow payment form if credentials are configured.
@@ -590,7 +595,12 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
     .first();
   if (already) return context.json({ ok: true, status: "already_processed" });
 
-  const amount = billingCycle === "yearly" ? 2990 : 299;
+  // Read configurable pricing
+  const priceRow = await database
+    .prepare("SELECT value FROM sys_settings WHERE key = 'pro_plan_price_monthly'")
+    .first<{ value: string }>().catch(() => null);
+  const monthlyPriceWh = Number(priceRow?.value) || 499;
+  const amount = billingCycle === "yearly" ? monthlyPriceWh * 10 : monthlyPriceWh;
   const periodEnd = billingCycle === "yearly" ? "+1 year" : "+1 month";
 
   // Activate subscription
@@ -627,6 +637,71 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
       .bind(idempotencyKey, "/payments/ozow/subscription-webhook", 200, JSON.stringify(rawPayload))
       .run();
   } catch (err) { console.error("[billing:webhook-log] insert failed:", (err as Error)?.message || err); }
+
+  // AFFILIATE COMMISSION — pay referrer if this seller was referred
+  try {
+    const seller = await database
+      .prepare("SELECT referred_by_code, name FROM sellers WHERE id = ?1")
+      .bind(sellerId)
+      .first<{ referred_by_code: string | null; name: string }>();
+
+    if (seller?.referred_by_code) {
+      // Check if commission already paid for this seller (first subscription only)
+      const existingComm = await database
+        .prepare("SELECT id FROM referral_commissions WHERE referred_seller_id = ?1 LIMIT 1")
+        .bind(sellerId)
+        .first();
+
+      if (!existingComm) {
+        const referrerCode = await database
+          .prepare("SELECT seller_id FROM referral_codes WHERE code = ?1 AND active = 1 LIMIT 1")
+          .bind(seller.referred_by_code)
+          .first<{ seller_id: string }>();
+
+        if (referrerCode) {
+          const commSetting = await database
+            .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_percent'")
+            .first<{ value: string }>();
+          const commPercent = Number(commSetting?.value) || 20;
+          const commAmount = Math.round(amount * commPercent / 100 * 100) / 100;
+
+          if (commAmount > 0) {
+            // Record commission
+            await database
+              .prepare(
+                `INSERT INTO referral_commissions (id, referrer_seller_id, referred_seller_id, order_id, sale_amount, commission_amount, referral_code)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+              )
+              .bind(crypto.randomUUID(), referrerCode.seller_id, sellerId, transactionRef, amount, commAmount, seller.referred_by_code)
+              .run();
+
+            // Credit referrer balance
+            await database
+              .prepare(
+                `INSERT INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, ?2, 0)
+                 ON CONFLICT(seller_id) DO UPDATE SET available_amount = available_amount + ?2, updated_at = CURRENT_TIMESTAMP`
+              )
+              .bind(referrerCode.seller_id, commAmount)
+              .run();
+
+            // Ledger entry for referrer
+            await addLedgerEntry(database, {
+              sellerId: referrerCode.seller_id,
+              type: "affiliate_commission",
+              amount: commAmount,
+              referenceType: "referral",
+              referenceId: sellerId,
+              description: `Affiliate commission — ${seller.name || "seller"} subscribed to Pro (${commPercent}% of R${amount})`,
+            });
+
+            console.log(`[Affiliate] Paid R${commAmount} to ${referrerCode.seller_id} for referring ${sellerId}`);
+          }
+        }
+      }
+    }
+  } catch (affErr) {
+    console.error("[Affiliate] Commission error (non-blocking):", (affErr as Error).message);
+  }
 
   console.log(`[Ozow Sub Webhook] Activated Pro (${billingCycle}) for seller ${sellerId}`);
   return context.json({ ok: true, status: "activated" });

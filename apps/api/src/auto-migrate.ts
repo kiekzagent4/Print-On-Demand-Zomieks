@@ -447,10 +447,13 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-mug', 'mug', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-cap', 'cap', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tote', 'tote', 12, 3, 10)",
+  // Affiliate program settings
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('affiliate_commission_percent', '20')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('pro_plan_price_monthly', '499')",
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v43";
+const MIGRATION_VERSION = "v44";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.
