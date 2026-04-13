@@ -15,6 +15,11 @@ const DEFAULT_FILTERS: ImageFilters = {
   contrast: 100,
   saturation: 100,
   blur: 0,
+  pixelate: 0,
+  posterize: 0,
+  invert: false,
+  noise: 0,
+  emboss: 0,
   hueRotate: 0,
 };
 
@@ -147,7 +152,7 @@ export function FilterPanel({
           </label>
           <input
             type="range" min={min} max={max} step={key === "blur" ? 0.5 : 1}
-            value={f[key]}
+            value={Number(f[key]) || 0}
             onChange={(e) => updateFilter(key, Number(e.target.value))}
             style={sliderStyle}
           />

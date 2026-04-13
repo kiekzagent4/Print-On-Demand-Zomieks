@@ -2016,7 +2016,7 @@ export function DesignTool({
             <span>Sale: <strong>R{pricing.salePrice.toFixed(0)}</strong></span>
             <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(0)}</strong></span>
           </div>
-          <button type="button" className="btn-primary" onClick={handleFinishDesign} disabled={exporting}
+          <button type="button" className="btn-primary" onClick={handleExport} disabled={exporting}
             style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #dc2626, #ef4444)", color: "#fff", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
             {exporting ? "..." : "Finish"}
           </button>
@@ -2166,7 +2166,7 @@ export function DesignTool({
           {/* Image filters (image objects only) */}
           {selectedObject.type === "image" && (() => {
             const imgObj = selectedObject as ImageObject;
-            const filters = imgObj.filters ?? { brightness: 100, contrast: 100, saturation: 100, blur: 0, hueRotate: 0 };
+            const filters: ImageFilters = imgObj.filters ?? { brightness: 100, contrast: 100, saturation: 100, blur: 0, hueRotate: 0, pixelate: 0, posterize: 0, invert: false, noise: 0, emboss: 0 };
             return (
               <div style={{ display: "grid", gap: 8 }}>
                 <label style={{ fontSize: "0.68rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
@@ -3097,7 +3097,7 @@ export function DesignTool({
       isImage={selectedObject?.type === "image"}
       isText={selectedObject?.type === "text"}
       isShape={selectedObject?.type === "shape"}
-      hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as Record<string, unknown>).clipMaskId)}
+      hasClipMask={!!(selectedObject?.type === "image" && (selectedObject as unknown as Record<string, unknown>).clipMaskId)}
       hasShapesAvailable={(canvasHandle.current?.getEngine()?.getAvailableClipShapes()?.length ?? 0) > 0}
       hasTwoShapesSelected={(canvasHandle.current?.getEngine()?.getSelectedObjects()?.filter(o => o.type === "shape")?.length ?? 0) === 2}
       onAction={handleCtxAction}

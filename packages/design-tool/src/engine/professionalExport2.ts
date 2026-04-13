@@ -120,7 +120,7 @@ export function buildLayeredTiff(layers: TiffLayer[], dpi: number = 300): Blob {
 
   // Concatenate pages (multi-page TIFF)
   const combined = concatBytes(pages);
-  return new Blob([combined], { type: "image/tiff" });
+  return new Blob([combined as BlobPart], { type: "image/tiff" });
 }
 
 function buildTiffPage(

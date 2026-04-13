@@ -15,6 +15,7 @@ type ImageEditorProps = {
 
 const DEFAULT_FILTERS: ImageFilters = {
   brightness: 100, contrast: 100, saturation: 100, blur: 0, hueRotate: 0,
+  pixelate: 0, posterize: 0, invert: false, noise: 0, emboss: 0,
 };
 
 const DEFAULT_CROP = { x: 0, y: 0, width: 1, height: 1 };
@@ -295,7 +296,7 @@ export function ImageEditor({ image, onUpdate, onClose }: ImageEditorProps) {
               </label>
               <input
                 type="range" min={min} max={max} step={key === "blur" ? 0.5 : 1}
-                value={filters[key]}
+                value={Number(filters[key]) || 0}
                 onChange={(e) => applyFilters({ ...filters, [key]: Number(e.target.value) })}
                 style={{ width: "100%", accentColor: BRAND_COLOR }}
               />

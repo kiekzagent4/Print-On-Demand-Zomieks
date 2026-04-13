@@ -463,7 +463,7 @@ export function distributeEqualSpacing<T extends { x: number; y: number; width: 
   let currentEdge = first.pos - first.size / 2;
   for (const b of bounds) {
     const newPos = currentEdge + b.size / 2;
-    result.push({ id: (b.obj as { id: unknown }).id, newPos });
+    result.push({ id: (b.obj as unknown as { id: unknown }).id, newPos });
     currentEdge += b.size + gap;
   }
   return result;

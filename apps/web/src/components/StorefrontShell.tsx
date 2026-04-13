@@ -422,7 +422,7 @@ export function StorefrontShell({
             <input type="email" placeholder="Get updates from Zomieks" required
               style={{ flex: 1, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.1)", color: "inherit", fontSize: "0.85rem" }} />
             <button type="submit"
-              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: primaryColor, color: "#fff", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: theme.primaryColor, color: "#fff", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
               Subscribe
             </button>
           </form>
