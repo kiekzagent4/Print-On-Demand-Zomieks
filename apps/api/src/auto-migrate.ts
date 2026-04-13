@@ -444,6 +444,9 @@ const seedInserts: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_pci_product ON product_collection_items(product_id)`,
   `CREATE INDEX IF NOT EXISTS idx_pci_collection ON product_collection_items(collection_id)`,
   `CREATE INDEX IF NOT EXISTS idx_daily_claims_seller ON competition_daily_claims(competition_id, seller_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_blog_posts_seller ON blog_posts(seller_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_email_subs_seller ON email_subscribers(seller_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_buyer_referrals_code ON buyer_referrals(discount_code)`,
   `CREATE INDEX IF NOT EXISTS idx_wishlist_buyer ON wishlist_items(buyer_email)`,
   `CREATE INDEX IF NOT EXISTS idx_wishlist_product ON wishlist_items(product_id)`,
   // Default category pricing rules (hybrid model: R15 fixed + 3% commission + 10% seller fee)
@@ -452,6 +455,12 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-mug', 'mug', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-cap', 'cap', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tote', 'tote', 12, 3, 10)",
+  // Blog posts for seller stores
+  `CREATE TABLE IF NOT EXISTS blog_posts (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, title TEXT NOT NULL, slug TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', excerpt TEXT DEFAULT '', cover_image_url TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), published_at TEXT, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, slug))`,
+  // Email subscribers for seller newsletters
+  `CREATE TABLE IF NOT EXISTS email_subscribers (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT DEFAULT '', subscribed_at TEXT NOT NULL DEFAULT (datetime('now')), unsubscribed_at TEXT, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, email))`,
+  // Buyer referral discounts
+  `CREATE TABLE IF NOT EXISTS buyer_referrals (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), referrer_email TEXT NOT NULL, referred_email TEXT NOT NULL, store_slug TEXT NOT NULL, discount_code TEXT NOT NULL UNIQUE, discount_amount REAL NOT NULL DEFAULT 20, referrer_used INTEGER DEFAULT 0, referred_used INTEGER DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   // Wishlist items
   `CREATE TABLE IF NOT EXISTS wishlist_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), buyer_email TEXT NOT NULL, product_id TEXT NOT NULL, store_slug TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(buyer_email, product_id), FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE)`,
   // Affiliate program settings

@@ -1304,6 +1304,146 @@ storefrontRouter.delete("/wishlist/:id", async (context) => {
 /*  DYNAMIC SITEMAP                                                    */
 /* ================================================================== */
 
+/* ================================================================== */
+/*  BLOG POSTS                                                         */
+/* ================================================================== */
+
+storefrontRouter.get("/seller/blog", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const rows = await database.prepare("SELECT * FROM blog_posts WHERE seller_id = ?1 ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
+  return context.json({ posts: rows.results || [] });
+});
+
+storefrontRouter.post("/seller/blog", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+  const body = await context.req.json<{ title: string; content?: string; excerpt?: string; coverImageUrl?: string; status?: string }>();
+
+  if (!body.title?.trim()) return context.json({ error: "Title required" }, 400);
+  const slug = body.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100);
+  const id = crypto.randomUUID();
+  const publishedAt = body.status === "published" ? "datetime('now')" : null;
+
+  await database.prepare(
+    `INSERT INTO blog_posts (id, seller_id, title, slug, content, excerpt, cover_image_url, status, published_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${publishedAt ? "datetime('now')" : "NULL"})`
+  ).bind(id, user.id, body.title.trim().slice(0, 200), slug, (body.content || "").slice(0, 10000), (body.excerpt || "").slice(0, 300), body.coverImageUrl || null, body.status || "draft").run();
+
+  return context.json({ ok: true, postId: id, slug }, 201);
+});
+
+storefrontRouter.put("/seller/blog/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+  const postId = context.req.param("id");
+  const body = await context.req.json<{ title?: string; content?: string; excerpt?: string; coverImageUrl?: string; status?: string }>();
+
+  await database.prepare(
+    `UPDATE blog_posts SET title = COALESCE(?3, title), content = COALESCE(?4, content), excerpt = COALESCE(?5, excerpt),
+     cover_image_url = COALESCE(?6, cover_image_url), status = COALESCE(?7, status),
+     published_at = CASE WHEN ?7 = 'published' AND published_at IS NULL THEN datetime('now') ELSE published_at END,
+     updated_at = datetime('now') WHERE id = ?1 AND seller_id = ?2`
+  ).bind(postId, user.id, body.title || null, body.content || null, body.excerpt || null, body.coverImageUrl || null, body.status || null).run();
+
+  return context.json({ ok: true });
+});
+
+storefrontRouter.delete("/seller/blog/:id", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+  await database.prepare("DELETE FROM blog_posts WHERE id = ?1 AND seller_id = ?2").bind(context.req.param("id"), user.id).run();
+  return context.json({ ok: true });
+});
+
+/** Public: get published blog posts for a store */
+storefrontRouter.get("/stores/:slug/blog", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const slug = context.req.param("slug");
+  const seller = await database.prepare("SELECT id FROM sellers WHERE store_slug = ?1").bind(slug).first<{ id: string }>();
+  if (!seller) return context.json({ error: "Store not found" }, 404);
+
+  const rows = await database.prepare("SELECT id, title, slug, excerpt, cover_image_url, published_at FROM blog_posts WHERE seller_id = ?1 AND status = 'published' ORDER BY published_at DESC LIMIT 20").bind(seller.id).all();
+  return context.json({ posts: rows.results || [] });
+});
+
+/* ================================================================== */
+/*  EMAIL SUBSCRIBERS                                                  */
+/* ================================================================== */
+
+storefrontRouter.post("/stores/:slug/subscribe", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const slug = context.req.param("slug");
+  const body = await context.req.json<{ email: string; name?: string }>();
+  if (!body.email) return context.json({ error: "Email required" }, 400);
+
+  const seller = await database.prepare("SELECT id FROM sellers WHERE store_slug = ?1").bind(slug).first<{ id: string }>();
+  if (!seller) return context.json({ error: "Store not found" }, 404);
+
+  try {
+    await database.prepare("INSERT OR IGNORE INTO email_subscribers (seller_id, email, name) VALUES (?1, ?2, ?3)")
+      .bind(seller.id, body.email, body.name || "").run();
+  } catch { /* duplicate */ }
+  return context.json({ ok: true }, 201);
+});
+
+storefrontRouter.get("/seller/subscribers", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const rows = await database.prepare("SELECT id, email, name, subscribed_at FROM email_subscribers WHERE seller_id = ?1 AND unsubscribed_at IS NULL ORDER BY subscribed_at DESC").bind(user.id).all();
+  return context.json({ subscribers: rows.results || [], total: (rows.results || []).length });
+});
+
+/* ================================================================== */
+/*  BUYER REFERRAL — share & save R20                                  */
+/* ================================================================== */
+
+storefrontRouter.post("/stores/:slug/refer", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const slug = context.req.param("slug");
+  const body = await context.req.json<{ referrerEmail: string; referredEmail: string }>();
+  if (!body.referrerEmail || !body.referredEmail) return context.json({ error: "Both emails required" }, 400);
+  if (body.referrerEmail === body.referredEmail) return context.json({ error: "Cannot refer yourself" }, 400);
+
+  const code = `REF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  try {
+    await database.prepare(
+      "INSERT INTO buyer_referrals (referrer_email, referred_email, store_slug, discount_code, discount_amount) VALUES (?1, ?2, ?3, ?4, 20)"
+    ).bind(body.referrerEmail, body.referredEmail, slug, code).run();
+  } catch { return context.json({ error: "Referral already exists" }, 409); }
+
+  return context.json({ ok: true, discountCode: code, discountAmount: 20 }, 201);
+});
+
+storefrontRouter.get("/discount/:code", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const code = context.req.param("code");
+  const ref = await database.prepare("SELECT * FROM buyer_referrals WHERE discount_code = ?1").bind(code).first();
+  if (!ref) return context.json({ error: "Invalid code" }, 404);
+  return context.json({ valid: true, discountAmount: ref.discount_amount, storeSlug: ref.store_slug });
+});
+
 storefrontRouter.get("/sitemap.xml", async (context) => {
   const database = requireDatabase(context);
   if (!database) return new Response("DB not configured", { status: 503 });
