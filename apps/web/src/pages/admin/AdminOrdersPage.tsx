@@ -81,7 +81,7 @@ export function AdminOrdersPage() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
-  const [activeTab, setActiveTab] = useState<"orders" | "print-queue" | "ai-purchases" | "refund-requests">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "print-queue" | "refund-requests">("orders");
 
   // Batch selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -133,21 +133,7 @@ export function AdminOrdersPage() {
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
   const [assignedPartners, setAssignedPartners] = useState<Record<string, string>>({});
 
-  // AI credit purchases
-  type AiPurchase = {
-    id: string; sellerId: string; sellerName: string; sellerEmail: string;
-    packName: string; credits: number; amountZar: number;
-    paymentRef: string; status: string; purchasedAt: string; paidAt: string | null;
-  };
-  type AiPurchaseStats = {
-    total: number; paidCount: number; totalRevenue: number;
-    totalCreditsSold: number; pendingCount: number; failedCount: number;
-  };
-  const [aiPurchases, setAiPurchases] = useState<AiPurchase[]>([]);
-  const [aiPurchaseStats, setAiPurchaseStats] = useState<AiPurchaseStats | null>(null);
-  const [aiPurchasesLoading, setAiPurchasesLoading] = useState(false);
-  const [aiPurchaseFilter, setAiPurchaseFilter] = useState("all");
-  const [aiNextCursor, setAiNextCursor] = useState<string | null>(null);
+  // (AI credit purchases tab removed — AI generation feature retired.)
 
   // Refund requests
   type RefundRequest = {
@@ -210,27 +196,6 @@ export function AdminOrdersPage() {
   }, []);
 
   useEffect(() => { loadPartners(); loadAssignments(); }, [loadPartners, loadAssignments]);
-
-  const loadAiPurchases = useCallback(async (statusFilter?: string, cursor?: string) => {
-    setAiPurchasesLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
-      if (cursor) params.set("cursor", cursor);
-      const res = await authFetch(`${API}/admin/ai/credit-purchases?${params}`);
-      if (res.ok) {
-        const data = await res.json();
-        setAiPurchases(cursor ? (prev) => [...prev, ...data.purchases] : data.purchases);
-        setAiPurchaseStats(data.stats);
-        setAiNextCursor(data.nextCursor);
-      }
-    } catch { /* silent */ }
-    setAiPurchasesLoading(false);
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === "ai-purchases") loadAiPurchases(aiPurchaseFilter);
-  }, [activeTab, aiPurchaseFilter, loadAiPurchases]);
 
   const loadRefundRequests = useCallback(async (statusFilter?: string) => {
     setRefundRequestsLoading(true);
@@ -1504,18 +1469,6 @@ export function AdminOrdersPage() {
         </button>
         <button
           type="button"
-          onClick={() => { setActiveTab("ai-purchases"); setSelectedIds(new Set()); }}
-          style={{
-            padding: "8px 16px", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600,
-            background: "none", color: activeTab === "ai-purchases" ? "var(--color-primary)" : "var(--color-text-muted)",
-            borderBottom: activeTab === "ai-purchases" ? "2px solid var(--color-primary)" : "2px solid transparent",
-            marginBottom: -2,
-          }}
-        >
-          AI Purchases
-        </button>
-        <button
-          type="button"
           onClick={() => { setActiveTab("refund-requests"); setSelectedIds(new Set()); }}
           style={{
             padding: "8px 16px", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600,
@@ -1638,7 +1591,7 @@ export function AdminOrdersPage() {
       )}
 
       {/* Table (Orders / Print Queue) */}
-      {activeTab !== "ai-purchases" && (loading ? (
+      {(loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--space-12)" }}>
           <div className="spinner" />
         </div>
@@ -2238,99 +2191,7 @@ export function AdminOrdersPage() {
         </div>
       )}
 
-      {/* AI Purchases Tab */}
-      {activeTab === "ai-purchases" && (
-        <div>
-          {/* Stats cards */}
-          {aiPurchaseStats && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 16 }}>
-              {[
-                { label: "Total Revenue", value: `R${aiPurchaseStats.totalRevenue.toFixed(2)}`, color: "#10b981" },
-                { label: "Credits Sold", value: String(aiPurchaseStats.totalCreditsSold), color: "#8b5cf6" },
-                { label: "Paid", value: String(aiPurchaseStats.paidCount), color: "#10b981" },
-                { label: "Pending", value: String(aiPurchaseStats.pendingCount), color: "#f59e0b" },
-                { label: "Failed", value: String(aiPurchaseStats.failedCount), color: "#ef4444" },
-              ].map((s) => (
-                <div key={s.label} className="card" style={{ padding: 16, textAlign: "center" }}>
-                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: s.color }}>{s.value}</div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: 4 }}>{s.label}</div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Status filter */}
-          <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-            {["all", "paid", "pending", "failed"].map((f) => (
-              <button key={f} type="button"
-                onClick={() => { setAiPurchaseFilter(f); setAiNextCursor(null); }}
-                style={{
-                  padding: "6px 14px", borderRadius: 20, border: "1px solid var(--color-border)",
-                  background: aiPurchaseFilter === f ? "var(--color-primary)" : "transparent",
-                  color: aiPurchaseFilter === f ? "#fff" : "var(--color-text-muted)",
-                  cursor: "pointer", fontSize: "0.82rem", fontWeight: 500,
-                }}>
-                {f.charAt(0).toUpperCase() + f.slice(1)}
-              </button>
-            ))}
-          </div>
-
-          {/* Table */}
-          <div className="card" style={{ overflow: "auto" }}>
-            <table className="responsive-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-              <thead>
-                <tr style={{ borderBottom: "2px solid var(--color-border)" }}>
-                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Seller</th>
-                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Pack</th>
-                  <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Credits</th>
-                  <th style={{ textAlign: "right", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Amount</th>
-                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Reference</th>
-                  <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Status</th>
-                  <th style={{ textAlign: "left", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Date</th>
-                </tr>
-              </thead>
-              <tbody>
-                {aiPurchases.map((p) => (
-                  <tr key={p.id} style={{ borderBottom: "1px solid var(--color-border)" }}>
-                    <td style={{ padding: "0.75rem 0.5rem" }}>
-                      <div style={{ fontWeight: 600 }}>{p.sellerName}</div>
-                      <div style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>{p.sellerEmail}</div>
-                    </td>
-                    <td style={{ padding: "0.75rem 0.5rem" }}>{p.packName}</td>
-                    <td style={{ padding: "0.75rem 0.5rem", textAlign: "center", fontWeight: 600 }}>{p.credits}</td>
-                    <td style={{ padding: "0.75rem 0.5rem", textAlign: "right", fontWeight: 600 }}>R{p.amountZar.toFixed(2)}</td>
-                    <td style={{ padding: "0.75rem 0.5rem", fontSize: "0.78rem", fontFamily: "monospace" }}>{p.paymentRef}</td>
-                    <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
-                      <span className={`badge badge--${p.status === "paid" ? "published" : p.status === "pending" ? "pending" : "draft"}`}>
-                        {p.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: "0.75rem 0.5rem", fontSize: "0.78rem" }}>
-                      {new Date(p.purchasedAt).toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {aiPurchasesLoading && <div style={{ padding: "2rem", textAlign: "center" }}><div className="spinner" /></div>}
-
-            {!aiPurchasesLoading && aiPurchases.length === 0 && (
-              <div style={{ padding: "3rem", textAlign: "center", color: "var(--color-text-muted)" }}>
-                No AI credit purchases found.
-              </div>
-            )}
-
-            {aiNextCursor && !aiPurchasesLoading && (
-              <div style={{ padding: "1rem", textAlign: "center" }}>
-                <button type="button" className="btn-ghost" onClick={() => loadAiPurchases(aiPurchaseFilter, aiNextCursor)}>
-                  Load More
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* (AI Purchases tab removed — feature retired.) */}
 
       {/* Tracking Input Modal */}
       {trackingOrderId && (

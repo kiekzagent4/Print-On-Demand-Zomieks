@@ -567,6 +567,3 @@ export {
 } from "./engine/websiteQuality";
 export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
 
-// [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate
-// AI image quality utilities preserved in engine/aiQuality.ts but not exported
-

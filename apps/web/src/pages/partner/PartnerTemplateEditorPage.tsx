@@ -273,11 +273,7 @@ export default function PartnerTemplateEditorPage() {
   const [newSizeDisplay, setNewSizeDisplay] = useState("");
   const [newSizeAdj, setNewSizeAdj] = useState("0");
 
-  // AI generation
-  const [showAiPanel, setShowAiPanel] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiResult, setAiResult] = useState<string | null>(null);
+  // (AI generation removed — partners upload mockup images directly.)
 
   const fetchData = useCallback(async () => {
     if (!templateId) return;
@@ -452,57 +448,7 @@ export default function PartnerTemplateEditorPage() {
     await fetchData();
   };
 
-  /* ---- AI Generation ---- */
-  const handleAiGenerate = async () => {
-    if (!aiPrompt.trim()) return;
-    setAiGenerating(true);
-    setAiResult(null);
-    try {
-      const res = await fetch(`${API_BASE}/partner/ai/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          prompt: aiPrompt,
-          transparentBg: true,
-          modelId: "gpt-image-mini",
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setAiResult(data.image);
-      } else {
-        const err = await res.json();
-        alert(err.error || "AI generation failed");
-      }
-    } catch {
-      alert("AI generation failed");
-    } finally {
-      setAiGenerating(false);
-    }
-  };
-
-  const handleUseAiImage = async () => {
-    if (!aiResult) return;
-    // Convert data URL to blob and upload
-    const resp = await fetch(aiResult);
-    const blob = await resp.blob();
-    const formData = new FormData();
-    formData.append("file", blob, "ai-generated.png");
-
-    const uploadRes = await fetch(`${API_BASE}/partner/assets`, {
-      method: "POST",
-      credentials: "include",
-      body: formData,
-    });
-    if (uploadRes.ok) {
-      const data = await uploadRes.json();
-      setNewViewMockupUrl(data.url);
-      setShowAiPanel(false);
-      setAiResult(null);
-      setStatusMsg("AI image set as mockup!");
-    }
-  };
+  /* (AI generation handlers removed — partners upload mockup PNGs directly.) */
 
   if (loading) {
     return (
@@ -542,56 +488,16 @@ export default function PartnerTemplateEditorPage() {
       <div className="bg-white rounded-xl border border-gray-200 p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Views ({views.length})</h2>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowAiPanel(!showAiPanel)}
-              className="bg-purple-600 hover:bg-purple-700 text-white text-sm px-3 py-1.5 rounded-lg"
-            >
-              AI Generate
-            </button>
-            <button
-              onClick={() => setShowAddView(!showAddView)}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm px-3 py-1.5 rounded-lg"
-            >
-              + Add View
-            </button>
-          </div>
+          <button
+            onClick={() => setShowAddView(!showAddView)}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm px-3 py-1.5 rounded-lg"
+          >
+            + Add View
+          </button>
         </div>
 
-        {/* AI Generation Panel */}
-        {showAiPanel && (
-          <div className="mb-6 p-4 bg-purple-50 rounded-lg border border-purple-200">
-            <h3 className="font-medium text-purple-900 mb-2">AI Mockup Generator</h3>
-            <p className="text-xs text-purple-600 mb-3">Generate garment mockup images using AI. Describe the garment you want to create.</p>
-            <div className="flex gap-2 mb-3">
-              <input
-                type="text"
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                placeholder="e.g. White unisex hoodie, front view, flat lay photography, clean background"
-                className="flex-1 border border-purple-300 rounded-lg px-3 py-2 text-sm"
-              />
-              <button
-                onClick={handleAiGenerate}
-                disabled={aiGenerating || !aiPrompt.trim()}
-                className="bg-purple-600 hover:bg-purple-700 disabled:bg-purple-400 text-white text-sm px-4 py-2 rounded-lg whitespace-nowrap"
-              >
-                {aiGenerating ? "Generating..." : "Generate"}
-              </button>
-            </div>
-            {aiResult && (
-              <div className="flex items-start gap-4">
-                <img src={aiResult} alt="AI Generated" className="w-48 h-48 object-contain rounded-lg border" />
-                <div>
-                  <p className="text-sm text-gray-600 mb-2">Use this image as a mockup for a view:</p>
-                  <button onClick={handleUseAiImage} className="bg-purple-600 hover:bg-purple-700 text-white text-sm px-4 py-2 rounded-lg">
-                    Use as Mockup Image
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {/* (AI mockup generator removed — partners upload their own mockup
+            PNG via the "+ Add View" button below.) */}
 
         {/* Add View Form */}
         {showAddView && (

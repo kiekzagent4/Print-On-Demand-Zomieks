@@ -3,7 +3,6 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useRef, useState } from "react";
-// [AI FEATURE HIDDEN] import { enhanceForPrint } from "../engine/aiQuality";
 import type {
   DesignObject,
   TextObject,
@@ -24,8 +23,6 @@ import { TextControls } from "../controls/TextControlsV2";
 import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
-// [AI FEATURE HIDDEN] import { AiGeneratePanel } from "../controls/AiGeneratePanel";
-// StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { HistoryPanel } from "../controls/HistoryPanel";
 import { MockupPreview } from "../preview/MockupPreview";
@@ -39,7 +36,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai" | "comments" | "assets" | "palette"
+  | "preview" | "comments" | "assets" | "palette"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -118,11 +115,6 @@ export type DesignSidebarProps = {
   /* Navigation */
   onBack?: () => void;
 
-  /* AI */
-  aiApiBase?: string;
-  aiAuthToken?: string;
-  aiTokenRefresh?: () => Promise<string | null>;
-
   /* Mobile */
   isMobile?: boolean;
 };
@@ -176,15 +168,10 @@ export function DesignSidebar({
   exporting,
   onExport,
   onBack,
-  aiApiBase,
-  aiAuthToken,
-  aiTokenRefresh,
   isMobile = false,
 }: DesignSidebarProps) {
   /* ---- Local state -------------------------------------------------- */
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
-  const [showAiGallery, setShowAiGallery] = useState(false);
-  const [aiGalleryImages, setAiGalleryImages] = useState<Array<{ dataUrl: string; prompt: string }>>([]);
 
   const toggleTab = useCallback((tab: SidebarTab) => {
     onTabChange(activeTab === tab ? null : tab);
@@ -200,7 +187,6 @@ export function DesignSidebar({
 
   /* ---- Sidebar tab definitions -------------------------------------- */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
-    // { id: "ai", icon: "\u{1F9E0}", label: "AI Design" }, // [AI FEATURE HIDDEN]
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
     // palette tab hidden for now
     { id: "text", icon: "T", label: "Text" },
@@ -258,7 +244,6 @@ export function DesignSidebar({
 
         {/* Tool tabs */}
         {SIDEBAR_TABS.map((tab) => {
-          const isAi = tab.id === "ai";
           const isActive = activeTab === tab.id;
           return (
           <button
@@ -267,53 +252,26 @@ export function DesignSidebar({
             onClick={() => toggleTab(tab.id)}
             title={tab.label}
             style={{
-              width: isAi ? 40 : 36, height: isAi ? 40 : 36, borderRadius: 10,
-              border: isAi && !isActive ? "1.5px solid rgba(124,58,237,0.3)" : "none",
+              width: 36, height: 36, borderRadius: 10,
+              border: "none",
               background: isActive
                 ? "linear-gradient(135deg, #7c3aed, #a855f7)"
-                : isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent",
-              color: isActive ? "#fff" : isAi ? "#7c3aed" : "#64748b",
+                : "transparent",
+              color: isActive ? "#fff" : "#64748b",
               cursor: "pointer",
-              fontSize: isAi ? "1.1rem" : tab.id === "text" ? "1rem" : "0.9rem",
-              fontWeight: tab.id === "text" ? 800 : isAi ? 600 : 400,
+              fontSize: tab.id === "text" ? "1rem" : "0.9rem",
+              fontWeight: tab.id === "text" ? 800 : 400,
               display: "flex", alignItems: "center", justifyContent: "center",
               transition: "all 0.15s ease",
-              boxShadow: isActive ? "0 2px 8px rgba(124,58,237,0.25)" : isAi ? "0 1px 4px rgba(124,58,237,0.12)" : "none",
-              marginBottom: isAi ? 4 : 0,
+              boxShadow: isActive ? "0 2px 8px rgba(124,58,237,0.25)" : "none",
             }}
-            onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.15), rgba(168,85,247,0.2))" : "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
-            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent"; }}
+            onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
+            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "transparent"; }}
           >
             {tab.icon}
           </button>
           );
         })}
-
-        {/* AI Gallery mini-button — removed, all AI images now in main AI Designs tab */}
-        {false && aiGalleryImages.length > 0 && (
-          <button type="button" onClick={() => setShowAiGallery(!showAiGallery)}
-            title={`AI Gallery (${aiGalleryImages.length} designs)`}
-            style={{
-              width: 36, height: 36, borderRadius: 10, border: showAiGallery ? "2px solid #7c3aed" : "1px solid #e5e7eb",
-              background: showAiGallery ? "#f5f3ff" : "#fff",
-              color: "#7c3aed", cursor: "pointer",
-              fontSize: "0.65rem", fontWeight: 700,
-              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-              position: "relative",
-            }}
-          >
-            {"\u{1F5BC}"}
-            <span style={{
-              position: "absolute", top: -4, right: -4,
-              width: 16, height: 16, borderRadius: "50%",
-              background: "#7c3aed", color: "#fff",
-              fontSize: "0.5rem", fontWeight: 800,
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              {aiGalleryImages.length}
-            </span>
-          </button>
-        )}
 
         {/* Spacer */}
         <div style={{ flex: 1 }} />
@@ -332,45 +290,6 @@ export function DesignSidebar({
           {"\u2713"}
         </button>
       </div>
-      )}
-
-      {/* ========== AI GALLERY POPUP — removed, all images in main AI tab ========== */}
-      {false && showAiGallery && aiGalleryImages.length > 0 && (
-        <div style={{
-          position: "absolute", left: isMobile ? 0 : 48, top: isMobile ? "auto" : "50%",
-          transform: isMobile ? "none" : "translateY(-50%)",
-          bottom: isMobile ? 64 : "auto",
-          width: isMobile ? "100%" : 200, maxHeight: 320, overflowY: "auto",
-          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
-          borderRadius: 12, border: "1px solid rgba(0,0,0,0.08)",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.12)", zIndex: 200,
-          padding: 8,
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569" }}>AI Designs ({aiGalleryImages.length})</span>
-            <button type="button" onClick={() => setShowAiGallery(false)}
-              style={{ border: "none", background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#94a3b8" }}>
-              {"\u00D7"}
-            </button>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
-            {aiGalleryImages.map((img, idx) => (
-              <div key={idx} style={{ borderRadius: 6, overflow: "hidden", border: "1px solid #e5e7eb", cursor: "pointer" }}
-                onClick={() => {
-                  const engine = canvasHandle.current;
-                  if (engine) {
-                    engine.addImage(img.dataUrl, "ai-design.png").then(() => {
-                      handleCanvasModified();
-                    }).catch(() => {});
-                  }
-                }}
-                title="Click to place on canvas"
-              >
-                <img src={img.dataUrl} alt={img.prompt} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
-              </div>
-            ))}
-          </div>
-        </div>
       )}
 
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
@@ -726,7 +645,21 @@ export function DesignSidebar({
 
           {/* Preview panel removed */}
 
-          {/* [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate */}
+          {/* Manual-design starting points — replaces the retired AI panel.
+              Encourages first-time designers to begin from a template, type,
+              or pre-built shape rather than a blank canvas. */}
+          {activeTab === "templates" && DESIGN_TEMPLATES.length === 0 && (
+            <div style={{ padding: "12px 2px", textAlign: "center", color: "#64748b" }}>
+              <div style={{ fontSize: "1.4rem", marginBottom: 8 }}>{"\u{1F3A8}"}</div>
+              <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a" }}>
+                Build your design manually
+              </div>
+              <p style={{ margin: "6px auto 12px", maxWidth: 240, fontSize: "0.78rem", lineHeight: 1.5 }}>
+                Add text, shapes, your own image, or pick a starter template
+                from the icon strip on the left.
+              </p>
+            </div>
+          )}
 
           {/* #19: Comments panel */}
           {activeTab === "comments" && (

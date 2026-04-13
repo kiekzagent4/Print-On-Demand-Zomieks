@@ -264,7 +264,6 @@ const ADMIN_NAV: NavItem[] = [
   // [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
   // { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
   // { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
-  // { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" }, // [AI FEATURE HIDDEN]
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/admin/design-hub", icon: TagIcon, label: "Design Hub" },
   { to: "/admin/finances", icon: WalletIcon, label: "Finances" },
@@ -335,7 +334,6 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/templates": { title: "POD Products", breadcrumb: ["Admin", "POD Products"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
   // "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] }, // [PARTNER FEATURE HIDDEN]
-  // "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] }, // [AI FEATURE HIDDEN]
   "/dashboard/competitions": { title: "Competitions", breadcrumb: ["Dashboard", "Competitions"] },
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
   "/admin/finances": { title: "Platform Finances", breadcrumb: ["Admin", "Finances"] },

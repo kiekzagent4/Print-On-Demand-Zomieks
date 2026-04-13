@@ -116,8 +116,6 @@ export function FilterPanel({
 
   return (
     <div style={{ display: "grid", gap: 8 }}>
-      {/* [AI FEATURE HIDDEN] — Remove Background button removed */}
-
       {/* F19: Blend Mode — shows for ALL element types */}
       {onBlendModeChange && (
         <div>

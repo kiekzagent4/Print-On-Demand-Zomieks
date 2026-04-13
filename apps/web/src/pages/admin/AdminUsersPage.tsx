@@ -15,8 +15,6 @@ interface Seller {
   pending_amount: number;
   product_count: number;
   order_count: number;
-  ai_credits: number;
-  ai_free_credits: number;
 }
 
 export function AdminUsersPage() {
@@ -25,9 +23,6 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [editingCredits, setEditingCredits] = useState<string | null>(null);
-  const [creditInput, setCreditInput] = useState("");
-  const [creditError, setCreditError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Add seller modal
@@ -76,28 +71,6 @@ export function AdminUsersPage() {
   const handleSearch = () => {
     setSellers([]);
     fetchSellers(search);
-  };
-
-  const handleSaveCredits = async (sellerId: string) => {
-    if (!user) return;
-    setCreditError(null);
-    const balance = Math.max(0, Math.round(Number(creditInput) || 0));
-    try {
-      const res = await authFetch(`${API_BASE}/admin/sellers/${sellerId}/credits`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ balance }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: "Failed" }));
-        setCreditError(data.error || "Failed");
-        return;
-      }
-      setEditingCredits(null);
-      setSellers((prev) => prev.map((s) => s.id === sellerId ? { ...s, ai_credits: balance } : s));
-    } catch {
-      setCreditError("Network error");
-    }
   };
 
   const handleSuspend = async (sellerId: string, suspended: boolean) => {
@@ -217,12 +190,6 @@ export function AdminUsersPage() {
           {actionMsg.text}
         </div>
       )}
-      {creditError && (
-        <div style={{ padding: "8px 16px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, color: "#dc2626", fontSize: "0.85rem", marginBottom: 12 }}>
-          {creditError}
-        </div>
-      )}
-
       <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <h1 className="page-header__title">Seller Management</h1>
@@ -259,7 +226,6 @@ export function AdminUsersPage() {
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Products</th>
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Orders</th>
               <th style={{ textAlign: "right", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Balance</th>
-              {/* [AI FEATURE HIDDEN] <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>AI Credits</th> */}
               <th style={{ textAlign: "center", padding: "0.75rem 0.5rem", fontWeight: 600 }}>Actions</th>
             </tr>
           </thead>
@@ -326,7 +292,6 @@ export function AdminUsersPage() {
                     +R{Number(s.pending_amount).toFixed(2)} pending
                   </div>
                 </td>
-                {/* [AI FEATURE HIDDEN] — AI Credits column removed */}
                 {/* Actions */}
                 <td style={{ padding: "0.75rem 0.5rem", textAlign: "center" }}>
                   <div style={{ display: "flex", gap: "4px", justifyContent: "center", flexWrap: "wrap" }}>

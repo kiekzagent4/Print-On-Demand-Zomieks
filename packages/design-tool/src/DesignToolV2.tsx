@@ -61,12 +61,6 @@ export type DesignToolProps = {
   editMode?: boolean;
   /** Admin-configured available t-shirt colours. */
   availableColors?: Array<{ name: string; hex: string }>;
-  /** AI generation: API base URL for AI endpoints */
-  aiApiBase?: string;
-  /** AI generation: auth token for API calls */
-  aiAuthToken?: string;
-  /** AI generation: callback to refresh expired auth token */
-  aiTokenRefresh?: () => Promise<string | null>;
   /** Custom safezones per view (e.g. { front: { x, y, width, height }, back: { ... } }). Overrides defaults when provided. */
   safezones?: Record<string, Rect> | null;
   /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
@@ -92,9 +86,6 @@ export function DesignTool({
   onBack,
   editMode,
   availableColors,
-  aiApiBase,
-  aiAuthToken,
-  aiTokenRefresh,
   safezones,
   mockupImages,
   bundleManifest,
@@ -1575,9 +1566,6 @@ export function DesignTool({
         editMode={editMode}
         onBack={onBack}
         mockupImages={effectiveMockupImages}
-        aiApiBase={aiApiBase}
-        aiAuthToken={aiAuthToken}
-        aiTokenRefresh={aiTokenRefresh}
         isMobile={isMobile}
       />
 
@@ -2179,50 +2167,9 @@ export function DesignTool({
                     const engine = canvasHandle.current?.getEngine();
                     if (engine) { engine.updateObject(selectedObject.id, { filters: newFilters } as Partial<ImageObject>); handleCanvasModified(); }
                   }}
-                  onRemoveBackground={aiApiBase && aiAuthToken ? async () => {
-                    const engine = canvasHandle.current?.getEngine();
-                    if (!engine) return;
-                    const obj = engine.getObjects().find((o) => o.id === selectedObject.id) as ImageObject | undefined;
-                    if (!obj) return;
-                    // Get image data from the image element
-                    const drawable = obj.bitmap || obj.imageElement;
-                    if (!drawable) return;
-                    const offscreen = document.createElement("canvas");
-                    const w = obj.naturalWidth || (drawable as HTMLImageElement).naturalWidth || obj.width;
-                    const h = obj.naturalHeight || (drawable as HTMLImageElement).naturalHeight || obj.height;
-                    offscreen.width = w;
-                    offscreen.height = h;
-                    const ctx2 = offscreen.getContext("2d");
-                    if (!ctx2) return;
-                    ctx2.drawImage(drawable as CanvasImageSource, 0, 0, w, h);
-                    // Use async toBlob to avoid blocking the main thread
-                    const blob = await new Promise<Blob | null>((resolve) => offscreen.toBlob(resolve, "image/png"));
-                    if (!blob) return;
-                    const arrayBuf = await blob.arrayBuffer();
-                    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuf)));
-                    const resp = await fetch(`${aiApiBase}/seller/ai/remove-background`, {
-                      method: "POST",
-                      headers: { ...(aiAuthToken && aiAuthToken !== "cookie-auth" ? { "Authorization": `Bearer ${aiAuthToken}` } : {}), "Content-Type": "application/json" },
-                      body: JSON.stringify({ imageData: base64 }),
-                      credentials: "include",
-                    });
-                    if (!resp.ok) {
-                      const err = await resp.json().catch(() => ({ error: "Failed" }));
-                      alert((err as { error?: string }).error || "Background removal failed");
-                      return;
-                    }
-                    const result = await resp.json() as { imageData?: string; imageUrl?: string };
-                    // Load new image and replace
-                    const newSrc = result.imageUrl || `data:image/png;base64,${result.imageData}`;
-                    const img = new Image();
-                    img.crossOrigin = "anonymous";
-                    img.onload = () => {
-                      engine.updateObject(selectedObject.id, { src: newSrc, imageElement: img, bitmap: undefined } as unknown as Partial<ImageObject>);
-                      handleCanvasModified();
-                      pushHistory();
-                    };
-                    img.src = newSrc;
-                  } : undefined}
+                  /* AI background-removal removed — feature retired. The
+                     FilterPanel falls back to gracefully hiding the button
+                     when onRemoveBackground is undefined. */
                 />
                 <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 

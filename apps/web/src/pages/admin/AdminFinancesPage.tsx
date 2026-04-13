@@ -46,7 +46,6 @@ interface FinancesData {
     partnerPrintingCosts: number;
     shippingCosts: number;
     shippingProfit: number;
-    aiGenerationCosts: number;
   };
   marketplace?: {
     totalSales: number;
@@ -162,7 +161,6 @@ export function AdminFinancesPage() {
     // { label: "Partner Printing Costs", value: R(costs.partnerPrintingCosts), color: "#ef4444" }, // [PARTNER FEATURE HIDDEN]
     { label: "Shipping Costs", value: R(costs.shippingCosts), color: "#f59e0b" },
     { label: "Shipping Profit", value: R(costs.shippingProfit), color: "#10b981" },
-    { label: "AI Generation Revenue", value: R(costs.aiGenerationCosts), color: "#8b5cf6" },
   ];
 
   return (
