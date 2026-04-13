@@ -22,7 +22,7 @@ describe("design-tool public API", () => {
   it("should export CHEST_SAFEZONE", () => {
     expect(CHEST_SAFEZONE).toBeDefined();
     expect(CHEST_SAFEZONE.x).toBe(130);
-    expect(CHEST_SAFEZONE.y).toBe(90);
+    expect(CHEST_SAFEZONE.y).toBe(155);
     expect(CHEST_SAFEZONE.width).toBe(240);
     expect(CHEST_SAFEZONE.height).toBe(339);
   });
@@ -33,7 +33,7 @@ describe("design-tool public API", () => {
   });
 
   it("should export the back safezone and hd mockup dimensions", () => {
-    expect(BACK_SAFEZONE.y).toBe(110);
+    expect(BACK_SAFEZONE.y).toBe(170);
     expect(MOCKUP_EXPORT_W).toBe(2000);
     expect(MOCKUP_EXPORT_H).toBe(2400);
   });

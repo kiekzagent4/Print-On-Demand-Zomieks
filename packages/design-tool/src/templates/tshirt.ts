@@ -58,14 +58,14 @@ export type TshirtSide = "front" | "back";
  */
 export const FRONT_SAFEZONE: Rect = {
   x: 130,
-  y: 90,
+  y: 155,
   width: 240,
   height: 339,
 };
 
 export const BACK_SAFEZONE: Rect = {
   x: 130,
-  y: 110,
+  y: 170,
   width: 240,
   height: 339,
 };

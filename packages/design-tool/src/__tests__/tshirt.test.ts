@@ -111,7 +111,7 @@ describe("side-specific safezones", () => {
   it("keeps the back print area aligned with the documented lower Y position", () => {
     expect(BACK_SAFEZONE).toEqual({
       x: 130,
-      y: 110,
+      y: 170,
       width: 240,
       height: 339,
     });
