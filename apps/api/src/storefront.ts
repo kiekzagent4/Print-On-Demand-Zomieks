@@ -893,9 +893,10 @@ storefrontRouter.get("/pricing-settings", async (context) => {
 
   const kv = context.env.CONFIG_CACHE as KVNamespace | undefined;
   const pricing = await kvCacheGet(kv, "pricing-settings", 300, async () => {
-    const rows = await database
-      .prepare(`SELECT key, value FROM platform_settings WHERE key IN ('base_price_zar', 'shipping_flat_zar', 'platform_fee_percent', 'vat_rate_percent')`)
-      .all();
+    const [platformRows, sysRows] = await Promise.all([
+      database.prepare(`SELECT key, value FROM platform_settings WHERE key IN ('base_price_zar', 'shipping_flat_zar', 'platform_fee_percent', 'vat_rate_percent')`).all(),
+      database.prepare(`SELECT key, value FROM sys_settings WHERE key = 'pro_plan_price_monthly'`).all().catch(() => ({ results: [] })),
+    ]);
 
     const defaults: Record<string, string> = {
       base_price_zar: "231",
@@ -904,8 +905,13 @@ storefrontRouter.get("/pricing-settings", async (context) => {
       vat_rate_percent: "15",
     };
 
-    for (const r of (rows.results || []) as { key: string; value: string }[]) {
+    for (const r of (platformRows.results || []) as { key: string; value: string }[]) {
       defaults[r.key] = r.value;
+    }
+
+    let proMonthly = 499;
+    for (const r of (sysRows.results || []) as { key: string; value: string }[]) {
+      if (r.key === "pro_plan_price_monthly") proMonthly = Number(r.value) || 499;
     }
 
     return {
@@ -913,6 +919,7 @@ storefrontRouter.get("/pricing-settings", async (context) => {
       shippingFlat: Number(defaults.shipping_flat_zar),
       platformFeePercent: Number(defaults.platform_fee_percent),
       vatRatePercent: Number(defaults.vat_rate_percent),
+      proMonthly,
     };
   });
 

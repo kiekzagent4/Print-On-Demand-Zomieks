@@ -102,22 +102,36 @@ export function AdminUsersPage() {
 
   const handleSuspend = async (sellerId: string, suspended: boolean) => {
     if (!user) return;
-    await authFetch(`${API_BASE}/admin/sellers/${sellerId}/suspend`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ suspended }),
-    });
-    fetchSellers();
+    try {
+      const res = await authFetch(`${API_BASE}/admin/sellers/${sellerId}/suspend`, {
+        method: "PUT",
+        body: JSON.stringify({ suspended }),
+      });
+      if (res.ok) {
+        flash("ok", suspended ? "Seller suspended" : "Seller unsuspended");
+        fetchSellers();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        flash("err", (err as { error?: string }).error || "Failed to update seller");
+      }
+    } catch { flash("err", "Network error"); }
   };
 
   const handleDelete = async (sellerId: string, email: string) => {
     if (!user) return;
     if (!window.confirm(`Permanently delete seller "${email}" and ALL their data? This cannot be undone.`)) return;
-    await authFetch(`${API_BASE}/admin/sellers/${sellerId}`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-    });
-    fetchSellers();
+    try {
+      const res = await authFetch(`${API_BASE}/admin/sellers/${sellerId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        flash("ok", "Seller deleted");
+        fetchSellers();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        flash("err", (err as { error?: string }).error || "Failed to delete seller");
+      }
+    } catch { flash("err", "Network error"); }
   };
 
   // ── New actions ──

@@ -19,6 +19,14 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [paymentStatus, setPaymentStatus] = useState<"success" | "cancelled" | "error" | null>(null);
+  const [proMonthly, setProMonthly] = useState(499);
+  const proYearly = proMonthly * 10;
+
+  useEffect(() => {
+    fetch(`${API_BASE}/pricing-settings`).then((r) => r.ok ? r.json() : null)
+      .then((d) => { if (d?.proMonthly) setProMonthly(Number(d.proMonthly)); })
+      .catch(() => {});
+  }, []);
 
   // Detect payment redirect from Ozow and show appropriate banner
   useEffect(() => {
@@ -345,7 +353,7 @@ export function SettingsPage() {
                   }}
                   disabled={saving}
                 >
-                  Renew Monthly (R299)
+                  Renew Monthly (R{proMonthly})
                 </button>
                 <button type="button" className="btn-outline" style={{ fontWeight: 600 }}
                   onClick={async () => {
@@ -382,7 +390,7 @@ export function SettingsPage() {
                   }}
                   disabled={saving}
                 >
-                  Renew Yearly (R2990)
+                  Renew Yearly (R{proYearly})
                 </button>
               </div>
             </div>
@@ -423,7 +431,7 @@ export function SettingsPage() {
                     "Premium theme library",
                     "Remove Zomieks branding",
                     "Advanced analytics & growth tools",
-                    "HD print-ready exports",
+                    "500 products & designs",
                     "SEO & OG image tools",
                     "Campaign tracker & ROI tools",
                   ].map((f) => (
@@ -473,7 +481,7 @@ export function SettingsPage() {
                     }}
                     disabled={saving}
                   >
-                    R299/month
+                    R{proMonthly}/month
                   </button>
                   <button type="button" style={{
                     background: "rgba(255,255,255,0.15)", color: "#fff", fontWeight: 700, fontSize: "0.9rem",
@@ -513,7 +521,7 @@ export function SettingsPage() {
                     }}
                     disabled={saving}
                   >
-                    R2990/year <span style={{ background: "rgba(255,255,255,0.2)", padding: "2px 8px", borderRadius: 6, fontSize: "0.7rem", marginLeft: 6, fontWeight: 800 }}>SAVE 17%</span>
+                    R{proYearly}/year <span style={{ background: "rgba(255,255,255,0.2)", padding: "2px 8px", borderRadius: 6, fontSize: "0.7rem", marginLeft: 6, fontWeight: 800 }}>SAVE 17%</span>
                   </button>
                 </div>
               </div>
