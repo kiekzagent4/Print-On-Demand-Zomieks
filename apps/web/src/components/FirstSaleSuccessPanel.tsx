@@ -15,6 +15,7 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ShareKit } from "./ShareKit";
+import { tokens } from "../styles/tokens";
 
 export type FirstSaleSuccessPanelProps = {
   /** Storefront name shown in the share captions. */
@@ -74,7 +75,7 @@ export function FirstSaleSuccessPanel({
             borderRadius: 999,
             border: "none",
             background: "rgba(15,23,42,0.05)",
-            color: "#64748b",
+            color: tokens.colors.textMuted,
             cursor: "pointer",
             fontSize: "1rem",
             fontWeight: 700,
@@ -93,13 +94,13 @@ export function FirstSaleSuccessPanel({
             margin: "0 0 4px",
             fontSize: "1.15rem",
             fontWeight: 800,
-            color: "#0f172a",
+            color: tokens.colors.textPrimary,
             lineHeight: 1.25,
           }}
         >
           {heading}
         </h2>
-        <p style={{ margin: 0, fontSize: "0.88rem", color: "#475569", lineHeight: 1.5 }}>
+        <p style={{ margin: 0, fontSize: "0.88rem", color: tokens.colors.textSecondary, lineHeight: 1.5 }}>
           {subhead}
         </p>
       </div>
@@ -142,11 +143,11 @@ export function FirstSaleSuccessPanel({
         style={{
           margin: "14px 0 0",
           fontSize: "0.78rem",
-          color: "#64748b",
+          color: tokens.colors.textMuted,
           textAlign: "center",
         }}
       >
-        Already shared? <Link to="/dashboard/analytics" style={{ color: "#7b2cbf", fontWeight: 700, textDecoration: "none" }}>Check store traffic →</Link>
+        Already shared? <Link to="/dashboard/analytics" style={{ color: tokens.colors.primary, fontWeight: 700, textDecoration: "none" }}>Check store traffic →</Link>
       </p>
 
       {/* Mobile: stack the three steps */}
@@ -193,7 +194,7 @@ function Step({
             width: 22,
             height: 22,
             borderRadius: "50%",
-            background: "#7b2cbf",
+            background: tokens.colors.primary,
             color: "#fff",
             display: "inline-flex",
             alignItems: "center",
@@ -204,9 +205,9 @@ function Step({
         >
           {n}
         </span>
-        <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#0f172a" }}>{title}</span>
+        <span style={{ fontSize: "0.88rem", fontWeight: 700, color: tokens.colors.textPrimary }}>{title}</span>
       </div>
-      <p style={{ margin: 0, fontSize: "0.78rem", color: "#64748b", lineHeight: 1.5 }}>{body}</p>
+      <p style={{ margin: 0, fontSize: "0.78rem", color: tokens.colors.textMuted, lineHeight: 1.5 }}>{body}</p>
       {to && cta && (
         <Link
           to={to}
@@ -214,7 +215,7 @@ function Step({
             marginTop: 4,
             fontSize: "0.78rem",
             fontWeight: 700,
-            color: "#7b2cbf",
+            color: tokens.colors.primary,
             textDecoration: "none",
           }}
         >

@@ -5,6 +5,7 @@ import { useCart } from "../../context/CartContext";
 import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
 import { FormField } from "../../components/FormField";
 import { TrustBar } from "../../components/TrustBar";
+import { tokens, brandGradient } from "../../styles/tokens";
 
 const checkoutSchema = {
   fullName: field(required("Full name is required"), minLength(2, "Name must be at least 2 characters")),
@@ -625,7 +626,7 @@ export function CheckoutPage() {
               padding: "14px",
               fontSize: "1rem",
               fontWeight: 700,
-              background: isProcessing ? "#a78bfa" : "linear-gradient(135deg, #7b2cbf, #6366f1)",
+              background: isProcessing ? "#a78bfa" : brandGradient,
               cursor: isProcessing ? "wait" : "pointer",
             }}
             onClick={() => handleCheckout()}
@@ -766,7 +767,7 @@ function BankButton({ bank, disabled, onClick }: { bank: "capitec" | "absa"; dis
         padding: "12px 16px",
         borderRadius: "var(--radius-md)",
         background: disabled ? "#94a3b8" : meta.color,
-        color: "#fff",
+        color: tokens.colors.textInverse,
         border: "none",
         cursor: disabled ? "not-allowed" : "pointer",
         fontWeight: 600,
@@ -899,7 +900,7 @@ function SampleCheckoutView(props: SampleCheckoutViewProps) {
               padding: "14px",
               fontSize: "1rem",
               fontWeight: 700,
-              background: isProcessing ? "#a78bfa" : "linear-gradient(135deg, #7b2cbf, #6366f1)",
+              background: isProcessing ? "#a78bfa" : brandGradient,
               cursor: isProcessing ? "wait" : "pointer",
             }}
             onClick={() => props.onCheckout()}
