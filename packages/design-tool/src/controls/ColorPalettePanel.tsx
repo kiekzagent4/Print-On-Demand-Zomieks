@@ -19,6 +19,8 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
   const [palettes, setPalettes] = useState<ColorPalette[]>([]);
   const [activePaletteId, setActivePaletteId] = useState<string | null>(null);
   const [newPaletteName, setNewPaletteName] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [colorInput, setColorInput] = useState("");
 
   useEffect(() => {
     const loaded = loadUserPalettes();
@@ -28,29 +30,51 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
 
   const activePalette = palettes.find((p) => p.id === activePaletteId);
 
+  const showFeedback = (msg: string) => {
+    setFeedback(msg);
+    setTimeout(() => setFeedback(""), 2000);
+  };
+
   const createNew = () => {
-    if (!newPaletteName.trim()) return;
+    if (!newPaletteName.trim()) {
+      showFeedback("Enter a palette name first");
+      return;
+    }
     const p = createPalette(newPaletteName.trim());
     saveUserPalette(p);
     setPalettes(loadUserPalettes());
     setActivePaletteId(p.id);
     setNewPaletteName("");
+    showFeedback(`Created "${p.name}"`);
   };
 
-  const addColor = useCallback(() => {
-    if (!activePalette || !currentColor) return;
-    if (activePalette.colors.includes(currentColor)) return;
-    if (activePalette.colors.length >= 64) return;
-    const updated = { ...activePalette, colors: [...activePalette.colors, currentColor] };
+  const addColor = useCallback((hex?: string) => {
+    const colorToAdd = hex || colorInput.trim() || currentColor;
+    if (!activePalette || !colorToAdd) {
+      showFeedback("Select a palette first");
+      return;
+    }
+    if (activePalette.colors.includes(colorToAdd)) {
+      showFeedback(`${colorToAdd} already in palette`);
+      return;
+    }
+    if (activePalette.colors.length >= 64) {
+      showFeedback("Palette full (max 64)");
+      return;
+    }
+    const updated = { ...activePalette, colors: [...activePalette.colors, colorToAdd] };
     saveUserPalette(updated);
     setPalettes(loadUserPalettes());
-  }, [activePalette, currentColor]);
+    setColorInput("");
+    showFeedback(`Added ${colorToAdd}`);
+  }, [activePalette, currentColor, colorInput]);
 
   const removeColor = (hex: string) => {
     if (!activePalette) return;
     const updated = { ...activePalette, colors: activePalette.colors.filter((c) => c !== hex) };
     saveUserPalette(updated);
     setPalettes(loadUserPalettes());
+    showFeedback(`Removed ${hex}`);
   };
 
   const exportPalette = () => {
@@ -75,6 +99,7 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
         saveUserPalette(imported);
         setPalettes(loadUserPalettes());
         setActivePaletteId(imported.id);
+        showFeedback(`Imported "${imported.name}"`);
       }
     };
     reader.readAsText(file);
@@ -82,15 +107,25 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
 
   const deleteCurrent = () => {
     if (!activePalette) return;
-    if (!confirm(`Delete palette "${activePalette.name}"?`)) return;
     deleteUserPalette(activePalette.id);
     const remaining = loadUserPalettes();
     setPalettes(remaining);
     setActivePaletteId(remaining[0]?.id ?? null);
+    showFeedback("Palette deleted");
   };
 
   return (
     <div style={{ padding: 8, fontSize: "0.72rem" }}>
+      {/* Feedback toast */}
+      {feedback && (
+        <div style={{
+          padding: "5px 10px", borderRadius: 6, marginBottom: 8, fontSize: "0.68rem",
+          background: "rgba(123,44,191,0.15)", color: "#c084fc", textAlign: "center", fontWeight: 600,
+        }}>
+          {feedback}
+        </div>
+      )}
+
       {/* Palette selector */}
       <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
         <select
@@ -108,13 +143,13 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
           ))}
         </select>
         {activePalette && (
-          <button type="button" onClick={deleteCurrent}
+          <button type="button" className="btn-danger" onClick={deleteCurrent}
             style={{ fontSize: "0.7rem", padding: "4px 8px", borderRadius: 6, border: "none", background: "#ef4444", color: "#fff", cursor: "pointer" }}
-            title="Delete palette">✕</button>
+            title="Delete this palette">Del</button>
         )}
       </div>
 
-      {/* Create new */}
+      {/* Create new palette */}
       <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
         <input
           type="text"
@@ -128,9 +163,9 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
             background: "rgba(255,255,255,0.05)", color: "#e2e8f0",
           }}
         />
-        <button type="button" onClick={createNew}
-          style={{ fontSize: "0.7rem", padding: "4px 8px", borderRadius: 6, border: "none", background: "#16a34a", color: "#fff", cursor: "pointer" }}>
-          +
+        <button type="button" className="btn-success" onClick={createNew}
+          style={{ fontSize: "0.7rem", padding: "4px 10px", borderRadius: 6, border: "none", background: "#16a34a", color: "#fff", cursor: "pointer" }}>
+          Create
         </button>
       </div>
 
@@ -142,51 +177,85 @@ export function ColorPalettePanel({ currentColor, onColorSelect }: ColorPaletteP
               <div key={hex} style={{ position: "relative" }}>
                 <button
                   type="button"
+                  className="btn-ghost"
                   onClick={() => onColorSelect(hex)}
-                  onContextMenu={(e) => { e.preventDefault(); removeColor(hex); }}
-                  title={`${hex} — right-click to remove`}
+                  title={`${hex} — click to use`}
                   style={{
                     width: "100%", aspectRatio: "1", background: hex,
                     border: currentColor === hex ? "2px solid #fff" : "1px solid rgba(255,255,255,0.15)",
                     borderRadius: 4, cursor: "pointer", padding: 0,
                   }}
                 />
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => removeColor(hex)}
+                  title={`Remove ${hex}`}
+                  style={{
+                    position: "absolute", top: -4, right: -4, width: 14, height: 14,
+                    borderRadius: "50%", border: "none", background: "#ef4444",
+                    color: "#fff", fontSize: "0.5rem", cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    padding: 0, lineHeight: 1,
+                  }}
+                >
+                  x
+                </button>
               </div>
             ))}
-            {activePalette.colors.length === 0 && (
-              <div style={{ gridColumn: "span 8", color: "#94a3b8", fontSize: "0.66rem", textAlign: "center", padding: "8px 0" }}>
-                Palette empty. Select a color and click + Add.
-              </div>
-            )}
           </div>
 
-          {/* Actions */}
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            <button type="button" onClick={addColor}
-              disabled={!currentColor || activePalette.colors.includes(currentColor || "")}
+          {activePalette.colors.length === 0 && (
+            <div style={{ color: "#94a3b8", fontSize: "0.66rem", textAlign: "center", padding: "8px 0", marginBottom: 8 }}>
+              No colors yet. Add one below.
+            </div>
+          )}
+
+          {/* Add color input */}
+          <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+            <input
+              type="text"
+              placeholder={currentColor || "#000000"}
+              value={colorInput}
+              onChange={(e) => setColorInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") addColor(); }}
               style={{
-                flex: 1, fontSize: "0.68rem", padding: "4px 8px", borderRadius: 6,
-                border: "none",
-                background: currentColor && !activePalette.colors.includes(currentColor) ? "#7b2cbf" : "#475569",
-                color: "#fff",
-                cursor: currentColor && !activePalette.colors.includes(currentColor) ? "pointer" : "not-allowed",
+                flex: 1, fontSize: "0.7rem", padding: "4px 6px",
+                borderRadius: 6, border: "1px solid rgba(255,255,255,0.1)",
+                background: "rgba(255,255,255,0.05)", color: "#e2e8f0",
+              }}
+            />
+            <button type="button" className="btn-primary" onClick={() => addColor()}
+              style={{
+                fontSize: "0.68rem", padding: "4px 10px", borderRadius: 6,
+                border: "none", background: "#7b2cbf", color: "#fff", cursor: "pointer",
               }}>
-              + Add {currentColor || ""}
+              + Add
             </button>
-            <button type="button" onClick={exportPalette}
+          </div>
+
+          {/* Export/Import */}
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            <button type="button" className="btn-outline" onClick={exportPalette}
               style={{ fontSize: "0.68rem", padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)", color: "#cbd5e1", cursor: "pointer" }}>
               Export
             </button>
-            <label style={{ fontSize: "0.68rem", padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)", color: "#cbd5e1", cursor: "pointer" }}>
+            <label className="btn-outline" style={{ fontSize: "0.68rem", padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)", color: "#cbd5e1", cursor: "pointer" }}>
               Import
               <input type="file" accept="application/json" onChange={importPalette} style={{ display: "none" }} />
             </label>
           </div>
 
           <div style={{ fontSize: "0.6rem", color: "#94a3b8", marginTop: 6, textAlign: "center" }}>
-            {activePalette.colors.length}/64 colors · right-click swatch to remove
+            {activePalette.colors.length}/64 colors
           </div>
         </>
+      )}
+
+      {!activePalette && (
+        <div style={{ color: "#94a3b8", fontSize: "0.7rem", textAlign: "center", padding: "16px 0" }}>
+          Create a palette above to start saving colors.
+        </div>
       )}
     </div>
   );
