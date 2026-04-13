@@ -210,7 +210,7 @@ export function DesignSidebar({
     { id: "history", icon: "\u21BB", label: "History" },
     { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
     { id: "settings", icon: "\u2699", label: "Settings" },
-    { id: "preview", icon: "\u{1F441}", label: "Preview" },
+    // preview tab removed
     { id: "comments", icon: "\u{1F4AC}", label: "Comments" },
     { id: "assets", icon: "\u{1F4E6}", label: "My Assets" },
   ];
@@ -718,29 +718,7 @@ export function DesignSidebar({
             </div>
           )}
 
-          {/* PREVIEW PANEL — storefront preview removed, only split-view toggle */}
-          {activeTab === "preview" && (
-            <div style={{ display: "grid", gap: 12 }}>
-              <div>
-                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
-                  Live Preview Panel
-                </label>
-                <button type="button" onClick={onSplitViewToggle}
-                  style={{
-                    width: "100%", padding: "10px 14px", borderRadius: 10, border: "none",
-                    background: splitViewVisible ? "linear-gradient(135deg, #6d28d9, #9333ea)" : "rgba(0,0,0,0.04)",
-                    color: splitViewVisible ? "#fff" : "#475569",
-                    fontWeight: 600, fontSize: "0.8rem", cursor: "pointer",
-                    boxShadow: splitViewVisible ? "0 4px 12px rgba(124,58,237,0.2)" : "none",
-                  }}>
-                  {splitViewVisible ? "Hide Live Preview" : "Show Live Preview"}
-                </button>
-                <p style={{ fontSize: "0.7rem", color: "#94a3b8", margin: "6px 0 0", lineHeight: 1.4 }}>
-                  Shows a floating mockup that updates in real-time as you edit.
-                </p>
-              </div>
-            </div>
-          )}
+          {/* Preview panel removed */}
 
           {/* [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate */}
 
