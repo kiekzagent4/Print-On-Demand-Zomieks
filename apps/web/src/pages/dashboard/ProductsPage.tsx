@@ -5,6 +5,7 @@ import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
 import { API_BASE as API, authFetch } from "../../lib/api";
+import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
 
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626" };
@@ -19,6 +20,8 @@ export function ProductsPage() {
   const { user } = useAuth();
   const storeSlug = user?.storeSlug;
   const { addToast } = useToast();
+  const sampleCart = useSampleCart();
+  const [showSampleCart, setShowSampleCart] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -228,6 +231,15 @@ export function ProductsPage() {
           >
             + New Design
           </motion.button>
+          {sampleCart.items.length > 0 && (
+            <button type="button" className="btn-outline" onClick={() => setShowSampleCart(true)}
+              style={{ position: "relative", padding: "8px 14px", fontSize: "0.82rem" }}>
+              &#128722; Sample Cart
+              <span style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", background: "#ef4444", color: "#fff", fontSize: "0.65rem", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {sampleCart.items.length}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -686,16 +698,14 @@ export function ProductsPage() {
                                 Live Preview
                               </button>
                             )}
-                            {product.status === "published" && (
-                              <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                                onClick={() => {
-                                  setSampleProduct(product);
-                                  setSampleSize("M");
-                                  setSampleColor(product.tshirtColor || product.sellableColors?.[0] || "#FFFFFF");
-                                }}>
-                                Purchase Sample
-                              </button>
-                            )}
+                            <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
+                              onClick={() => {
+                                setSampleProduct(product);
+                                setSampleSize("M");
+                                setSampleColor(product.tshirtColor || product.sellableColors?.[0] || "#FFFFFF");
+                              }}>
+                              Purchase Sample
+                            </button>
                             <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>Delete</button>
                           </div>
                         </div>
@@ -931,7 +941,23 @@ export function ProductsPage() {
                       });
                       navigate(`/checkout?${params.toString()}`);
                     }}>
-                    Proceed to Checkout
+                    Buy Now
+                  </button>
+                  <button type="button" className="btn-outline"
+                    style={{ padding: "12px 24px", borderRadius: 10, fontWeight: 600, fontSize: "0.85rem" }}
+                    onClick={() => {
+                      sampleCart.addItem({
+                        productId: sampleProduct.id,
+                        productName: sampleProduct.name,
+                        basePrice: sampleProduct.basePrice,
+                        size: sampleSize,
+                        color: sampleColor || sampleProduct.tshirtColor || "#FFFFFF",
+                        imageUrl: sampleProduct.mockupImageUrlFront || sampleProduct.designImageUrl || "",
+                      });
+                      setSampleProduct(null);
+                      addToast("Added to sample cart", "success");
+                    }}>
+                    Add to Cart
                   </button>
                 </div>
               </motion.div>
@@ -976,6 +1002,22 @@ export function ProductsPage() {
             R{vm.products.reduce((total, product) => total + (product.markup * (1 - platformFeePercent / 100)), 0).toFixed(2)}
           </div>
         </motion.div>
+      )}
+      {/* Sample Cart Drawer */}
+      {showSampleCart && (
+        <SampleCartDrawer
+          items={sampleCart.items}
+          subtotal={sampleCart.subtotal}
+          shipping={sampleCart.shipping}
+          rushDelivery={sampleCart.rushDelivery}
+          onToggleRush={sampleCart.toggleRush}
+          onRemove={sampleCart.removeItem}
+          onCheckout={() => {
+            navigate("/checkout?sample=batch");
+            setShowSampleCart(false);
+          }}
+          onClose={() => setShowSampleCart(false)}
+        />
       )}
     </>
   );

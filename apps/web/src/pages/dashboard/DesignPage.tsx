@@ -724,11 +724,24 @@ export function DesignPage() {
                 View My Products
               </button>
               <button type="button" onClick={() => {
+                // Add to sample cart and go to products page
+                try {
+                  const product = vm.products.find((p) => p.id === resolvedEditId);
+                  if (product) {
+                    const key = "zomieks_sample_cart";
+                    const existing = JSON.parse(localStorage.getItem(key) || "[]");
+                    const item = { productId: product.id, productName: product.name, basePrice: product.basePrice, size: "M", color: product.tshirtColor || "#FFFFFF", imageUrl: product.mockupImageUrlFront || product.designImageUrl || "" };
+                    if (!existing.find((i: Record<string, string>) => i.productId === item.productId && i.size === item.size && i.color === item.color)) {
+                      existing.push(item);
+                      localStorage.setItem(key, JSON.stringify(existing));
+                    }
+                  }
+                } catch { /* ignore */ }
                 setSaveSuccess(false);
-                navigate(`/dashboard/products?sample=${resolvedEditId || ""}`);
+                navigate("/dashboard/products");
               }}
                 style={{ width: "100%", padding: "12px", borderRadius: 10, border: "2px solid #7c3aed", background: "#fff", color: "#7c3aed", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
-                Order a Sample
+                Add Sample to Cart
               </button>
               {/* Social share buttons */}
               {storeSlug && (

@@ -255,6 +255,8 @@ const alterStatements: string[] = [
   // 0059 - Supplier Selection Marketplace
   "ALTER TABLE products ADD COLUMN partner_id TEXT DEFAULT NULL",
   "ALTER TABLE products ADD COLUMN partner_template_id TEXT DEFAULT NULL",
+  // Batch sample orders
+  "ALTER TABLE orders ADD COLUMN batch_ref TEXT DEFAULT NULL",
   // Product tags, source tracking
   "ALTER TABLE products ADD COLUMN tags TEXT DEFAULT '[]'",
   "ALTER TABLE products ADD COLUMN source TEXT DEFAULT 'original'",
@@ -469,6 +471,7 @@ const seedInserts: string[] = [
   `CREATE TABLE IF NOT EXISTS wishlist_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), buyer_email TEXT NOT NULL, product_id TEXT NOT NULL, store_slug TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(buyer_email, product_id), FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE)`,
   // Affiliate program settings
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('affiliate_commission_flat', '150')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('shipping_per_extra_item', '25')",
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('pro_plan_price_monthly', '499')",
 ];
 

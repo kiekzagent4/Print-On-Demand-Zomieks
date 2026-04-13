@@ -1253,6 +1253,92 @@ ordersRouter.put("/admin/refund-requests/:id", async (context) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  POST /seller/sample-order/batch — Multi-item sample order           */
+/* ------------------------------------------------------------------ */
+ordersRouter.post("/seller/sample-order/batch", async (context) => {
+  const authError = requireRole(context, ["seller"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  const payload = await context.req.json<{
+    items: Array<{ productId: string; size?: string; color?: string }>;
+    rush?: boolean;
+    buyerEmail?: string;
+    buyerName?: string;
+    shippingAddress?: string;
+  }>();
+
+  if (!Array.isArray(payload.items) || payload.items.length === 0) {
+    return context.json({ error: "At least one item required" }, 400);
+  }
+  if (payload.items.length > 20) {
+    return context.json({ error: "Maximum 20 items per batch" }, 400);
+  }
+
+  // Get shipping settings
+  const shippingBase = 100;
+  const perExtraRow = await database.prepare("SELECT value FROM sys_settings WHERE key = 'shipping_per_extra_item'").first<{ value: string }>().catch(() => null);
+  const perExtra = Number(perExtraRow?.value) || 25;
+  const rushFee = payload.rush ? 50 : 0;
+  const shippingTotal = shippingBase + Math.max(0, payload.items.length - 1) * perExtra + rushFee;
+
+  // Get seller email
+  const seller = await database.prepare("SELECT email, name FROM sellers WHERE id = ?1").bind(user.id).first<{ email: string; name: string }>();
+  const buyerEmail = payload.buyerEmail || seller?.email || "";
+
+  const batchRef = `BATCH-${Date.now().toString(36).toUpperCase()}`;
+  const orderIds: string[] = [];
+  let totalBaseCost = 0;
+
+  for (const item of payload.items) {
+    const product = await database
+      .prepare("SELECT id, name, base_price, tshirt_color, mockup_image_url_front, design_image_url FROM products WHERE id = ?1 AND seller_id = ?2")
+      .bind(item.productId, user.id)
+      .first<Record<string, unknown>>();
+
+    if (!product) continue;
+
+    const basePrice = Number(product.base_price) || 0;
+    totalBaseCost += basePrice;
+    const orderId = crypto.randomUUID();
+    const orderRef = `ZOM-${orderId.slice(0, 8).toUpperCase()}`;
+
+    await database.prepare(
+      `INSERT INTO orders (id, order_ref, seller_id, product_id, product_name, buyer_email, buyer_name, shipping_address,
+       subtotal, shipping_amount, platform_fee, seller_amount, status, fulfillment_status, order_type,
+       tshirt_color, tshirt_size, quantity, design_image_url, batch_ref)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, 'pending_payment', 'awaiting_payment', 'sample', ?11, ?12, 1, ?13, ?14)`
+    ).bind(
+      orderId, orderRef, user.id, item.productId, String(product.name),
+      buyerEmail, payload.buyerName || seller?.name || "",
+      payload.shippingAddress || "",
+      basePrice, orderIds.length === 0 ? shippingTotal : 0, // shipping on first order only
+      item.color || String(product.tshirt_color) || "#FFFFFF",
+      item.size || "M",
+      String(product.design_image_url || product.mockup_image_url_front || ""),
+      batchRef,
+    ).run();
+
+    orderIds.push(orderId);
+  }
+
+  const checkoutTotal = totalBaseCost + shippingTotal;
+
+  return context.json({
+    ok: true,
+    batchRef,
+    orderIds,
+    itemCount: orderIds.length,
+    subtotal: totalBaseCost,
+    shipping: shippingTotal,
+    rushFee,
+    total: checkoutTotal,
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  GET /seller/sample-orders — List seller's sample orders             */
 /* ------------------------------------------------------------------ */
 ordersRouter.get("/seller/sample-orders", async (context) => {
