@@ -240,9 +240,10 @@ const TrophyIcon = (props: NavIconProps) => (
 );
 
 const SELLER_NAV: NavItem[] = [
-  /* PRIMARY (5) — top of the icon strip / always visible. */
+  /* PRIMARY (6) — top of the icon strip / always visible. */
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
+  { to: "/dashboard/sales", icon: OrdersIcon, label: "Sales" },
   { to: "/dashboard/storefront", icon: StoreIcon, label: "Store" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Earnings" },
   { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
@@ -294,7 +295,7 @@ const MoreIcon = (props: NavIconProps) => (
 );
 
 /** Primary tabs shown in the mobile bottom bar (max 4 + More) */
-const SELLER_PRIMARY_PATHS = ["/dashboard", "/dashboard/products", "/dashboard/storefront", "/dashboard/finances"];
+const SELLER_PRIMARY_PATHS = ["/dashboard", "/dashboard/products", "/dashboard/sales", "/dashboard/storefront"];
 const ADMIN_PRIMARY_PATHS = ["/admin", "/admin/orders", "/admin/users", "/admin/settings"];
 
 /** Pages for swipe navigation (ordered) */
@@ -323,6 +324,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
   "/dashboard/collections": { title: "Collections", breadcrumb: ["Dashboard", "Collections"] },
   "/dashboard/products/design": { title: "Design Tool", breadcrumb: ["Dashboard", "Products", "Design"] },
+  "/dashboard/sales": { title: "Sales", breadcrumb: ["Dashboard", "Sales"] },
   "/dashboard/storefront": { title: "Store", breadcrumb: ["Dashboard", "Store"] },
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
   "/dashboard/finances": { title: "Earnings", breadcrumb: ["Dashboard", "Earnings"] },

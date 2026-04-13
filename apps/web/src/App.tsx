@@ -59,6 +59,7 @@ const AdminLoginPage = lazyRetry(() => import("./pages/AdminLoginPage").then(m =
 const OverviewPage = lazyRetry(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
 const OnboardingWizard = lazyRetry(() => import("./pages/dashboard/onboarding/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
 const ProductsPage = lazyRetry(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
+const SalesPage = lazyRetry(() => import("./pages/dashboard/SalesPage").then(m => ({ default: m.SalesPage })));
 const DesignPage = lazyRetry(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
 const DesignHubPage = lazyRetry(() => import("./pages/dashboard/DesignHubPage").then(m => ({ default: m.DesignHubPage })));
 const DesignHubDetailPage = lazyRetry(() => import("./pages/dashboard/DesignHubDetailPage").then(m => ({ default: m.DesignHubDetailPage })));
@@ -209,6 +210,7 @@ export function App() {
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/onboarding" element={<OnboardingWizard />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
+              <Route path="/dashboard/sales" element={<SalesPage />} />
               <Route path="/dashboard/collections" element={<CollectionsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />
               <Route path="/dashboard/storefront" element={<WebsiteBuilderPage />} />
