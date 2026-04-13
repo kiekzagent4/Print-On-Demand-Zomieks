@@ -93,6 +93,43 @@ export const SOCIAL_PROOF_ITEMS = [
   "Sports teams", "Event organisers", "Schools", "Charities",
 ];
 
+/* ------------------------------------------------------------------ */
+/*  Hero proof: 3-step explainer + worked profit example               */
+/* ------------------------------------------------------------------ */
+export const HERO_STEPS = [
+  {
+    n: "1",
+    title: "Create your design",
+    body: "Drag-and-drop editor. No design skills needed.",
+    accent: "#7c3aed",
+  },
+  {
+    n: "2",
+    title: "Publish your store",
+    body: "Pick a template, set your price, share the link.",
+    accent: "#ec4899",
+  },
+  {
+    n: "3",
+    title: "We fulfill every order",
+    body: "We print, pack and ship to your customer in SA.",
+    accent: "#16a34a",
+  },
+] as const;
+
+/**
+ * Worked profit example. Using an unbranded round price so the hero is honest
+ * about the maths — sale price minus our base cost minus 15% platform fee on
+ * the markup = your take per shirt.
+ */
+export const HERO_PROFIT_EXAMPLE = {
+  salePrice: 350,
+  baseCost: 150,
+  // Markup = 200; platform fee = 15% of markup = 30; seller take = 170.
+  platformFee: 30,
+  yourTake: 170,
+} as const;
+
 export const PRICING = [
   {
     name: "Free Forever",
