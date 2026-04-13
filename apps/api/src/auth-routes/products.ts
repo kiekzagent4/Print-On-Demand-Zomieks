@@ -379,15 +379,25 @@ productsRouter.delete("/products/:id", async (context) => {
   const user = getUserContext(context);
   const id = context.req.param("id");
 
-  const result = await database
-    .prepare(
-      `
-      DELETE FROM products
-      WHERE id = ?1 AND seller_id = ?2
-      `
-    )
-    .bind(id, user.id)
-    .run();
+  // Clean up related records that might block deletion (FK without CASCADE)
+  try {
+    await database.batch([
+      database.prepare("DELETE FROM product_collection_items WHERE product_id = ?1").bind(id),
+      database.prepare("DELETE FROM product_reviews WHERE product_id = ?1").bind(id),
+      database.prepare("DELETE FROM wishlist_items WHERE product_id = ?1").bind(id),
+    ]);
+  } catch { /* tables might not exist yet — ignore */ }
+
+  let result;
+  try {
+    result = await database
+      .prepare("DELETE FROM products WHERE id = ?1 AND seller_id = ?2")
+      .bind(id, user.id)
+      .run();
+  } catch (err: unknown) {
+    console.error("[products:delete] DB error:", (err as Error).message);
+    return context.json({ error: `Delete failed: ${(err as Error).message}` }, 500);
+  }
 
   if (!result.meta.changes) {
     return context.json({ error: "Product not found or not owned by you." }, 404);
