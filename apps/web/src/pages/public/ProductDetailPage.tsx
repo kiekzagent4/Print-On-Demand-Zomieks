@@ -55,7 +55,7 @@ function ProductReviews({ productId }: { productId: string }) {
     setSubmitting(false);
   };
 
-  const stars = (n: number) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
+  const stars = (n: number) => { const r = Math.max(0, Math.min(5, Math.round(n) || 0)); return "★".repeat(r) + "☆".repeat(5 - r); };
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}
@@ -420,18 +420,16 @@ export function ProductDetailPage() {
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
-  // Track recently viewed products
+  // Track recently viewed products (safe — wrapped in try/catch)
   useEffect(() => {
     try {
       const key = "zomieks_recently_viewed";
-      const existing: Array<{ id: string; name: string; price: number; image: string | null; storeSlug: string }> = JSON.parse(localStorage.getItem(key) || "[]");
-      const filtered = existing.filter((p) => p.id !== product.id).slice(0, 9);
-      filtered.unshift({ id: product.id, name: product.name, price: product.salePrice, image: product.mockupImageUrlFront || product.designImageUrl, storeSlug: storeSlug || "" });
+      const existing = JSON.parse(localStorage.getItem(key) || "[]");
+      const filtered = Array.isArray(existing) ? existing.filter((p: Record<string, unknown>) => p.id !== product.id).slice(0, 9) : [];
+      filtered.unshift({ id: product.id, name: product.name || "", price: product.salePrice || 0, image: product.mockupImageUrlFront || product.designImageUrl || null, storeSlug: storeSlug || "" });
       localStorage.setItem(key, JSON.stringify(filtered.slice(0, 10)));
-    } catch { /* ignore */ }
+    } catch { /* ignore localStorage errors */ }
   }, [product.id]); // eslint-disable-line
-
-  // recentlyViewed already defined at line 297
 
   // Always use MockupPreview canvas overlay so the design renders on every color.
   // Use per-color template images as backgrounds when available.
