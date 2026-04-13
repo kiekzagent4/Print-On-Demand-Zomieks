@@ -21,16 +21,19 @@ import {
 
 describe("Security edge cases", () => {
   describe("Password hashing resistance", () => {
-    it("should produce hash with correct PBKDF2 format", async () => {
+    it("should produce hash with correct Argon2id format", async () => {
       const hash = await hashPassword("test123");
-      const parts = hash.split(":");
-      expect(parts).toHaveLength(4);
-      expect(parts[0]).toBe("pbkdf2");
-      expect(parseInt(parts[1])).toBe(100000);
-      // Salt should be 32 hex chars (16 bytes)
-      expect(parts[2]).toMatch(/^[a-f0-9]{32}$/);
-      // Derived key should be 64 hex chars (32 bytes)
-      expect(parts[3]).toMatch(/^[a-f0-9]{64}$/);
+      // New format: argon2id:<PHC-encoded hash>
+      // PHC: $argon2id$v=19$m=19456,t=2,p=1$<salt-b64>$<hash-b64>
+      expect(hash.startsWith("argon2id:")).toBe(true);
+      const phc = hash.slice("argon2id:".length);
+      const segments = phc.split("$").filter(Boolean);
+      // segments: ['argon2id', 'v=19', 'm=...,t=...,p=...', '<salt>', '<hash>']
+      expect(segments[0]).toBe("argon2id");
+      expect(segments[1]).toMatch(/^v=\d+$/);
+      expect(segments[2]).toMatch(/^m=\d+,t=\d+,p=\d+$/);
+      expect(segments[3].length).toBeGreaterThan(0); // salt (base64)
+      expect(segments[4].length).toBeGreaterThan(0); // hash (base64)
     });
 
     it("should handle very long passwords", async () => {

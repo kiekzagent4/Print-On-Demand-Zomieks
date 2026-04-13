@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
-import { verifyPassword, hashPassword, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
+import { verifyPassword, hashPassword, needsRehash, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
 import { requireDatabase } from "./db";
 import { setPartnerCookie, clearPartnerCookie, getPartnerTokenFromCookie } from "./cookies";
 
@@ -172,6 +172,19 @@ partnerAuthRouter.post("/partner/login", async (c) => {
   const valid = await verifyPassword(body.password, partner.password_hash);
   if (!valid) {
     return c.json({ error: "Invalid email or password." }, 401);
+  }
+
+  // Silent upgrade for legacy PBKDF2 partner hashes — best-effort.
+  if (needsRehash(partner.password_hash)) {
+    try {
+      const upgraded = await hashPassword(body.password);
+      await db
+        .prepare("UPDATE partners SET password_hash = ?1 WHERE id = ?2")
+        .bind(upgraded, partner.id)
+        .run();
+    } catch (err) {
+      console.warn(`[security] silent rehash failed for partner ${partner.id}:`, (err as Error)?.message);
+    }
   }
 
   if (!partner.is_active) {

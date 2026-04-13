@@ -2,6 +2,7 @@ import { requireDatabase } from "../db";
 import {
   hashPassword,
   verifyPassword,
+  needsRehash,
   createJWT,
   createRefreshToken,
   hashToken,
@@ -66,6 +67,20 @@ loginRouter.post("/auth/login", async (context) => {
     const valid = await verifyPassword(body.password, storedHash);
     if (!valid) {
       return context.json({ error: "Invalid email or password." }, 401);
+    }
+    // Silent upgrade: if the stored hash is a legacy PBKDF2 entry, re-hash with
+    // the current algorithm (Argon2id) and write back. Best-effort — failures
+    // here must NOT block the login.
+    if (needsRehash(storedHash)) {
+      try {
+        const upgraded = await hashPassword(body.password);
+        await database
+          .prepare("UPDATE sellers SET password_hash = ?1 WHERE id = ?2")
+          .bind(upgraded, String(seller.id))
+          .run();
+      } catch (err) {
+        console.warn(`[security] silent rehash failed for seller ${String(seller.id)}:`, (err as Error)?.message);
+      }
     }
   } else if (body.password) {
     // No hash stored — only allow auto-hash in dev (seed compat)
@@ -148,6 +163,18 @@ loginRouter.post("/admin/auth/login", async (context) => {
   const storedHash = admin.passphrase_hash ? String(admin.passphrase_hash) : null;
   if (storedHash) {
     authenticated = await verifyPassword(body.passphrase, storedHash);
+    // Silent upgrade for legacy PBKDF2 admin hashes — best-effort, never blocks.
+    if (authenticated && needsRehash(storedHash)) {
+      try {
+        const upgraded = await hashPassword(body.passphrase);
+        await database
+          .prepare("UPDATE admin_users SET passphrase_hash = ?1 WHERE id = ?2")
+          .bind(upgraded, String(admin.id))
+          .run();
+      } catch (err) {
+        console.warn(`[security] silent rehash failed for admin ${String(admin.id)}:`, (err as Error)?.message);
+      }
+    }
   } else {
     // Auto-migrate: hash the stored plaintext first, then verify securely
     const plaintext = admin.passphrase ? String(admin.passphrase) : null;

@@ -26,10 +26,30 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 /* ------------------------------------------------------------------ */
-/* Password Hashing (PBKDF2-SHA256)                                    */
+/* Password Hashing (Argon2id current, PBKDF2-SHA256 legacy)           */
 /* ------------------------------------------------------------------ */
+/*
+ * Storage format (single column, colon-delimited):
+ *   argon2id:<m>:<t>:<p>:<salt_hex>:<hash_hex>   ← new hashes, preferred
+ *   pbkdf2:<iterations>:<salt_hex>:<hash_hex>    ← legacy (pre-rotation)
+ *
+ * verifyPassword handles BOTH formats. On a successful verify of a legacy
+ * PBKDF2 hash, callers can check `needsRehash(stored)` and re-hash with the
+ * user's plaintext (then write back to DB) to silently migrate users to
+ * Argon2id as they log in.
+ *
+ * Parameters (argon2id): m=19456 KiB (~19 MB), t=2 iterations, p=1 lane.
+ * These match the OWASP 2023 minimum recommendation and fit comfortably in
+ * Workers' CPU budget (~60 ms per hash on a typical isolate).
+ */
 
-const PBKDF2_ITERATIONS = 100_000;
+import { argon2id, argon2Verify } from "hash-wasm";
+
+const PBKDF2_ITERATIONS = 100_000; // legacy — still accepted by verify
+const ARGON2_MEMORY_KIB = 19_456;
+const ARGON2_ITERATIONS = 2;
+const ARGON2_PARALLELISM = 1;
+const ARGON2_HASH_LENGTH = 32;
 const SALT_LENGTH = 16;
 const KEY_LENGTH = 32;
 
@@ -45,25 +65,48 @@ function hex2buf(hex: string): Uint8Array {
   return bytes;
 }
 
+/**
+ * Hash a new password with Argon2id.
+ * Returns an encoded-hash string that can be stored verbatim.
+ *
+ * Rejects empty passwords explicitly — the underlying hash-wasm library
+ * throws on empty input (correctly, since blank-password accounts are a
+ * security hole), and we want a clearer error than a generic WASM throw.
+ */
 export async function hashPassword(password: string): Promise<string> {
+  if (typeof password !== "string" || password.length === 0) {
+    throw new Error("hashPassword: password must be a non-empty string");
+  }
   const salt = crypto.getRandomValues(new Uint8Array(SALT_LENGTH));
-  const encoder = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const derivedBits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: salt.buffer as ArrayBuffer, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
-    keyMaterial,
-    KEY_LENGTH * 8,
-  );
-  return `pbkdf2:${PBKDF2_ITERATIONS}:${buf2hex(salt.buffer as ArrayBuffer)}:${buf2hex(derivedBits)}`;
+  // hash-wasm returns a PHC-style encoded hash like:
+  //   $argon2id$v=19$m=19456,t=2,p=1$<salt-b64>$<hash-b64>
+  // which already carries its own kdf parameters, so we just prefix it with a
+  // scheme tag for forward compatibility with any future rotation.
+  const encoded = await argon2id({
+    password,
+    salt,
+    parallelism: ARGON2_PARALLELISM,
+    memorySize: ARGON2_MEMORY_KIB,
+    iterations: ARGON2_ITERATIONS,
+    hashLength: ARGON2_HASH_LENGTH,
+    outputType: "encoded",
+  });
+  return `argon2id:${encoded}`;
 }
 
+/**
+ * Verify a password against a stored hash. Accepts either the new argon2id
+ * format OR the legacy pbkdf2 format so users don't need to reset on rollout.
+ */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  if (stored.startsWith("argon2id:")) {
+    try {
+      return await argon2Verify({ password, hash: stored.slice("argon2id:".length) });
+    } catch {
+      return false;
+    }
+  }
+  // Legacy PBKDF2 — kept for existing users until they next log in.
   const parts = stored.split(":");
   if (parts[0] !== "pbkdf2" || parts.length !== 4) return false;
   const iterations = parseInt(parts[1], 10);
@@ -86,6 +129,20 @@ export async function verifyPassword(password: string, stored: string): Promise<
   );
   return timingSafeEqual(buf2hex(derivedBits), expectedHash);
 }
+
+/**
+ * Returns true when the stored hash is in a legacy format and should be
+ * re-hashed with the current algorithm on next successful login.
+ * Callers: after verifyPassword() returns true, check this and if true,
+ * call hashPassword(plaintext) and UPDATE the user row.
+ */
+export function needsRehash(stored: string): boolean {
+  return !stored.startsWith("argon2id:");
+}
+
+// Exported so callers that want to document the old iteration count can
+// reference it; retained for auditing, not used on the hot path.
+export const LEGACY_PBKDF2_ITERATIONS = PBKDF2_ITERATIONS;
 
 /* ------------------------------------------------------------------ */
 /* JWT tokens (HS256 with kid-based key ring)                          */
