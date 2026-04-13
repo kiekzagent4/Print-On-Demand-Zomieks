@@ -367,7 +367,18 @@ export function DashboardLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(false);
+  /** Sidebar collapse — persisted so the seller's preference survives a
+   *  refresh. Mirrors the Linear/Stripe pattern. The design tool route
+   *  always renders collapsed (canvas needs the horizontal space) but we
+   *  don't WRITE that back to localStorage so the user's chosen default
+   *  is restored when they leave. */
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("zomieks_sidebar_collapsed") === "1";
+  });
+  useEffect(() => {
+    try { localStorage.setItem("zomieks_sidebar_collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }, [collapsed]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
