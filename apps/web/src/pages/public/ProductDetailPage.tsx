@@ -779,6 +779,17 @@ export function ProductDetailPage() {
                 ← Back to store
               </Link>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <button type="button" onClick={() => {
+                  const email = prompt("Enter your email to save this product:");
+                  if (email) {
+                    fetch(`${API_BASE}/wishlist`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ buyerEmail: email, productId: product.id, storeSlug }) }).catch(() => {});
+                    localStorage.setItem("zomieks_buyer_email", email);
+                    alert("Saved to wishlist!");
+                  }
+                }} title="Save to wishlist"
+                  style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.2rem", padding: 4 }}>
+                  &#10084;&#65039;
+                </button>
                 <span style={{ fontSize: "0.85rem", color: "#9ca3af", fontWeight: 500 }}>Share:</span>
                 <ShareButtons
                   url={`${API_BASE}/og/product/${encodeURIComponent(store.sellerId)}/${encodeURIComponent(product.id)}`}

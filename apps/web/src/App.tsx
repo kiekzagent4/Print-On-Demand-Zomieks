@@ -85,6 +85,7 @@ const AdminAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminAnalyticsP
 const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStorefrontPage").then(m => ({ default: m.PublicStorefrontPage })));
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const OrderTrackingPage = lazyRetry(() => import("./pages/public/OrderTrackingPage").then(m => ({ default: m.OrderTrackingPage })));
+const WishlistPage = lazyRetry(() => import("./pages/public/WishlistPage").then(m => ({ default: m.WishlistPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
 const PolicyPage = lazyRetry(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
 const ProductDetailPage = lazyRetry(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
@@ -164,6 +165,7 @@ export function App() {
             <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />
             <Route path="/checkout/error" element={<CheckoutReturnPage state="error" />} />
             <Route path="/track-order" element={<TrackOrderPage />} />
+            <Route path="/wishlist" element={<WishlistPage />} />
             <Route path="/track" element={<OrderTrackingPage />} />
             <Route path="/track/:orderRef" element={<OrderTrackingPage />} />
             <Route path="/refund" element={<RefundRequestPage />} />

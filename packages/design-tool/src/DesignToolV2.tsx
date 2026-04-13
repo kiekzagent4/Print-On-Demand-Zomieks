@@ -2005,6 +2005,24 @@ export function DesignTool({
         )}
       </div>
 
+      {/* Mobile bottom bar — compact pricing + finish */}
+      {isMobile && (
+        <div style={{
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "6px 12px", background: panelBg, backdropFilter: panelBlur,
+          borderTop: panelBorder, flexShrink: 0, gap: 8,
+        }}>
+          <div style={{ fontSize: "0.68rem", color: "#64748b", display: "flex", gap: 6 }}>
+            <span>Sale: <strong>R{pricing.salePrice.toFixed(0)}</strong></span>
+            <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(0)}</strong></span>
+          </div>
+          <button type="button" className="btn-primary" onClick={handleFinishDesign} disabled={exporting}
+            style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #dc2626, #ef4444)", color: "#fff", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
+            {exporting ? "..." : "Finish"}
+          </button>
+        </div>
+      )}
+
       {/* ========== RIGHT CONTEXT PANEL (properties for selected object) ========== */}
       {hasSelection && selectedObject && (
         <div className="dt-right-panel" role="region" aria-label="Object properties" style={{
