@@ -35,6 +35,14 @@ export type ProgressData = {
   total_referrals: number;
   is_qualified: boolean;
   totalEntries: number;
+  dailyClaims: number;
+};
+
+export type DailyChallengeData = {
+  challenge: { type: string; label: string; description: string; icon: string };
+  date: string;
+  claimed: boolean;
+  totalDailyClaims: number;
 };
 
 export type Entrant = {

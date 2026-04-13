@@ -175,16 +175,23 @@ competitionsRouter.get("/competitions/:id/my-progress", attachUserContext, async
 
   if (!entry) return c.json({ entered: false });
 
-  // Calculate total entries
+  // Count daily challenge claims
+  const dailyResult = await db.prepare(
+    "SELECT COUNT(*) as cnt FROM competition_daily_claims WHERE competition_id = ?1 AND seller_id = ?2"
+  ).bind(compId, user.id).first<{ cnt: number }>().catch(() => null);
+  const dailyClaims = dailyResult?.cnt ?? 0;
+
+  // Calculate total entries (base + referrals + bonuses + daily claims)
   const bonusReferrals = Math.max(0, Number(entry.total_referrals || 0) - 3);
   const totalEntries =
     1 +
     bonusReferrals +
     Number(entry.bonus_social_share || 0) +
     Number(entry.bonus_sale || 0) * 2 +
-    Number(entry.bonus_kyc || 0);
+    Number(entry.bonus_kyc || 0) +
+    dailyClaims;
 
-  return c.json({ entered: true, ...entry, totalEntries });
+  return c.json({ entered: true, ...entry, totalEntries, dailyClaims });
 });
 
 competitionsRouter.put("/competitions/:id/tasks/refresh", attachUserContext, async (c) => {
@@ -575,18 +582,24 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
     return c.json({ error: "No qualified entrants" }, 400);
   }
 
-  // Build weighted pool
+  // Build weighted pool (including daily challenge claims)
   const pool: Array<{ sellerId: string; name: string }> = [];
   for (const e of qualified) {
+    const dailyResult = await db.prepare(
+      "SELECT COUNT(*) as cnt FROM competition_daily_claims WHERE competition_id = ?1 AND seller_id = ?2"
+    ).bind(compId, String(e.seller_id)).first<{ cnt: number }>().catch(() => null);
+    const dailyClaims = dailyResult?.cnt ?? 0;
+
     const bonusReferrals = Math.max(0, Number(e.total_referrals) - 3);
     const totalEntries =
       1 +
       bonusReferrals +
       Number(e.bonus_social_share) +
       Number(e.bonus_sale) * 2 +
-      Number(e.bonus_kyc);
+      Number(e.bonus_kyc) +
+      dailyClaims;
     for (let i = 0; i < totalEntries; i++) {
-      pool.push({ sellerId: e.seller_id, name: e.name });
+      pool.push({ sellerId: String(e.seller_id), name: String(e.name) });
     }
   }
 
@@ -689,4 +702,78 @@ competitionsRouter.get("/competitions/badge/:sellerId", async (c) => {
     .first();
 
   return c.json({ hasBadge: !!entry });
+});
+
+/* ------------------------------------------------------------------ */
+/*  DAILY CHALLENGE — earn +1 entry per day                            */
+/* ------------------------------------------------------------------ */
+
+const DAILY_CHALLENGES = [
+  { type: "free", label: "Free Entry Sunday", description: "Claim your free daily entry!", icon: "🎁" },
+  { type: "share-store", label: "Share Your Store", description: "Share your store link with someone today", icon: "📤" },
+  { type: "create-design", label: "Create a Design", description: "Open the design tool and create or edit a design", icon: "🎨" },
+  { type: "invite-friend", label: "Invite a Friend", description: "Share your referral link with a friend", icon: "👥" },
+  { type: "check-analytics", label: "Check Your Stats", description: "Visit your analytics page today", icon: "📊" },
+  { type: "share-product", label: "Share a Product", description: "Share one of your products on social media", icon: "📱" },
+  { type: "update-store", label: "Update Your Store", description: "Visit the website builder and tweak your store", icon: "🏪" },
+];
+
+competitionsRouter.get("/competitions/:id/daily-challenge", attachUserContext, async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+  const user = getUserContext(c);
+  const compId = c.req.param("id");
+
+  const today = new Date().toISOString().slice(0, 10);
+  const dayOfWeek = new Date().getDay(); // 0=Sun, 1=Mon...6=Sat
+  const challenge = DAILY_CHALLENGES[dayOfWeek];
+
+  const [claimed, totalResult] = await Promise.all([
+    db.prepare("SELECT id FROM competition_daily_claims WHERE competition_id = ?1 AND seller_id = ?2 AND claim_date = ?3")
+      .bind(compId, user.id, today).first(),
+    db.prepare("SELECT COUNT(*) as cnt FROM competition_daily_claims WHERE competition_id = ?1 AND seller_id = ?2")
+      .bind(compId, user.id).first<{ cnt: number }>(),
+  ]);
+
+  return c.json({
+    challenge,
+    date: today,
+    claimed: !!claimed,
+    totalDailyClaims: totalResult?.cnt ?? 0,
+  });
+});
+
+competitionsRouter.post("/competitions/:id/daily-challenge/claim", attachUserContext, async (c) => {
+  const roleErr = requireRole(c, ["seller", "admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+  const user = getUserContext(c);
+  const compId = c.req.param("id");
+
+  // Must have entered the competition
+  const entry = await db
+    .prepare("SELECT id FROM competition_entries WHERE competition_id = ?1 AND seller_id = ?2")
+    .bind(compId, user.id).first();
+  if (!entry) return c.json({ error: "Enter the competition first" }, 400);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const dayOfWeek = new Date().getDay();
+  const challenge = DAILY_CHALLENGES[dayOfWeek];
+
+  try {
+    await db.prepare(
+      "INSERT INTO competition_daily_claims (competition_id, seller_id, claim_date, challenge_type) VALUES (?1, ?2, ?3, ?4)"
+    ).bind(compId, user.id, today, challenge.type).run();
+  } catch {
+    return c.json({ error: "Already claimed today" }, 409);
+  }
+
+  const total = await db.prepare(
+    "SELECT COUNT(*) as cnt FROM competition_daily_claims WHERE competition_id = ?1 AND seller_id = ?2"
+  ).bind(compId, user.id).first<{ cnt: number }>();
+
+  return c.json({ ok: true, totalDailyClaims: total?.cnt ?? 1, bonusEntry: 1 });
 });

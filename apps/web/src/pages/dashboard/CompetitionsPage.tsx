@@ -15,6 +15,7 @@ import {
   useCountdown,
   SHARED_KEYFRAMES,
 } from "./competitions";
+import { DailyChallenge } from "./competitions/DailyChallenge";
 
 /* ================================================================== */
 /*  Main Component                                                     */
@@ -41,6 +42,9 @@ export function CompetitionsPage() {
     handleRefreshTasks,
     handleShareStore,
     handleSocialShare,
+    dailyChallenge,
+    claimingDaily,
+    handleClaimDaily,
   } = useCompetitionData();
 
   const timeLeft = useCountdown(competition?.end_date ?? null);
@@ -79,6 +83,16 @@ export function CompetitionsPage() {
             onRefreshTasks={handleRefreshTasks}
             onShareStore={handleShareStore}
             navigate={navigate}
+          />
+        )}
+
+        {progress?.entered && dailyChallenge && (
+          <DailyChallenge
+            challenge={dailyChallenge.challenge}
+            claimed={dailyChallenge.claimed}
+            totalDailyClaims={dailyChallenge.totalDailyClaims}
+            claiming={claimingDaily}
+            onClaim={handleClaimDaily}
           />
         )}
 

@@ -110,6 +110,8 @@ const createStatements: string[] = [
   // Product collections (required by products.ts collection assignment)
   `CREATE TABLE IF NOT EXISTS product_collections (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS product_collection_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), collection_id TEXT NOT NULL, product_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (collection_id) REFERENCES product_collections(id) ON DELETE CASCADE, FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE, UNIQUE(collection_id, product_id))`,
+  // Competition daily challenges
+  `CREATE TABLE IF NOT EXISTS competition_daily_claims (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), competition_id TEXT NOT NULL, seller_id TEXT NOT NULL, claim_date TEXT NOT NULL, challenge_type TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(competition_id, seller_id, claim_date))`,
 ];
 
 const alterStatements: string[] = [
@@ -438,6 +440,7 @@ const seedInserts: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_product_collections_seller ON product_collections(seller_id)`,
   `CREATE INDEX IF NOT EXISTS idx_pci_product ON product_collection_items(product_id)`,
   `CREATE INDEX IF NOT EXISTS idx_pci_collection ON product_collection_items(collection_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_daily_claims_seller ON competition_daily_claims(competition_id, seller_id)`,
   // Default category pricing rules (hybrid model: R15 fixed + 3% commission + 10% seller fee)
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tshirt', 'tshirt', 15, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-hoodie', 'hoodie', 20, 3, 10)",

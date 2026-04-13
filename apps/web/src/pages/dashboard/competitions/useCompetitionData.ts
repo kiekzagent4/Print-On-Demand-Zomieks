@@ -12,6 +12,7 @@ import type {
   LeaderboardEntry,
   RecentEntrant,
   Winner,
+  DailyChallengeData,
 } from "./types";
 
 export function useCompetitionData() {
@@ -31,6 +32,8 @@ export function useCompetitionData() {
   const [refreshingTasks, setRefreshingTasks] = useState(false);
   const [sharingStore, setSharingStore] = useState(false);
   const [sharingSocial, setSharingSocial] = useState(false);
+  const [dailyChallenge, setDailyChallenge] = useState<DailyChallengeData | null>(null);
+  const [claimingDaily, setClaimingDaily] = useState(false);
 
   /* Confetti cleanup ref ------------------------------------------ */
   const confettiTriggered = useRef(false);
@@ -130,7 +133,12 @@ export function useCompetitionData() {
     fetchProgress(competition.id);
     fetchEntrants(competition.id);
     fetchLeaderboard(competition.id);
-  }, [competition, fetchProgress, fetchEntrants, fetchLeaderboard]);
+    // Fetch daily challenge
+    fetch(`${API_BASE}/competitions/${competition.id}/daily-challenge`, { headers })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data) setDailyChallenge(data); })
+      .catch(() => {});
+  }, [competition, fetchProgress, fetchEntrants, fetchLeaderboard, headers]);
 
   /* Confetti on qualification (Feature 3) with cleanup ------------ */
   useEffect(() => {
@@ -228,6 +236,30 @@ export function useCompetitionData() {
     }
   }
 
+  async function handleClaimDaily() {
+    if (!competition || claimingDaily) return;
+    setClaimingDaily(true);
+    try {
+      const res = await fetch(`${API_BASE}/competitions/${competition.id}/daily-challenge/claim`, {
+        method: "POST",
+        headers,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDailyChallenge((prev) => prev ? { ...prev, claimed: true, totalDailyClaims: data.totalDailyClaims } : prev);
+        addToast("Daily entry claimed! +1 bonus entry", "success");
+        fetchProgress(competition.id);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        addToast((err as { error?: string }).error || "Could not claim daily entry", "warning");
+      }
+    } catch {
+      addToast("Failed to claim daily entry", "error");
+    } finally {
+      setClaimingDaily(false);
+    }
+  }
+
   return {
     user,
     competition,
@@ -242,9 +274,12 @@ export function useCompetitionData() {
     refreshingTasks,
     sharingStore,
     sharingSocial,
+    dailyChallenge,
+    claimingDaily,
     handleEnter,
     handleRefreshTasks,
     handleShareStore,
     handleSocialShare,
+    handleClaimDaily,
   };
 }
