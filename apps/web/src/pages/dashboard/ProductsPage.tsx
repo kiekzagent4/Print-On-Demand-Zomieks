@@ -7,6 +7,7 @@ import { useToast } from "../../components/Toast";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
 import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
+import { ProfitInlay } from "../../components/ProfitInlay";
 
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626" };
@@ -495,6 +496,12 @@ export function ProductsPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
                       <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--color-primary, #6366f1)" }}>R{salePrice.toFixed(2)}</span>
                       <span className={product.status === "published" ? "badge badge--published" : "badge badge--draft"} style={{ fontSize: "0.65rem" }}>{product.status}</span>
+                    </div>
+                    {/* "You earn R___ per sale" pill — the single-source profit
+                        inlay so every grid card uses the same formula as the
+                        rest of the app. */}
+                    <div style={{ marginTop: 6 }}>
+                      <ProfitInlay basePrice={product.basePrice} markup={product.markup} feeRate={platformFeePercent / 100} />
                     </div>
                   </div>
                 </div>
