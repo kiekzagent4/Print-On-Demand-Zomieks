@@ -6,6 +6,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PublicLayout } from "./layouts/PublicLayout";
 import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
+import { TokensStyleInjector } from "./components/TokensStyleInjector";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
 // [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
@@ -147,6 +148,10 @@ function DashboardRoutes() {
 export function App() {
   return (
     <AuthProvider>
+      {/* Mounts a <style> block built from tokens.ts so the JS object
+          drives the CSS variables that base.css consumes. Mounted once
+          at the very top of the tree; never unmounts. */}
+      <TokensStyleInjector />
       <ToastProvider>
       <CartProvider>
       <BrowserRouter>

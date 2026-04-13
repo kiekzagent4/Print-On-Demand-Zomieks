@@ -154,3 +154,109 @@ export const brandGradient = `linear-gradient(135deg, ${colors.primaryGradientFr
  * the "your store is live" success states.
  */
 export const successGradient = `linear-gradient(135deg, ${colors.successGradientFrom}, ${colors.successGradientTo})`;
+
+/* ------------------------------------------------------------------ */
+/*  CSS-variable bridge                                               */
+/* ------------------------------------------------------------------ */
+/*
+ * Single source of truth, both layers
+ * -----------------------------------
+ * The CSS var names below MATCH what `apps/web/src/styles/base.css`
+ * already declares (--color-primary, --space-4, --radius-md, etc.) so
+ * every existing `var(--…)` consumer keeps working unchanged.
+ *
+ * `<TokensStyleInjector />` (mounted once at app boot in App.tsx)
+ * renders a `<style>` tag with the output of `buildCssVarsBlock()`.
+ * That block sits AFTER base.css in the cascade, so when we eventually
+ * delete the duplicated `:root` block from base.css this becomes the
+ * authoritative source — until then both layers have the same values
+ * and updating tokens.ts updates the live CSS automatically on reload.
+ *
+ * Keep this map in sync when you ADD a token. The compiler will tell
+ * you if you remove one that downstream code uses (the `colors.foo`
+ * key access in mapEntries below will fail to resolve).
+ */
+
+/** Pairs JS token paths with the CSS variable name they should emit. */
+const cssVariableMap = {
+  /* Brand + semantic colours */
+  "--color-primary":          colors.primary,
+  "--color-primary-hover":    colors.primaryHover,
+  "--color-primary-light":    colors.primarySoft,
+  "--color-primary-50":       colors.primary50,
+  "--color-primary-100":      colors.primary100,
+  "--color-primary-600":      colors.primary600,
+  "--color-primary-700":      colors.primary700,
+  "--color-success":          colors.success,
+  "--color-success-light":    colors.successLight,
+  "--color-warning":          colors.warning,
+  "--color-warning-light":    colors.warningLight,
+  "--color-danger":           colors.danger,
+  "--color-danger-light":     colors.dangerLight,
+
+  /* Surfaces */
+  "--color-bg":               colors.background,
+  "--color-bg-white":         colors.surface,
+  "--color-surface":          colors.surface,
+  "--color-surface-hover":    colors.surfaceHover,
+  "--color-border":           colors.border,
+  "--color-border-light":     colors.borderLight,
+
+  /* Text */
+  "--color-text":             colors.textPrimary,
+  "--color-text-secondary":   colors.textSecondary,
+  "--color-text-muted":       colors.textMuted,
+  "--color-text-inverse":     colors.textInverse,
+
+  /* Glass */
+  "--glass-bg":               colors.glassBg,
+  "--glass-bg-strong":        colors.glassBgStrong,
+  "--glass-border":           colors.glassBorder,
+
+  /* Accent ramp */
+  "--color-coral":            colors.coral,
+  "--color-teal":             colors.teal,
+  "--color-amber":            colors.amber,
+  "--color-indigo":           colors.indigo,
+
+  /* Gradients */
+  "--gradient-primary":       brandGradient,
+
+  /* Spacing */
+  "--space-1":                spacing.space1,
+  "--space-2":                spacing.space2,
+  "--space-3":                spacing.space3,
+  "--space-4":                spacing.space4,
+  "--space-5":                spacing.space5,
+  "--space-6":                spacing.space6,
+  "--space-8":                spacing.space8,
+  "--space-10":               spacing.space10,
+  "--space-12":               spacing.space12,
+  "--space-16":               spacing.space16,
+  "--space-20":               spacing.space20,
+
+  /* Radii */
+  "--radius-sm":              radius.sm,
+  "--radius-md":              radius.md,
+  "--radius-lg":              radius.lg,
+  "--radius-xl":              radius.xl,
+  "--radius-full":            radius.full,
+
+  /* Shadows */
+  "--shadow-xs":              shadow.xs,
+  "--shadow-sm":              shadow.sm,
+  "--shadow-md":              shadow.md,
+  "--shadow-lg":              shadow.lg,
+  "--shadow-glow":            shadow.glow,
+} as const;
+
+/**
+ * Build the `:root { --foo: bar; … }` block as a string. Pure function;
+ * called once at app boot by TokensStyleInjector.
+ */
+export function buildCssVarsBlock(): string {
+  const declarations = Object.entries(cssVariableMap)
+    .map(([name, value]) => `  ${name}: ${value};`)
+    .join("\n");
+  return `:root {\n${declarations}\n}`;
+}
