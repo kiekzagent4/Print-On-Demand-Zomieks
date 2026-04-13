@@ -60,6 +60,11 @@ export function ProductsPage() {
     }
   }, [sourceFilter]);
 
+  // Search, sort, view mode
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name" | "price-high" | "price-low">("newest");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+
   // Sample order modal state
   const [sampleProduct, setSampleProduct] = useState<any | null>(null);
   const [sampleSize, setSampleSize] = useState("M");
@@ -85,12 +90,25 @@ export function ProductsPage() {
     });
   }, []);
 
-  // Filter-aware product list for selection and display
-  const filteredProducts = vm.products.filter((p: Record<string, unknown>) => {
-    if (sourceFilter === "all" || sourceFilter === "samples") return true;
-    if (sourceFilter === "original") return (p.source || "original") === "original";
-    return p.source === "marketplace";
-  });
+  // Filter-aware product list with search and sort
+  const filteredProducts = useMemo(() => {
+    let result = vm.products.filter((p: Record<string, unknown>) => {
+      if (sourceFilter === "all" || sourceFilter === "samples") return true;
+      if (sourceFilter === "original") return (p.source || "original") === "original";
+      return p.source === "marketplace";
+    });
+    // Search filter
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter((p) => p.name.toLowerCase().includes(q) || p.designText?.toLowerCase().includes(q));
+    }
+    // Sort (default order from API = newest first)
+    if (sortBy === "oldest") result = [...result].reverse();
+    else if (sortBy === "name") result = [...result].sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortBy === "price-high") result = [...result].sort((a, b) => (b.basePrice + b.markup) - (a.basePrice + a.markup));
+    else if (sortBy === "price-low") result = [...result].sort((a, b) => (a.basePrice + a.markup) - (b.basePrice + b.markup));
+    return result;
+  }, [vm.products, sourceFilter, searchQuery, sortBy]);
 
   const selectAll = useCallback(() => {
     if (selected.size === filteredProducts.length) {
@@ -211,6 +229,48 @@ export function ProductsPage() {
         </button>
       </div>
 
+      {/* Search, Sort, View toggle */}
+      {sourceFilter !== "samples" && (
+        <div style={{ display: "flex", gap: 8, marginBottom: "var(--space-4)", flexWrap: "wrap", alignItems: "center" }}>
+          <input
+            type="text"
+            placeholder="Search products..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              flex: 1, minWidth: 160, padding: "7px 12px", borderRadius: 8,
+              border: "1px solid var(--color-border, #e5e7eb)", fontSize: "0.82rem",
+              outline: "none", background: "var(--color-surface, #fff)",
+            }}
+          />
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            style={{
+              padding: "7px 10px", borderRadius: 8, fontSize: "0.78rem",
+              border: "1px solid var(--color-border, #e5e7eb)", background: "var(--color-surface, #fff)",
+              color: "var(--color-text)", cursor: "pointer",
+            }}
+          >
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="name">Name A-Z</option>
+            <option value="price-high">Price: High-Low</option>
+            <option value="price-low">Price: Low-High</option>
+          </select>
+          <div style={{ display: "flex", border: "1px solid var(--color-border, #e5e7eb)", borderRadius: 8, overflow: "hidden" }}>
+            <button type="button" onClick={() => setViewMode("list")}
+              style={{ padding: "6px 10px", border: "none", cursor: "pointer", fontSize: "0.82rem", background: viewMode === "list" ? "var(--color-primary, #6366f1)" : "var(--color-surface, #fff)", color: viewMode === "list" ? "#fff" : "var(--color-text-muted)" }}>
+              &#9776;
+            </button>
+            <button type="button" onClick={() => setViewMode("grid")}
+              style={{ padding: "6px 10px", border: "none", borderLeft: "1px solid var(--color-border, #e5e7eb)", cursor: "pointer", fontSize: "0.82rem", background: viewMode === "grid" ? "var(--color-primary, #6366f1)" : "var(--color-surface, #fff)", color: viewMode === "grid" ? "#fff" : "var(--color-text-muted)" }}>
+              &#9871;
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Product List — Accordion */}
       {/* Samples tab — show sample orders instead of products */}
       {sourceFilter === "samples" ? (
@@ -287,12 +347,41 @@ export function ProductsPage() {
           </motion.button>
         </motion.div>
       ) : (
+        <>
+        {/* Grid view */}
+        {viewMode === "grid" && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16, marginBottom: "var(--space-6)" }}>
+            {filteredProducts.map((product) => {
+              const salePrice = product.basePrice + product.markup;
+              return (
+                <div key={product.id} className="card" style={{ padding: 0, overflow: "hidden", cursor: "pointer", transition: "box-shadow 0.2s" }}
+                  onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>
+                  <div style={{ width: "100%", aspectRatio: "1", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                    {product.mockupImageUrlFront ? (
+                      <img src={product.mockupImageUrlFront} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" />
+                    ) : product.designImageUrl ? (
+                      <img src={product.designImageUrl} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" />
+                    ) : (
+                      <span style={{ fontSize: "2.5rem", color: "#cbd5e1" }}>&#128085;</span>
+                    )}
+                  </div>
+                  <div style={{ padding: "10px 12px" }}>
+                    <div style={{ fontWeight: 600, fontSize: "0.82rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{product.name}</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                      <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--color-primary, #6366f1)" }}>R{salePrice.toFixed(2)}</span>
+                      <span className={product.status === "published" ? "badge badge--published" : "badge badge--draft"} style={{ fontSize: "0.65rem" }}>{product.status}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* List view */}
+        {viewMode === "list" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {vm.products.filter((p: Record<string, unknown>) => {
-            if (sourceFilter === "all") return true;
-            if (sourceFilter === "original") return (p.source || "original") === "original";
-            return p.source === "marketplace";
-          }).map((product) => {
+          {filteredProducts.map((product) => {
             const salePrice = product.basePrice + product.markup;
             const platformFee = product.markup * (platformFeePercent / 100);
             const sellerPayout = product.markup - platformFee;
@@ -536,6 +625,12 @@ export function ProductsPage() {
                               />
                             </div>
                           </label>
+                          {/* Live profit calculator */}
+                          <div style={{ display: "flex", gap: 12, fontSize: "0.75rem", color: "#6b7280", marginBottom: 12, flexWrap: "wrap" }}>
+                            <span>Sale: <strong style={{ color: "#111" }}>R{(product.basePrice + product.markup).toFixed(0)}</strong></span>
+                            <span>Fee: <strong style={{ color: "#f59e0b" }}>R{(product.markup * platformFeePercent / 100).toFixed(2)}</strong></span>
+                            <span>Profit: <strong style={{ color: "#16a34a" }}>R{(product.markup * (1 - platformFeePercent / 100)).toFixed(2)}</strong></span>
+                          </div>
 
                           {/* Action buttons */}
                           <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
@@ -580,6 +675,8 @@ export function ProductsPage() {
             );
           })}
         </div>
+        )}
+        </>
       )}
 
       {/* Bulk Actions Bar */}

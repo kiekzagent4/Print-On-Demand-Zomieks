@@ -1753,8 +1753,16 @@ export function DesignTool({
               <span style={{ fontSize: "0.8rem" }}>&#9998;</span>
               Draw
             </button>
-            {/* #20: Help / Tour button */}
-            <TourHelpButton onClick={() => setShowTour(true)} />
+            {/* #20: Help / Shortcuts button */}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setShowShortcuts(true)}
+              title="Keyboard shortcuts (?)"
+              style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 10px", borderRadius: 8, border: "none", background: "rgba(0,0,0,0.04)", cursor: "pointer", fontSize: "0.72rem", color: "#64748b", fontWeight: 600 }}
+            >
+              ? Help
+            </button>
           </div>
         )}
 
