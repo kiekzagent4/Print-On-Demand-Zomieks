@@ -14,6 +14,7 @@ import { API_BASE as API, authFetch } from "../../lib/api";
 import { SkeletonDashboard } from "../../components/Skeleton";
 import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
 import { EmptyState } from "../../components/EmptyState";
+import { tokens, brandGradient } from "../../styles/tokens";
 
 interface DailyStat {
   day: string;
@@ -36,8 +37,15 @@ const TT_STYLE: React.CSSProperties = {
   padding: "8px 12px",
 };
 
-const ACCENT = "#7b2cbf";
-const TEAL = "#14b8a6";
+/* These three constants are the chart-series palette used across the
+   overview page. They now resolve from the tokens module so a brand
+   refresh is a one-line change in tokens.ts. */
+const ACCENT = tokens.colors.primary;
+const TEAL = tokens.colors.teal;
+/* Chart accent for "page views" — kept distinct from the success
+   green and brand purple. The pink hue isn't in the named token
+   palette (it's chart-specific), so we reference the existing chart
+   ramp value verbatim and call it out here. */
 const PINK = "#ec4899";
 
 /* ---------- Format helpers ---------- */
@@ -364,7 +372,7 @@ export function OverviewPage() {
             <Link to="/dashboard/onboarding"
               style={{
                 padding: "7px 16px", borderRadius: 8, border: "none",
-                background: "linear-gradient(135deg, #7b2cbf, #6366f1)", color: "#fff",
+                background: brandGradient, color: tokens.colors.textInverse,
                 fontWeight: 600, fontSize: "0.82rem", textDecoration: "none",
               }}>
               Resume
@@ -456,9 +464,9 @@ export function OverviewPage() {
         <StatCard label="Page Views (30d)" value={String(summary.views_30d ?? 0)} numericValue={summary.views_30d ?? 0} accentColor={PINK} delay={0.05} editableNode={<EditableValue section="analytics" field="views30d" value={summary.views_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, views_30d: v }))}>{summary.views_30d ?? 0}</EditableValue>} />
         <StatCard label="Orders (30d)" value={String(summary.orders_30d ?? 0)} numericValue={summary.orders_30d ?? 0} accentColor={TEAL} delay={0.1} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.orders_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, orders_30d: v }))}>{summary.orders_30d ?? 0}</EditableValue>} />
         <StatCard label="Revenue (30d)" value={`R${Number(summary.revenue_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.revenue_30d ?? 0)} accentColor={ACCENT} delay={0.15} editableNode={<EditableValue section="analytics" field="totalRevenue" value={Number(summary.revenue_30d ?? 0)} onSaved={(v) => setSummary((s) => ({ ...s, revenue_30d: v }))}>{`R${Number(summary.revenue_30d ?? 0).toFixed(2)}`}</EditableValue>} />
-        <StatCard label="Earnings (30d)" value={`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.earnings_30d ?? 0)} accentColor="#f59e0b" delay={0.2} editableNode={<EditableValue section="analytics" field="totalEarnings" value={Number(summary.earnings_30d ?? 0)} onSaved={(v) => setSummary((s) => ({ ...s, earnings_30d: v }))}>{`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`}</EditableValue>} />
-        <StatCard label="Total Orders" value={String(summary.total_orders ?? 0)} numericValue={summary.total_orders ?? 0} accentColor="#3b82f6" delay={0.25} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.total_orders ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, total_orders: v }))}>{summary.total_orders ?? 0}</EditableValue>} />
-        <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} editableNode={<EditableValue section="analytics" field="totalProducts" value={summary.product_count ?? vm.products.length} onSaved={(v) => setSummary((s) => ({ ...s, product_count: v }))}>{summary.product_count ?? vm.products.length}</EditableValue>} />
+        <StatCard label="Earnings (30d)" value={`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`} numericValue={Number(summary.earnings_30d ?? 0)} accentColor={tokens.colors.amber} delay={0.2} editableNode={<EditableValue section="analytics" field="totalEarnings" value={Number(summary.earnings_30d ?? 0)} onSaved={(v) => setSummary((s) => ({ ...s, earnings_30d: v }))}>{`R${Number(summary.earnings_30d ?? 0).toFixed(2)}`}</EditableValue>} />
+        <StatCard label="Total Orders" value={String(summary.total_orders ?? 0)} numericValue={summary.total_orders ?? 0} accentColor={tokens.colors.indigo} delay={0.25} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.total_orders ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, total_orders: v }))}>{summary.total_orders ?? 0}</EditableValue>} />
+        <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor={tokens.colors.indigo} delay={0.3} editableNode={<EditableValue section="analytics" field="totalProducts" value={summary.product_count ?? vm.products.length} onSaved={(v) => setSummary((s) => ({ ...s, product_count: v }))}>{summary.product_count ?? vm.products.length}</EditableValue>} />
       </div>
       )}
 
