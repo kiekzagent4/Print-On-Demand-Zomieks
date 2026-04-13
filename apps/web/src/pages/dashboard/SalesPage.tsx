@@ -190,6 +190,34 @@ export function SalesPage() {
           )}
         </div>
       )}
+
+      {/* Mobile reflow — desktop is the 3-col grid; under 640 px the
+          row stacks vertically with earnings + status side-by-side at
+          the bottom so the price + state are still scannable without
+          scrolling horizontally. */}
+      <style>{`
+        .sales-row__grid {
+          display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+          gap: 16px;
+          align-items: center;
+        }
+        @media (max-width: 640px) {
+          .sales-row__grid {
+            grid-template-columns: 1fr auto;
+            grid-template-areas: "info status" "earn earn";
+            row-gap: 12px;
+          }
+          .sales-row__info   { grid-area: info; }
+          .sales-row__status { grid-area: status; align-self: start; }
+          .sales-row__earn {
+            grid-area: earn;
+            align-items: flex-start !important;
+            border-top: 1px solid rgba(15, 23, 42, 0.06);
+            padding-top: 10px;
+          }
+        }
+      `}</style>
     </>
   );
 }
@@ -227,19 +255,17 @@ function SaleRowCard({ sale, delay }: { sale: SaleRow; delay: number }) {
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, delay }}
+      className="sales-row"
       style={{
         background: tokens.colors.surface,
         border: `1px solid ${tokens.colors.borderLight}`,
         borderRadius: tokens.radius.lg,
         padding: tokens.spacing.space4,
-        display: "grid",
-        gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr) auto",
-        gap: tokens.spacing.space4,
-        alignItems: "center",
       }}
     >
+      <div className="sales-row__grid">
       {/* LEFT — product + buyer + ref */}
-      <div style={{ minWidth: 0 }}>
+      <div className="sales-row__info" style={{ minWidth: 0 }}>
         <div style={{ fontWeight: 700, color: tokens.colors.textPrimary, fontSize: "0.95rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {sale.product_name || "Untitled product"}
         </div>
@@ -260,7 +286,7 @@ function SaleRowCard({ sale, delay }: { sale: SaleRow; delay: number }) {
       </div>
 
       {/* MIDDLE — earnings */}
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.2 }}>
+      <div className="sales-row__earn" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.2 }}>
         <span style={{ fontSize: "0.68rem", color: tokens.colors.textMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>
           You earned
         </span>
@@ -274,6 +300,7 @@ function SaleRowCard({ sale, delay }: { sale: SaleRow; delay: number }) {
 
       {/* RIGHT — status pill */}
       <span
+        className="sales-row__status"
         style={{
           padding: "5px 12px",
           borderRadius: tokens.radius.full,
@@ -286,6 +313,7 @@ function SaleRowCard({ sale, delay }: { sale: SaleRow; delay: number }) {
       >
         {status.label}
       </span>
+      </div>
     </motion.div>
   );
 }
