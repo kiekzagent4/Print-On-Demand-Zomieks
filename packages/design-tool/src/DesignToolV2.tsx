@@ -1544,6 +1544,7 @@ export function DesignTool({
         onAddText={onAddText}
         onAddImage={onAddImage}
         onUpdateText={onUpdateText}
+        onRemoveBackground={handleRemoveBackground}
         handleCanvasModified={handleCanvasModified}
         layerObjects={layerObjects}
         onLayerSelect={onLayerSelect}

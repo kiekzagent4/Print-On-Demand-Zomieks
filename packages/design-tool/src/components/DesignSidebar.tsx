@@ -71,6 +71,7 @@ export type DesignSidebarProps = {
   onAddText: () => void;
   onAddImage: (url: string, fileName: string) => Promise<void>;
   onUpdateText: (id: string, props: Partial<Omit<TextObject, "id" | "type">>) => void;
+  onRemoveBackground?: () => void;
   handleCanvasModified: () => void;
 
   /* Layers */
@@ -144,6 +145,7 @@ export function DesignSidebar({
   onAddText,
   onAddImage,
   onUpdateText,
+  onRemoveBackground,
   handleCanvasModified,
   layerObjects,
   onLayerSelect,
@@ -523,7 +525,11 @@ export function DesignSidebar({
 
           {/* IMAGES PANEL */}
           {activeTab === "images" && (
-            <ImageUpload onAddImage={onAddImage} />
+            <ImageUpload
+              onAddImage={onAddImage}
+              onRemoveBackground={onRemoveBackground}
+              hasSelectedImage={selectedObject?.type === "image"}
+            />
           )}
 
           {/* LAYERS PANEL */}
