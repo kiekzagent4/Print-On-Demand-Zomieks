@@ -370,10 +370,7 @@ export function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   /** Sidebar collapse — persisted so the seller's preference survives a
-   *  refresh. Mirrors the Linear/Stripe pattern. The design tool route
-   *  always renders collapsed (canvas needs the horizontal space) but we
-   *  don't WRITE that back to localStorage so the user's chosen default
-   *  is restored when they leave. */
+   *  refresh. Mirrors the Linear/Stripe pattern. */
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("zomieks_sidebar_collapsed") === "1";
@@ -381,6 +378,13 @@ export function DashboardLayout() {
   useEffect(() => {
     try { localStorage.setItem("zomieks_sidebar_collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
   }, [collapsed]);
+  /** Per-visit override for the design-tool route. The canvas needs all
+   *  available horizontal space, so we collapse on first entry — but if
+   *  the seller manually expands while on the route, honour that for
+   *  the rest of the visit. Reset to null whenever the route changes,
+   *  so leaving + re-entering re-collapses. The user's stored
+   *  `collapsed` preference is never written by this override. */
+  const [designToolOverride, setDesignToolOverride] = useState<boolean | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
@@ -469,6 +473,18 @@ export function DashboardLayout() {
   const isFullBleedPage = isDesignToolPage || isWebsiteBuilderPage;
   const isOverview = location.pathname === "/dashboard" || location.pathname === "/admin";
 
+  /* Effective collapse state. On the design-tool route, collapse by
+     default (canvas needs the space) but allow the in-visit override
+     to win. Everywhere else, the user's stored preference applies. */
+  const effectiveCollapsed = isDesignToolPage
+    ? (designToolOverride ?? true)
+    : collapsed;
+  /* Reset the design-tool override whenever the route changes, so
+     leaving + coming back re-collapses cleanly. */
+  useEffect(() => {
+    if (!isDesignToolPage) setDesignToolOverride(null);
+  }, [isDesignToolPage]);
+
   return (
     <div className="dashboard-layout">
       {/* Skip to main content link */}
@@ -505,17 +521,17 @@ export function DashboardLayout() {
       )}
 
       {/* Sidebar */}
-      <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`} role="navigation" aria-label="Dashboard navigation">
+      <aside className={`sidebar ${effectiveCollapsed ? "sidebar--collapsed" : ""}`} role="navigation" aria-label="Dashboard navigation">
         <div className="sidebar__header">
           <div className="sidebar__brand">
             <div className="sidebar__logo">
-              {collapsed ? (
+              {effectiveCollapsed ? (
                 <span style={{ background: "var(--gradient-primary)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Z</span>
               ) : (
                 <span style={{ background: "var(--gradient-primary)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Zomieks</span>
               )}
             </div>
-            {!collapsed && (
+            {!effectiveCollapsed && (
               <div className="sidebar__eyebrow">
                 {isAdmin ? "Admin console" : "Creator workspace"}
               </div>
@@ -524,11 +540,21 @@ export function DashboardLayout() {
           <button
             type="button"
             className="sidebar__toggle"
-            onClick={() => setCollapsed(!collapsed)}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => {
+              /* On the design tool, the toggle flips the visit-only
+                 override (so we don't fight the route auto-collapse
+                 next time). Everywhere else it flips the persisted
+                 preference. */
+              if (isDesignToolPage) {
+                setDesignToolOverride(!effectiveCollapsed);
+              } else {
+                setCollapsed(!collapsed);
+              }
+            }}
+            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {collapsed ? (
+            {effectiveCollapsed ? (
               <ChevronRightIcon className="sidebar__toggle-icon" />
             ) : (
               <ChevronLeftIcon className="sidebar__toggle-icon" />
@@ -537,7 +563,7 @@ export function DashboardLayout() {
         </div>
 
         <nav className="sidebar__nav">
-          {!collapsed && (
+          {!effectiveCollapsed && (
             <div className="sidebar__section-label">
               {isAdmin ? "Administration" : "Seller Dashboard"}
             </div>
@@ -564,7 +590,7 @@ export function DashboardLayout() {
                 className={({ isActive }) =>
                   `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
                 }
-                title={collapsed ? item.label : undefined}
+                title={effectiveCollapsed ? item.label : undefined}
                 style={isCompetition ? {
                   animation: "competitionGlow 3s ease-in-out infinite",
                   fontWeight: 700,
@@ -582,7 +608,7 @@ export function DashboardLayout() {
                     <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
                       <Icon className="sidebar__link-glyph" />
                     </span>
-                    {!collapsed && (
+                    {!effectiveCollapsed && (
                       <span style={isCompetition ? {
                         background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
                         backgroundSize: "200% 100%",
@@ -611,7 +637,7 @@ export function DashboardLayout() {
                       className={`sidebar__link${isSecondaryActive ? " sidebar__link--active" : ""}`}
                       aria-expanded={sidebarMoreOpen}
                       aria-controls="sidebar-more-group"
-                      title={collapsed ? "More" : undefined}
+                      title={effectiveCollapsed ? "More" : undefined}
                       style={{
                         background: "none",
                         border: "none",
@@ -628,7 +654,7 @@ export function DashboardLayout() {
                           <circle cx="19" cy="12" r="1.5" />
                         </svg>
                       </span>
-                      {!collapsed && (
+                      {!effectiveCollapsed && (
                         <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", flex: 1 }}>
                           More
                           <span aria-hidden style={{ fontSize: "0.7rem", opacity: 0.7, transition: "transform 150ms ease", transform: sidebarMoreOpen ? "rotate(90deg)" : "none" }}>
@@ -640,7 +666,7 @@ export function DashboardLayout() {
                     {sidebarMoreOpen && (
                       <div
                         id="sidebar-more-group"
-                        style={{ display: "flex", flexDirection: "column", paddingLeft: collapsed ? 0 : 4, gap: 0 }}
+                        style={{ display: "flex", flexDirection: "column", paddingLeft: effectiveCollapsed ? 0 : 4, gap: 0 }}
                       >
                         {secondary.map(renderItem)}
                       </div>
@@ -652,7 +678,7 @@ export function DashboardLayout() {
           })()}
 
           {/* Quick create button for sellers */}
-          {!isAdmin && !collapsed && (
+          {!isAdmin && !effectiveCollapsed && (
             <Link
               to="/dashboard/products/design"
               className="sidebar__quick-create"
@@ -682,17 +708,17 @@ export function DashboardLayout() {
           {/* Store link for sellers */}
           {!isAdmin && user.storeSlug && (
             <>
-              {!collapsed && <div className="sidebar__section-label">Your Store</div>}
+              {!effectiveCollapsed && <div className="sidebar__section-label">Your Store</div>}
               <a
                 href={`/store/${user.storeSlug}`}
                 className="sidebar__link"
-                title={collapsed ? `Store: ${user.storeSlug}` : undefined}
-                style={{ fontSize: collapsed ? "1rem" : "0.8rem" }}
+                title={effectiveCollapsed ? `Store: ${user.storeSlug}` : undefined}
+                style={{ fontSize: effectiveCollapsed ? "1rem" : "0.8rem" }}
               >
                 <span className="sidebar__link-icon">
                   <LinkIcon className="sidebar__link-glyph" />
                 </span>
-                {!collapsed && <span>/store/{user.storeSlug}</span>}
+                {!effectiveCollapsed && <span>/store/{user.storeSlug}</span>}
               </a>
             </>
           )}
@@ -707,14 +733,14 @@ export function DashboardLayout() {
             }}>
               {user.name.charAt(0).toUpperCase()}
             </div>
-            {!collapsed && (
+            {!effectiveCollapsed && (
               <div className="sidebar__user-info">
                 <div className="sidebar__user-name">{user.name}</div>
                 <div className="sidebar__user-role">{user.role}</div>
               </div>
             )}
           </div>
-          {!collapsed && (
+          {!effectiveCollapsed && (
             <button
               type="button"
               className="sidebar__logout-btn"
@@ -936,7 +962,7 @@ export function DashboardLayout() {
 
       {/* Main */}
       <div
-        className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`}
+        className={`dashboard-main ${effectiveCollapsed ? "dashboard-main--expanded" : ""}`}
         role="main"
         id="main-content"
         onTouchStart={handleTouchStart}
