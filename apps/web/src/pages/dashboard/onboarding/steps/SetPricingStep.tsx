@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { API_BASE, authFetch } from "../../../../lib/api";
+import { useToast } from "../../../../components/Toast";
 import type { useOnboardingWizard } from "../useOnboardingWizard";
 import type { DashboardViewModel } from "../../../../hooks/dashboardViewModel.types";
 
@@ -13,16 +14,21 @@ type Props = {
 const ACCENT = "#7b2cbf";
 
 export function SetPricingStep({ wizard, vm, onNext, onSkip }: Props) {
+  const { addToast } = useToast();
   const product = vm.products[0];
-  const basePrice = product?.basePrice ?? 231;
-  const [markup, setMarkup] = useState(wizard.draft.markup ?? product?.markup ?? 60);
+  const basePrice = product?.basePrice ?? 180;
+  const [markup, setMarkup] = useState(wizard.draft.markup ?? product?.markup ?? 120);
   const [saving, setSaving] = useState(false);
 
+  // Platform fee is 15% of the MARKUP (the seller's contribution), not the
+  // sale price — matches what's communicated on the landing page and FAQs.
   const calc = useMemo(() => {
     const salePrice = basePrice + markup;
-    const platformFee = Math.round(salePrice * 0.15 * 100) / 100;
+    const platformFee = Math.round(markup * 0.15 * 100) / 100;
     const profit = markup - platformFee;
-    return { salePrice, platformFee, profit };
+    // Concrete small-win: what you pocket if you sell 10 of them.
+    const tenSales = profit * 10;
+    return { salePrice, platformFee, profit, tenSales };
   }, [basePrice, markup]);
 
   const handleNext = async () => {
@@ -37,6 +43,7 @@ export function SetPricingStep({ wizard, vm, onNext, onSkip }: Props) {
       setSaving(false);
     }
     wizard.updateDraft({ markup });
+    addToast(`R${calc.profit.toFixed(0)} per sale locked in`, "success");
     onNext();
   };
 
@@ -95,8 +102,12 @@ export function SetPricingStep({ wizard, vm, onNext, onSkip }: Props) {
           display: "flex", justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid #e5e7eb",
           fontSize: "1rem", fontWeight: 800,
         }}>
-          <span style={{ color: "#059669" }}>Your Profit</span>
+          <span style={{ color: "#059669" }}>You keep per sale</span>
           <span style={{ color: "#059669" }}>R{calc.profit.toFixed(2)}</span>
+        </div>
+        {/* Small-win: project the upside so the markup choice feels meaningful */}
+        <div style={{ marginTop: 10, padding: "8px 10px", background: "#ecfdf5", borderRadius: 8, fontSize: "0.78rem", color: "#065f46", fontWeight: 600, textAlign: "center" }}>
+          Sell 10 = <strong>R{calc.tenSales.toFixed(0)}</strong> in your pocket
         </div>
       </div>
 

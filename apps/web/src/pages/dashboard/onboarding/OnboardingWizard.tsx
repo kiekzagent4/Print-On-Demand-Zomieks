@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useOnboardingWizard } from "./useOnboardingWizard";
 import { useDashboard } from "../../../context/DashboardContext";
+import { useToast } from "../../../components/Toast";
 import { StoreIdentityStep } from "./steps/StoreIdentityStep";
 import { ChooseThemeStep } from "./steps/ChooseThemeStep";
 import { CreateDesignStep } from "./steps/CreateDesignStep";
@@ -10,19 +11,38 @@ import { SetPricingStep } from "./steps/SetPricingStep";
 import { PublishShareStep } from "./steps/PublishShareStep";
 
 const STEPS = [
-  { num: 1, label: "Store Identity" },
-  { num: 2, label: "Choose Theme" },
-  { num: 3, label: "First Design" },
-  { num: 4, label: "Set Pricing" },
-  { num: 5, label: "Publish & Share" },
-];
+  { num: 1, label: "Store name", short: "Name" },
+  { num: 2, label: "Theme",       short: "Theme" },
+  { num: 3, label: "Quick design", short: "Design" },
+  { num: 4, label: "Pricing",     short: "Price" },
+  { num: 5, label: "Publish",     short: "Publish" },
+] as const;
 
 const ACCENT = "#7b2cbf";
 
+/**
+ * Onboarding wizard shell.
+ *
+ * Step 3 ("Quick design") replaces the old open-the-full-design-tool
+ * detour. Step 5 ("Publish") only marks onboarding complete once the
+ * seller actually has a published product — see useOnboardingWizard
+ * `requirePublished` option.
+ *
+ * Per-step small-win toasts ("Design saved ✓", "Product live ✓") fire
+ * from the steps themselves so the wizard shell stays presentational.
+ */
 export function OnboardingWizard() {
   const navigate = useNavigate();
   const vm = useDashboard();
   const wizard = useOnboardingWizard();
+  const { addToast } = useToast();
+
+  // Whether the seller has a real published product. The completion gate
+  // and the step-5 CTA both consume this.
+  const hasPublishedProduct = useMemo(
+    () => vm.products.some((p) => p.status === "published"),
+    [vm.products],
+  );
 
   // Redirect to dashboard when wizard is completed (via useEffect, not during render)
   useEffect(() => {
@@ -39,7 +59,6 @@ export function OnboardingWizard() {
     );
   }
 
-  // Don't render wizard content if completed (will redirect via useEffect)
   if (wizard.completedAt) return null;
 
   const handleDismiss = async () => {
@@ -47,27 +66,61 @@ export function OnboardingWizard() {
     navigate("/dashboard", { replace: true });
   };
 
+  // Pass a guarded next() into each step. For step 5 we additionally require
+  // a published product before flipping completedAt.
+  const handleNext = async (step: number) => {
+    const ok = await wizard.completeStep(step, {
+      requirePublished: step === 5,
+      hasPublishedProduct,
+    });
+    if (!ok && step === 5) {
+      addToast("Publish your product to finish onboarding", "warning");
+    }
+  };
+
   const stepProps = {
     wizard,
     vm,
-    onNext: () => wizard.completeStep(wizard.currentStep),
+    onNext: () => handleNext(wizard.currentStep),
     onSkip: wizard.skipStep,
   };
 
+  const currentLabel = STEPS.find((s) => s.num === wizard.currentStep)?.label;
+
   return (
-    <div style={{ maxWidth: 720, margin: "0 auto", padding: "32px 20px" }}>
-      {/* Header */}
-      <div style={{ textAlign: "center", marginBottom: 32 }}>
-        <h1 style={{ fontSize: "1.6rem", fontWeight: 800, margin: "0 0 6px", color: "#111827" }}>
-          Set Up Your Store
+    <div className="onboarding-wizard" style={{ maxWidth: 720, margin: "0 auto", padding: "32px 20px" }}>
+      {/* ── Header ──────────────────────────────────────────── */}
+      <div style={{ textAlign: "center", marginBottom: 24 }}>
+        <h1 style={{ fontSize: "1.5rem", fontWeight: 800, margin: "0 0 6px", color: "#111827" }}>
+          Set up your store
         </h1>
-        <p style={{ color: "#6b7280", fontSize: "0.9rem", margin: 0 }}>
-          5 quick steps to get your first product live
+        <p style={{ color: "#6b7280", fontSize: "0.88rem", margin: 0 }}>
+          Five quick steps to your first published product.
         </p>
       </div>
 
-      {/* Progress bar */}
-      <div style={{ display: "flex", alignItems: "center", gap: 0, marginBottom: 40, position: "relative" }}>
+      {/* ── Compact mobile progress (under 640px) ──────────── */}
+      <div className="onboarding-progress-mobile" style={{ display: "none", marginBottom: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <span style={{ fontSize: "0.78rem", fontWeight: 700, color: ACCENT }}>
+            Step {wizard.currentStep} of {STEPS.length}
+          </span>
+          <span style={{ fontSize: "0.78rem", color: "#6b7280" }}>{currentLabel}</span>
+        </div>
+        <div style={{ height: 6, background: "#e5e7eb", borderRadius: 999, overflow: "hidden" }}>
+          <div
+            style={{
+              width: `${(wizard.currentStep / STEPS.length) * 100}%`,
+              height: "100%",
+              background: `linear-gradient(90deg, ${ACCENT}, #6366f1)`,
+              transition: "width 0.3s ease",
+            }}
+          />
+        </div>
+      </div>
+
+      {/* ── Desktop progress bar (5 circles) ──────────────── */}
+      <div className="onboarding-progress-desktop" style={{ display: "flex", alignItems: "center", gap: 0, marginBottom: 36, position: "relative" }}>
         {STEPS.map((s, i) => {
           const isCompleted = wizard.currentStep > s.num;
           const isCurrent = wizard.currentStep === s.num;
@@ -81,11 +134,10 @@ export function OnboardingWizard() {
                   transition: "background 0.3s",
                 }} />
               )}
-              {/* Circle */}
               <button
                 type="button"
-                className="btn-ghost"
                 onClick={() => wizard.goToStep(s.num)}
+                aria-current={isCurrent ? "step" : undefined}
                 style={{
                   width: 32, height: 32, borderRadius: "50%", border: "none",
                   background: isCompleted ? ACCENT : isCurrent ? ACCENT : "#e5e7eb",
@@ -98,19 +150,18 @@ export function OnboardingWizard() {
               >
                 {isCompleted ? "\u2713" : s.num}
               </button>
-              {/* Label */}
               <span style={{
-                fontSize: "0.68rem", marginTop: 6, color: isCurrent ? ACCENT : "#9ca3af",
+                fontSize: "0.7rem", marginTop: 6, color: isCurrent ? ACCENT : "#9ca3af",
                 fontWeight: isCurrent ? 700 : 500, whiteSpace: "nowrap",
               }}>
-                {s.label}
+                {s.short}
               </span>
             </div>
           );
         })}
       </div>
 
-      {/* Step content */}
+      {/* ── Step content ──────────────────────────────────── */}
       <AnimatePresence mode="wait">
         <motion.div
           key={wizard.currentStep}
@@ -123,21 +174,28 @@ export function OnboardingWizard() {
           {wizard.currentStep === 2 && <ChooseThemeStep {...stepProps} />}
           {wizard.currentStep === 3 && <CreateDesignStep {...stepProps} />}
           {wizard.currentStep === 4 && <SetPricingStep {...stepProps} />}
-          {wizard.currentStep === 5 && <PublishShareStep {...stepProps} />}
+          {wizard.currentStep === 5 && <PublishShareStep {...stepProps} hasPublishedProduct={hasPublishedProduct} />}
         </motion.div>
       </AnimatePresence>
 
-      {/* Footer nav */}
-      <div style={{
-        display: "flex", justifyContent: "space-between", alignItems: "center",
-        marginTop: 32, paddingTop: 20, borderTop: "1px solid #f3f4f6",
-      }}>
+      {/* ── Footer nav ────────────────────────────────────── */}
+      <div
+        className="onboarding-footer"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+          marginTop: 28,
+          paddingTop: 18,
+          borderTop: "1px solid #f3f4f6",
+        }}
+      >
         <button
           type="button"
-          className="btn-outline"
           onClick={() => wizard.currentStep > 1 ? wizard.goToStep(wizard.currentStep - 1) : navigate("/dashboard")}
           style={{
-            padding: "8px 20px", borderRadius: 8, border: "1px solid #d1d5db",
+            padding: "8px 18px", borderRadius: 8, border: "1px solid #d1d5db",
             background: "#fff", color: "#6b7280", fontSize: "0.85rem", cursor: "pointer",
           }}
         >
@@ -145,17 +203,39 @@ export function OnboardingWizard() {
         </button>
         <button
           type="button"
-          className="btn-ghost"
           onClick={handleDismiss}
           style={{
             background: "none", border: "1px solid #d1d5db", color: "#6b7280",
-            padding: "8px 20px", borderRadius: 8,
+            padding: "8px 18px", borderRadius: 8,
             fontSize: "0.82rem", cursor: "pointer",
           }}
         >
-          Skip setup entirely
+          Skip setup
         </button>
       </div>
+
+      {/* ── Mobile responsive rules (scoped to .onboarding-wizard) ── */}
+      <style>{`
+        .onboarding-progress-desktop { display: flex; }
+        .onboarding-progress-mobile { display: none; }
+        @media (max-width: 640px) {
+          .onboarding-progress-desktop { display: none !important; }
+          .onboarding-progress-mobile { display: block !important; }
+          .onboarding-wizard { padding: 20px 14px !important; }
+          .onboarding-footer { flex-wrap: wrap; }
+        }
+        @media (max-width: 520px) {
+          .onboarding-mockup-row {
+            grid-template-columns: 1fr !important;
+          }
+          .onboarding-grid-3 {
+            grid-template-columns: 1fr !important;
+          }
+          .onboarding-grid-4 {
+            grid-template-columns: repeat(2, 1fr) !important;
+          }
+        }
+      `}</style>
     </div>
   );
 }

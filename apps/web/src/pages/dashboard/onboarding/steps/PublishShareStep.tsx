@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { API_BASE, authFetch } from "../../../../lib/api";
 import { useAuth } from "../../../../context/AuthContext";
+import { useToast } from "../../../../components/Toast";
 import type { useOnboardingWizard } from "../useOnboardingWizard";
 import type { DashboardViewModel } from "../../../../hooks/dashboardViewModel.types";
 
@@ -10,31 +10,45 @@ type Props = {
   vm: DashboardViewModel;
   onNext: () => void;
   onSkip: () => void;
+  /** Canonical published-state from the wizard shell (gates completion). */
+  hasPublishedProduct: boolean;
 };
 
-export function PublishShareStep({ wizard, vm, onNext }: Props) {
+export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { addToast } = useToast();
   const product = vm.products[0];
   const storeUrl = user?.storeSlug ? `${window.location.origin}/store/${user.storeSlug}` : "";
 
-  const [published, setPublished] = useState(product?.status === "published");
+  // Mirror the canonical flag locally so the per-step UI updates instantly
+  // when the user clicks Publish (vm.products refreshes async).
+  const [published, setPublished] = useState(hasPublishedProduct || product?.status === "published");
   const [publishing, setPublishing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [completed, setCompleted] = useState(false);
 
+  // Sync local published state when vm.products refreshes.
+  useEffect(() => {
+    if (hasPublishedProduct) setPublished(true);
+  }, [hasPublishedProduct]);
+
   const handlePublish = async () => {
     if (!product || published) return;
     setPublishing(true);
     try {
-      const res = await authFetch(`${API_BASE}/seller/products/${product.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ status: "published" }),
-      });
-      if (res.ok) setPublished(true);
-    } catch { /* ignore */ }
-    setPublishing(false);
+      // Use the VM action so listing-limit + plan checks fire and vm.products
+      // refreshes — this is what makes hasPublishedProduct flip to true and
+      // unlocks the Complete Setup button.
+      await vm.publishProduct(product, true);
+      setPublished(true);
+      addToast("Product live \u2713", "success");
+    } catch {
+      addToast("Couldn't publish — please try again", "error");
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const handleCopyUrl = useCallback(() => {
@@ -81,13 +95,51 @@ export function PublishShareStep({ wizard, vm, onNext }: Props) {
       )}
 
       <h2 style={{ margin: "0 0 4px", fontSize: "1.2rem", fontWeight: 700, color: "#111827" }}>
-        {completed ? "You're All Set!" : "Publish & Share"}
+        {completed ? "You're all set!" : "Publish & share"}
       </h2>
       <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 24px" }}>
         {completed
           ? "Your store is live. Start sharing it with the world!"
           : "Make your product visible and share your store link."}
       </p>
+
+      {/* Empty state: no draft product yet → send them back to step 3 */}
+      {!product && (
+        <div
+          style={{
+            background: "#fffbeb",
+            border: "1px solid #fde68a",
+            borderRadius: 12,
+            padding: "14px 16px",
+            marginBottom: 20,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ fontSize: "0.85rem", color: "#92400e", fontWeight: 600 }}>
+            You haven't created a design yet. Add one to publish your first product.
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard/onboarding")}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 8,
+              border: "none",
+              background: "#f59e0b",
+              color: "#fff",
+              fontWeight: 700,
+              fontSize: "0.82rem",
+              cursor: "pointer",
+            }}
+          >
+            Add a design
+          </button>
+        </div>
+      )}
 
       {/* Publish section */}
       {product && !published && (
@@ -177,13 +229,35 @@ export function PublishShareStep({ wizard, vm, onNext }: Props) {
         </div>
       )}
 
-      <button type="button" className="btn-primary" onClick={handleComplete} disabled={completed}
+      {/* Completion CTA — disabled until a product is actually published.
+          This is the canonical onboarding-complete gate (mirrored on the
+          wizard shell via requirePublished). */}
+      <button
+        type="button"
+        onClick={handleComplete}
+        disabled={completed || !hasPublishedProduct}
+        title={!hasPublishedProduct ? "Publish your product first" : undefined}
         style={{
-          width: "100%", padding: "14px", borderRadius: 12, border: "none",
-          background: completed ? "#059669" : "linear-gradient(135deg, #7b2cbf, #6366f1)",
-          color: "#fff", fontWeight: 700, fontSize: "1rem", cursor: completed ? "default" : "pointer",
-        }}>
-        {completed ? "Redirecting to Dashboard..." : "Complete Setup"}
+          width: "100%",
+          padding: "14px",
+          borderRadius: 12,
+          border: "none",
+          background: completed
+            ? "#059669"
+            : hasPublishedProduct
+              ? "linear-gradient(135deg, #7b2cbf, #6366f1)"
+              : "#cbd5e1",
+          color: "#fff",
+          fontWeight: 700,
+          fontSize: "1rem",
+          cursor: completed || !hasPublishedProduct ? "not-allowed" : "pointer",
+        }}
+      >
+        {completed
+          ? "Redirecting to dashboard…"
+          : hasPublishedProduct
+            ? "Complete setup \uD83C\uDF89"
+            : "Publish a product to finish"}
       </button>
     </div>
   );

@@ -31,10 +31,14 @@ export function ChooseThemeStep({ wizard, vm, onNext, onSkip }: Props) {
   return (
     <div style={{ background: "#fff", borderRadius: 16, padding: "32px 28px", boxShadow: "0 2px 12px rgba(0,0,0,0.06)" }}>
       <h2 style={{ margin: "0 0 4px", fontSize: "1.2rem", fontWeight: 700, color: "#111827" }}>
-        Choose a Store Theme
+        Choose a store theme
       </h2>
-      <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 24px" }}>
-        Pick a look for your storefront. You can change this anytime.
+      <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 6px" }}>
+        Pick a look for your storefront. You can change this anytime — the
+        default works great if you'd rather skip ahead.
+      </p>
+      <p style={{ color: "#9ca3af", fontSize: "0.78rem", margin: "0 0 24px" }}>
+        Optional · Won't block you from publishing.
       </p>
 
       {templates.length === 0 ? (

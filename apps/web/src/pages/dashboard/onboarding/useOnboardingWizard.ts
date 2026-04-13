@@ -6,7 +6,20 @@ export type OnboardingState = {
   completedAt: string | null;
   loading: boolean;
   /** Draft form data persisted in localStorage */
-  draft: { storeName?: string; tagline?: string; themeId?: string; markup?: number };
+  draft: {
+    storeName?: string;
+    tagline?: string;
+    themeId?: string;
+    markup?: number;
+    /** Quick-design picks so navigating back to step 3 restores selections. */
+    quickDesign?: {
+      productId?: string;
+      colorHex?: string;
+      templateId?: string;
+      line1?: string;
+      line2?: string;
+    };
+  };
 };
 
 const DRAFT_KEY = "zomieks_onboarding_draft";
@@ -60,24 +73,46 @@ export function useOnboardingWizard() {
     setState((prev) => ({ ...prev, currentStep: Math.max(1, Math.min(5, step)) }));
   }, []);
 
-  const completeStep = useCallback(async (step: number) => {
-    // Advance UI immediately — don't block on API
-    const nextStep = step < 5 ? step + 1 : 5;
-    const isLast = step >= 5;
-    setState((prev) => ({
-      ...prev,
-      currentStep: nextStep,
-      completedAt: isLast ? new Date().toISOString() : prev.completedAt,
-    }));
+  /**
+   * Mark a step complete and advance the UI.
+   *
+   * For the FINAL step (5) the caller can pass `{ requirePublished: true }`
+   * to refuse completion when the seller hasn't yet published a product.
+   * Returns true on success and false when the gate blocks completion so
+   * the caller can show a clear error.
+   */
+  const completeStep = useCallback(
+    async (
+      step: number,
+      opts?: { requirePublished?: boolean; hasPublishedProduct?: boolean },
+    ): Promise<boolean> => {
+      const isLast = step >= 5;
+      // Completion gate: if the caller asks for it AND there's no published
+      // product, refuse to flip onboarding_completed_at — but still let the
+      // user re-enter the step to publish.
+      if (isLast && opts?.requirePublished && !opts.hasPublishedProduct) {
+        return false;
+      }
 
-    // Save progress to server in background (non-blocking)
-    try {
-      await authFetch(`${API_BASE}/seller/onboarding`, {
-        method: "PUT",
-        body: JSON.stringify({ step }),
-      });
-    } catch { /* server save failed — UI still advances */ }
-  }, []);
+      // Advance UI immediately — don't block on API
+      const nextStep = step < 5 ? step + 1 : 5;
+      setState((prev) => ({
+        ...prev,
+        currentStep: nextStep,
+        completedAt: isLast ? new Date().toISOString() : prev.completedAt,
+      }));
+
+      // Save progress to server in background (non-blocking)
+      try {
+        await authFetch(`${API_BASE}/seller/onboarding`, {
+          method: "PUT",
+          body: JSON.stringify({ step }),
+        });
+      } catch { /* server save failed — UI still advances */ }
+      return true;
+    },
+    [],
+  );
 
   const skipStep = useCallback(() => {
     setState((prev) => {

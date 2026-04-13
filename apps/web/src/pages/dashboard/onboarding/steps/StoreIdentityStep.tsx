@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { API_BASE, authFetch } from "../../../../lib/api";
 import { useAuth } from "../../../../context/AuthContext";
+import { useToast } from "../../../../components/Toast";
 import type { useOnboardingWizard } from "../useOnboardingWizard";
 import type { DashboardViewModel } from "../../../../hooks/dashboardViewModel.types";
 
@@ -13,6 +14,7 @@ type Props = {
 
 export function StoreIdentityStep({ wizard, onNext, onSkip }: Props) {
   const { user } = useAuth();
+  const { addToast } = useToast();
   const [name, setName] = useState(wizard.draft.storeName || "");
   const [tagline, setTagline] = useState(wizard.draft.tagline || "");
   const [saving, setSaving] = useState(false);
@@ -29,6 +31,7 @@ export function StoreIdentityStep({ wizard, onNext, onSkip }: Props) {
         body: JSON.stringify({ name: name.trim() }),
       }).catch(() => {});
       wizard.updateDraft({ storeName: name.trim(), tagline: tagline.trim() });
+      addToast(`Welcome, ${name.trim()} \u2728`, "success");
       onNext();
     } catch {
       setError("Network error");
