@@ -12,6 +12,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { SkeletonDashboard } from "../../components/Skeleton";
+import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
 
 interface DailyStat {
   day: string;
@@ -299,6 +300,24 @@ export function OverviewPage() {
   const publishedCount = vm.products.filter((p) => p.status === "published").length;
   const monthlyOrders = summary.orders_30d ?? 0;
 
+  // First-sale success path: when the seller has at least one published product
+  // but no orders in the last 30 days, surface the opinionated "do these three
+  // things" panel and HIDE the empty zero-stat cards + empty charts. Once
+  // they've made a sale, the regular dashboard returns automatically.
+  const firstSaleStorageKey = userKey("zomieks_first_sale_panel_dismissed", uid);
+  const [firstSaleDismissed, setFirstSaleDismissed] = useState(() => isDismissed(firstSaleStorageKey));
+  const showFirstSalePanel =
+    !isSandboxMode &&
+    publishedCount > 0 &&
+    monthlyOrders === 0 &&
+    (summary.total_orders ?? 0) === 0 &&
+    !firstSaleDismissed;
+  const storeUrl = user?.storeSlug
+    ? `${window.location.origin}/store/${user.storeSlug}`
+    : "";
+  const storeName = user?.name || user?.storeSlug || "your store";
+  const firstPublishedProduct = vm.products.find((p) => p.status === "published");
+
   const [storeLinkCopied, setStoreLinkCopied] = useState(false);
   const handleCopyStoreLink = useCallback(() => {
     const link = `${window.location.origin}/store/${vm.session.id}`;
@@ -364,8 +383,26 @@ export function OverviewPage() {
         </motion.div>
       )}
 
-      {/* Engagement Alerts — hidden in sandbox mode for clean demo recordings */}
-      {!isSandboxMode && publishedCount > 0 && monthlyOrders === 0 && (
+      {/* First-sale success panel — replaces the bland "0 sales" engagement
+          alert. Shown ONLY when the seller has published a product but has no
+          orders yet, which is the highest-leverage moment in the journey. */}
+      {showFirstSalePanel && storeUrl && (
+        <FirstSaleSuccessPanel
+          storeName={storeName}
+          storeUrl={storeUrl}
+          firstProductId={firstPublishedProduct?.id}
+          variant="no-sales-yet"
+          onDismiss={() => {
+            setDismissed(firstSaleStorageKey);
+            setFirstSaleDismissed(true);
+          }}
+        />
+      )}
+
+      {/* Fallback engagement alert — only when the seller has dismissed the
+          full panel but still hasn't made a sale. Keeps the nudge alive
+          without re-showing the heavier panel. */}
+      {!isSandboxMode && publishedCount > 0 && monthlyOrders === 0 && firstSaleDismissed && (
         <EngagementAlert
           message={`You have ${publishedCount} published product${publishedCount > 1 ? "s" : ""} but 0 sales this month — share your store link!`}
           storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_sales`, uid)}
@@ -406,7 +443,14 @@ export function OverviewPage() {
       {/* Fake live visitors — sandbox only */}
       <SandboxLiveVisitors />
 
-      {/* KPI Cards — sandbox sellers can double-click to edit values */}
+      {/* KPI Cards — sandbox sellers can double-click to edit values.
+          Hidden for fresh sellers (no products + no traffic) so the dashboard
+          doesn't open with six "0" cards. Shown the moment they have anything
+          measurable: a product listed, traffic, orders, or sandbox mode. */}
+      {(isSandboxMode ||
+        vm.products.length > 0 ||
+        (summary.views_30d ?? 0) > 0 ||
+        (summary.total_orders ?? 0) > 0) && (
       <div className="stats-grid" style={{ marginBottom: "var(--space-6)" }}>
         <StatCard label="Page Views (30d)" value={String(summary.views_30d ?? 0)} numericValue={summary.views_30d ?? 0} accentColor={PINK} delay={0.05} editableNode={<EditableValue section="analytics" field="views30d" value={summary.views_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, views_30d: v }))}>{summary.views_30d ?? 0}</EditableValue>} />
         <StatCard label="Orders (30d)" value={String(summary.orders_30d ?? 0)} numericValue={summary.orders_30d ?? 0} accentColor={TEAL} delay={0.1} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.orders_30d ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, orders_30d: v }))}>{summary.orders_30d ?? 0}</EditableValue>} />
@@ -415,6 +459,7 @@ export function OverviewPage() {
         <StatCard label="Total Orders" value={String(summary.total_orders ?? 0)} numericValue={summary.total_orders ?? 0} accentColor="#3b82f6" delay={0.25} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.total_orders ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, total_orders: v }))}>{summary.total_orders ?? 0}</EditableValue>} />
         <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} editableNode={<EditableValue section="analytics" field="totalProducts" value={summary.product_count ?? vm.products.length} onSaved={(v) => setSummary((s) => ({ ...s, product_count: v }))}>{summary.product_count ?? vm.products.length}</EditableValue>} />
       </div>
+      )}
 
       {/* Affiliate Summary */}
       {affiliateStats && (affiliateStats.totalReferred > 0 || affiliateStats.totalEarnings > 0) && (
@@ -439,6 +484,10 @@ export function OverviewPage() {
         </motion.div>
       )}
 
+      {/* Charts are gated to sellers who have any traffic / orders OR are in
+          sandbox mode. A flatline 30-day chart is worse than no chart for a
+          new seller — it visually anchors them at zero. */}
+      {(isSandboxMode || (summary.views_30d ?? 0) > 0 || (summary.total_orders ?? 0) > 0) && (
       <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
         <SandboxChartEditor data={daily.map((d) => ({ date: d.day || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Page Views & Revenue Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
@@ -508,6 +557,7 @@ export function OverviewPage() {
         </motion.div>
         </SandboxChartEditor>
       </div>
+      )}
 
       <div className="overview-charts-grid overview-charts-grid--sidebar" style={{ display: "grid", gap: "var(--space-6)" }}>
         {/* Actions & Status */}

@@ -4,6 +4,7 @@ import { API_BASE as API } from "../../lib/api";
 import { useCart } from "../../context/CartContext";
 import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
 import { FormField } from "../../components/FormField";
+import { TrustBar } from "../../components/TrustBar";
 
 const checkoutSchema = {
   fullName: field(required("Full name is required"), minLength(2, "Name must be at least 2 characters")),
@@ -653,10 +654,16 @@ export function CheckoutPage() {
             <input type="text" className="form-input" id="checkout-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} onBlur={() => handleBlur("postalCode", postalCode)} placeholder="2000" />
           </FormField>
 
+          {/* Trust strip — sits directly above the primary CTA so it's the
+              last thing a hesitant buyer sees before tapping Pay. */}
+          <div style={{ marginTop: "var(--space-4)" }}>
+            <TrustBar />
+          </div>
+
           <button
             type="button"
             className="btn w-full"
-            style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", fontSize: "1rem" }}
+            style={{ marginTop: "var(--space-3)", padding: "var(--space-3)", fontSize: "1rem" }}
             onClick={() => handleCheckout()}
             disabled={state !== "form"}
           >

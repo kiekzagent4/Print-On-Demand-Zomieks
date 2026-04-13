@@ -6,6 +6,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
+import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
 
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626" };
@@ -72,6 +73,30 @@ export function ProductsPage() {
   const [sampleProduct, setSampleProduct] = useState<any | null>(null);
   const [sampleSize, setSampleSize] = useState("M");
   const [sampleColor, setSampleColor] = useState("");
+
+  // Track the most recently published product so we can surface the
+  // "what to do next" success panel inline at the top of the page.
+  // Cleared when the user dismisses or navigates away.
+  const [justPublishedId, setJustPublishedId] = useState<string | null>(null);
+  const justPublishedProduct = vm.products.find((p) => p.id === justPublishedId) || null;
+  const handlePublishProduct = useCallback(
+    async (product: typeof vm.products[number]) => {
+      try {
+        await vm.publishProduct(product, true);
+        setJustPublishedId(product.id);
+        addToast(`${product.name || "Product"} is live`, "success");
+        // Scroll the success panel into view on small screens
+        if (typeof window !== "undefined" && window.innerWidth < 900) {
+          requestAnimationFrame(() =>
+            window.scrollTo({ top: 0, behavior: "smooth" }),
+          );
+        }
+      } catch {
+        addToast("Couldn't publish — please try again", "error");
+      }
+    },
+    [vm, addToast],
+  );
 
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
@@ -172,6 +197,20 @@ export function ProductsPage() {
 
   return (
     <>
+      {/* Inline first-sale success path — fires the moment a product goes live
+          so the seller's dopamine is captured for the share action. Cleared
+          on dismiss; doesn't persist across navigation, so it stays a moment-
+          of-publish artefact rather than ambient nag. */}
+      {justPublishedProduct && storeSlug && (
+        <FirstSaleSuccessPanel
+          variant="fresh-publish"
+          storeName={user?.name || storeSlug || "your store"}
+          storeUrl={`${window.location.origin}/store/${storeSlug}`}
+          firstProductId={justPublishedProduct.id}
+          onDismiss={() => setJustPublishedId(null)}
+        />
+      )}
+
       <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <h1 className="page-header__title">Products</h1>
@@ -374,21 +413,63 @@ export function ProductsPage() {
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          style={{ textAlign: "center" }}
         >
           <div className="empty-state-enhanced__icon">👕</div>
-          <h3 className="empty-state-enhanced__title">No products yet</h3>
+          <h3 className="empty-state-enhanced__title">Your first product is one design away</h3>
           <p className="empty-state-enhanced__desc">
-            Create your first custom design to start selling. It only takes a few minutes to set up!
+            Set a markup, hit publish, and your store has something to sell. Most sellers price their first shirt around <strong style={{ color: "#0f172a" }}>R350</strong> and pocket about <strong style={{ color: "#16a34a" }}>R170</strong> per sale.
           </p>
-          <motion.button
-            type="button"
-            className="btn btn-lg btn-shimmer"
-            onClick={() => navigate("/dashboard/products/design")}
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
+
+          {/* Inline profit micro-explainer — same maths used everywhere else */}
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              justifyContent: "center",
+              margin: "16px auto 24px",
+              padding: "10px 16px",
+              borderRadius: 12,
+              background: "#f8fafc",
+              border: "1px solid #e5e7eb",
+              fontSize: "0.82rem",
+              color: "#475569",
+            }}
           >
-            Create Your First Design
-          </motion.button>
+            <span><strong style={{ color: "#0f172a" }}>R350</strong> sale</span>
+            <span aria-hidden style={{ color: "#cbd5e1" }}>−</span>
+            <span><strong style={{ color: "#0f172a" }}>R150</strong> print &amp; ship</span>
+            <span aria-hidden style={{ color: "#cbd5e1" }}>−</span>
+            <span><strong style={{ color: "#0f172a" }}>R30</strong> platform fee</span>
+            <span aria-hidden style={{ color: "#cbd5e1" }}>=</span>
+            <span style={{ color: "#16a34a", fontWeight: 800 }}>R170 you keep</span>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            <motion.button
+              type="button"
+              className="btn btn-lg btn-shimmer"
+              onClick={() => navigate("/dashboard/products/design")}
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+            >
+              Create your first design
+            </motion.button>
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => navigate("/dashboard/onboarding")}
+              style={{ padding: "0 18px" }}
+            >
+              Use the quick-start wizard
+            </button>
+          </div>
+
+          <p style={{ marginTop: 18, fontSize: "0.75rem", color: "#94a3b8" }}>
+            No stock. We print and ship every order. You keep the profit.
+          </p>
         </motion.div>
       ) : (
         <>
@@ -683,7 +764,7 @@ export function ProductsPage() {
                             {product.status === "published" ? (
                               <button type="button" className="btn-outline btn-sm" onClick={() => vm.publishProduct(product, false)}>Unpublish</button>
                             ) : (
-                              <button type="button" className="btn-success btn-sm" onClick={() => vm.publishProduct(product, true)}>Publish</button>
+                              <button type="button" className="btn-success btn-sm" onClick={() => handlePublishProduct(product)}>Publish</button>
                             )}
                             <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
                               onClick={async () => {
