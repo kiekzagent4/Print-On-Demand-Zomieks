@@ -246,6 +246,9 @@ const alterStatements: string[] = [
   "ALTER TABLE printing_partners ADD COLUMN bank_name TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number TEXT",
   "ALTER TABLE printing_partners ADD COLUMN account_number_masked TEXT",
+  // Product reviews: buyer info
+  "ALTER TABLE product_reviews ADD COLUMN buyer_name TEXT DEFAULT ''",
+  "ALTER TABLE product_reviews ADD COLUMN buyer_email TEXT DEFAULT ''",
   // Onboarding wizard
   "ALTER TABLE sellers ADD COLUMN onboarding_step INTEGER DEFAULT 0",
   "ALTER TABLE sellers ADD COLUMN onboarding_completed_at TEXT DEFAULT NULL",
@@ -441,12 +444,16 @@ const seedInserts: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_pci_product ON product_collection_items(product_id)`,
   `CREATE INDEX IF NOT EXISTS idx_pci_collection ON product_collection_items(collection_id)`,
   `CREATE INDEX IF NOT EXISTS idx_daily_claims_seller ON competition_daily_claims(competition_id, seller_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_wishlist_buyer ON wishlist_items(buyer_email)`,
+  `CREATE INDEX IF NOT EXISTS idx_wishlist_product ON wishlist_items(product_id)`,
   // Default category pricing rules (hybrid model: R15 fixed + 3% commission + 10% seller fee)
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tshirt', 'tshirt', 15, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-hoodie', 'hoodie', 20, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-mug', 'mug', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-cap', 'cap', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tote', 'tote', 12, 3, 10)",
+  // Wishlist items
+  `CREATE TABLE IF NOT EXISTS wishlist_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), buyer_email TEXT NOT NULL, product_id TEXT NOT NULL, store_slug TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(buyer_email, product_id), FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE)`,
   // Affiliate program settings
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('affiliate_commission_flat', '150')",
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('pro_plan_price_monthly', '499')",

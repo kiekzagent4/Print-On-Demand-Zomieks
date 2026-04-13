@@ -1219,3 +1219,114 @@ storefrontRouter.post("/payments/ozow/domain-webhook", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ================================================================== */
+/*  PRODUCT REVIEWS                                                    */
+/* ================================================================== */
+
+storefrontRouter.get("/products/:id/reviews", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const productId = context.req.param("id");
+
+  const rows = await database
+    .prepare("SELECT id, rating, comment, buyer_name, created_at FROM product_reviews WHERE product_id = ?1 ORDER BY created_at DESC LIMIT 50")
+    .bind(productId).all();
+
+  const avg = await database
+    .prepare("SELECT AVG(rating) as avg, COUNT(*) as cnt FROM product_reviews WHERE product_id = ?1")
+    .bind(productId).first<{ avg: number | null; cnt: number }>();
+
+  return context.json({ reviews: rows.results || [], averageRating: avg?.avg ? Math.round(avg.avg * 10) / 10 : 0, totalReviews: avg?.cnt ?? 0 });
+});
+
+storefrontRouter.post("/products/:id/reviews", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const productId = context.req.param("id");
+  const body = await context.req.json<{ rating: number; comment?: string; buyerName?: string; buyerEmail?: string; orderId?: string }>();
+
+  if (!body.rating || body.rating < 1 || body.rating > 5) return context.json({ error: "Rating must be 1-5" }, 400);
+
+  if (body.buyerEmail) {
+    const existing = await database.prepare("SELECT id FROM product_reviews WHERE product_id = ?1 AND buyer_email = ?2").bind(productId, body.buyerEmail).first();
+    if (existing) return context.json({ error: "You already reviewed this product" }, 409);
+  }
+
+  const id = crypto.randomUUID();
+  await database
+    .prepare("INSERT INTO product_reviews (id, product_id, order_id, rating, comment, buyer_name, buyer_email) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+    .bind(id, productId, body.orderId || null, body.rating, (body.comment || "").slice(0, 500), (body.buyerName || "").slice(0, 100), body.buyerEmail || "")
+    .run();
+
+  return context.json({ ok: true, reviewId: id }, 201);
+});
+
+/* ================================================================== */
+/*  WISHLIST                                                           */
+/* ================================================================== */
+
+storefrontRouter.post("/wishlist", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const body = await context.req.json<{ buyerEmail: string; productId: string; storeSlug?: string }>();
+  if (!body.buyerEmail || !body.productId) return context.json({ error: "Email and productId required" }, 400);
+
+  try {
+    await database.prepare("INSERT OR IGNORE INTO wishlist_items (buyer_email, product_id, store_slug) VALUES (?1, ?2, ?3)")
+      .bind(body.buyerEmail, body.productId, body.storeSlug || "").run();
+  } catch { /* duplicate */ }
+  return context.json({ ok: true }, 201);
+});
+
+storefrontRouter.get("/wishlist", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const email = context.req.query("email");
+  if (!email) return context.json({ error: "Email required" }, 400);
+
+  const rows = await database.prepare(
+    `SELECT w.id, w.product_id, w.store_slug, w.created_at, p.name, p.base_price + p.markup as sale_price, p.mockup_image_url_front, p.tshirt_color
+     FROM wishlist_items w JOIN products p ON p.id = w.product_id WHERE w.buyer_email = ?1 ORDER BY w.created_at DESC LIMIT 50`
+  ).bind(email).all();
+
+  return context.json({ items: rows.results || [] });
+});
+
+storefrontRouter.delete("/wishlist/:id", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  await database.prepare("DELETE FROM wishlist_items WHERE id = ?1").bind(context.req.param("id")).run();
+  return context.json({ ok: true });
+});
+
+/* ================================================================== */
+/*  DYNAMIC SITEMAP                                                    */
+/* ================================================================== */
+
+storefrontRouter.get("/sitemap.xml", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return new Response("DB not configured", { status: 503 });
+  const siteUrl = (context.env as Record<string, string>).SITE_BASE_URL || "https://www.zomieks.com";
+
+  const [stores, products] = await Promise.all([
+    database.prepare("SELECT store_slug FROM sellers WHERE store_slug IS NOT NULL AND store_slug != ''").all(),
+    database.prepare("SELECT p.id, p.updated_at, s.store_slug FROM products p JOIN sellers s ON s.id = p.seller_id WHERE p.status = 'published' AND s.store_slug IS NOT NULL ORDER BY p.updated_at DESC LIMIT 5000").all(),
+  ]);
+
+  const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    `  <url><loc>${siteUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`];
+
+  for (const s of (stores.results || []) as Record<string, unknown>[]) {
+    if (s.store_slug) lines.push(`  <url><loc>${siteUrl}/store/${s.store_slug}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`);
+  }
+  for (const p of (products.results || []) as Record<string, unknown>[]) {
+    if (p.store_slug && p.id) {
+      const lastmod = p.updated_at ? `<lastmod>${String(p.updated_at).slice(0, 10)}</lastmod>` : "";
+      lines.push(`  <url><loc>${siteUrl}/store/${p.store_slug}/product/${p.id}</loc>${lastmod}<changefreq>weekly</changefreq><priority>0.7</priority></url>`);
+    }
+  }
+  lines.push("</urlset>");
+
+  return new Response(lines.join("\n"), { headers: { "Content-Type": "application/xml", "Cache-Control": "public, max-age=3600" } });
+});

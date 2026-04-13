@@ -7,6 +7,8 @@ Disallow: /api/v1/internal/
 Allow: /
 Allow: /store/
 
+Sitemap: https://www.zomieks.com/api/sitemap.xml
+
 User-agent: GPTBot
 Disallow: /
 

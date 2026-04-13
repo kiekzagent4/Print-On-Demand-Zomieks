@@ -13,6 +13,127 @@ import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
 import { OptimizedImage } from "../../components/OptimizedImage";
 import { ImageZoomModal } from "../../components/ImageZoomModal";
+
+/* ---- Inline Reviews Component ---- */
+function ProductReviews({ productId }: { productId: string }) {
+  const [reviews, setReviews] = useState<Array<{ id: string; rating: number; comment: string; buyer_name: string; created_at: string }>>([]);
+  const [avg, setAvg] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [showForm, setShowForm] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formEmail, setFormEmail] = useState("");
+  const [formRating, setFormRating] = useState(5);
+  const [formComment, setFormComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/products/${productId}/reviews`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (data) { setReviews(data.reviews || []); setAvg(data.averageRating || 0); setTotal(data.totalReviews || 0); }
+      }).catch(() => {});
+  }, [productId]);
+
+  const handleSubmit = async () => {
+    if (!formRating || !formName.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/products/${productId}/reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rating: formRating, comment: formComment, buyerName: formName, buyerEmail: formEmail }),
+      });
+      if (res.ok) {
+        setSubmitted(true);
+        setShowForm(false);
+        // Refresh reviews
+        const data = await fetch(`${API_BASE}/products/${productId}/reviews`).then((r) => r.json());
+        setReviews(data.reviews || []); setAvg(data.averageRating || 0); setTotal(data.totalReviews || 0);
+      }
+    } catch { /* ignore */ }
+    setSubmitting(false);
+  };
+
+  const stars = (n: number) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}
+      style={{ marginTop: "3rem", paddingTop: "2rem", borderTop: "1px solid #e5e7eb" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
+        <div>
+          <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#1a1a1a", margin: 0 }}>Customer Reviews</h2>
+          {total > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+              <span style={{ color: "#f59e0b", fontSize: "1rem" }}>{stars(avg)}</span>
+              <span style={{ fontSize: "0.85rem", color: "#6b7280" }}>{avg} out of 5 ({total} {total === 1 ? "review" : "reviews"})</span>
+            </div>
+          )}
+        </div>
+        {!showForm && !submitted && (
+          <button type="button" onClick={() => setShowForm(true)}
+            style={{ padding: "8px 16px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", cursor: "pointer", fontSize: "0.82rem", fontWeight: 600 }}>
+            Write a Review
+          </button>
+        )}
+      </div>
+
+      {/* Review form */}
+      {showForm && (
+        <div style={{ background: "#f9fafb", borderRadius: 12, padding: 20, marginBottom: 20, border: "1px solid #e5e7eb" }}>
+          <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", gap: 4 }}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} type="button" onClick={() => setFormRating(n)}
+                  style={{ fontSize: "1.5rem", background: "none", border: "none", cursor: "pointer", color: n <= formRating ? "#f59e0b" : "#d1d5db" }}>
+                  ★
+                </button>
+              ))}
+            </div>
+            <input type="text" placeholder="Your name" value={formName} onChange={(e) => setFormName(e.target.value)}
+              style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }} />
+            <input type="email" placeholder="Email (optional)" value={formEmail} onChange={(e) => setFormEmail(e.target.value)}
+              style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }} />
+            <textarea placeholder="Your review..." value={formComment} onChange={(e) => setFormComment(e.target.value)} rows={3}
+              style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem", resize: "vertical" }} />
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" onClick={handleSubmit} disabled={submitting || !formName.trim()}
+                style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#6366f1", color: "#fff", fontWeight: 600, fontSize: "0.85rem", cursor: "pointer" }}>
+                {submitting ? "Submitting..." : "Submit Review"}
+              </button>
+              <button type="button" onClick={() => setShowForm(false)}
+                style={{ padding: "8px 16px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", cursor: "pointer", fontSize: "0.82rem" }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {submitted && <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px 16px", marginBottom: 16, fontSize: "0.85rem", color: "#065f46" }}>Thank you for your review!</div>}
+
+      {/* Review list */}
+      {reviews.length > 0 ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {reviews.map((r) => (
+            <div key={r.id} style={{ padding: "14px 16px", borderRadius: 10, background: "#f9fafb", border: "1px solid #f3f4f6" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>{r.buyer_name || "Anonymous"}</span>
+                  <span style={{ color: "#f59e0b", fontSize: "0.82rem" }}>{stars(r.rating)}</span>
+                </div>
+                <span style={{ fontSize: "0.72rem", color: "#9ca3af" }}>{new Date(r.created_at).toLocaleDateString("en-ZA")}</span>
+              </div>
+              {r.comment && <p style={{ margin: 0, fontSize: "0.85rem", color: "#4b5563", lineHeight: 1.5 }}>{r.comment}</p>}
+            </div>
+          ))}
+        </div>
+      ) : !submitted && (
+        <p style={{ color: "#9ca3af", fontSize: "0.88rem", textAlign: "center", padding: "2rem 0" }}>No reviews yet. Be the first to review this product!</p>
+      )}
+    </motion.div>
+  );
+}
 import type { ShellTheme, ShellSettings } from "../../components/StorefrontShell";
 
 /* ---- Types ------------------------------------------------------- */
@@ -670,6 +791,9 @@ export function ProductDetailPage() {
             </motion.div>
           </div>
         </div>
+
+        {/* ---- Customer Reviews ---- */}
+        <ProductReviews productId={product.id} />
 
         {/* ---- More from this store ---- */}
         {relatedProducts.length > 0 && (
