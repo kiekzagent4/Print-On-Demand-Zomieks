@@ -638,7 +638,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
       .run();
   } catch (err) { console.error("[billing:webhook-log] insert failed:", (err as Error)?.message || err); }
 
-  // AFFILIATE COMMISSION — pay referrer if this seller was referred
+  // AFFILIATE COMMISSION — pay referrer R150 flat per month (recurring)
   try {
     const seller = await database
       .prepare("SELECT referred_by_code, name FROM sellers WHERE id = ?1")
@@ -646,56 +646,58 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
       .first<{ referred_by_code: string | null; name: string }>();
 
     if (seller?.referred_by_code) {
-      // Check if commission already paid for this seller (first subscription only)
-      const existingComm = await database
-        .prepare("SELECT id FROM referral_commissions WHERE referred_seller_id = ?1 LIMIT 1")
-        .bind(sellerId)
-        .first();
+      const referrerCode = await database
+        .prepare("SELECT seller_id FROM referral_codes WHERE code = ?1 AND active = 1 LIMIT 1")
+        .bind(seller.referred_by_code)
+        .first<{ seller_id: string }>();
 
-      if (!existingComm) {
-        const referrerCode = await database
-          .prepare("SELECT seller_id FROM referral_codes WHERE code = ?1 AND active = 1 LIMIT 1")
-          .bind(seller.referred_by_code)
-          .first<{ seller_id: string }>();
+      if (referrerCode) {
+        // Check if commission already paid THIS billing period (prevent double-pay)
+        const thisMonth = new Date().toISOString().slice(0, 7); // "2026-04"
+        const existingThisMonth = await database
+          .prepare(
+            `SELECT id FROM referral_commissions
+             WHERE referrer_seller_id = ?1 AND referred_seller_id = ?2
+             AND created_at >= ?3 || '-01' AND created_at < ?3 || '-32'`
+          )
+          .bind(referrerCode.seller_id, sellerId, thisMonth)
+          .first();
 
-        if (referrerCode) {
+        if (!existingThisMonth) {
           const commSetting = await database
-            .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_percent'")
+            .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_flat'")
             .first<{ value: string }>();
-          const commPercent = Number(commSetting?.value) || 20;
-          const commAmount = Math.round(amount * commPercent / 100 * 100) / 100;
+          const commAmount = Number(commSetting?.value) || 150;
 
-          if (commAmount > 0) {
-            // Record commission
-            await database
-              .prepare(
-                `INSERT INTO referral_commissions (id, referrer_seller_id, referred_seller_id, order_id, sale_amount, commission_amount, referral_code)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
-              )
-              .bind(crypto.randomUUID(), referrerCode.seller_id, sellerId, transactionRef, amount, commAmount, seller.referred_by_code)
-              .run();
+          // Record commission
+          await database
+            .prepare(
+              `INSERT INTO referral_commissions (id, referrer_seller_id, referred_seller_id, order_id, sale_amount, commission_amount, referral_code)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
+            )
+            .bind(crypto.randomUUID(), referrerCode.seller_id, sellerId, transactionRef, amount, commAmount, seller.referred_by_code)
+            .run();
 
-            // Credit referrer balance
-            await database
-              .prepare(
-                `INSERT INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, ?2, 0)
-                 ON CONFLICT(seller_id) DO UPDATE SET available_amount = available_amount + ?2, updated_at = CURRENT_TIMESTAMP`
-              )
-              .bind(referrerCode.seller_id, commAmount)
-              .run();
+          // Credit referrer balance
+          await database
+            .prepare(
+              `INSERT INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, ?2, 0)
+               ON CONFLICT(seller_id) DO UPDATE SET available_amount = available_amount + ?2, updated_at = CURRENT_TIMESTAMP`
+            )
+            .bind(referrerCode.seller_id, commAmount)
+            .run();
 
-            // Ledger entry for referrer
-            await addLedgerEntry(database, {
-              sellerId: referrerCode.seller_id,
-              type: "affiliate_commission",
-              amount: commAmount,
-              referenceType: "referral",
-              referenceId: sellerId,
-              description: `Affiliate commission — ${seller.name || "seller"} subscribed to Pro (${commPercent}% of R${amount})`,
-            });
+          // Ledger entry
+          await addLedgerEntry(database, {
+            sellerId: referrerCode.seller_id,
+            type: "affiliate_commission",
+            amount: commAmount,
+            referenceType: "referral",
+            referenceId: sellerId,
+            description: `Affiliate commission — ${seller.name || "seller"} renewed Pro (R${commAmount}/month)`,
+          });
 
-            console.log(`[Affiliate] Paid R${commAmount} to ${referrerCode.seller_id} for referring ${sellerId}`);
-          }
+          console.log(`[Affiliate] Paid R${commAmount} to ${referrerCode.seller_id} for ${sellerId} Pro subscription`);
         }
       }
     }

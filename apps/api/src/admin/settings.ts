@@ -33,7 +33,7 @@ settingsRouter.get("/admin/settings", async (context) => {
 
   const [platformRows, sysRows] = await Promise.all([
     database.prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'shipping_flat_zar', 'vat_rate_percent')`).all(),
-    database.prepare(`SELECT key, value FROM sys_settings WHERE key IN ('pro_plan_price_monthly', 'affiliate_commission_percent')`).all().catch(() => ({ results: [] })),
+    database.prepare(`SELECT key, value FROM sys_settings WHERE key IN ('pro_plan_price_monthly', 'affiliate_commission_flat')`).all().catch(() => ({ results: [] })),
   ]);
 
   const defaults: Record<string, number> = {
@@ -43,7 +43,7 @@ settingsRouter.get("/admin/settings", async (context) => {
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
     pro_plan_price_monthly: 499,
-    affiliate_commission_percent: 20,
+    affiliate_commission_flat: 20,
   };
 
   const settings: Record<string, number> = { ...defaults };
@@ -77,7 +77,7 @@ settingsRouter.put("/admin/settings", async (context) => {
     shipping_flat_zar?: number;
     vat_rate_percent?: number;
     pro_plan_price_monthly?: number;
-    affiliate_commission_percent?: number;
+    affiliate_commission_flat?: number;
   }>();
 
   // Input validation — enforce safe numeric bounds
@@ -122,11 +122,11 @@ settingsRouter.put("/admin/settings", async (context) => {
     }
     sysUpdates.push({ key: "pro_plan_price_monthly", value: String(body.pro_plan_price_monthly) });
   }
-  if (body.affiliate_commission_percent !== undefined) {
-    if (!Number.isFinite(body.affiliate_commission_percent) || body.affiliate_commission_percent < 0 || body.affiliate_commission_percent > 50) {
-      return context.json({ error: "affiliate_commission_percent must be between 0 and 50." }, 400);
+  if (body.affiliate_commission_flat !== undefined) {
+    if (!Number.isFinite(body.affiliate_commission_flat) || body.affiliate_commission_flat < 0 || body.affiliate_commission_flat > 50) {
+      return context.json({ error: "affiliate_commission_flat must be between 0 and 50." }, 400);
     }
-    sysUpdates.push({ key: "affiliate_commission_percent", value: String(body.affiliate_commission_percent) });
+    sysUpdates.push({ key: "affiliate_commission_flat", value: String(body.affiliate_commission_flat) });
   }
 
   const allBatch: D1PreparedStatement[] = [];

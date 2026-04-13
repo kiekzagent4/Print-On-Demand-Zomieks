@@ -448,7 +448,7 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-cap', 'cap', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tote', 'tote', 12, 3, 10)",
   // Affiliate program settings
-  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('affiliate_commission_percent', '20')",
+  "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('affiliate_commission_flat', '150')",
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('pro_plan_price_monthly', '499')",
 ];
 

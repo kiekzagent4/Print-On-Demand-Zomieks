@@ -10,7 +10,7 @@ interface PlatformSettings {
   shipping_flat_zar: number;
   vat_rate_percent: number;
   pro_plan_price_monthly: number;
-  affiliate_commission_percent: number;
+  affiliate_commission_flat: number;
 }
 
 type SimulatorState = {
@@ -42,7 +42,7 @@ export function AdminSettingsPage() {
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
     pro_plan_price_monthly: 499,
-    affiliate_commission_percent: 20,
+    affiliate_commission_flat: 150,
   });
   const [simulator, setSimulator] = useState<SimulatorState>({
     base_price_zar: 231,
@@ -200,12 +200,12 @@ export function AdminSettingsPage() {
     },
     {
       icon: "🤝",
-      label: "Affiliate Commission (%)",
-      description: "Percentage of Pro subscription paid to the referrer as affiliate commission.",
+      label: "Affiliate Commission (ZAR/month)",
+      description: "Flat amount paid monthly to referrer per active Pro subscriber they referred.",
       type: "number" as const,
-      min: 0, max: 50, step: 1,
-      value: settings.affiliate_commission_percent,
-      onChange: (v: number) => setSettings({ ...settings, affiliate_commission_percent: v }),
+      min: 0, max: 500, step: 10,
+      value: settings.affiliate_commission_flat,
+      onChange: (v: number) => setSettings({ ...settings, affiliate_commission_flat: v }),
     },
   ];
 

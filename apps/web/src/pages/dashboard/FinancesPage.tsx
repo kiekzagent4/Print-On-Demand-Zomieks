@@ -42,7 +42,7 @@ interface MonthlySummary {
 function AffiliateSection() {
   const [stats, setStats] = useState<{
     referralCode: string; referralLink: string; totalReferred: number;
-    totalSubscribed: number; totalEarnings: number; commissionPercent: number;
+    totalSubscribed: number; totalEarnings: number; commissionFlat: number;
     recentCommissions: Array<{ id: string; referredName: string; amount: number; date: string }>;
   } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -62,7 +62,7 @@ function AffiliateSection() {
         <span style={{ fontSize: "1.1rem" }}>&#129309;</span> Affiliate Program
       </h3>
       <p style={{ fontSize: "0.82rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
-        Earn {stats.commissionPercent}% commission when someone you refer subscribes to Pro.
+        Earn R{stats.commissionFlat}/month for every seller you refer who subscribes to Pro.
       </p>
 
       {/* Referral link */}
@@ -90,8 +90,8 @@ function AffiliateSection() {
           <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Earned</div>
         </div>
         <div style={{ textAlign: "center", padding: 12, background: "var(--color-surface-hover)", borderRadius: 10 }}>
-          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--color-primary)" }}>{stats.commissionPercent}%</div>
-          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Commission</div>
+          <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--color-primary)" }}>R{stats.commissionFlat}</div>
+          <div style={{ fontSize: "0.72rem", color: "var(--color-text-muted)" }}>Per Month</div>
         </div>
       </div>
 

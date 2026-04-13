@@ -911,11 +911,11 @@ payoutsRouter.get("/seller/affiliate/stats", async (context) => {
     .bind(user.id)
     .all();
 
-  // Get commission rate from settings
+  // Get commission flat rate from settings
   const commSetting = await database
-    .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_percent'")
+    .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_flat'")
     .first<{ value: string }>();
-  const commissionPercent = Number(commSetting?.value) || 20;
+  const commissionFlat = Number(commSetting?.value) || 150;
 
   return context.json({
     referralCode: codeRow.code,
@@ -923,7 +923,7 @@ payoutsRouter.get("/seller/affiliate/stats", async (context) => {
     totalReferred: referred?.cnt ?? 0,
     totalSubscribed: commissions?.cnt ?? 0,
     totalEarnings: commissions?.total ?? 0,
-    commissionPercent,
+    commissionFlat,
     recentCommissions: (recent.results || []).map((r: Record<string, unknown>) => ({
       id: r.id,
       referredName: r.referred_name,
