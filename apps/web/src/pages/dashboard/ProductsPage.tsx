@@ -8,6 +8,7 @@ import { API_BASE as API, authFetch } from "../../lib/api";
 import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
 import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
 import { ProfitInlay } from "../../components/ProfitInlay";
+import { ProductRowActions } from "./ProductRowActions";
 
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626" };
@@ -764,38 +765,20 @@ export function ProductsPage() {
                             <span>Profit: <strong style={{ color: "#16a34a" }}>R{(product.markup * (1 - platformFeePercent / 100)).toFixed(2)}</strong></span>
                           </div>
 
-                          {/* Action buttons */}
-                          <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                            <button type="button" className="btn btn-sm" onClick={() => vm.saveProduct(product)}>Save</button>
-                            <button type="button" className="btn-outline btn-sm" onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>Edit Design</button>
-                            {product.status === "published" ? (
-                              <button type="button" className="btn-outline btn-sm" onClick={() => vm.publishProduct(product, false)}>Unpublish</button>
-                            ) : (
-                              <button type="button" className="btn-success btn-sm" onClick={() => handlePublishProduct(product)}>Publish</button>
-                            )}
-                            <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                              onClick={async () => {
-                                const newId = await vm.addProduct();
-                                if (!newId) return;
-                                await vm.saveProduct({ ...product, id: newId, name: `${product.name} (Copy)`, status: "draft" });
-                                addToast("Product duplicated as draft", "success");
-                              }}>Duplicate</button>
-                            {storeSlug && (
-                              <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                                onClick={() => window.open(`/store/${storeSlug}/product/${product.id}`, "_blank")}>
-                                Live Preview
-                              </button>
-                            )}
-                            <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                              onClick={() => {
-                                setSampleProduct(product);
-                                setSampleSize("M");
-                                setSampleColor(product.tshirtColor || product.sellableColors?.[0] || "#FFFFFF");
-                              }}>
-                              Purchase Sample
-                            </button>
-                            <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>Delete</button>
-                          </div>
+                          {/* Action buttons — extracted to ProductRowActions
+                              so each row gets its own private busy state via
+                              useAsyncAction. Cross-disables siblings while
+                              any one action is in flight. */}
+                          <ProductRowActions
+                            product={product}
+                            storeSlug={storeSlug}
+                            onPublish={handlePublishProduct}
+                            onPurchaseSample={(p) => {
+                              setSampleProduct(p);
+                              setSampleSize("M");
+                              setSampleColor(p.tshirtColor || p.sellableColors?.[0] || "#FFFFFF");
+                            }}
+                          />
                         </div>
                       </div>
                     </motion.div>
