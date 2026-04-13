@@ -670,3 +670,41 @@ settingsRouter.delete("/admin/admin-users/:id", async (context) => {
 
   return context.json({ ok: true });
 });
+
+/* ================================================================== */
+/*  ADMIN: Affiliate Program Overview                                  */
+/* ================================================================== */
+
+settingsRouter.get("/admin/affiliate/overview", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const [totalCommissions, topReferrers, recentCommissions, sysSettings] = await Promise.all([
+    database.prepare("SELECT COUNT(*) as count, COALESCE(SUM(commission_amount), 0) as total FROM referral_commissions").first<{ count: number; total: number }>().catch(() => ({ count: 0, total: 0 })),
+    database.prepare(
+      `SELECT rc.referrer_seller_id, s.name, s.email, COUNT(*) as referrals, COALESCE(SUM(rc.commission_amount), 0) as earned
+       FROM referral_commissions rc JOIN sellers s ON s.id = rc.referrer_seller_id
+       GROUP BY rc.referrer_seller_id ORDER BY earned DESC LIMIT 10`
+    ).all().catch(() => ({ results: [] })),
+    database.prepare(
+      `SELECT rc.id, rc.commission_amount, rc.created_at, s1.name as referrer_name, s2.name as referred_name
+       FROM referral_commissions rc JOIN sellers s1 ON s1.id = rc.referrer_seller_id JOIN sellers s2 ON s2.id = rc.referred_seller_id
+       ORDER BY rc.created_at DESC LIMIT 20`
+    ).all().catch(() => ({ results: [] })),
+    database.prepare("SELECT key, value FROM sys_settings WHERE key IN ('affiliate_commission_flat', 'pro_plan_price_monthly')").all().catch(() => ({ results: [] })),
+  ]);
+
+  const sm: Record<string, string> = {};
+  for (const r of (sysSettings.results || []) as { key: string; value: string }[]) sm[r.key] = r.value;
+
+  return context.json({
+    totalPaid: totalCommissions?.total ?? 0,
+    totalCount: totalCommissions?.count ?? 0,
+    commissionFlat: Number(sm.affiliate_commission_flat) || 150,
+    proMonthly: Number(sm.pro_plan_price_monthly) || 499,
+    topReferrers: topReferrers.results || [],
+    recentCommissions: recentCommissions.results || [],
+  });
+});

@@ -77,6 +77,7 @@ const AdminOzowSettingsPage = lazyRetry(() => import("./pages/admin/AdminOzowSet
 const AdminPoliciesPage = lazyRetry(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
 const AdminProductTemplatesPage = lazyRetry(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
 const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
+const AdminAffiliatePage = lazyRetry(() => import("./pages/admin/AdminAffiliatePage").then(m => ({ default: m.AdminAffiliatePage })));
 const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
 const AdminAdminUsersPage = lazyRetry(() => import("./pages/admin/AdminAdminUsersPage").then(m => ({ default: m.AdminAdminUsersPage })));
 const AdminSandboxPage = lazyRetry(() => import("./pages/admin/AdminSandboxPage").then(m => ({ default: m.AdminSandboxPage })));
@@ -241,6 +242,7 @@ export function App() {
               <Route path="/admin/settings/ozow" element={<AdminOzowSettingsPage />} />
               <Route path="/admin/templates" element={<AdminProductTemplatesPage />} />
               <Route path="/admin/themes" element={<AdminThemesPage />} />
+              <Route path="/admin/affiliate" element={<AdminAffiliatePage />} />
               <Route path="/admin/users" element={<AdminUsersPage />} />
               {/* [PARTNER FEATURE HIDDEN]
               <Route path="/admin/partners" element={<AdminPartnersPage />} />

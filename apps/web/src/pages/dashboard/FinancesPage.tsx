@@ -113,6 +113,59 @@ function AffiliateSection() {
   );
 }
 
+function RecentEarnings() {
+  const [entries, setEntries] = useState<Array<{ id: string; type: string; amount: number; description: string; created_at: string }>>([]);
+
+  useEffect(() => {
+    authFetch(`${API_BASE}/seller/transactions?limit=20`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data?.transactions) setEntries(data.transactions); })
+      .catch(() => {});
+  }, []);
+
+  const incomeEntries = entries.filter((e) => e.amount > 0);
+  if (incomeEntries.length === 0) return null;
+
+  const typeLabel = (t: string) => {
+    switch (t) {
+      case "affiliate_commission": return "Affiliate";
+      case "order_earnings": return "Sale";
+      case "balance_release": return "Released";
+      case "competition_prize": return "Prize";
+      default: return t.replace(/_/g, " ");
+    }
+  };
+
+  const typeColor = (t: string) => {
+    if (t === "affiliate_commission") return "#7c3aed";
+    if (t === "order_earnings") return "#10b981";
+    if (t === "competition_prize") return "#f59e0b";
+    return "#6b7280";
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: "var(--space-6)" }}>
+      <h3 style={{ marginBottom: "var(--space-4)" }}>Recent Earnings</h3>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {incomeEntries.map((e) => (
+          <div key={e.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderRadius: 8, background: "var(--color-surface-hover)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: "0.68rem", fontWeight: 700, color: typeColor(e.type), background: `${typeColor(e.type)}15`, padding: "2px 8px", borderRadius: 6 }}>
+                {typeLabel(e.type)}
+              </span>
+              <span style={{ fontSize: "0.82rem", color: "var(--color-text-secondary)" }}>{e.description}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontWeight: 700, color: "#10b981", fontSize: "0.88rem" }}>+R{e.amount.toFixed(2)}</span>
+              <span style={{ fontSize: "0.68rem", color: "#9ca3af" }}>{new Date(e.created_at).toLocaleDateString("en-ZA")}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function FinancesPage() {
   const vm = useDashboard();
   const { user } = useAuth();
@@ -526,7 +579,8 @@ export function FinancesPage() {
         )}
       </div>
 
-      {/* Detailed ledger is admin-only at /admin/ledger */}
+      {/* Recent Earnings — shows all income sources including affiliate */}
+      <RecentEarnings />
     </>
   );
 }

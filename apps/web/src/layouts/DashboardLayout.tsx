@@ -260,6 +260,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/admin/settings/email", icon: MailIcon, label: "Email Settings" },
   { to: "/admin/settings/ozow", icon: CardIcon, label: "Ozow Settings" },
   { to: "/admin/themes", icon: StoreIcon, label: "Theme Marketplace" },
+  { to: "/admin/affiliate", icon: ShareIcon, label: "Affiliate Program" },
   // [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
   // { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
   // { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
@@ -318,6 +319,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
   "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
   "/dashboard/affiliate": { title: "Affiliate Program", breadcrumb: ["Dashboard", "Affiliate"] },
+  "/admin/affiliate": { title: "Affiliate Management", breadcrumb: ["Admin", "Affiliate"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
   "/dashboard/kyc": { title: "Verification", breadcrumb: ["Dashboard", "Verification"] },
   "/dashboard/design-hub": { title: "Design Hub", breadcrumb: ["Dashboard", "Design Hub"] },
