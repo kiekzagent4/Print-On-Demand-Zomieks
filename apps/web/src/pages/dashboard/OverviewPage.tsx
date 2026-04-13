@@ -369,7 +369,7 @@ export function OverviewPage() {
           action={{ label: storeLinkCopied ? "Copied!" : "Copy Store Link", onClick: handleCopyStoreLink }}
         />
       )}
-      {!isSandboxMode && vm.storefrontTemplates.length === 0 && vm.bannerTitle === "Welcome to My Store" && (
+      {!isSandboxMode && vm.storefrontTemplates.length === 0 && (vm.bannerTitle === "Welcome to My Store" || vm.bannerTitle === "Create. Sell. Scale." || vm.bannerTitle === "") && (
         <EngagementAlert
           message="Complete your store setup to start selling"
           storageKey={userKey(`${ALERT_DISMISSED_PREFIX}no_store`, uid)}
@@ -415,7 +415,7 @@ export function OverviewPage() {
 
       <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
-        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Page Views & Revenue Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
+        <SandboxChartEditor data={daily.map((d) => ({ date: d.day || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Page Views & Revenue Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
         <motion.div
           className="card card-interactive"
           initial={{ opacity: 0, y: 20 }}
@@ -448,7 +448,7 @@ export function OverviewPage() {
         </SandboxChartEditor>
 
         {/* Revenue/Orders Chart */}
-        <SandboxChartEditor data={daily.map((d) => ({ date: d.dayLabel || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Revenue & Orders Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
+        <SandboxChartEditor data={daily.map((d) => ({ date: d.day || "", views: d.views, orders: d.orders || 0, revenue: d.revenue || 0 }))} label="Revenue & Orders Chart Data" onSaved={() => { /* saved — chart updates on next page visit */ }}>
         <motion.div
           className="card card-interactive"
           initial={{ opacity: 0, y: 20 }}

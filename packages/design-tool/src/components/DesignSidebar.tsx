@@ -200,7 +200,7 @@ export function DesignSidebar({
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
     // { id: "ai", icon: "\u{1F9E0}", label: "AI Design" }, // [AI FEATURE HIDDEN]
     { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
-    { id: "palette", icon: "\u{1F308}", label: "Palettes" },
+    // palette tab hidden for now
     { id: "text", icon: "T", label: "Text" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "images", icon: "\u{1F5BC}", label: "Images" },
