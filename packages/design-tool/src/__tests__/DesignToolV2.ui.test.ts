@@ -110,33 +110,26 @@ describe("DesignTool new layout", () => {
     expect(screen.getByText("Toolbar")).toBeTruthy();
   });
 
-  it("opens settings panel and toggles focus mode", () => {
+  it("defaults to the Templates tab on first mount", () => {
     render(React.createElement(DesignTool, { basePrice: 180 }));
 
-    // Click settings icon in sidebar to open settings panel
-    const settingsBtn = screen.getByTitle("Settings");
-    fireEvent.click(settingsBtn);
+    // The Templates icon is now the primary entry point and should be the
+    // active tab on first mount (replaces the old behaviour where the
+    // sidebar opened with no tab selected).
+    expect(screen.getByTitle("Templates")).toBeTruthy();
 
-    // Settings panel shows focus zone button
-    const focusButton = screen.getByRole("button", { name: /focus safe zone/i });
-    expect(focusButton).toBeTruthy();
-
-    // Click to enter focus mode
-    fireEvent.click(focusButton);
-    expect(screen.getByTestId("design-canvas").textContent).toContain("Canvas focus");
-
-    // Button now shows "Show Full Mockup"
-    expect(screen.getByRole("button", { name: /show full mockup/i })).toBeTruthy();
+    // The templates panel subhead is rendered, proving the tab is open.
+    // (The literal "Templates" string appears in BOTH the icon-strip label
+    // and the panel header — assert the unique subhead instead.)
+    expect(screen.getByText(/start with a design that already sells/i)).toBeTruthy();
   });
 
-  it("opens color panel when color icon is clicked", () => {
+  it("renders a Publish button in the icon strip instead of a checkmark-only export", () => {
     render(React.createElement(DesignTool, { basePrice: 180 }));
 
-    const colorsBtn = screen.getByTitle("Colors");
-    fireEvent.click(colorsBtn);
-
-    // Color picker renders inside the floating panel
-    expect(screen.getByText("Color picker")).toBeTruthy();
+    // The Publish CTA replaces the old single-glyph export button so the
+    // outcome of the tool is named in the UI itself.
+    expect(screen.getByText("Publish")).toBeTruthy();
   });
 
   it("shows pricing in bottom bar", () => {

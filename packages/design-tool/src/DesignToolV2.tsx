@@ -1858,7 +1858,7 @@ export function DesignTool({
               // On mobile, sidebars are overlays, so full width is available
               // Note: properties panel (260px) overlaps the canvas — don't include in sidebarWidth
               // to prevent canvas resizing/jumping when an element is selected
-              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0));
+              const sidebarWidth = isMobile ? 0 : (72 + (activeTab ? 280 : 0));
               const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 8);
               return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2400);
             })()}
