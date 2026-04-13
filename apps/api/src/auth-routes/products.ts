@@ -269,17 +269,21 @@ productsRouter.patch("/products/:id", async (context) => {
 
   // Save previous design_json for version history (Feature 14)
   if (payload.designJson) {
-    await database
-      .prepare(`UPDATE products SET design_json_previous = design_json WHERE id = ?1 AND seller_id = ?2`)
-      .bind(id, user.id)
-      .run();
+    try {
+      await database
+        .prepare(`UPDATE products SET design_json_previous = design_json WHERE id = ?1 AND seller_id = ?2`)
+        .bind(id, user.id)
+        .run();
+    } catch { /* column may not exist yet — auto-migrate will add it */ }
   }
 
   const sanitizedTags = Array.isArray(payload.tags)
     ? JSON.stringify(payload.tags.map((t) => String(t).trim().toLowerCase().slice(0, 50)).filter(Boolean).slice(0, 20))
     : "[]";
 
-  const result = await database
+  let result;
+  try {
+  result = await database
     .prepare(
       `
       UPDATE products
@@ -332,8 +336,12 @@ productsRouter.patch("/products/:id", async (context) => {
       user.id
     )
     .run();
+  } catch (dbErr: unknown) {
+    console.error("[products:patch] DB error:", (dbErr as Error).message);
+    return context.json({ error: `Database error: ${(dbErr as Error).message}` }, 500);
+  }
 
-  if (!result.success) {
+  if (!result || !result.success) {
     return context.json({ error: "Unable to update product." }, 400);
   }
 
