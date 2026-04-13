@@ -121,6 +121,15 @@ const FileIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
+const ShareIcon = (props: NavIconProps) => (
+  <SidebarGlyph {...props}>
+    <circle cx="18" cy="5" r="3" />
+    <circle cx="6" cy="12" r="3" />
+    <circle cx="18" cy="19" r="3" />
+    <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+  </SidebarGlyph>
+);
+
 const SettingsIcon = (props: NavIconProps) => (
   <SidebarGlyph {...props}>
     <circle cx="12" cy="12" r="3" />
@@ -235,6 +244,7 @@ const SELLER_NAV: NavItem[] = [
   { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
   { to: "/dashboard/plans", icon: CrownIcon, label: "My Plans" },
   { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+  { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate" },
   { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
   { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
 ];
@@ -307,6 +317,7 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/storefront": { title: "Website Builder", breadcrumb: ["Dashboard", "Website Builder"] },
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
   "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
+  "/dashboard/affiliate": { title: "Affiliate Program", breadcrumb: ["Dashboard", "Affiliate"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
   "/dashboard/kyc": { title: "Verification", breadcrumb: ["Dashboard", "Verification"] },
   "/dashboard/design-hub": { title: "Design Hub", breadcrumb: ["Dashboard", "Design Hub"] },

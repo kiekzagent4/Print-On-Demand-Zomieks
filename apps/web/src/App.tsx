@@ -63,6 +63,7 @@ const DesignPage = lazyRetry(() => import("./pages/dashboard/DesignPage").then(m
 const DesignHubPage = lazyRetry(() => import("./pages/dashboard/DesignHubPage").then(m => ({ default: m.DesignHubPage })));
 const DesignHubDetailPage = lazyRetry(() => import("./pages/dashboard/DesignHubDetailPage").then(m => ({ default: m.DesignHubDetailPage })));
 const FinancesPage = lazyRetry(() => import("./pages/dashboard/FinancesPage").then(m => ({ default: m.FinancesPage })));
+const AffiliatePage = lazyRetry(() => import("./pages/dashboard/AffiliatePage").then(m => ({ default: m.AffiliatePage })));
 const CollectionsPage = lazyRetry(() => import("./pages/dashboard/CollectionsPage").then(m => ({ default: m.CollectionsPage })));
 const AnalyticsPage = lazyRetry(() => import("./pages/dashboard/AnalyticsPage").then(m => ({ default: m.AnalyticsPage })));
 const MyPlansPage = lazyRetry(() => import("./pages/dashboard/MyPlansPage").then(m => ({ default: m.MyPlansPage })));
@@ -212,6 +213,7 @@ export function App() {
               <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
               <Route path="/dashboard/plans" element={<MyPlansPage />} />
               <Route path="/dashboard/finances" element={<FinancesPage />} />
+              <Route path="/dashboard/affiliate" element={<AffiliatePage />} />
               <Route path="/dashboard/settings" element={<SettingsPage />} />
               <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
               <Route path="/dashboard/marketplace" element={<MarketplacePage />} />

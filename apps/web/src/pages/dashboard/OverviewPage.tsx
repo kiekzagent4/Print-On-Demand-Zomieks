@@ -229,6 +229,7 @@ export function OverviewPage() {
   const { user } = useAuth();
   const [dailyRaw, setDailyRaw] = useState<{ views: { day: string; views: number }[]; orders: { day: string; orders: number; revenue: number; earnings: number }[] }>({ views: [], orders: [] });
   const [summary, setSummary] = useState<Record<string, number>>({});
+  const [affiliateStats, setAffiliateStats] = useState<{ totalReferred: number; totalSubscribed: number; totalEarnings: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const uid = user?.id;
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid)));
@@ -238,10 +239,12 @@ export function OverviewPage() {
     Promise.all([
       authFetch(`${API}/seller/analytics/daily?days=30`).then((r) => r.json()),
       authFetch(`${API}/seller/analytics/summary`).then((r) => r.json()),
+      authFetch(`${API}/seller/affiliate/stats`).then((r) => r.ok ? r.json() : null).catch(() => null),
     ])
-      .then(([dailyData, summaryData]) => {
+      .then(([dailyData, summaryData, affData]) => {
         setDailyRaw({ views: dailyData.views || [], orders: dailyData.orders || [] });
         setSummary(summaryData.summary || {});
+        if (affData) setAffiliateStats({ totalReferred: affData.totalReferred, totalSubscribed: affData.totalSubscribed, totalEarnings: affData.totalEarnings });
       })
       .catch((err) => console.error("[OverviewPage] analytics fetch failed:", err))
       .finally(() => setLoading(false));
@@ -412,6 +415,29 @@ export function OverviewPage() {
         <StatCard label="Total Orders" value={String(summary.total_orders ?? 0)} numericValue={summary.total_orders ?? 0} accentColor="#3b82f6" delay={0.25} editableNode={<EditableValue section="analytics" field="totalOrders" value={summary.total_orders ?? 0} onSaved={(v) => setSummary((s) => ({ ...s, total_orders: v }))}>{summary.total_orders ?? 0}</EditableValue>} />
         <StatCard label="Products Listed" value={String(summary.product_count ?? vm.products.length)} numericValue={summary.product_count ?? vm.products.length} accentColor="#6366f1" delay={0.3} editableNode={<EditableValue section="analytics" field="totalProducts" value={summary.product_count ?? vm.products.length} onSaved={(v) => setSummary((s) => ({ ...s, product_count: v }))}>{summary.product_count ?? vm.products.length}</EditableValue>} />
       </div>
+
+      {/* Affiliate Summary */}
+      {affiliateStats && (affiliateStats.totalReferred > 0 || affiliateStats.totalEarnings > 0) && (
+        <motion.div
+          className="card"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.35 }}
+          style={{ marginBottom: "var(--space-6)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}
+        >
+          <div>
+            <h3 style={{ margin: "0 0 4px", fontSize: "0.95rem", fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+              <span>🤝</span> Affiliate Earnings
+            </h3>
+            <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--color-text-muted)" }}>
+              {affiliateStats.totalReferred} referred · {affiliateStats.totalSubscribed} subscribed
+            </p>
+          </div>
+          <div style={{ fontSize: "1.5rem", fontWeight: 800, color: "var(--color-success)" }}>
+            R{affiliateStats.totalEarnings.toFixed(2)}
+          </div>
+        </motion.div>
+      )}
 
       <div className="overview-charts-grid" style={{ display: "grid", gap: "var(--space-6)", marginBottom: "var(--space-6)" }}>
         {/* Page Views Chart */}
