@@ -2791,8 +2791,8 @@ export class CanvasEngine {
       this.getActiveSafezone(),
       (ctx, obj) => this.renderImage(ctx, obj),
       dpi,
-      // Skip trim marks for low-DPI preview exports (72 DPI)
-      { skipTrimMarks: options?.skipTrimMarks ?? dpi <= 72 },
+      // Skip trim marks by default — only include for dedicated print file downloads
+      { skipTrimMarks: options?.skipTrimMarks ?? true },
     );
   }
 
