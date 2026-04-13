@@ -3,6 +3,7 @@
  *  Used by PublicStorefrontPage and ProductDetailPage                  *
  * ------------------------------------------------------------------ */
 import { useState, useEffect, useCallback } from "react";
+import { API_BASE as apiBase } from "../lib/api";
 import { Link, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { CartIcon } from "./CartIcon";
@@ -402,6 +403,31 @@ export function StorefrontShell({
           gap: "2rem",
         }}
       >
+        {/* Newsletter signup */}
+        <div style={{ width: "100%", maxWidth: 500, marginBottom: "1rem" }}>
+          <form onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const emailInput = form.querySelector("input[type='email']") as HTMLInputElement;
+            if (!emailInput?.value) return;
+            try {
+              await fetch(`${apiBase}/stores/${storeSlug}/subscribe`, {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: emailInput.value }),
+              });
+              emailInput.value = "";
+              alert("Subscribed! You'll receive updates from this store.");
+            } catch { /* ignore */ }
+          }} style={{ display: "flex", gap: 8 }}>
+            <input type="email" placeholder="Get updates from Zomieks" required
+              style={{ flex: 1, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.1)", color: "inherit", fontSize: "0.85rem" }} />
+            <button type="submit"
+              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: primaryColor, color: "#fff", fontWeight: 600, fontSize: "0.82rem", cursor: "pointer" }}>
+              Subscribe
+            </button>
+          </form>
+        </div>
+
         {footerStyle === "minimal" ? (
           <div style={{ width: "100%", maxWidth: "1200px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
             <div style={{ fontSize: "0.9rem", opacity: 0.7 }}>&copy; {new Date().getFullYear()} {storeName}</div>

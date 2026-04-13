@@ -420,6 +420,19 @@ export function ProductDetailPage() {
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
 
+  // Track recently viewed products
+  useEffect(() => {
+    try {
+      const key = "zomieks_recently_viewed";
+      const existing: Array<{ id: string; name: string; price: number; image: string | null; storeSlug: string }> = JSON.parse(localStorage.getItem(key) || "[]");
+      const filtered = existing.filter((p) => p.id !== product.id).slice(0, 9);
+      filtered.unshift({ id: product.id, name: product.name, price: product.salePrice, image: product.mockupImageUrlFront || product.designImageUrl, storeSlug: storeSlug || "" });
+      localStorage.setItem(key, JSON.stringify(filtered.slice(0, 10)));
+    } catch { /* ignore */ }
+  }, [product.id]); // eslint-disable-line
+
+  // recentlyViewed already defined at line 297
+
   // Always use MockupPreview canvas overlay so the design renders on every color.
   // Use per-color template images as backgrounds when available.
   const colorMockupEntry = product.colorMockups
@@ -764,6 +777,20 @@ export function ProductDetailPage() {
             >
               Add to Cart
             </motion.button>
+
+            {/* Delivery estimate */}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", color: "#6b7280", padding: "8px 0" }}>
+              <span style={{ fontSize: "1rem" }}>&#128666;</span>
+              <span>Estimated delivery: <strong style={{ color: "#111" }}>
+                {(() => {
+                  const d = new Date();
+                  d.setDate(d.getDate() + 5);
+                  const d2 = new Date();
+                  d2.setDate(d2.getDate() + 8);
+                  return `${d.toLocaleDateString("en-ZA", { day: "numeric", month: "short" })} – ${d2.toLocaleDateString("en-ZA", { day: "numeric", month: "short" })}`;
+                })()}
+              </strong></span>
+            </div>
 
             {/* Back to store + Share */}
             <motion.div custom={6} initial="hidden" animate="visible" variants={fadeUp}

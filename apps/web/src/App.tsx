@@ -86,6 +86,7 @@ const PublicStorefrontPage = lazyRetry(() => import("./pages/public/PublicStoref
 const TrackOrderPage = lazyRetry(() => import("./pages/public/TrackOrderPage").then(m => ({ default: m.TrackOrderPage })));
 const OrderTrackingPage = lazyRetry(() => import("./pages/public/OrderTrackingPage").then(m => ({ default: m.OrderTrackingPage })));
 const WishlistPage = lazyRetry(() => import("./pages/public/WishlistPage").then(m => ({ default: m.WishlistPage })));
+const StoreBlogPage = lazyRetry(() => import("./pages/public/StoreBlogPage").then(m => ({ default: m.StoreBlogPage })));
 const CheckoutPage = lazyRetry(() => import("./pages/public/CheckoutPage").then(m => ({ default: m.CheckoutPage })));
 const PolicyPage = lazyRetry(() => import("./pages/public/PolicyPage").then(m => ({ default: m.PolicyPage })));
 const ProductDetailPage = lazyRetry(() => import("./pages/public/ProductDetailPage").then(m => ({ default: m.ProductDetailPage })));
@@ -160,6 +161,8 @@ export function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/store/:storeSlug" element={<PublicStorefrontPage />} />
             <Route path="/store/:storeSlug/product/:productId" element={<ProductDetailPage />} />
+            <Route path="/store/:storeSlug/blog" element={<StoreBlogPage />} />
+            <Route path="/store/:storeSlug/blog/:postSlug" element={<StoreBlogPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/checkout/success" element={<CheckoutReturnPage state="success" />} />
             <Route path="/checkout/cancelled" element={<CheckoutReturnPage state="cancelled" />} />

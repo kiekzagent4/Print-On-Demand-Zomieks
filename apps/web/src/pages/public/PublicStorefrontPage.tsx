@@ -853,9 +853,10 @@ export function PublicStorefrontPage() {
                       </button>
                       {/* Badges — bottom-right of image */}
                       <div style={{ position: "absolute", bottom: "12px", right: "12px", display: "flex", gap: "0.4rem", flexDirection: "column", alignItems: "flex-end", zIndex: 3 }}>
-                        <div style={{ background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: theme.primaryColor }}>
-                          Shop Now
-                        </div>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setQuickViewProduct(p); }}
+                          style={{ background: "rgba(255,255,255,0.9)", backdropFilter: "blur(4px)", padding: "4px 8px", borderRadius: "20px", fontSize: "0.75rem", fontWeight: 600, color: theme.primaryColor, border: "none", cursor: "pointer" }}>
+                          Quick View
+                        </button>
                         {hasFeature(templateId, "urgency-badges") && (
                           <div style={{ background: "#ef4444", color: "#fff", padding: "4px 8px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700, animation: "pulse 2s infinite" }}>
                             Limited!
@@ -1267,6 +1268,42 @@ export function PublicStorefrontPage() {
           </motion.button>
         )}
       </AnimatePresence>
+      {/* Quick View Modal */}
+      {quickViewProduct && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
+          onClick={() => setQuickViewProduct(null)}>
+          <div style={{ background: "#fff", borderRadius: 16, maxWidth: 480, width: "100%", maxHeight: "80vh", overflow: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}
+            onClick={(e) => e.stopPropagation()}>
+            <div style={{ position: "relative" }}>
+              <div style={{ aspectRatio: "4/5", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", borderRadius: "16px 16px 0 0", overflow: "hidden" }}>
+                {(() => {
+                  const url = getBestMockupUrl(quickViewProduct);
+                  return url ? <img src={url} alt={quickViewProduct.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: "4rem" }}>&#128085;</span>;
+                })()}
+              </div>
+              <button type="button" onClick={() => setQuickViewProduct(null)}
+                style={{ position: "absolute", top: 12, right: 12, width: 36, height: 36, borderRadius: "50%", background: "rgba(0,0,0,0.5)", color: "#fff", border: "none", cursor: "pointer", fontSize: "1.1rem" }}>
+                &#10005;
+              </button>
+            </div>
+            <div style={{ padding: "20px 24px" }}>
+              <h3 style={{ margin: "0 0 4px", fontSize: "1.2rem", fontWeight: 700 }}>{quickViewProduct.name}</h3>
+              <div style={{ fontSize: "1.1rem", fontWeight: 800, color: theme.primaryColor, marginBottom: 12 }}>R{quickViewProduct.salePrice.toFixed(2)}</div>
+              {"description" in quickViewProduct && quickViewProduct.description ? <p style={{ fontSize: "0.85rem", color: "#6b7280", marginBottom: 16, lineHeight: 1.5 }}>{String(quickViewProduct.description)}</p> : null}
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="button" onClick={() => { navigate(`/store/${storeSlug}/product/${quickViewProduct.id}`); setQuickViewProduct(null); }}
+                  style={{ flex: 1, padding: "12px", borderRadius: 10, border: "none", background: theme.primaryColor, color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+                  View Product
+                </button>
+                <button type="button" onClick={() => { addItem({ productId: quickViewProduct.id, productName: quickViewProduct.name, price: quickViewProduct.salePrice, sellerId: store.sellerId, storeSlug: storeSlug || "", imageUrl: getBestMockupUrl(quickViewProduct) || "", tshirtColor: quickViewProduct.tshirtColor, size: "M" }, 1); setQuickViewProduct(null); }}
+                  style={{ flex: 1, padding: "12px", borderRadius: 10, border: `2px solid ${theme.primaryColor}`, background: "#fff", color: theme.primaryColor, fontWeight: 700, fontSize: "0.9rem", cursor: "pointer" }}>
+                  Add to Cart
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </StorefrontShell>
   );
 }
