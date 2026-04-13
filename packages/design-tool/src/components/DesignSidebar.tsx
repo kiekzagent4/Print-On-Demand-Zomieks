@@ -380,7 +380,7 @@ export function DesignSidebar({
           top: isMobile ? "auto" : 0,
           bottom: isMobile ? 64 : 0,
           width: isMobile ? "auto" : 280,
-          maxHeight: isMobile ? "70vh" : "none",
+          maxHeight: isMobile ? "70vh" : "calc(100vh - 64px)",
           background: panelBg, backdropFilter: panelBlur,
           borderRight: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
           zIndex: isMobile ? 50 : 25, overflowY: "auto", padding: isMobile ? "12px 14px" : "16px 14px",
