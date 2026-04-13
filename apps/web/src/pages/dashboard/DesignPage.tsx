@@ -59,10 +59,12 @@ export function DesignPage() {
       if (colorsData?.colors) setAvailableColors(colorsData.colors);
       if (templatesData?.templates) {
         setTemplates(templatesData.templates);
-        if (!editParam) {
-          // Show supplier picker for new designs — lets sellers choose their printing partner
-          setShowSupplierPicker(true);
+        if (!editParam && templatesData.templates.length > 0) {
+          // Show template picker for new designs so sellers can pick a product type
+          setShowTemplatePicker(true);
         }
+        // Only show supplier picker if there are partner templates available
+        // (skip it entirely if no printing partners are configured)
       }
       setTemplatesLoaded(true);
     });
