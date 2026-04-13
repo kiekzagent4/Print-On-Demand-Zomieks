@@ -185,6 +185,59 @@ describe("createRefreshToken / verifyRefreshToken", () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* JWT key rotation (kid-based key ring)                               */
+/* ------------------------------------------------------------------ */
+
+describe("JWT key rotation", () => {
+  it("tokens minted with a key ring verify with a ring containing that key", async () => {
+    const ring = ["current-secret", "previous-secret"] as const;
+    const token = await createJWT({ sub: "u1", role: "seller" }, ring);
+    const decoded = await verifyJWT(token, ring);
+    expect(decoded?.sub).toBe("u1");
+  });
+
+  it("tokens minted with the OLD key still verify after the ring rotates", async () => {
+    // Step 1: token issued with the previous single-key config
+    const oldKey = "previous-secret";
+    const legacyToken = await createJWT({ sub: "u1", role: "seller" }, oldKey);
+
+    // Step 2: server rotates — new key first, old key kept as verify-only
+    const rotatedRing = ["current-secret", "previous-secret"] as const;
+    const decoded = await verifyJWT(legacyToken, rotatedRing);
+    expect(decoded?.sub).toBe("u1");
+  });
+
+  it("tokens minted with a kid do NOT verify against an unrelated single key", async () => {
+    const ring = ["current-secret", "previous-secret"] as const;
+    const token = await createJWT({ sub: "u1", role: "seller" }, ring);
+    const decoded = await verifyJWT(token, "totally-different-secret");
+    expect(decoded).toBeNull();
+  });
+
+  it("dropping the old key after rotation invalidates tokens issued under it", async () => {
+    const ring = ["current-secret", "previous-secret"] as const;
+    const tokenOnOld = await createJWT({ sub: "u1", role: "seller" }, ["previous-secret"]);
+    // After rotation completes and the old key is dropped:
+    const droppedRing = ["current-secret"];
+    const decoded = await verifyJWT(tokenOnOld, droppedRing);
+    expect(decoded).toBeNull();
+    // Sanity: token minted under the current key still works
+    const tokenOnCurrent = await createJWT({ sub: "u1", role: "seller" }, ring);
+    expect((await verifyJWT(tokenOnCurrent, droppedRing))?.sub).toBe("u1");
+  });
+
+  it("refresh tokens participate in the same rotation flow", async () => {
+    const ring = ["current-secret", "previous-secret"] as const;
+    const rt = await createRefreshToken({ sub: "u1", role: "seller" }, ring);
+    expect((await verifyRefreshToken(rt, ring))?.sub).toBe("u1");
+
+    // Legacy refresh token minted under the old key still verifies after rotation
+    const legacy = await createRefreshToken({ sub: "u1", role: "seller" }, "previous-secret");
+    expect((await verifyRefreshToken(legacy, ring))?.sub).toBe("u1");
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* Rate Limiting                                                       */
 /* ------------------------------------------------------------------ */
 

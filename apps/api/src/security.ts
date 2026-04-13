@@ -88,11 +88,49 @@ export async function verifyPassword(password: string, stored: string): Promise<
 }
 
 /* ------------------------------------------------------------------ */
-/* JWT tokens (HS256)                                                  */
+/* JWT tokens (HS256 with kid-based key ring)                          */
 /* ------------------------------------------------------------------ */
+/*
+ * Key rotation model
+ * ------------------
+ * createJWT / verifyJWT accept EITHER:
+ *   - a single string (legacy; backward compatible — no `kid` header is
+ *     emitted, and verify only tries that one secret), OR
+ *   - a string[] where element 0 is the CURRENT signing key and elements
+ *     1..n are previous keys accepted for verification only. Tokens minted
+ *     with an array carry a `kid` header naming their key so rotation is
+ *     deterministic.
+ *
+ * Rotation playbook:
+ *   1. Deploy with `JWT_SECRETS = [new, old]` — new tokens signed with `new`,
+ *      old tokens still verify via `old`.
+ *   2. Wait for access-token TTL (1h) + refresh TTL (7d) to elapse.
+ *   3. Deploy with `JWT_SECRETS = [new]` — old key is dropped.
+ *
+ * The helpers `parseKeyRing` and `signingKeyOf` normalise both shapes so the
+ * 11 existing call sites don't need to change unless they want to opt in.
+ */
+
+export type JwtKey = string | readonly string[];
 
 const JWT_EXPIRY_SECONDS = 60 * 60; // 1 hour (short-lived; use refresh tokens for longer sessions)
 const REFRESH_TOKEN_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 7 days
+
+function parseKeyRing(key: JwtKey): { signing: string; verify: readonly string[]; hasKid: boolean } {
+  if (typeof key === "string") {
+    return { signing: key, verify: [key], hasKid: false };
+  }
+  if (!Array.isArray(key) || key.length === 0) {
+    throw new Error("JWT key ring must contain at least one secret");
+  }
+  return { signing: key[0], verify: key, hasKid: true };
+}
+
+/** Stable kid derived from the secret (first 8 hex chars of SHA-256). */
+async function kidFor(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return buf2hex(digest).slice(0, 8);
+}
 
 function base64url(input: Uint8Array | string): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
@@ -139,7 +177,7 @@ export interface JWTPayload {
 
 export async function createJWT(
   payload: Omit<JWTPayload, "iat" | "exp">,
-  secret: string,
+  key: JwtKey,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const fullPayload: JWTPayload = {
@@ -147,18 +185,52 @@ export async function createJWT(
     iat: now,
     exp: now + JWT_EXPIRY_SECONDS,
   };
-  const header = base64url('{"alg":"HS256","typ":"JWT"}');
+  const { signing, hasKid } = parseKeyRing(key);
+  const headerJson = hasKid
+    ? JSON.stringify({ alg: "HS256", typ: "JWT", kid: await kidFor(signing) })
+    : '{"alg":"HS256","typ":"JWT"}';
+  const header = base64url(headerJson);
   const body = base64url(JSON.stringify(fullPayload));
-  const signature = await hmacSign(`${header}.${body}`, secret);
+  const signature = await hmacSign(`${header}.${body}`, signing);
   return `${header}.${body}.${signature}`;
 }
 
-export async function verifyJWT(token: string, secret: string): Promise<JWTPayload | null> {
+export async function verifyJWT(token: string, key: JwtKey): Promise<JWTPayload | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [header, body, signature] = parts;
-  const valid = await hmacVerify(`${header}.${body}`, signature, secret);
-  if (!valid) return null;
+
+  // Parse header to get kid (if present) so we can pick the right key.
+  let headerObj: { alg?: string; typ?: string; kid?: string };
+  try {
+    headerObj = JSON.parse(new TextDecoder().decode(base64urlDecode(header)));
+  } catch {
+    return null;
+  }
+  if (headerObj.alg !== "HS256") return null;
+
+  const { verify } = parseKeyRing(key);
+  let matched = false;
+  if (headerObj.kid) {
+    // Only try the key whose kid matches (prevents confused-deputy where a
+    // stray secret happens to HMAC-match a token it didn't sign).
+    for (const candidate of verify) {
+      if (await kidFor(candidate) === headerObj.kid) {
+        matched = await hmacVerify(`${header}.${body}`, signature, candidate);
+        if (matched) break;
+      }
+    }
+  } else {
+    // Legacy token without kid — try each key in the ring.
+    for (const candidate of verify) {
+      if (await hmacVerify(`${header}.${body}`, signature, candidate)) {
+        matched = true;
+        break;
+      }
+    }
+  }
+  if (!matched) return null;
+
   try {
     const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body))) as JWTPayload;
     if (payload.exp < Math.floor(Date.now() / 1000)) return null;
@@ -174,7 +246,7 @@ export async function verifyJWT(token: string, secret: string): Promise<JWTPaylo
  */
 export async function createRefreshToken(
   payload: Pick<JWTPayload, "sub" | "role">,
-  secret: string,
+  key: JwtKey,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const fullPayload = {
@@ -184,24 +256,55 @@ export async function createRefreshToken(
     iat: now,
     exp: now + REFRESH_TOKEN_EXPIRY_SECONDS,
   };
-  const header = base64url('{"alg":"HS256","typ":"JWT"}');
+  const { signing, hasKid } = parseKeyRing(key);
+  const headerJson = hasKid
+    ? JSON.stringify({ alg: "HS256", typ: "JWT", kid: await kidFor(signing) })
+    : '{"alg":"HS256","typ":"JWT"}';
+  const header = base64url(headerJson);
   const body = base64url(JSON.stringify(fullPayload));
-  const signature = await hmacSign(`${header}.${body}`, secret);
+  const signature = await hmacSign(`${header}.${body}`, signing);
   return `${header}.${body}.${signature}`;
 }
 
 /**
  * Verify a refresh token. Returns the payload if valid, null otherwise.
+ * Accepts a single secret or a key ring (see top-of-section notes).
  */
 export async function verifyRefreshToken(
   token: string,
-  secret: string,
+  key: JwtKey,
 ): Promise<{ sub: string; role: string } | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [header, body, signature] = parts;
-  const valid = await hmacVerify(`${header}.${body}`, signature, secret);
-  if (!valid) return null;
+
+  let headerObj: { alg?: string; typ?: string; kid?: string };
+  try {
+    headerObj = JSON.parse(new TextDecoder().decode(base64urlDecode(header)));
+  } catch {
+    return null;
+  }
+  if (headerObj.alg !== "HS256") return null;
+
+  const { verify } = parseKeyRing(key);
+  let matched = false;
+  if (headerObj.kid) {
+    for (const candidate of verify) {
+      if (await kidFor(candidate) === headerObj.kid) {
+        matched = await hmacVerify(`${header}.${body}`, signature, candidate);
+        if (matched) break;
+      }
+    }
+  } else {
+    for (const candidate of verify) {
+      if (await hmacVerify(`${header}.${body}`, signature, candidate)) {
+        matched = true;
+        break;
+      }
+    }
+  }
+  if (!matched) return null;
+
   try {
     const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(body))) as {
       sub: string;
@@ -215,6 +318,33 @@ export async function verifyRefreshToken(
   } catch {
     return null;
   }
+}
+
+/**
+ * Parse a `JWT_SECRETS` env value into a key ring.
+ *
+ * The variable may be:
+ *   - unset → falls back to JWT_SECRET (single-key mode)
+ *   - a JSON array of strings, e.g. `["new","old"]`
+ *   - a comma-separated list, e.g. `new,old`
+ *
+ * Returns the ring to pass into createJWT/verifyJWT. Element 0 is the current
+ * signing key.
+ */
+export function resolveJwtKeyRing(env: Record<string, unknown>): JwtKey {
+  const raw = String(env.JWT_SECRETS || "").trim();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.every((x) => typeof x === "string" && x.length > 0)) {
+        return parsed as string[];
+      }
+    } catch { /* fall through to CSV */ }
+    const csv = raw.split(",").map((s) => s.trim()).filter(Boolean);
+    if (csv.length > 0) return csv;
+  }
+  const single = String(env.JWT_SECRET || "");
+  return single;
 }
 
 /**
@@ -403,6 +533,10 @@ export function securityHeaders() {
     context.res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     context.res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
     context.res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    // Instruct AI indexers to stay out — applied to every response, including short-circuits
+    // (403 bot blocks, 429 rate-limits, 413 oversize bodies), which is why it lives here
+    // rather than a separate middleware that runs after next().
+    context.res.headers.set("X-Robots-Tag", "noai, noimageai, noindex, nosnippet");
   };
 }
 

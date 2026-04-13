@@ -35,10 +35,7 @@ import {
   getRateLimitTier,
   isKnownBot,
   detectBotFingerprint,
-  isIpBlocked,
   blockIp,
-  checkRequestVelocity,
-  tarpit,
   logSecurityEvent,
 } from "./security";
 import { edgeCacheMiddleware } from "./cache";
@@ -74,24 +71,46 @@ type Variables = {
     id: string;
     role: "buyer" | "seller" | "admin";
   };
+  requestId: string;
+  cspNonce: string;
 };
+
+/** RFC-4122-ish unique request ID (8-char prefix is enough for log correlation) */
+function generateRequestId(): string {
+  return crypto.randomUUID();
+}
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
-// Request timing middleware — logs duration for performance monitoring
+// Request-ID + timing middleware — attaches a correlation ID to every request
+// so server logs, client error responses, and slow-request warnings can be tied
+// back to a single failure.
 app.use("*", async (context, next) => {
+  // Honour an inbound X-Request-Id if the caller supplied one (useful for tracing
+  // across CDN / Cloudflare Access), otherwise mint a fresh UUID.
+  const inboundId = context.req.header("x-request-id");
+  const requestId = inboundId && /^[A-Za-z0-9._\-]{8,128}$/.test(inboundId)
+    ? inboundId
+    : generateRequestId();
+  context.set("requestId", requestId);
   const start = Date.now();
   await next();
   const duration = Date.now() - start;
   context.res.headers.set("Server-Timing", `total;dur=${duration}`);
+  context.res.headers.set("X-Request-Id", requestId);
   if (duration > 1000) {
-    console.log(`[SLOW] ${context.req.method} ${context.req.path} took ${duration}ms`);
+    console.log(`[SLOW] ${requestId} ${context.req.method} ${context.req.path} took ${duration}ms`);
   }
 });
 
 // CORS — restrict to known origins (auto-allows dev containers)
 app.use("*", cors({
   origin: (origin) => {
+    // Same-origin / server-to-server / curl requests omit the Origin header.
+    // Returning "" here disables CORS headers (safe default) and — critically —
+    // avoids crashing on origin.endsWith(...) when origin is undefined.
+    if (!origin) return "";
+
     // Production domains
     const allowed = [
       "http://localhost:5173",
@@ -122,31 +141,74 @@ app.use("*", cors({
 // Security headers on all responses
 app.use("*", securityHeaders());
 
-// Content-Type validation: reject POST/PUT/PATCH without proper Content-Type
-// (skip multipart form-data for file uploads and webhook endpoints)
-// Request payload size limit — 25MB for asset uploads, 5MB for regular API calls
-app.use("*", async (context, next) => {
-  const contentLength = parseInt(context.req.header("content-length") || "0", 10);
-  const path = context.req.path;
-  // Allow larger uploads for design assets, product images, and file uploads
-  const isUpload = path.includes("/assets") || path.includes("/upload") || path.includes("/products");
-  const maxSize = isUpload ? 25 * 1024 * 1024 : 5 * 1024 * 1024;
-  if (contentLength > maxSize) {
-    return context.json({ error: `Request body too large (max ${isUpload ? "25MB" : "5MB"}).` }, 413);
-  }
-  return next();
-});
-
+// Content-Type validation + request-size cap.
+// - 25MB limit for file-upload routes, 5MB for everything else
+// - Prefer Content-Length, but if missing/absent (chunked Transfer-Encoding), wrap
+//   the body stream so any byte over the cap short-circuits the request with 413
+//   before it reaches a handler that tries to read the entire body.
 app.use("*", async (context, next) => {
   const method = context.req.method;
+  const path = context.req.path;
+  const isUpload = path.includes("/assets") || path.includes("/upload") || path.includes("/products");
+  const maxSize = isUpload ? 25 * 1024 * 1024 : 5 * 1024 * 1024;
+
+  // Content-Type gate (POST/PUT/PATCH only)
   if (method === "POST" || method === "PUT" || method === "PATCH") {
     const ct = context.req.header("content-type") || "";
-    const path = context.req.path;
-    // Allow multipart (file uploads), form-urlencoded (webhooks), and CSP reports
-    if (!ct.includes("application/json") && !ct.includes("multipart/form-data") && !ct.includes("application/x-www-form-urlencoded") && !ct.includes("application/csp-report") && path !== "/csp-report") {
+    if (
+      !ct.includes("application/json") &&
+      !ct.includes("multipart/form-data") &&
+      !ct.includes("application/x-www-form-urlencoded") &&
+      !ct.includes("application/csp-report") &&
+      path !== "/csp-report"
+    ) {
       return context.json({ error: "Content-Type must be application/json." }, 415);
     }
   }
+
+  // Fast path: Content-Length is declared
+  const declaredLen = parseInt(context.req.header("content-length") || "0", 10);
+  if (declaredLen > maxSize) {
+    return context.json({ error: `Request body too large (max ${isUpload ? "25MB" : "5MB"}).` }, 413);
+  }
+
+  // Slow path: chunked / Transfer-Encoding with no Content-Length.
+  // Replace the raw request's body with a byte-counting stream. If the client
+  // exceeds maxSize mid-stream, controller.error() aborts the request and any
+  // downstream .json() / .formData() will throw, which the global error handler
+  // converts to a safe 500. (We cannot easily return 413 after headers are sent.)
+  const raw = context.req.raw;
+  const hasBody = method !== "GET" && method !== "HEAD" && raw.body !== null;
+  const hasDeclaredLen = !!context.req.header("content-length");
+  if (hasBody && !hasDeclaredLen) {
+    let received = 0;
+    const reader = raw.body!.getReader();
+    const capped = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (done) { controller.close(); return; }
+        received += value.byteLength;
+        if (received > maxSize) {
+          controller.error(new Error("request_body_too_large"));
+          try { await reader.cancel(); } catch { /* noop */ }
+          return;
+        }
+        controller.enqueue(value);
+      },
+      cancel(reason) { return reader.cancel(reason); },
+    });
+    const cappedReq = new Request(raw.url, {
+      method: raw.method,
+      headers: raw.headers,
+      body: capped,
+      redirect: raw.redirect,
+      // @ts-expect-error — Cloudflare Workers accepts duplex on Request
+      duplex: "half",
+    });
+    // Replace the underlying request so downstream handlers see the capped body.
+    Object.defineProperty(context.req, "raw", { value: cappedReq, configurable: true });
+  }
+
   return next();
 });
 
@@ -167,12 +229,14 @@ app.use("*", async (context, next) => {
 
   // Skip ALL bot protection for public-facing routes that buyers/visitors use.
   // These must always be accessible — blocking real users breaks storefronts.
+  // IMPORTANT: /admin/* is NOT in this list. Admin auth (/admin/auth/*) is
+  // explicitly exempted so admins can log in, but the rest of the admin API
+  // surface must stay bot-protected.
   const isPublicRoute =
     path.startsWith("/stores/") ||
     path.startsWith("/auth/") ||
     path.startsWith("/admin/auth/") ||
     path.startsWith("/seller/") ||
-    path.startsWith("/admin/") ||
     path.startsWith("/products") ||
     path.startsWith("/checkout") ||
     path.startsWith("/pricing-settings") ||
@@ -197,10 +261,9 @@ app.use("*", async (context, next) => {
     return context.json({ error: "Forbidden" }, 403);
   }
 
+  // X-Robots-Tag is set by securityHeaders() on every response, including
+  // short-circuits (403/429/413), so it doesn't belong here.
   await next();
-
-  // 9. X-Robots-Tag on every API response — instructs AI indexers to stay out
-  context.res.headers.set("X-Robots-Tag", "noai, noimageai, noindex, nosnippet");
 });
 
 // CSP violation reports (logged only, for monitoring during report-only mode)
@@ -231,17 +294,25 @@ app.get("/api/v1/internal/data-export", async (context) => {
 
 app.use("*", attachUserContext);
 
-// Tiered rate limiting middleware
-// Authenticated users use fast in-memory rate limiting (no KV latency).
-// Only unauthenticated public routes use KV for cross-instance consistency.
+// CSRF guard — rejects state-changing requests whose Origin/Referer doesn't
+// match our allow-list. See csrf.ts for the threat model + exemptions.
+import { csrfGuard } from "./csrf";
+app.use("*", csrfGuard);
+
+// Tiered rate limiting middleware.
+// Both authenticated and unauthenticated requests now use KV so limits are
+// enforced consistently across Worker isolates. Per-isolate Maps were silently
+// allowing auth'd users routed to multiple isolates to exceed the configured
+// per-minute caps. KV adds a few ms of latency but that's a fair trade for
+// correctness, and checkRateLimit falls back to the in-memory map when the
+// KV namespace binding is missing (e.g. local dev without CONFIG_CACHE).
 app.use("*", async (context, next) => {
   const tier = getRateLimitTier(context.req.path, context.req.method);
   if (tier) {
     const user = getUserContext(context);
     const isRealUser = !!user?.id && user.id !== "guest-user";
     const identifier = isRealUser ? user.id : (context.req.header("cf-connecting-ip") || "unknown");
-    // Authenticated users: in-memory only (no KV). Unauthenticated: KV-backed.
-    const kvStore = isRealUser ? undefined : context.env.CONFIG_CACHE;
+    const kvStore = context.env.CONFIG_CACHE;
     if (!(await checkRateLimit(`${tier.key}:${identifier}`, tier.max, 60_000, kvStore))) {
       return context.json(
         { error: "Too many requests. Please try again later." },
@@ -268,13 +339,23 @@ app.use("*", async (context, next) => {
   await next();
 });
 
-// Global error handler — log details server-side, return safe message to clients
+// Global error handler — log details server-side with the request ID, and
+// return a safe message that includes the same ID so users can report issues.
 app.onError((err, c) => {
-  console.error("[API Error]", err.message, err.stack);
-  return c.json({ error: "An internal error occurred. Please try again later." }, 500);
+  const requestId = (c.get("requestId") as string | undefined) ?? "unknown";
+  // Streaming body cap throws request_body_too_large; surface it as 413.
+  if (err instanceof Error && err.message === "request_body_too_large") {
+    return c.json({ error: "Request body too large.", requestId }, 413);
+  }
+  console.error(`[API Error] ${requestId}`, err.message, err.stack);
+  return c.json(
+    { error: "An internal error occurred. Please try again later.", requestId },
+    500,
+  );
 });
 
-// Startup env var warnings — runs once on first request
+// Startup env var warnings — runs once per isolate. Emits a single deduped line
+// per missing var so repeated cold starts don't flood the logs.
 let envChecked = false;
 app.use("*", async (context, next) => {
   if (!envChecked) {
@@ -289,37 +370,63 @@ app.use("*", async (context, next) => {
     ];
     const siteUrl = String(env.SITE_BASE_URL || "");
     const isProduction = siteUrl.includes("zomieks.com");
-    for (const key of critical) {
-      if (!env[key]) {
-        if (isProduction) {
-          console.error(`[env] CRITICAL: Missing required env var in production: ${key}`);
-        } else {
-          console.warn(`[env] WARNING: Missing critical env var: ${key}`);
-        }
-      }
+    const missing = critical.filter((key) => !env[key]);
+    if (missing.length > 0) {
+      const payload = JSON.stringify({
+        type: "ENV_CHECK",
+        level: isProduction ? "critical" : "warning",
+        missing,
+        env: isProduction ? "production" : "dev",
+        ts: new Date().toISOString(),
+      });
+      if (isProduction) console.error(payload);
+      else console.warn(payload);
     }
   }
   await next();
 });
 
 // Auto-migration: runs once on first request if tables are missing.
-// Uses a promise lock to prevent concurrent requests from running migrations twice.
+// Uses a promise lock to prevent concurrent requests from running migrations
+// twice, AND a bounded-retries circuit breaker so a permanently failing
+// migration doesn't hammer D1 on every request forever.
+const AUTO_MIGRATE_MAX_ATTEMPTS = 5;
+const AUTO_MIGRATE_BACKOFF_MS = [1_000, 5_000, 15_000, 60_000, 300_000]; // 1s, 5s, 15s, 1m, 5m
 let autoMigrationPromise: Promise<void> | null = null;
 let autoMigrationDone = false;
+let autoMigrationAttempts = 0;
+let autoMigrationNextRetryAt = 0;
+let autoMigrationBroken = false;
 app.use("*", async (context, next) => {
   if (autoMigrationDone) return next();
+  // Circuit breaker: after AUTO_MIGRATE_MAX_ATTEMPTS, stop retrying and let
+  // requests through. Downstream handlers will fail with clearer errors than
+  // a migration loop would produce.
+  if (autoMigrationBroken) return next();
+  // Still in backoff window — don't start a new attempt yet.
+  if (Date.now() < autoMigrationNextRetryAt) return next();
+
   if (!autoMigrationPromise) {
     autoMigrationPromise = (async () => {
       const database = context.env.DB as D1Database | undefined;
       if (!database) { autoMigrationDone = true; return; }
+      autoMigrationAttempts += 1;
+      const attempt = autoMigrationAttempts;
       try {
-        console.log("[auto-migrate] Running idempotent migrations...");
+        console.log(`[auto-migrate] Running idempotent migrations (attempt ${attempt})...`);
         await runAutoMigrations(database, context.env as unknown as Record<string, string>, context.env.CONFIG_CACHE);
         console.log("[auto-migrate] Done.");
         autoMigrationDone = true;
       } catch (e) {
-        console.error("[auto-migrate] Failed:", e);
-        autoMigrationPromise = null; // allow retry on next request
+        console.error(`[auto-migrate] attempt ${attempt} failed:`, (e as Error)?.message || e);
+        if (attempt >= AUTO_MIGRATE_MAX_ATTEMPTS) {
+          autoMigrationBroken = true;
+          console.error(`[auto-migrate] giving up after ${attempt} attempts — requests will pass through`);
+        } else {
+          const idx = Math.min(attempt - 1, AUTO_MIGRATE_BACKOFF_MS.length - 1);
+          autoMigrationNextRetryAt = Date.now() + AUTO_MIGRATE_BACKOFF_MS[idx];
+        }
+        autoMigrationPromise = null;
       }
     })();
   }
@@ -327,47 +434,11 @@ app.use("*", async (context, next) => {
   return next();
 });
 
-// ── Load Ozow config from D1 if Worker secrets are not set ────────────────
-// This allows the admin settings page to be the single source of truth for
-// Ozow credentials, without requiring `wrangler secret put`.
-import { isOzowConfigLoaded, markOzowConfigLoaded } from "./ozow-config-cache";
-app.use("*", async (context, next) => {
-  if (isOzowConfigLoaded()) return next();
-  const env = context.env as Record<string, unknown>;
-  const database = context.env.DB as D1Database | undefined;
-  if (!database) {
-    markOzowConfigLoaded();
-    return next();
-  }
-  try {
-    const row = await database
-      .prepare(`SELECT value FROM sys_settings WHERE key = 'ozow_config'`)
-      .first<{ value: string }>();
-    if (row?.value) {
-      const cfg = JSON.parse(row.value) as Record<string, unknown>;
-      // Strict check: only false means live mode (handles string "false" from legacy data too)
-      const isTest = cfg.ozow_is_test !== false && cfg.ozow_is_test !== "false";
-
-      // Select test or live keys based on the admin toggle
-      const siteCode = (isTest ? cfg.ozow_test_site_code : cfg.ozow_live_site_code) as string | undefined;
-      const privateKey = (isTest ? cfg.ozow_test_private_key : cfg.ozow_live_private_key) as string | undefined;
-      const apiKey = (isTest ? cfg.ozow_test_api_key : cfg.ozow_live_api_key) as string | undefined;
-
-      // DB config ALWAYS overrides Worker secrets so the admin panel is the single source of truth.
-      // We set env vars unconditionally (even to empty string) to prevent stale wrangler secrets
-      // from the wrong mode leaking through.
-      env.OZOW_SITE_CODE = siteCode || "";
-      env.OZOW_PRIVATE_KEY = privateKey || "";
-      env.OZOW_API_KEY = apiKey || "";
-      env.OZOW_IS_TEST = isTest ? "true" : "false";
-      console.log(`[ozow-config] Loaded Ozow credentials from D1 (mode: ${isTest ? "test" : "live"}, siteCode: ${(siteCode || "").substring(0, 4)}...)`);
-    }
-  } catch (e) {
-    console.warn("[ozow-config] Failed to load from D1:", (e as Error)?.message || e);
-  }
-  markOzowConfigLoaded();
-  await next();
-});
+// ── Load Ozow config from D1 so the admin settings page is the single source
+// of truth for payment credentials. See ozow-config-loader.ts for the why of
+// the env-mutation pattern.
+import { loadOzowConfig } from "./ozow-config-loader";
+app.use("*", loadOzowConfig);
 
 // ── Mount extracted route modules ──────────────────────────────────────────
 app.route("/", staticRoutesRouter);
