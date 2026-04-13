@@ -255,6 +255,10 @@ const alterStatements: string[] = [
   // 0059 - Supplier Selection Marketplace
   "ALTER TABLE products ADD COLUMN partner_id TEXT DEFAULT NULL",
   "ALTER TABLE products ADD COLUMN partner_template_id TEXT DEFAULT NULL",
+  // Product tags, source tracking
+  "ALTER TABLE products ADD COLUMN tags TEXT DEFAULT '[]'",
+  "ALTER TABLE products ADD COLUMN source TEXT DEFAULT 'original'",
+  "ALTER TABLE products ADD COLUMN source_template_id TEXT DEFAULT NULL",
   "ALTER TABLE orders ADD COLUMN partner_id TEXT DEFAULT NULL",
   "ALTER TABLE orders ADD COLUMN partner_template_id TEXT DEFAULT NULL",
   "ALTER TABLE orders ADD COLUMN partner_price_at_order REAL DEFAULT NULL",
@@ -469,7 +473,7 @@ const seedInserts: string[] = [
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v44";
+const MIGRATION_VERSION = "v45";
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.
