@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { fadeUp, stagger, HERO_STEPS, HERO_PROFIT_EXAMPLE } from "./shared";
+import { tokens, brandGradient } from "../../styles/tokens";
 
 /* ------------------------------------------------------------------ */
 /*  HeroSection                                                        */
@@ -92,7 +93,7 @@ export function HeroSection() {
             marginBottom: "1.75rem",
             fontSize: "0.85rem",
             fontWeight: 600,
-            color: "#16a34a",
+            color: tokens.colors.success,
           }}
         >
           <span
@@ -100,7 +101,7 @@ export function HeroSection() {
               width: 6,
               height: 6,
               borderRadius: "50%",
-              background: "#16a34a",
+              background: tokens.colors.success,
               animation: "pulse 2s infinite",
             }}
           />
@@ -114,7 +115,7 @@ export function HeroSection() {
             fontSize: "clamp(2.6rem, 6vw, 5rem)",
             fontWeight: 800,
             lineHeight: 1.05,
-            color: "#0f172a",
+            color: tokens.colors.textPrimary,
             marginBottom: "1.25rem",
             letterSpacing: "-0.03em",
           }}
@@ -139,14 +140,14 @@ export function HeroSection() {
           variants={fadeUp}
           style={{
             fontSize: "clamp(1.05rem, 2vw, 1.3rem)",
-            color: "#475569",
+            color: tokens.colors.textSecondary,
             maxWidth: 640,
             margin: "0 auto 1.5rem",
             lineHeight: 1.55,
             fontWeight: 400,
           }}
         >
-          Design a t-shirt today, share the link tonight. <strong style={{ color: "#0f172a" }}>We print and ship every order — you keep the profit.</strong>
+          Design a t-shirt today, share the link tonight. <strong style={{ color: tokens.colors.textPrimary }}>We print and ship every order — you keep the profit.</strong>
         </motion.p>
 
         {/* ────────── Trust strip: the three things that kill objections ────────── */}
@@ -179,7 +180,7 @@ export function HeroSection() {
                 boxShadow: "0 2px 8px rgba(15,23,42,0.04)",
                 fontSize: "0.85rem",
                 fontWeight: 600,
-                color: "#0f172a",
+                color: tokens.colors.textPrimary,
                 whiteSpace: "nowrap",
               }}
             >
@@ -208,7 +209,7 @@ export function HeroSection() {
               alignItems: "center",
               gap: "0.6rem",
               padding: "1.05rem 2.4rem",
-              background: "linear-gradient(135deg,#7c3aed,#a855f7)",
+              background: brandGradient,
               color: "#fff",
               borderRadius: 14,
               textDecoration: "none",
@@ -229,7 +230,7 @@ export function HeroSection() {
               gap: "0.5rem",
               padding: "1.05rem 1.6rem",
               background: "rgba(15,23,42,0.04)",
-              color: "#0f172a",
+              color: tokens.colors.textPrimary,
               borderRadius: 14,
               textDecoration: "none",
               fontWeight: 600,
@@ -247,7 +248,7 @@ export function HeroSection() {
           variants={fadeUp}
           style={{
             fontSize: "0.85rem",
-            color: "#64748b",
+            color: tokens.colors.textMuted,
             marginBottom: "3rem",
             fontWeight: 500,
           }}
@@ -300,10 +301,10 @@ export function HeroSection() {
               >
                 {step.n}
               </div>
-              <div style={{ fontWeight: 700, color: "#0f172a", fontSize: "1rem" }}>
+              <div style={{ fontWeight: 700, color: tokens.colors.textPrimary, fontSize: "1rem" }}>
                 {step.title}
               </div>
-              <div style={{ color: "#64748b", fontSize: "0.9rem", lineHeight: 1.5 }}>
+              <div style={{ color: tokens.colors.textMuted, fontSize: "0.9rem", lineHeight: 1.5 }}>
                 {step.body}
               </div>
             </div>
@@ -336,21 +337,21 @@ export function HeroSection() {
             </span>
             <span style={{ fontSize: "1.4rem", fontWeight: 800 }}>R{HERO_PROFIT_EXAMPLE.salePrice}</span>
           </div>
-          <div aria-hidden style={{ alignSelf: "center", color: "#475569", fontWeight: 700 }}>−</div>
+          <div aria-hidden style={{ alignSelf: "center", color: tokens.colors.textSecondary, fontWeight: 700 }}>−</div>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", padding: "0.25rem 1.1rem" }}>
             <span style={{ fontSize: "0.7rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}>
               Print &amp; ship
             </span>
             <span style={{ fontSize: "1.4rem", fontWeight: 800 }}>R{HERO_PROFIT_EXAMPLE.baseCost}</span>
           </div>
-          <div aria-hidden style={{ alignSelf: "center", color: "#475569", fontWeight: 700 }}>−</div>
+          <div aria-hidden style={{ alignSelf: "center", color: tokens.colors.textSecondary, fontWeight: 700 }}>−</div>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", padding: "0.25rem 1.1rem" }}>
             <span style={{ fontSize: "0.7rem", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}>
               Platform fee
             </span>
             <span style={{ fontSize: "1.4rem", fontWeight: 800 }}>R{HERO_PROFIT_EXAMPLE.platformFee}</span>
           </div>
-          <div aria-hidden style={{ alignSelf: "center", color: "#475569", fontWeight: 700 }}>=</div>
+          <div aria-hidden style={{ alignSelf: "center", color: tokens.colors.textSecondary, fontWeight: 700 }}>=</div>
           <div
             style={{
               display: "flex",
