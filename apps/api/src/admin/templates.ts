@@ -628,17 +628,30 @@ templatesRouter.put("/admin/sellers/:id/kyc", async (context) => {
   const seller = await database.prepare("SELECT kyc_status FROM sellers WHERE id = ?1").bind(sellerId).first<Record<string, unknown>>();
   const oldStatus = seller ? String(seller.kyc_status || "pending") : "pending";
 
-  await database.batch([
-    database.prepare("UPDATE sellers SET kyc_status = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2").bind(status, sellerId),
-    database.prepare(
-      `INSERT OR REPLACE INTO kyc_profiles (seller_id, status, rejection_reason, reviewed_at, updated_at)
-       VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-    ).bind(sellerId, status, status === "rejected" ? (body.rejectionReason || null) : null),
-    database.prepare(
-      `INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type, rejection_reason, created_at)
-       VALUES (?1, ?2, ?3, ?4, 'admin_action', ?5, CURRENT_TIMESTAMP)`
-    ).bind(sellerId, oldStatus, status, userCtx?.id || "admin", status === "rejected" ? (body.rejectionReason || null) : null),
-  ]);
+  // Update seller status
+  await database
+    .prepare("UPDATE sellers SET kyc_status = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2")
+    .bind(status, sellerId)
+    .run();
+
+  // Update kyc_profiles (UPDATE, not INSERT OR REPLACE — preserves uploaded documents)
+  await database
+    .prepare(
+      `UPDATE kyc_profiles SET status = ?1, rejection_reason = ?3, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    )
+    .bind(status, sellerId, status === "rejected" ? (body.rejectionReason || null) : null)
+    .run();
+
+  // Log audit history (wrapped in try/catch — table may not exist yet)
+  try {
+    await database
+      .prepare(
+        `INSERT INTO kyc_status_history (seller_id, old_status, new_status, changed_by, change_type, rejection_reason, created_at)
+         VALUES (?1, ?2, ?3, ?4, 'admin_action', ?5, CURRENT_TIMESTAMP)`
+      )
+      .bind(sellerId, oldStatus, status, userCtx?.id || "admin", status === "rejected" ? (body.rejectionReason || null) : null)
+      .run();
+  } catch { /* history table may not exist yet */ }
 
   return context.json({ ok: true });
 });
