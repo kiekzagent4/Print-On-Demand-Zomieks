@@ -249,8 +249,9 @@ export function MockupPreview({
     }
   }, [sideView, tshirtColor, customSafezone, dpr]);
 
-  // Cache key based on visual inputs
-  const cacheKey = `${designImageUrl || ""}|${mockupImageUrl || ""}|${tshirtColor}|${sideView}|${dpr}`;
+  // Cache key based on ALL visual inputs including safezone position
+  const szForKey = customSafezone ?? getSafezoneForSide(sideView);
+  const cacheKey = `${designImageUrl || ""}|${mockupImageUrl || ""}|${tshirtColor}|${sideView}|${dpr}|${szForKey.x},${szForKey.y},${szForKey.width},${szForKey.height}`;
 
   // Try to display cached render immediately on mount
   useEffect(() => {
