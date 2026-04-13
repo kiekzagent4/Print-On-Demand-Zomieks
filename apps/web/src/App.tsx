@@ -13,7 +13,7 @@ import { CartDrawer } from "./components/CartDrawer";
 // import { PartnerDashboardLayout } from "./layouts/PartnerDashboardLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 // import { PartnerProtectedRoute } from "./components/PartnerProtectedRoute";
-import { InstallPrompt } from "./components/InstallPrompt";
+// PWA install prompt removed
 import { OfflineBar } from "./components/OfflineBar";
 
 /* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
@@ -152,7 +152,6 @@ export function App() {
       <CartProvider>
       <BrowserRouter>
         <CartDrawer />
-        <InstallPrompt />
         <OfflineBar />
         <Suspense fallback={<PageFallback />}>
         <Routes>

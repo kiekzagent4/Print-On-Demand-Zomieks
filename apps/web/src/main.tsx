@@ -9,7 +9,7 @@ import "./styles/components.css";
 import "./styles/pages.css";
 import "./styles/website-builder.css";
 import "./styles/animations.css";
-import { registerServiceWorker } from "./lib/sw-register";
+// PWA removed — keeping as standard website
 import { ClaudeSelector } from "./dev/ClaudeSelector";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
@@ -22,4 +22,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>
 );
 
-registerServiceWorker();
+// Unregister any existing service workers (PWA removed)
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    for (const reg of regs) reg.unregister();
+  });
+}
