@@ -587,8 +587,6 @@ export function DashboardLayout() {
               {!collapsed && <div className="sidebar__section-label">Your Store</div>}
               <a
                 href={`/store/${user.storeSlug}`}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="sidebar__link"
                 title={collapsed ? `Store: ${user.storeSlug}` : undefined}
                 style={{ fontSize: collapsed ? "1rem" : "0.8rem" }}
@@ -938,8 +936,6 @@ export function DashboardLayout() {
                 {user.storeSlug && (
                   <a
                     href={`/store/${user.storeSlug}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="tooltip-modern"
                     data-tooltip="View Store"
                     style={{
