@@ -13,6 +13,7 @@ import { useDashboard } from "../../context/DashboardContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { SkeletonDashboard } from "../../components/Skeleton";
 import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
+import { EmptyState } from "../../components/EmptyState";
 
 interface DailyStat {
   day: string;
@@ -609,16 +610,12 @@ export function OverviewPage() {
           </div>
 
           {vm.products.length === 0 ? (
-            <div className="empty-state-enhanced">
-              <div className="empty-state-enhanced__icon">📦</div>
-              <h4 className="empty-state-enhanced__title">No products yet</h4>
-              <p className="empty-state-enhanced__desc">
-                Create your first design to start selling and tracking performance.
-              </p>
-              <Link to="/dashboard/products/design" className="btn btn-shimmer" style={{ textDecoration: "none" }}>
-                Create Your First Design
-              </Link>
-            </div>
+            <EmptyState
+              icon="📦"
+              title="No products yet"
+              description="Create your first design to start selling and tracking performance."
+              cta={{ label: "Create your first design", to: "/dashboard/products/design" }}
+            />
           ) : (
             <div style={{ overflowX: "auto" }}>
               <table className="order-table responsive-table">

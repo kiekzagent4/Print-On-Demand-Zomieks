@@ -19,6 +19,7 @@ import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { API_BASE, authFetch } from "../../lib/api";
 import { tokens } from "../../styles/tokens";
+import { EmptyState } from "../../components/EmptyState";
 
 type SaleRow = {
   id: string;
@@ -167,7 +168,7 @@ export function SalesPage() {
       {loading ? (
         <SkeletonRows />
       ) : sales.length === 0 ? (
-        <EmptyState filter={statusFilter} />
+        <SalesEmptyState filter={statusFilter} />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: tokens.spacing.space2 }}>
           {sales.map((sale, i) => (
@@ -308,36 +309,20 @@ function SkeletonRows() {
   );
 }
 
-function EmptyState({ filter }: { filter: string }) {
-  const titled = filter === "all" ? "No sales yet" : `No ${filter} orders yet`;
+/* Local rename so the JSX call site below reads naturally — internally
+   delegates to the shared EmptyState. */
+function SalesEmptyState({ filter }: { filter: string }) {
+  const isAll = filter === "all";
   return (
-    <div
-      style={{
-        background: tokens.colors.surface,
-        border: `1px solid ${tokens.colors.borderLight}`,
-        borderRadius: tokens.radius.lg,
-        padding: `${tokens.spacing.space10} ${tokens.spacing.space6}`,
-        textAlign: "center",
-      }}
-    >
-      <div style={{ fontSize: "2.4rem", marginBottom: 10 }}>🛍️</div>
-      <h3 style={{ margin: "0 0 6px", fontSize: "1.05rem", fontWeight: 800, color: tokens.colors.textPrimary }}>
-        {titled}
-      </h3>
-      <p style={{ margin: "0 auto 16px", maxWidth: 360, color: tokens.colors.textMuted, fontSize: "0.88rem", lineHeight: 1.5 }}>
-        {filter === "all"
+    <EmptyState
+      icon="🛍️"
+      title={isAll ? "No sales yet" : `No ${filter} orders yet`}
+      description={
+        isAll
           ? "Once a buyer purchases one of your products, the order will appear here with your earnings and a tracking link you can forward."
-          : "Try changing the status filter, or check back once your buyers' orders move through fulfillment."}
-      </p>
-      {filter === "all" && (
-        <Link
-          to="/dashboard/products"
-          className="btn"
-          style={{ textDecoration: "none", padding: "10px 18px", display: "inline-block" }}
-        >
-          Manage products
-        </Link>
-      )}
-    </div>
+          : "Try changing the status filter, or check back once your buyers' orders move through fulfillment."
+      }
+      cta={isAll ? { label: "Manage products", to: "/dashboard/products" } : undefined}
+    />
   );
 }

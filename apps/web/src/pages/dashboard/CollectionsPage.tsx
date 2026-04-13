@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE, authFetch } from "../../lib/api";
+import { EmptyState } from "../../components/EmptyState";
 
 function useErrorToast() {
   const [error, setError] = useState<string | null>(null);
@@ -199,11 +200,11 @@ export function CollectionsPage() {
       {loading ? (
         <div style={{ textAlign: "center", padding: "var(--space-8)" }}><div className="spinner" /></div>
       ) : collections.length === 0 ? (
-        <div className="card" style={{ textAlign: "center", padding: "var(--space-8)", color: "var(--color-text-muted)" }}>
-          <div style={{ fontSize: "2.5rem", marginBottom: "var(--space-3)" }}>📁</div>
-          <h3>No collections yet</h3>
-          <p style={{ fontSize: "0.85rem" }}>Create collections to organize your products on your storefront.</p>
-        </div>
+        <EmptyState
+          icon="📁"
+          title="No collections yet"
+          description="Create collections to organize your products on your storefront."
+        />
       ) : (
         <div style={{ display: "grid", gap: "var(--space-3)" }}>
           {collections.map((col) => (
