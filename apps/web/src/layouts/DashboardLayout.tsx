@@ -19,6 +19,10 @@ type NavItem = {
   icon: (props: NavIconProps) => ReactNode;
   label: string;
   end?: boolean;
+  /** When true, the item is hidden behind the desktop "More" disclosure
+   *  and excluded from the mobile bottom nav's primary slots. Keeps the
+   *  primary surface to the 5–6 highest-leverage destinations. */
+  secondary?: boolean;
 };
 
 function SidebarGlyph({ children, ...props }: NavIconProps & { children: ReactNode }) {
@@ -236,17 +240,22 @@ const TrophyIcon = (props: NavIconProps) => (
 );
 
 const SELLER_NAV: NavItem[] = [
+  /* PRIMARY (5) — top of the icon strip / always visible. */
   { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
-  { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
-  { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub" },
-  { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
-  { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
-  { to: "/dashboard/plans", icon: CrownIcon, label: "My Plans" },
-  { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
-  { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate" },
-  { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
+  { to: "/dashboard/storefront", icon: StoreIcon, label: "Store" },
+  { to: "/dashboard/finances", icon: WalletIcon, label: "Earnings" },
   { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
+  /* SECONDARY (6) — moved behind a desktop "More" disclosure to keep the
+     primary surface focused. The Quick Create button below the nav still
+     gives sellers one-tap access to the design tool, so a separate
+     "Designs" nav item would be a duplicate destination. */
+  { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions", secondary: true },
+  { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub", secondary: true },
+  { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics", secondary: true },
+  { to: "/dashboard/plans", icon: CrownIcon, label: "My Plans", secondary: true },
+  { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate", secondary: true },
+  { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification", secondary: true },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -314,9 +323,9 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
   "/dashboard/collections": { title: "Collections", breadcrumb: ["Dashboard", "Collections"] },
   "/dashboard/products/design": { title: "Design Tool", breadcrumb: ["Dashboard", "Products", "Design"] },
-  "/dashboard/storefront": { title: "Website Builder", breadcrumb: ["Dashboard", "Website Builder"] },
+  "/dashboard/storefront": { title: "Store", breadcrumb: ["Dashboard", "Store"] },
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
-  "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
+  "/dashboard/finances": { title: "Earnings", breadcrumb: ["Dashboard", "Earnings"] },
   "/dashboard/affiliate": { title: "Affiliate Program", breadcrumb: ["Dashboard", "Affiliate"] },
   "/admin/affiliate": { title: "Affiliate Management", breadcrumb: ["Admin", "Affiliate"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
@@ -362,6 +371,16 @@ export function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  /** Desktop "More" disclosure for secondary nav items. Persisted so a
+   *  seller who's been using a secondary route doesn't have to re-expand
+   *  it on every load. */
+  const [sidebarMoreOpen, setSidebarMoreOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("zomieks_sidebar_more") === "1";
+  });
+  useEffect(() => {
+    try { localStorage.setItem("zomieks_sidebar_more", sidebarMoreOpen ? "1" : "0"); } catch { /* ignore */ }
+  }, [sidebarMoreOpen]);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
   const shortcuts = useKeyboardShortcuts(() => setShowShortcuts(true));
   useEffect(() => { initTheme(); }, []);
@@ -414,8 +433,11 @@ export function DashboardLayout() {
     "Admin": "/admin",
     "Products": isAdmin ? "/admin/products" : "/dashboard/products",
     "Orders": "/admin/orders",
+    "Store": "/dashboard/storefront",
+    /* legacy label kept as fallback for crumbs that still use it */
     "Website Builder": "/dashboard/storefront",
     "Analytics": "/dashboard/analytics",
+    "Earnings": "/dashboard/finances",
     "Finances": "/dashboard/finances",
     "Settings": isAdmin ? "/admin/settings" : "/dashboard/settings",
     "Product Pricing": "/admin/products",
@@ -507,7 +529,18 @@ export function DashboardLayout() {
               {isAdmin ? "Administration" : "Seller Dashboard"}
             </div>
           )}
-          {navItems.map((item) => {
+          {(() => {
+            /* Split primary vs secondary so the desktop sidebar opens with
+               only the 5 highest-leverage destinations visible. Secondary
+               items live behind a "More" disclosure that the seller can
+               expand once and is then remembered across sessions. */
+            const primary = navItems.filter((i) => !i.secondary);
+            const secondary = navItems.filter((i) => i.secondary);
+            const hasSecondary = secondary.length > 0;
+            const isSecondaryActive = secondary.some(
+              (i) => location.pathname === i.to || location.pathname.startsWith(i.to + "/"),
+            );
+            const renderItem = (item: NavItem) => {
             const Icon = item.icon;
             const isCompetition = item.label === "Competitions";
             return (
@@ -551,7 +584,59 @@ export function DashboardLayout() {
                 )}
               </NavLink>
             );
-          })}
+            };
+
+            return (
+              <>
+                {primary.map(renderItem)}
+
+                {hasSecondary && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarMoreOpen((v) => !v)}
+                      className={`sidebar__link${isSecondaryActive ? " sidebar__link--active" : ""}`}
+                      aria-expanded={sidebarMoreOpen}
+                      aria-controls="sidebar-more-group"
+                      title={collapsed ? "More" : undefined}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        width: "100%",
+                        textAlign: "left",
+                        font: "inherit",
+                      }}
+                    >
+                      <span className="sidebar__link-icon" aria-hidden style={{ display: "inline-flex" }}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="5" cy="12" r="1.5" />
+                          <circle cx="12" cy="12" r="1.5" />
+                          <circle cx="19" cy="12" r="1.5" />
+                        </svg>
+                      </span>
+                      {!collapsed && (
+                        <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", flex: 1 }}>
+                          More
+                          <span aria-hidden style={{ fontSize: "0.7rem", opacity: 0.7, transition: "transform 150ms ease", transform: sidebarMoreOpen ? "rotate(90deg)" : "none" }}>
+                            ›
+                          </span>
+                        </span>
+                      )}
+                    </button>
+                    {sidebarMoreOpen && (
+                      <div
+                        id="sidebar-more-group"
+                        style={{ display: "flex", flexDirection: "column", paddingLeft: collapsed ? 0 : 4, gap: 0 }}
+                      >
+                        {secondary.map(renderItem)}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            );
+          })()}
 
           {/* Quick create button for sellers */}
           {!isAdmin && !collapsed && (
