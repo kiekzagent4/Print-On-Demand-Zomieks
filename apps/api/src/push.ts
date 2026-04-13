@@ -41,7 +41,10 @@ export async function sendPush(
     .bind(userId, userType)
     .all();
 
-  const rows = (subs.results || []) as PushSubscriptionRow[];
+  /* D1's `.all()` returns Record<string, unknown>[]; the SELECT above
+     guarantees the four PushSubscriptionRow columns are present, so the
+     `unknown` double-cast is a deliberate type assertion. */
+  const rows = (subs.results || []) as unknown as PushSubscriptionRow[];
   if (rows.length === 0) return { sent: 0, failed: 0, cleaned: 0 };
 
   const body = JSON.stringify({

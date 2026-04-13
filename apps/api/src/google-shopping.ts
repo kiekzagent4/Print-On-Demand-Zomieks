@@ -83,7 +83,9 @@ function generateGoogleFeed(
   return lines.join("\n");
 }
 
-export const googleShoppingRouter = new Hono();
+export const googleShoppingRouter = new Hono<{
+  Bindings: { SITE_BASE_URL?: string; DB?: D1Database };
+}>();
 
 /**
  * GET /products.xml — Google Shopping feed

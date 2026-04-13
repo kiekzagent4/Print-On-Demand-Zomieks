@@ -114,11 +114,13 @@ partnerAuthRouter.post("/partner/register", async (c) => {
     ).bind(id, body.companyName ? `${body.companyName.trim()} printing partner` : null, null),
   ]);
 
-  // Auto-login: create JWT and set cookie
+  // Auto-login: create JWT and set cookie. The third "24h" expiry arg
+  // was dropped when createJWT was refactored to accept a key ring (S1);
+  // expiry now lives inside security.ts as JWT_EXPIRY_SECONDS (1h) and
+  // refreshes via the standard partner-auth refresh flow.
   const token = await createJWT(
     { sub: id, role: "partner", email, name },
     jwtSecret,
-    "24h"
   );
   setPartnerCookie(c, token);
 
@@ -1248,7 +1250,10 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
     ErrorUrl: `${siteBaseUrl}/partner/dashboard/subscription?error=1`,
     SuccessUrl: `${siteBaseUrl}/partner/dashboard/subscription?success=1`,
     NotifyUrl: `${apiBaseUrl}/payments/ozow/partner-subscription-webhook`,
-    IsTest: env.OZOW_IS_TEST === "true",
+    /* OzowPaymentFields.IsTest is a string literal ("true" | "false") in
+       the Ozow API. Keep the existing env-var-driven semantic but format
+       it as the string the gateway expects. */
+    IsTest: env.OZOW_IS_TEST === "true" ? "true" : "false",
   }, privateKey);
 
   return c.json({ ok: true, formHtml, transactionRef });
