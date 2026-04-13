@@ -718,48 +718,9 @@ export function DesignSidebar({
             </div>
           )}
 
-          {/* PREVIEW PANEL (F27/F29) */}
+          {/* PREVIEW PANEL — storefront preview removed, only split-view toggle */}
           {activeTab === "preview" && (
             <div style={{ display: "grid", gap: 12 }}>
-              {/* Storefront preview — live mockup */}
-              <div>
-                <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
-                  Storefront Preview
-                </label>
-                <div style={{
-                  width: "100%", maxWidth: 240, margin: "0 auto", borderRadius: 14,
-                  border: "1px solid rgba(0,0,0,0.08)", background: "#fff",
-                  boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
-                }}>
-                  {/* Live mockup preview — full t-shirt visible */}
-                  <div style={{ padding: 6, background: "#f8fafc", borderRadius: "14px 14px 0 0" }}>
-                    <MockupPreview
-                      designImageUrl={previewDesignUrl}
-                      tshirtColor={tshirtColor}
-                      width={228}
-                      sideView={currentView}
-                      mockupImageUrl={mockupImages?.[`${currentView}|${tshirtColor.toLowerCase()}`] ?? null}
-                      safezone={safezones?.[currentView] ?? null}
-                    />
-                  </div>
-                  {/* Product info */}
-                  <div style={{ padding: "10px 12px" }}>
-                    <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#1e293b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      My Product
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                      <span style={{ fontSize: "0.85rem", fontWeight: 700, color: BRAND_COLOR }}>
-                        R{pricing.salePrice.toFixed(2)}
-                      </span>
-                      <span style={{ fontSize: "0.6rem", color: "#94a3b8" }}>{TSHIRT_COLORS.find((c) => c.hex === tshirtColor)?.name ?? "Custom"}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.04)", margin: 0 }} />
-
-              {/* Split-view toggle */}
               <div>
                 <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8, display: "block" }}>
                   Live Preview Panel
