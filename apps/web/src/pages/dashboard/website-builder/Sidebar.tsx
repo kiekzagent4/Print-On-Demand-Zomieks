@@ -79,35 +79,64 @@ export function Sidebar({
   save,
   className,
 }: SidebarProps) {
-  const tabs: { id: ActivePanel & string; icon: string; label: string }[] = [
-    { id: "template", icon: "\uD83C\uDFA8", label: "Theme" },
-    { id: "colors", icon: "\uD83C\uDFAF", label: "Colors" },
-    { id: "hero", icon: "\uD83D\uDDBC\uFE0F", label: "Hero" },
-    { id: "products", icon: "\uD83D\uDC55", label: "Products" },
-    { id: "footer", icon: "\uD83D\uDCCB", label: "Footer" },
-    { id: "seo", icon: "\uD83D\uDD0D", label: "SEO" },
+  /* Top-tier tabs — 5 grouped surfaces. "Sections" is a virtual tab that
+     groups the page-section editors (Hero / Footer / Effects) under one
+     entry point with a sub-chooser, since each one used to live as its
+     own top-tab and the strip felt cluttered.
+
+     We use a string union here — not the ActivePanel type — because
+     "sections" is virtual: clicking it sets activePanel to "hero" by
+     default and then the sub-chooser inside the panel switches between
+     hero / footer / effects. The ActivePanel type is unchanged so all
+     downstream panel components keep working. */
+  type TopTabId = "template" | "colors" | "sections" | "products" | "settings";
+  const SECTION_PANELS: ActivePanel[] = ["hero", "footer", "effects"];
+
+  const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
+  const isPaidTheme = !!(activeTmpl && !activeTmpl.isFree);
+
+  const topTabs: { id: TopTabId; icon: string; label: string; opens: ActivePanel }[] = [
+    { id: "template", icon: "\uD83C\uDFA8", label: "Theme",    opens: "template" },
+    { id: "colors",   icon: "\uD83C\uDFAF", label: "Colors",   opens: "colors" },
+    { id: "sections", icon: "\uD83D\uDDBC\uFE0F", label: "Sections", opens: "hero" },
+    { id: "products", icon: "\uD83D\uDC55", label: "Products", opens: "products" },
+    { id: "settings", icon: "\u2699\uFE0F", label: "Settings", opens: "seo" },
   ];
 
-  // Add effects tab for paid themes
-  const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
-  if (activeTmpl && !activeTmpl.isFree) {
-    tabs.push({ id: "effects", icon: "\u2728", label: "Effects" });
-  }
+  /* Sub-tabs that show INSIDE the panel area when "Sections" is active.
+     Effects only appears for paid themes (preserves the existing rule
+     from the previous tab strip). */
+  const sectionSubTabs: { id: ActivePanel; label: string }[] = [
+    { id: "hero",    label: "Hero" },
+    { id: "footer",  label: "Footer" },
+    ...(isPaidTheme ? [{ id: "effects" as ActivePanel, label: "Effects" }] : []),
+  ];
+
+  /* A top-tab is "active" when its underlying panel is open. For
+     "Sections" this is true for any of the section sub-panels. */
+  const isTopActive = (tab: typeof topTabs[number]) =>
+    tab.id === "sections"
+      ? SECTION_PANELS.includes(activePanel)
+      : activePanel === tab.opens;
 
   return (
     <aside className={`wb-sidebar${className ? ` ${className}` : ""}`}>
       <div className="wb-sidebar__tabs">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            className={`wb-sidebar__tab ${activePanel === tab.id ? "wb-sidebar__tab--active" : ""}`}
-            onClick={() => setActivePanel(activePanel === tab.id ? null : tab.id)}
-          >
-            <span>{tab.icon}</span>
-            <span className="wb-sidebar__tab-label">{tab.label}</span>
-          </button>
-        ))}
+        {topTabs.map((tab) => {
+          const active = isTopActive(tab);
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              className={`wb-sidebar__tab ${active ? "wb-sidebar__tab--active" : ""}`}
+              onClick={() => setActivePanel(active ? null : tab.opens)}
+              title={tab.label}
+            >
+              <span>{tab.icon}</span>
+              <span className="wb-sidebar__tab-label">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       <AnimatePresence mode="wait">
@@ -120,6 +149,50 @@ export function Sidebar({
             transition={{ duration: 0.2 }}
             className="wb-sidebar__panel"
           >
+            {/* Sub-chooser — only shown when a Sections sub-panel is open.
+                Pill-style buttons matching the pattern used elsewhere in
+                the app. */}
+            {SECTION_PANELS.includes(activePanel) && (
+              <div
+                role="tablist"
+                aria-label="Section editor"
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  padding: "0 0 12px",
+                  marginBottom: 12,
+                  borderBottom: "1px solid rgba(15,23,42,0.08)",
+                }}
+              >
+                {sectionSubTabs.map((sub) => {
+                  const subActive = activePanel === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={subActive}
+                      onClick={() => setActivePanel(sub.id)}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: 999,
+                        border: "1px solid",
+                        borderColor: subActive ? "transparent" : "rgba(15,23,42,0.08)",
+                        background: subActive ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "#f1f5f9",
+                        color: subActive ? "#fff" : "#475569",
+                        fontWeight: 700,
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                        transition: "background 150ms ease, color 150ms ease",
+                      }}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {activePanel === "template" && (
               <TemplatePanel
                 theme={theme}
