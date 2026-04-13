@@ -33,10 +33,9 @@ import {
 
 function shouldShowHud(): boolean {
   if (typeof window === "undefined") return false;
-  if (import.meta.env.DEV) return true;
+  // Only show for admins with explicit ?diag=1 flag — never for regular sellers
   try {
     if (new URLSearchParams(window.location.search).get("diag") === "1") return true;
-    if (window.localStorage.getItem("zomieks_design_diagnostics") === "1") return true;
   } catch { /* sandbox / privacy mode — fall through */ }
   return false;
 }
