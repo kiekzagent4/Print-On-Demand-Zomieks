@@ -2782,7 +2782,7 @@ export class CanvasEngine {
    * A1: Attempts to use a Web Worker for non-blocking export.
    * Falls back to main-thread OffscreenCanvas or HTMLCanvasElement.
    */
-  async exportPrintArea(dpi = 300): Promise<Blob> {
+  async exportPrintArea(dpi = 300, options?: { skipTrimMarks?: boolean }): Promise<Blob> {
     // Always use main-thread export — the Web Worker path cannot render
     // image objects (no DOM access for HTMLImageElement/ImageBitmap loading),
     // which causes images to silently disappear from exports.
@@ -2791,6 +2791,8 @@ export class CanvasEngine {
       this.getActiveSafezone(),
       (ctx, obj) => this.renderImage(ctx, obj),
       dpi,
+      // Skip trim marks for low-DPI preview exports (72 DPI)
+      { skipTrimMarks: options?.skipTrimMarks ?? dpi <= 72 },
     );
   }
 

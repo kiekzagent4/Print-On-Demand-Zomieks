@@ -503,6 +503,7 @@ export async function exportPrintAreaMainThread(
   safezone: { x: number; y: number; width: number; height: number },
   renderImageFn: (ctx: CanvasRenderingContext2D, obj: ImageObject) => void,
   dpi = 300,
+  options?: { skipTrimMarks?: boolean },
 ): Promise<Blob> {
   const sz = safezone;
   // Print area maps to A4 (210×297mm = 8.27×11.69in).
@@ -539,8 +540,10 @@ export async function exportPrintAreaMainThread(
 
   renderUserObjects(ctx as CanvasRenderingContext2D, objects, renderImageFn);
 
-  // #10: Print trim marks — L-shaped corner marks at each corner of the print area
-  drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
+  // #10: Print trim marks — only for high-DPI print exports, not previews
+  if (!options?.skipTrimMarks) {
+    drawTrimMarks(ctx as CanvasRenderingContext2D, exportW, exportH, scaleX);
+  }
 
   // Item 29: Convert to PNG and inject pHYs DPI metadata for print software
   let rawBlob: Blob;
