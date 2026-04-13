@@ -516,18 +516,21 @@ templatesRouter.put("/admin/sellers/:id/suspend", async (context) => {
     // Save current kyc_status so it can be restored on unsuspend
     const seller = await database.prepare("SELECT kyc_status FROM sellers WHERE id = ?1").bind(sellerId).first<{ kyc_status: string }>();
     const prevStatus = seller?.kyc_status || "pending";
-    if (prevStatus !== "suspended") {
-      await database.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?1, ?2)")
-        .bind(`suspended_prev_kyc:${sellerId}`, prevStatus).run();
-    }
-    await database.prepare("UPDATE sellers SET kyc_status = 'suspended', updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(sellerId).run();
+    await database.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?1, ?2)")
+      .bind(`suspended_prev_kyc:${sellerId}`, prevStatus).run();
+    // Set kyc_status to 'rejected' (CHECK constraint doesn't allow 'suspended')
+    // and mark as suspended via platform_settings flag
+    await database.prepare("UPDATE sellers SET kyc_status = 'rejected', updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(sellerId).run();
+    await database.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?1, ?2)")
+      .bind(`is_suspended:${sellerId}`, "true").run();
   } else {
-    // Restore previous kyc_status instead of blindly setting to "pending"
+    // Restore previous kyc_status
     const prev = await database.prepare("SELECT value FROM platform_settings WHERE key = ?1")
       .bind(`suspended_prev_kyc:${sellerId}`).first<{ value: string }>();
     const restoreStatus = prev?.value || "pending";
     await database.prepare("UPDATE sellers SET kyc_status = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2").bind(restoreStatus, sellerId).run();
     await database.prepare("DELETE FROM platform_settings WHERE key = ?1").bind(`suspended_prev_kyc:${sellerId}`).run();
+    await database.prepare("DELETE FROM platform_settings WHERE key = ?1").bind(`is_suspended:${sellerId}`).run();
   }
 
   return context.json({ ok: true });
@@ -612,9 +615,11 @@ templatesRouter.put("/admin/sellers/:id/kyc", async (context) => {
 
   const sellerId = context.req.param("id");
   const body = await context.req.json<{ status?: string; rejectionReason?: string }>().catch(() => ({} as { status?: string; rejectionReason?: string }));
-  const status = body.status;
-  if (!status || !["verified", "rejected", "pending"].includes(status)) {
-    return context.json({ error: "Status must be verified, rejected, or pending." }, 400);
+  let status = body.status;
+  // Normalize "verified" → "approved" to match DB CHECK constraint
+  if (status === "verified") status = "approved";
+  if (!status || !["approved", "rejected", "pending"].includes(status)) {
+    return context.json({ error: "Status must be approved, rejected, or pending." }, 400);
   }
 
   const userCtx = getUserContext(context);
