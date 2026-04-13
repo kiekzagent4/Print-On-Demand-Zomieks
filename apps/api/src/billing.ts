@@ -257,7 +257,12 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     return context.json({ error: "No Pro subscription to renew. Use upgrade instead." }, 400);
   }
 
-  const amount = payload.billingCycle === "yearly" ? 2990 : 299;
+  // Read configurable pricing (same as upgrade endpoint)
+  const renewPriceRow = await database
+    .prepare("SELECT value FROM sys_settings WHERE key = 'pro_plan_price_monthly'")
+    .first<{ value: string }>().catch(() => null);
+  const renewMonthly = Number(renewPriceRow?.value) || 499;
+  const amount = payload.billingCycle === "yearly" ? renewMonthly * 10 : renewMonthly;
 
   // Build real Ozow payment form if credentials are configured.
   // Renewal is activated ONLY after Ozow confirms payment via webhook.
