@@ -107,6 +107,9 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS buyer_refund_history (id TEXT PRIMARY KEY, buyer_email TEXT NOT NULL, order_id TEXT NOT NULL, reason TEXT, amount REAL NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   // 0061 - Web Push subscriptions
   `CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL DEFAULT 'seller', endpoint TEXT NOT NULL UNIQUE, auth_key TEXT NOT NULL, p256dh_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // Product collections (required by products.ts collection assignment)
+  `CREATE TABLE IF NOT EXISTS product_collections (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS product_collection_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), collection_id TEXT NOT NULL, product_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (collection_id) REFERENCES product_collections(id) ON DELETE CASCADE, FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE, UNIQUE(collection_id, product_id))`,
 ];
 
 const alterStatements: string[] = [
@@ -432,6 +435,9 @@ const seedInserts: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_partner_wd_partner_status ON partner_withdrawal_requests(partner_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_dmp_buyer_template ON design_marketplace_purchases(buyer_id, template_id)`,
   `CREATE INDEX IF NOT EXISTS idx_orders_seller_status ON orders(seller_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_product_collections_seller ON product_collections(seller_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_pci_product ON product_collection_items(product_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_pci_collection ON product_collection_items(collection_id)`,
   // Default category pricing rules (hybrid model: R15 fixed + 3% commission + 10% seller fee)
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tshirt', 'tshirt', 15, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-hoodie', 'hoodie', 20, 3, 10)",

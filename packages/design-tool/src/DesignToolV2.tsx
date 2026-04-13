@@ -1905,10 +1905,16 @@ export function DesignTool({
           borderTop: panelBorder,
           gap: 16, flexWrap: "nowrap", flexShrink: 0,
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.72rem", color: "#64748b" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.72rem", color: "#64748b" }}>
+            <span>Cost: <strong>R{basePrice.toFixed(0)}</strong></span>
+            <span style={{ color: "#d1d5db" }}>|</span>
             <span>Sale: <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(2)}</strong></span>
+            <span style={{ color: "#d1d5db" }}>|</span>
+            <span>Fee: <strong style={{ color: "#f59e0b" }}>R{pricing.fee.toFixed(2)}</strong></span>
+            <span style={{ color: "#d1d5db" }}>|</span>
             <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
-            <span style={{ color: "#94a3b8" }}>+ R{pricing.shipping.toFixed(2)} shipping</span>
+            <span style={{ color: "#d1d5db" }}>|</span>
+            <span style={{ color: "#94a3b8" }}>Shipping: R{pricing.shipping.toFixed(0)}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.68rem", color: "#94a3b8" }}>
             <span style={{ fontStyle: "italic" }}>{currentViewLabel} · {viewportCopy.badge}</span>
