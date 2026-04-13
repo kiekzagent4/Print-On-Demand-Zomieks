@@ -43,4 +43,38 @@ describe("buildCssVarsBlock", () => {
       expect(css).toContain(`--radius-${key}:`);
     }
   });
+
+  /* Regression guard for the cleanup that deleted the duplicate
+     :root from base.css. The injected block must declare every
+     variable that any consumer (CSS file or JS inline style) reads
+     via `var(--…)`. If a future PR removes a token from
+     cssVariableMap without first updating callers, this test pins
+     the exact set of names that downstream CSS expects. */
+  it("declares the canonical set of design-token CSS variables", () => {
+    const css = buildCssVarsBlock();
+    const expected = [
+      /* Brand + semantic */
+      "--color-primary", "--color-primary-hover", "--color-primary-light",
+      "--color-success", "--color-success-light",
+      "--color-warning", "--color-warning-light",
+      "--color-danger",  "--color-danger-light",
+      /* Surfaces */
+      "--color-bg", "--color-bg-white", "--color-surface",
+      "--color-surface-hover", "--color-border", "--color-border-light",
+      /* Text */
+      "--color-text", "--color-text-secondary", "--color-text-muted",
+      "--color-text-inverse",
+      /* Glass colours (filter strength --glass-blur stays in base.css) */
+      "--glass-bg", "--glass-bg-strong", "--glass-border",
+      /* Accent ramp */
+      "--color-coral", "--color-teal", "--color-amber", "--color-indigo",
+      /* Brand gradient */
+      "--gradient-primary",
+      /* Shadows */
+      "--shadow-xs", "--shadow-sm", "--shadow-md", "--shadow-lg", "--shadow-glow",
+    ];
+    for (const name of expected) {
+      expect(css).toContain(`${name}:`);
+    }
+  });
 });
