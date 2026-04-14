@@ -20,9 +20,18 @@ type NavItem = {
   label: string;
   end?: boolean;
   /** When true, the item is hidden behind the desktop "More" disclosure
-   *  and excluded from the mobile bottom nav's primary slots. Keeps the
-   *  primary surface to the 5–6 highest-leverage destinations. */
+   *  and excluded from the mobile bottom nav's primary slots. Only used
+   *  by the admin nav (seller nav is grouped into sections instead). */
   secondary?: boolean;
+};
+
+/** Seller sidebar is grouped into sections with labels so the sidebar
+ *  reads as a curated hierarchy (Primary → Growth → Business) instead
+ *  of one long flat list. Admin nav stays flat since its 17 items are
+ *  already ordered by workflow. */
+type NavSection = {
+  section: string;
+  items: NavItem[];
 };
 
 function SidebarGlyph({ children, ...props }: NavIconProps & { children: ReactNode }) {
@@ -239,24 +248,45 @@ const TrophyIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
-const SELLER_NAV: NavItem[] = [
-  /* PRIMARY (6) — top of the icon strip / always visible. */
-  { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
-  { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
-  { to: "/dashboard/sales", icon: OrdersIcon, label: "Sales" },
-  { to: "/dashboard/storefront", icon: StoreIcon, label: "Store" },
-  { to: "/dashboard/finances", icon: WalletIcon, label: "Earnings" },
-  { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
-  /* SECONDARY (6) — moved behind a desktop "More" disclosure to keep the
-     primary surface focused. The Quick Create button below the nav still
-     gives sellers one-tap access to the design tool, so a separate
-     "Designs" nav item would be a duplicate destination. */
-  { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions", secondary: true },
-  { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub", secondary: true },
-  { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics", secondary: true },
-  { to: "/dashboard/plans", icon: CrownIcon, label: "My Plans", secondary: true },
-  { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate", secondary: true },
-  { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification", secondary: true },
+/* ------------------------------------------------------------------ *
+ *  Seller sidebar — 3 grouped sections.                               *
+ *                                                                     *
+ *  The old flat list of 12 items made the sidebar read as a menu bar. *
+ *  Grouping into Primary / Growth / Business gives sellers a clear    *
+ *  mental map ("where's my storefront?" → Primary, "how do I grow?"   *
+ *  → Growth, "where's the money stuff?" → Business) and lets the      *
+ *  first-sale workflow live at the top where eyes land first.         *
+ *                                                                     *
+ *  Routes dropped from the sidebar (still accessible by URL):         *
+ *   /dashboard/design-hub  — niche, power-user feature                 *
+ *   /dashboard/plans       — billing lives inside Settings anyway      *
+ * ------------------------------------------------------------------ */
+const SELLER_NAV: NavSection[] = [
+  {
+    section: "Primary",
+    items: [
+      { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
+      { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
+      { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
+    ],
+  },
+  {
+    section: "Growth",
+    items: [
+      { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
+      { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate" },
+      { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
+    ],
+  },
+  {
+    section: "Business",
+    items: [
+      { to: "/dashboard/sales", icon: OrdersIcon, label: "Sales" },
+      { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+      { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
+      { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
+    ],
+  },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -443,7 +473,12 @@ export function DashboardLayout() {
   if (!user) return null;
 
   const isAdmin = user.role === "admin";
-  const navItems = isAdmin ? ADMIN_NAV : SELLER_NAV;
+  /* Flat list — used by the mobile bottom nav, FAB, and swipe pages.
+     Sidebar render below uses SELLER_NAV directly when !isAdmin so it
+     can iterate the grouped sections + render section headings. */
+  const navItems: NavItem[] = isAdmin
+    ? ADMIN_NAV
+    : SELLER_NAV.flatMap((s) => s.items);
 
   const breadcrumbLinks: Record<string, string> = {
     "Dashboard": "/dashboard",
@@ -563,70 +598,144 @@ export function DashboardLayout() {
         </div>
 
         <nav className="sidebar__nav">
-          {!effectiveCollapsed && (
-            <div className="sidebar__section-label">
-              {isAdmin ? "Administration" : "Seller Dashboard"}
-            </div>
+          {/* ---- Create Design CTA ----
+               Lives ABOVE the nav so it's the first thing sellers see —
+               the whole dashboard exists to get them to click this
+               button. Full-width gradient with purple shadow, collapses
+               to an icon-only square in collapsed mode. */}
+          {!isAdmin && (
+            <Link
+              to="/dashboard/products/design"
+              className="sidebar__quick-create"
+              title={effectiveCollapsed ? "Create Design" : undefined}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: effectiveCollapsed ? "center" : "flex-start",
+                gap: effectiveCollapsed ? 0 : 10,
+                margin: "4px 0 14px",
+                padding: effectiveCollapsed ? "10px" : "10px 14px",
+                borderRadius: 12,
+                background: "linear-gradient(135deg, #7c3aed, #a855f7)",
+                color: "white",
+                fontSize: "0.88rem",
+                fontWeight: 700,
+                textDecoration: "none",
+                transition: "transform 0.2s ease, box-shadow 0.2s ease",
+                boxShadow: "0 6px 20px rgba(124, 58, 237, 0.28)",
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 10px 26px rgba(124, 58, 237, 0.38)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 6px 20px rgba(124, 58, 237, 0.28)"; }}
+            >
+              <PlusIcon style={{ width: 16, height: 16 }} />
+              {!effectiveCollapsed && <span>Create Design</span>}
+            </Link>
           )}
+
           {(() => {
-            /* Split primary vs secondary so the desktop sidebar opens with
-               only the 5 highest-leverage destinations visible. Secondary
-               items live behind a "More" disclosure that the seller can
-               expand once and is then remembered across sessions. */
+            /* Shared link renderer — used for both the seller grouped
+               sections and the flat admin list. Keeping the renderer
+               identical means the active-pill layout animation + the
+               competition glow behave the same in both contexts. */
+            const renderItem = (item: NavItem) => {
+              const Icon = item.icon;
+              const isCompetition = item.label === "Competitions";
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
+                  }
+                  title={effectiveCollapsed ? item.label : undefined}
+                  style={isCompetition ? {
+                    animation: "competitionGlow 3s ease-in-out infinite",
+                    fontWeight: 700,
+                  } : undefined}
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <motion.div
+                          className="sidebar__link-active-pill"
+                          layoutId="sidebar-active"
+                          transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                        />
+                      )}
+                      <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
+                        <Icon className="sidebar__link-glyph" />
+                      </span>
+                      {!effectiveCollapsed && (
+                        <span style={isCompetition ? {
+                          background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
+                          backgroundSize: "200% 100%",
+                          WebkitBackgroundClip: "text",
+                          WebkitTextFillColor: "transparent",
+                          animation: "competitionTextShift 3s ease-in-out infinite",
+                        } : undefined}>
+                          {item.label}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              );
+            };
+
+            /* Seller: grouped sections with subtle section labels + extra
+               spacing between groups. Admin: flat list (17 items already
+               workflow-ordered; grouping them would just add noise). */
+            if (!isAdmin) {
+              return (
+                <>
+                  {SELLER_NAV.map((group, idx) => (
+                    <div
+                      key={group.section}
+                      style={{
+                        marginTop: idx === 0 ? 0 : effectiveCollapsed ? 12 : 18,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 2,
+                      }}
+                    >
+                      {!effectiveCollapsed && (
+                        <div
+                          className="sidebar__section-label"
+                          style={{
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                            letterSpacing: "0.08em",
+                            textTransform: "uppercase",
+                            color: "#94a3b8",
+                            padding: "0 8px 6px",
+                          }}
+                        >
+                          {group.section}
+                        </div>
+                      )}
+                      {group.items.map(renderItem)}
+                    </div>
+                  ))}
+                </>
+              );
+            }
+
+            /* Admin — render flat, preserving the existing primary +
+               "More" disclosure behaviour so admin muscle memory is
+               intact (admins open the More disclosure once and get a
+               stable 17-item list). */
             const primary = navItems.filter((i) => !i.secondary);
             const secondary = navItems.filter((i) => i.secondary);
             const hasSecondary = secondary.length > 0;
             const isSecondaryActive = secondary.some(
               (i) => location.pathname === i.to || location.pathname.startsWith(i.to + "/"),
             );
-            const renderItem = (item: NavItem) => {
-            const Icon = item.icon;
-            const isCompetition = item.label === "Competitions";
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
-                }
-                title={effectiveCollapsed ? item.label : undefined}
-                style={isCompetition ? {
-                  animation: "competitionGlow 3s ease-in-out infinite",
-                  fontWeight: 700,
-                } : undefined}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive && (
-                      <motion.div
-                        className="sidebar__link-active-pill"
-                        layoutId="sidebar-active"
-                        transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                      />
-                    )}
-                    <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
-                      <Icon className="sidebar__link-glyph" />
-                    </span>
-                    {!effectiveCollapsed && (
-                      <span style={isCompetition ? {
-                        background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
-                        backgroundSize: "200% 100%",
-                        WebkitBackgroundClip: "text",
-                        WebkitTextFillColor: "transparent",
-                        animation: "competitionTextShift 3s ease-in-out infinite",
-                      } : undefined}>
-                        {item.label}
-                      </span>
-                    )}
-                  </>
-                )}
-              </NavLink>
-            );
-            };
-
             return (
               <>
+                {!effectiveCollapsed && (
+                  <div className="sidebar__section-label">Administration</div>
+                )}
                 {primary.map(renderItem)}
 
                 {hasSecondary && (
@@ -677,33 +786,6 @@ export function DashboardLayout() {
             );
           })()}
 
-          {/* Quick create button for sellers */}
-          {!isAdmin && !effectiveCollapsed && (
-            <Link
-              to="/dashboard/products/design"
-              className="sidebar__quick-create"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "var(--space-2)",
-                margin: "var(--space-3) 0",
-                padding: "10px 14px",
-                borderRadius: "var(--radius-md)",
-                background: "var(--gradient-primary)",
-                color: "white",
-                fontSize: "0.82rem",
-                fontWeight: 700,
-                textDecoration: "none",
-                transition: "all 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
-                boxShadow: "0 4px 16px rgba(123, 44, 191, 0.2)",
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 8px 24px rgba(123, 44, 191, 0.3)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 4px 16px rgba(123, 44, 191, 0.2)"; }}
-            >
-              <PlusIcon style={{ width: 16, height: 16 }} />
-              <span>Create Design</span>
-            </Link>
-          )}
 
           {/* Store link for sellers */}
           {!isAdmin && user.storeSlug && (

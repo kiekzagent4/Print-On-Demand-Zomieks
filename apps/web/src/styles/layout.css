@@ -48,8 +48,10 @@
 
 .sidebar {
   width: var(--sidebar-width);
-  background: #ffffff;
-  border-right: 1px solid #f0f0f5;
+  /* Subtle top-to-bottom tint — reads as "this is the premium side of
+     the app" without fighting the content area. */
+  background: linear-gradient(180deg, #ffffff 0%, #faf7ff 100%);
+  border-right: 1px solid rgba(15, 23, 42, 0.06);
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -61,7 +63,6 @@
   overflow-x: hidden;
   transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   will-change: width;
-  box-shadow: 1px 0 0 #f0f0f5;
   padding: 0.8rem 0.75rem;
 }
 
@@ -163,41 +164,53 @@
 .sidebar__link {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: 0.6rem var(--space-3);
-  border-radius: 10px;
-  font-size: 0.85rem;
+  gap: 10px;
+  /* 44px min-height is the spec — large enough to feel tappable on
+     touch devices and give active-state shadows room to breathe. */
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.88rem;
   font-weight: 500;
-  color: #64748b;
+  color: #475569;
   text-decoration: none;
-  transition: all 0.2s ease;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
   position: relative;
   border: 1px solid transparent;
 }
 
 .sidebar__link:hover {
-  background: #f8f7ff;
+  /* Soft purple tint — same hue as the active-state gradient so hover
+     reads as a preview of "if you click this, here's where it goes". */
+  background: rgba(124, 58, 237, 0.08);
   color: #1e1b4b;
   border-color: transparent;
   text-decoration: none;
 }
 
 .sidebar__link--active {
-  color: var(--color-primary);
-  font-weight: 600;
-  background: #f5f3ff;
-  border-color: #ede9fe;
+  /* Full gradient fill on the active item — the single strongest
+     visual anchor in the sidebar so the seller always knows where
+     they are without scanning. */
+  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  color: #ffffff;
+  font-weight: 700;
+  border-color: transparent;
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.28);
 }
 
+.sidebar__link--active:hover {
+  /* Keep the gradient on hover so the active state doesn't flicker
+     to the lighter hover tint when the cursor passes over. */
+  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  color: #ffffff;
+}
+
+/* The old 3px purple rail on the left edge is redundant now that the
+   whole pill fills with the gradient — suppress it explicitly so the
+   pill stays clean. */
 .sidebar__link--active::before {
-  content: '';
-  position: absolute;
-  left: -0.75rem;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--gradient-primary);
+  content: none;
 }
 
 .sidebar__link--competition {
@@ -243,10 +256,12 @@
 }
 
 .sidebar__link:hover .sidebar__link-icon {
-  color: #1e1b4b;
+  color: #7c3aed;
 }
 .sidebar__link--active .sidebar__link-icon {
-  color: var(--color-primary);
+  /* Active state has white text on the gradient pill — keep the icon
+     white too so it reads cleanly against the purple background. */
+  color: #ffffff;
 }
 
 .sidebar--collapsed .sidebar__link {
@@ -265,55 +280,71 @@
 }
 
 .sidebar__footer {
-  padding: var(--space-4) var(--space-2) 0;
-  border-top: 1px solid #f0f0f5;
+  /* Cleaner footer: no surrounding card / bordered box anymore. The
+     avatar + name sit naturally at the bottom of the sidebar with a
+     single hairline separator above them, and the logout button reads
+     as a subtle ghost link (not a boxed CTA competing with Create
+     Design at the top). */
+  padding: 12px 4px 2px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
 }
 
 .sidebar__user {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: 0.7rem;
-  border-radius: 10px;
-  background: #fafafa;
-  border: 1px solid #f0f0f5;
+  gap: 10px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: transparent;
+  border: none;
 }
 
 .sidebar__avatar {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-full);
-  background: var(--gradient-primary);
+  background: linear-gradient(135deg, #7c3aed, #a855f7);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(123, 44, 191, 0.25);
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.24);
 }
 
-.sidebar__user-info { line-height: 1.3; }
-.sidebar__user-name { font-size: 0.85rem; font-weight: 600; color: var(--color-text); }
-.sidebar__user-role { font-size: 0.7rem; color: var(--color-text-muted); text-transform: capitalize; }
+.sidebar__user-info { line-height: 1.3; min-width: 0; }
+.sidebar__user-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar__user-role {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  text-transform: capitalize;
+}
 
 .sidebar__logout-btn {
   background: transparent;
-  border: 1px solid #f0f0f5;
+  border: none;
   color: #94a3b8;
-  padding: 0.55rem 0.75rem;
+  padding: 8px 10px;
   border-radius: 10px;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
-  margin-top: var(--space-3);
+  transition: background 0.18s ease, color 0.18s ease;
+  margin-top: 6px;
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
+  justify-content: flex-start;
+  gap: 10px;
 }
 
 .sidebar__action-icon {
