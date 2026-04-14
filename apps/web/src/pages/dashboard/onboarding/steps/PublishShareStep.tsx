@@ -87,7 +87,15 @@ export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
   /* Redirect home after celebrating. */
   useEffect(() => {
     if (completed) {
-      const timer = setTimeout(() => navigate("/dashboard", { replace: true }), 2800);
+      /* Land on /dashboard/products (where the new product lives) with a
+         query flag the ProductsPage reads to show a welcome card. The
+         old flow redirected to /dashboard which was quieter — sellers
+         landed on an empty overview and lost the momentum of having
+         just gone live. Products is where the action is. */
+      const timer = setTimeout(
+        () => navigate("/dashboard/products?justOnboarded=1", { replace: true }),
+        2800,
+      );
       return () => clearTimeout(timer);
     }
   }, [completed, navigate]);

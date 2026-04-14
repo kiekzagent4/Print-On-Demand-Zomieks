@@ -44,10 +44,12 @@ export function OnboardingWizard() {
     [vm.products],
   );
 
-  // Redirect to dashboard when wizard is completed (via useEffect, not during render)
+  // Redirect to /dashboard/products when wizard is completed (via
+  // useEffect, not during render). The ?justOnboarded=1 flag is what
+  // ProductsPage uses to show the welcome card above the products grid.
   useEffect(() => {
     if (!wizard.loading && wizard.completedAt) {
-      navigate("/dashboard", { replace: true });
+      navigate("/dashboard/products?justOnboarded=1", { replace: true });
     }
   }, [wizard.loading, wizard.completedAt, navigate]);
 

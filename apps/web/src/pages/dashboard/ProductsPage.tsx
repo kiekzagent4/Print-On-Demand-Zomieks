@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
@@ -7,6 +7,7 @@ import { useToast } from "../../components/Toast";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
 import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
+import { OnboardingWelcomePanel } from "../../components/OnboardingWelcomePanel";
 import { ProfitInlay } from "../../components/ProfitInlay";
 import { ProfitDisplay } from "@zomieks/design-tool";
 import { ProductRowActions } from "./ProductRowActions";
@@ -28,6 +29,31 @@ export function ProductsPage() {
   const [showSampleCart, setShowSampleCart] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
+
+  /* ---- Post-onboarding welcome ------------------------------------ *
+   * The onboarding wizard redirects to this page with ?justOnboarded=1 *
+   * after the seller completes step 5. We read the flag once on mount *
+   * and show a dismissible welcome card above the products grid; the  *
+   * flag gets stripped from the URL so a refresh doesn't re-show it.  */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [showOnboardingWelcome, setShowOnboardingWelcome] = useState(
+    () => searchParams.get("justOnboarded") === "1",
+  );
+  useEffect(() => {
+    if (searchParams.get("justOnboarded") === "1") {
+      /* Strip the flag so the URL reads /dashboard/products cleanly
+         after the redirect. We keep the welcome state in React so the
+         card stays mounted until the user dismisses or navigates. */
+      const next = new URLSearchParams(searchParams);
+      next.delete("justOnboarded");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const onboardingProduct = showOnboardingWelcome ? vm.products[0] : null;
+  const welcomeStoreUrl = storeSlug
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}/store/${storeSlug}`
+    : "";
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<"all" | "original" | "marketplace" | "samples">("all");
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
@@ -200,11 +226,23 @@ export function ProductsPage() {
 
   return (
     <>
+      {/* Onboarding welcome — shown exactly once after the wizard
+          redirects here with ?justOnboarded=1. Fires only if the
+          seller actually has a product (they might have skipped the
+          design step). Dismissible; doesn't persist across sessions. */}
+      {showOnboardingWelcome && onboardingProduct && (
+        <OnboardingWelcomePanel
+          product={onboardingProduct}
+          storeUrl={welcomeStoreUrl}
+          onDismiss={() => setShowOnboardingWelcome(false)}
+        />
+      )}
+
       {/* Inline first-sale success path — fires the moment a product goes live
           so the seller's dopamine is captured for the share action. Cleared
           on dismiss; doesn't persist across navigation, so it stays a moment-
           of-publish artefact rather than ambient nag. */}
-      {justPublishedProduct && storeSlug && (
+      {justPublishedProduct && storeSlug && !showOnboardingWelcome && (
         <FirstSaleSuccessPanel
           variant="fresh-publish"
           storeName={user?.name || storeSlug || "your store"}
