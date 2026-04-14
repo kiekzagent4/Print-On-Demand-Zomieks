@@ -205,8 +205,12 @@ export function DesignTool({
   /* ---- Export DPI setting ------------------------------------------ */
   const [exportDpi, setExportDpi] = useState(300);
 
-  /* ---- Mobile FAB (floating action button) state ------------------- */
-  const [fabOpen, setFabOpen] = useState(false);
+  /* ---- Mobile "More" bottom-sheet state ---------------------------- *
+   * The simplified mobile nav keeps 4 primary actions in the bottom   *
+   * bar (Templates / Text / Upload / Publish). Everything else        *
+   * (Colors, Shapes, Layers, Settings) lives behind a "More" button   *
+   * that opens this bottom sheet so the main bar stays calm.          */
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   /* ---- Mobile swipe-to-switch-view state -------------------------- */
   const canvasSwipeStartX = useRef<number | null>(null);
@@ -1743,7 +1747,7 @@ export function DesignTool({
           }}
           onClick={(e) => {
             // Click on canvas background → close sidebar panel + close FAB
-            if (e.target === e.currentTarget) { setActiveTab(null); setFabOpen(false); }
+            if (e.target === e.currentTarget) { setActiveTab(null); setMobileMoreOpen(false); }
             // Close context menu on click
             if (contextMenu) setContextMenu(null);
           }}
@@ -2038,8 +2042,12 @@ export function DesignTool({
           padding: isMobile && propsCollapsed ? "0 14px" : isMobile ? "8px 14px" : "16px 14px",
           display: "flex", flexDirection: "column", gap: propsCollapsed ? 0 : isMobile ? 8 : 12,
           ...(isMobile ? {
+            /* Contextual selection sheet — max 35% viewport height per
+               the mobile-UX spec so the seller can still see the canvas
+               while editing the selected object. 16px top radius reads
+               as "sheet attached to the bottom nav below". */
             position: "fixed" as const, left: 0, right: 0, bottom: 64, top: "auto",
-            maxHeight: propsCollapsed ? "44px" : "28vh", borderTop: "1px solid rgba(0,0,0,0.08)",
+            maxHeight: propsCollapsed ? "44px" : "35vh", borderTop: "1px solid rgba(0,0,0,0.08)",
             borderRadius: "16px 16px 0 0", zIndex: 45,
             transition: "max-height 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
             fontSize: "0.85em",
@@ -2508,50 +2516,14 @@ export function DesignTool({
         </div>
       )}
 
-      {/* ========== MOBILE BOTTOM ACTION BAR — contextual + native-feel ========== */}
-      {/* ========== MOBILE FAB — quick add text/image/shape ========== */}
-      {isMobile && !hasSelection && !activeTab && (
-        <div style={{ position: "fixed", bottom: 80, right: 16, zIndex: 90, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-          {fabOpen && (
-            <>
-              <button type="button" onClick={() => { onAddText(); setFabOpen(false); }}
-                style={{
-                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
-                  background: "linear-gradient(135deg, #4f46e5, #6366f1)", color: "#fff",
-                  fontSize: "1.1rem", fontWeight: 800, boxShadow: "0 4px 16px rgba(79,70,229,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
-                }}>T</button>
-              <button type="button" onClick={() => { setActiveTab("images"); setFabOpen(false); }}
-                style={{
-                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
-                  background: "linear-gradient(135deg, #0891b2, #06b6d4)", color: "#fff",
-                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(8,145,178,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both",
-                }}>🖼</button>
-              <button type="button" onClick={() => { canvasHandle.current?.addShape("rectangle"); pushHistory(); setFabOpen(false); }}
-                style={{
-                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
-                  background: "linear-gradient(135deg, #d946ef, #a855f7)", color: "#fff",
-                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(168,85,247,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both",
-                }}>◇</button>
-            </>
-          )}
-          <button type="button" onClick={() => setFabOpen((o) => !o)}
-            style={{
-              width: 56, height: 56, borderRadius: "50%", border: "none", cursor: "pointer",
-              background: fabOpen ? "linear-gradient(135deg, #ef4444, #f87171)" : "linear-gradient(135deg, #7c3aed, #a855f7)",
-              color: "#fff", fontSize: "1.5rem", fontWeight: 300,
-              boxShadow: "0 6px 24px rgba(124,58,237,0.4)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              transform: fabOpen ? "rotate(45deg)" : "none",
-              transition: "transform 0.2s, background 0.2s",
-            }}>+</button>
-        </div>
-      )}
+      {/* ========== MOBILE BOTTOM ACTION BAR — simplified 4-item nav ==========
+          The FAB + contextual tab-switching bar got replaced with a fixed
+          4-item nav (Templates / Text / Upload / Publish) plus a "More"
+          bottom sheet for Colors / Shapes / Layers / Settings. Rationale:
+          the old bar was re-arranging itself as the seller selected
+          objects, which moved the primary actions around and created
+          decision fatigue. The new bar is muscle-memory stable — Publish
+          is always in the same spot. */}
 
       {/* Mobile Quick Actions — floating bar for undo/redo/delete/duplicate */}
       <MobileQuickActions
@@ -2578,75 +2550,67 @@ export function DesignTool({
         padding: "0 4px",
         paddingBottom: "env(safe-area-inset-bottom, 0)",
       }}>
-        {/* Contextual tabs: adapt based on selected object type */}
+        {/* ---- Fixed 4-item primary nav + More + Publish ----
+             Each tab stays in the same spot regardless of selection, so
+             sellers build muscle memory. Object-specific controls live in
+             the selection bottom sheet that rises above this bar. */}
         {(() => {
-          // When an object is selected, show contextual actions
-          const contextualTabs: Array<{ icon: string; label: string; tab: SidebarTab }> = (() => {
-            if (hasSelection && selectedObject) {
-              switch (selectedObject.type) {
-                case "text":
-                  return [
-                    { icon: "T", label: "Text", tab: "text" as SidebarTab },
-                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
-                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-                  ];
-                case "image":
-                  return [
-                    { icon: "🖼", label: "Image", tab: "images" as SidebarTab },
-                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
-                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-                  ];
-                case "shape":
-                  return [
-                    { icon: "◇", label: "Shape", tab: "shapes" as SidebarTab },
-                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
-                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-                  ];
-                default:
-                  break;
-              }
-            }
-            // Default tabs (nothing selected)
-            return [
-              { icon: "🎨", label: "Colors", tab: "colors" as SidebarTab },
-              { icon: "T", label: "Text", tab: "text" as SidebarTab },
-              { icon: "🖼", label: "Images", tab: "images" as SidebarTab },
-              { icon: "◇", label: "Shapes", tab: "shapes" as SidebarTab },
-              { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-            ];
-          })();
+          const primaryItems: Array<{
+            icon: string; label: string; onClick: () => void; activeWhen: boolean;
+          }> = [
+            {
+              icon: "\u{1F4CB}",
+              label: "Templates",
+              onClick: () => {
+                setActiveTab(activeTab === "templates" ? null : "templates");
+                setMobileMoreOpen(false);
+              },
+              activeWhen: activeTab === "templates",
+            },
+            {
+              icon: "T",
+              label: "Text",
+              onClick: () => {
+                /* Nothing selected → drop a text box straight on the
+                   canvas (one tap to start typing). If there IS a
+                   selection or the text panel's already open, toggle the
+                   panel instead so the seller can edit. */
+                if (!hasSelection && activeTab !== "text") { onAddText(); return; }
+                setActiveTab(activeTab === "text" ? null : "text");
+                setMobileMoreOpen(false);
+              },
+              activeWhen: activeTab === "text",
+            },
+            {
+              icon: "\u{1F4E4}",
+              label: "Upload",
+              onClick: () => {
+                setActiveTab(activeTab === "images" ? null : "images");
+                setMobileMoreOpen(false);
+              },
+              activeWhen: activeTab === "images",
+            },
+          ];
 
-          return contextualTabs.map((item) => (
+          return primaryItems.map((item) => (
             <button
-              key={item.label + item.tab}
+              key={item.label}
               type="button"
-              onClick={() => {
-                // UX: "Text" button adds text directly when nothing is selected (no panel needed)
-                if (item.tab === "text" && !hasSelection && activeTab !== "text") {
-                  onAddText();
-                  return;
-                }
-                const newTab = activeTab === item.tab ? null : item.tab;
-                setActiveTab(newTab);
-                // Dismiss properties panel when opening a sidebar to prevent overlap
-                if (newTab && hasSelection) {
-                  const eng = canvasHandle.current?.getEngine();
-                  if (eng) { eng.clearSelection(); setSelectedObject(null); setHasSelection(false); }
-                }
-              }}
+              onClick={item.onClick}
               style={{
                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-                background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-                color: activeTab === item.tab ? "#fff" : "#64748b",
+                background: item.activeWhen ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+                color: item.activeWhen ? "#fff" : "#64748b",
                 border: "none", cursor: "pointer", borderRadius: 12,
                 padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-                minWidth: 48, minHeight: 48, transition: "all 0.15s",
+                minWidth: 48, minHeight: 48,
+                transition: "background 0.15s ease, color 0.15s ease",
                 WebkitTapHighlightColor: "transparent",
               }}
             >
               <span style={{
-                fontSize: item.tab === "text" ? "1.1rem" : "1.05rem",
-                fontWeight: item.tab === "text" ? 800 : 400,
+                fontSize: item.label === "Text" ? "1.1rem" : "1.05rem",
+                fontWeight: item.label === "Text" ? 800 : 400,
               }}>
                 {item.icon}
               </span>
@@ -2655,34 +2619,26 @@ export function DesignTool({
           ));
         })()}
 
-        {/* More button — access Templates, History, Pricing, etc. */}
+        {/* More button — opens the secondary bottom sheet */}
         <button
           type="button"
-          onClick={() => {
-            const extraTabs: SidebarTab[] = ["templates", "clipart", "history", "pricing", "settings", "preview"];
-            const currentIdx = extraTabs.indexOf(activeTab as SidebarTab);
-            if (currentIdx >= 0) {
-              setActiveTab(null);
-            } else {
-              setActiveTab("templates");
-            }
-          }}
+          onClick={() => setMobileMoreOpen((v) => !v)}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-            background: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
-              ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-            color: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
-              ? "#fff" : "#64748b",
+            background: mobileMoreOpen ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+            color: mobileMoreOpen ? "#fff" : "#64748b",
             border: "none", cursor: "pointer", borderRadius: 12,
             padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
-            minWidth: 56, WebkitTapHighlightColor: "transparent",
+            minWidth: 56,
+            transition: "background 0.15s ease, color 0.15s ease",
+            WebkitTapHighlightColor: "transparent",
           }}
         >
           <span style={{ fontSize: "1.05rem" }}>⋯</span>
           <span style={{ fontSize: "0.62rem" }}>More</span>
         </button>
 
-        {/* Finish button — larger touch target */}
+        {/* Publish — always last, always green, always there */}
         <button type="button" onClick={handleExport} disabled={exporting}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
@@ -2692,45 +2648,91 @@ export function DesignTool({
             minWidth: 56, WebkitTapHighlightColor: "transparent",
           }}
         >
-          <span style={{ fontSize: "1.05rem" }}>✓</span>
-          <span style={{ fontSize: "0.62rem" }}>{exporting ? (exportProgress || "...") : "Done"}</span>
+          <span style={{ fontSize: "1.05rem" }}>{"\u2713"}</span>
+          <span style={{ fontSize: "0.62rem" }}>{exporting ? (exportProgress || "...") : "Publish"}</span>
         </button>
       </div>
       )}
 
-      {/* UX #10: Mobile color quick-picker bar — shows above mobile bar when Color tab is active */}
-      {isMobile && activeTab === "colors" && hasSelection && selectedObject && (
-        <div style={{
-          position: "fixed", bottom: 68, left: 0, right: 0, zIndex: 95,
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          padding: "8px 16px",
-          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
-          borderTop: "1px solid rgba(0,0,0,0.06)",
-        }}>
-          {["#000000", "#FFFFFF", "#EF4444", "#3B82F6", "#22C55E", "#EAB308", "#A855F7", "#F97316"].map((color) => (
-            <button key={color} type="button"
-              onClick={() => {
-                const engine = canvasHandle.current?.getEngine();
-                if (!engine) return;
-                if (selectedObject.type === "text") {
-                  engine.updateTextProps(selectedObject.id, { fill: color });
-                } else if (selectedObject.type === "shape") {
-                  engine.updateObject(selectedObject.id, { fill: color });
-                }
-                handleCanvasModified();
-                const updated = engine.getObject(selectedObject.id);
-                if (updated) setSelectedObject({ ...updated });
-                try { navigator.vibrate?.(5); } catch {}
-              }}
+      {/* ========== MOBILE "More" BOTTOM SHEET ==========
+          Four secondary actions (Colors, Shapes, Layers, Settings) live
+          here instead of in the main bar. Tapping one closes the sheet
+          and opens the corresponding sidebar panel. Backdrop click closes
+          with no action. Max 35vh so the canvas stays visible above. */}
+      {isMobile && mobileMoreOpen && (
+        <>
+          <div
+            onClick={() => setMobileMoreOpen(false)}
+            aria-hidden
+            style={{
+              position: "fixed", inset: 0, zIndex: 110,
+              background: "rgba(15,23,42,0.35)",
+              backdropFilter: "blur(2px)",
+            }}
+          />
+          <div
+            role="dialog"
+            aria-label="More actions"
+            style={{
+              position: "fixed",
+              left: 0, right: 0, bottom: 64,
+              zIndex: 120,
+              background: "#fff",
+              borderTopLeftRadius: 18, borderTopRightRadius: 18,
+              boxShadow: "0 -12px 40px rgba(15,23,42,0.18)",
+              padding: "14px 14px 18px",
+              maxHeight: "35vh",
+              overflowY: "auto",
+              animation: "dtFabPop 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
+            <div
+              aria-hidden
               style={{
-                width: 32, height: 32, borderRadius: "50%", border: color === "#FFFFFF" ? "2px solid #e2e8f0" : "2px solid transparent",
-                background: color, cursor: "pointer",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
-                transition: "transform 0.15s",
+                width: 44, height: 4, borderRadius: 2,
+                background: "rgba(0,0,0,0.12)",
+                margin: "0 auto 14px",
               }}
             />
-          ))}
-        </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 10,
+              }}
+            >
+              {([
+                { icon: "\u{1F3A8}", label: "Colors", tab: "colors" as SidebarTab },
+                { icon: "\u25C7",    label: "Shapes", tab: "shapes" as SidebarTab },
+                { icon: "\u2630",    label: "Layers", tab: "layers" as SidebarTab },
+                { icon: "\u2699",    label: "Settings", tab: "settings" as SidebarTab },
+              ]).map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.tab);
+                    setMobileMoreOpen(false);
+                  }}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 12,
+                    padding: "14px 16px",
+                    background: "#f8fafc",
+                    border: "1px solid rgba(15,23,42,0.06)",
+                    borderRadius: 12,
+                    fontSize: "0.9rem", fontWeight: 600, color: "#1e293b",
+                    cursor: "pointer", textAlign: "left",
+                    WebkitTapHighlightColor: "transparent",
+                    transition: "background 0.12s ease",
+                  }}
+                >
+                  <span style={{ fontSize: "1.4rem", lineHeight: 1 }}>{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
       )}
 
       {/* Mobile toast notification */}
