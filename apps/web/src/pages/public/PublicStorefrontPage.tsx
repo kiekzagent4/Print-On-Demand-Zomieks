@@ -76,6 +76,8 @@ function getBestMockupUrl(p: StoreProduct): string | null {
       if (mockup.front) return resolveAssetUrl(mockup.front);
     }
   }
+  // 3. Final fallback: raw design image (better than "Image unavailable")
+  if (p.designImageUrl) return resolveAssetUrl(p.designImageUrl);
   return null;
 }
 

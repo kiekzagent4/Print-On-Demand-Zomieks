@@ -381,6 +381,21 @@ export function ProductDetailPage() {
     }
   }, []);
 
+  /* Track recently viewed products (safe — wrapped in try/catch).
+     IMPORTANT: Must be declared BEFORE any conditional return below,
+     otherwise the number of hooks between renders changes and React
+     throws error #310 ("Rendered more hooks than during the previous render"). */
+  useEffect(() => {
+    if (!product) return;
+    try {
+      const key = "zomieks_recently_viewed";
+      const existing = JSON.parse(localStorage.getItem(key) || "[]");
+      const filtered = Array.isArray(existing) ? existing.filter((p: Record<string, unknown>) => p.id !== product.id).slice(0, 9) : [];
+      filtered.unshift({ id: product.id, name: product.name || "", price: product.salePrice || 0, image: product.mockupImageUrlFront || product.designImageUrl || null, storeSlug: storeSlug || "" });
+      localStorage.setItem(key, JSON.stringify(filtered.slice(0, 10)));
+    } catch { /* ignore localStorage errors */ }
+  }, [product?.id]); // eslint-disable-line
+
   if (loading) {
     return (
       <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "60vh" }}>
@@ -419,17 +434,6 @@ export function ProductDetailPage() {
 
   // Related products (up to 4, excluding current)
   const relatedProducts = store.products.filter((p) => p.id !== product.id).slice(0, 4);
-
-  // Track recently viewed products (safe — wrapped in try/catch)
-  useEffect(() => {
-    try {
-      const key = "zomieks_recently_viewed";
-      const existing = JSON.parse(localStorage.getItem(key) || "[]");
-      const filtered = Array.isArray(existing) ? existing.filter((p: Record<string, unknown>) => p.id !== product.id).slice(0, 9) : [];
-      filtered.unshift({ id: product.id, name: product.name || "", price: product.salePrice || 0, image: product.mockupImageUrlFront || product.designImageUrl || null, storeSlug: storeSlug || "" });
-      localStorage.setItem(key, JSON.stringify(filtered.slice(0, 10)));
-    } catch { /* ignore localStorage errors */ }
-  }, [product.id]); // eslint-disable-line
 
   // Always use MockupPreview canvas overlay so the design renders on every color.
   // Use per-color template images as backgrounds when available.
@@ -905,7 +909,7 @@ export function ProductDetailPage() {
                   </div>
                   <div style={{ padding: "0.5rem 0.75rem" }}>
                     <div style={{ fontWeight: 600, fontSize: "0.82rem", color: "#1a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rp.name}</div>
-                    <div style={{ color: primary, fontWeight: 700, fontSize: "0.88rem" }}>R{rp.salePrice.toFixed(2)}</div>
+                    <div style={{ color: primary, fontWeight: 700, fontSize: "0.88rem" }}>R{(Number(rp.salePrice) || 0).toFixed(2)}</div>
                   </div>
                 </div>
               </Link>
