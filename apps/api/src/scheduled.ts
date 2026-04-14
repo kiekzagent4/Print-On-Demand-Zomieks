@@ -304,11 +304,14 @@ async function clearSettledFunds(db: D1Database, resendKey?: string): Promise<vo
             .bind(partnerId)
             .first<{ name: string; email: string }>();
           if (partner?.email) {
-            await sendEmail(resendKey, {
+            /* sendEmail signature is (EmailPayload, resendApiKey) —
+               the first three scheduled-cron sendEmail calls had the
+               args reversed. Now correct. */
+            await sendEmail({
               to: partner.email,
               subject: `Order ${row.order_ref} — Ready to Print (R${partnerEarning.toFixed(0)} credited)`,
               html: `<p>Hi ${partner.name},</p><p>Funds have cleared for order <strong>${row.order_ref}</strong>. You can now start printing.</p><p><strong>R${partnerEarning.toFixed(2)}</strong> has been credited to your balance (R${partnerPrice.toFixed(2)} product + R${shippingAmount.toFixed(2)} shipping).</p><p>Log in to your dashboard to accept and fulfill this order.</p>`,
-            });
+            }, resendKey);
           }
         } catch { /* email non-critical */ }
       }
@@ -367,11 +370,11 @@ async function checkPartnerSubscriptionExpiry(db: D1Database, resendKey?: string
             const subject = planCode === "trial"
               ? "Your Zomieks trial has ended"
               : "Your Zomieks subscription has expired";
-            await sendEmail(resendKey, {
+            await sendEmail({
               to: email,
               subject,
               html: `<p>Hi ${name},</p><p>${planCode === "trial" ? "Your 14-day free trial" : "Your Zomieks partner subscription"} has expired.</p><p>Your product templates have been hidden from the marketplace and you won't receive new orders until you subscribe.</p><p><strong>Subscribe for R999/month</strong> to continue receiving orders and growing your business.</p><p>Log in to your partner dashboard to subscribe.</p>`,
-            });
+            }, resendKey);
           } catch { /* email non-critical */ }
         }
       } else if (daysLeft <= 7 && daysLeft > 0) {
@@ -379,11 +382,11 @@ async function checkPartnerSubscriptionExpiry(db: D1Database, resendKey?: string
         warned++;
         if (resendKey) {
           try {
-            await sendEmail(resendKey, {
+            await sendEmail({
               to: email,
               subject: `Your Zomieks ${planCode === "trial" ? "trial" : "subscription"} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
               html: `<p>Hi ${name},</p><p>Your ${planCode === "trial" ? "free trial" : "partner subscription"} expires in <strong>${daysLeft} day${daysLeft === 1 ? "" : "s"}</strong>.</p><p>${planCode === "trial" ? "Subscribe for R999/month to keep receiving orders." : "Renew to keep your templates active and continue receiving orders."}</p>`,
-            });
+            }, resendKey);
           } catch { /* email non-critical */ }
         }
       }

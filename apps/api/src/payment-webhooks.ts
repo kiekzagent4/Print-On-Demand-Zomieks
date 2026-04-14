@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
-import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail, partnerOrderAssignedEmail } from "./email";
+import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
 import { addLedgerEntry } from "./ledger";
 import {
   verifyPaymentWebhookHash,
@@ -278,11 +278,19 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
             if (partnerRow?.email && orderRow) {
               const resendKey = (context.env as Record<string, string>).RESEND_API_KEY;
               if (resendKey) {
-                await sendEmail(resendKey, {
+                /* sendEmail expects (EmailPayload, resendApiKey) — not
+                   (key, payload) as this call site used to do. Also the
+                   richer partnerOrderAssignedEmail template requires
+                   product name / quantity / colour / size which we
+                   don't have in this scope without an extra join.
+                   Simple inline payload preserves the original intent
+                   (notify partner + show their earn) and keeps the
+                   webhook fast. */
+                await sendEmail({
                   to: partnerRow.email,
-                  subject: `New Order Assigned: ${orderRow.order_ref}`,
-                  html: partnerOrderAssignedEmail(partnerRow.name, orderRow.order_ref, partnerPrice),
-                });
+                  subject: `New order assigned: ${orderRow.order_ref}`,
+                  html: `<p>Hi ${partnerRow.name},</p><p>A new order <strong>${orderRow.order_ref}</strong> has been assigned to you. <strong>R${partnerPrice.toFixed(2)}</strong> will be credited once you mark it printed.</p><p>Log in to your partner dashboard to accept and fulfill this order.</p>`,
+                }, resendKey);
               }
             }
           } catch (emailErr) {
@@ -612,7 +620,13 @@ paymentWebhooksRouter.post("/payments/ozow/partner-subscription-webhook", async 
 
   const rawBody = await context.req.text();
   const params = new URLSearchParams(rawBody);
-  const norm = normaliseWebhookPayload(params);
+  /* normaliseWebhookPayload expects the OzowWebhookPayload shape (plain
+     object with PascalCase + camelCase keys), not URLSearchParams
+     directly. Mirror the pattern used by the main /payments/ozow-webhook
+     handler above (line 46) — forEach into a plain object and cast. */
+  const rawPayload: Record<string, string> = {};
+  params.forEach((v, k) => { rawPayload[k] = v; });
+  const norm = normaliseWebhookPayload(rawPayload as Parameters<typeof normaliseWebhookPayload>[0]);
 
   // Verify hash in production
   const privateKey = (context.env as Record<string, string>).OZOW_PRIVATE_KEY;
