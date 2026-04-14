@@ -179,7 +179,10 @@ app.use("*", async (context, next) => {
     path.startsWith("/available-colors") ||
     path.startsWith("/policies") ||
     path.startsWith("/payments/") ||
-    path.startsWith("/orders/track");
+    path.startsWith("/orders/track") ||
+    path.startsWith("/bundle-assets/") ||
+    path.startsWith("/assets/") ||
+    path.startsWith("/templates/");
   if (isPublicRoute) return next();
 
   // Local dev: skip bot protection (Vite proxy lacks browser fingerprint headers)
