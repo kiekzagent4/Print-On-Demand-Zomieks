@@ -31,8 +31,11 @@ export const OptimizedImage = memo(function OptimizedImage({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
 
-  // Generate Cloudflare Image Resizing URLs if the image is from our domain or R2
-  const isResizable = src.startsWith("/") || src.includes("r2.dev") || src.includes("zomieks");
+  // Cloudflare Image Resizing is a paid feature (Pro+ plan). Only emit
+  // /cdn-cgi/image/ srcSet URLs when explicitly enabled via build flag,
+  // otherwise those URLs 404 and every image shows "Image unavailable".
+  const imageResizingEnabled = import.meta.env.VITE_CF_IMAGE_RESIZING === "true";
+  const isResizable = imageResizingEnabled && (src.startsWith("/") || src.includes("r2.dev") || src.includes("zomieks"));
 
   // Item 7: Adaptive quality by network speed
   const quality = useMemo(() => {
