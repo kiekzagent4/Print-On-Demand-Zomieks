@@ -548,6 +548,8 @@ export { ContextMenu } from "./controls/ContextMenu";
 export type { ContextMenuAction } from "./controls/ContextMenu";
 export { CommentsPanel, createComment } from "./controls/CommentsPanel";
 export { AssetLibrary } from "./controls/AssetLibrary";
+export { ProfitDisplay, computeProfitBreakdown } from "./components/ProfitDisplay";
+export type { ProfitDisplayProps } from "./components/ProfitDisplay";
 export type { DesignComment, RulerGuide } from "./engine/types";
 
 export { EyedropperTool } from "./controls/EyedropperTool";

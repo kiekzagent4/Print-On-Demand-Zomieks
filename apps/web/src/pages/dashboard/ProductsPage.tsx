@@ -8,6 +8,7 @@ import { API_BASE as API, authFetch } from "../../lib/api";
 import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
 import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
 import { ProfitInlay } from "../../components/ProfitInlay";
+import { ProfitDisplay } from "@zomieks/design-tool";
 import { ProductRowActions } from "./ProductRowActions";
 
 function getMarkupBand(markup: number) {
@@ -758,11 +759,18 @@ export function ProductsPage() {
                               />
                             </div>
                           </label>
-                          {/* Live profit calculator */}
-                          <div style={{ display: "flex", gap: 12, fontSize: "0.75rem", color: "#6b7280", marginBottom: 12, flexWrap: "wrap" }}>
-                            <span>Sale: <strong style={{ color: "#111" }}>R{(product.basePrice + product.markup).toFixed(0)}</strong></span>
-                            <span>Fee: <strong style={{ color: "#f59e0b" }}>R{(product.markup * platformFeePercent / 100).toFixed(2)}</strong></span>
-                            <span>Profit: <strong style={{ color: "#16a34a" }}>R{(product.markup * (1 - platformFeePercent / 100)).toFixed(2)}</strong></span>
+                          {/* Live profit breakdown — shared ProfitDisplay
+                              replaces the old 3-span flat row so sellers see
+                              the same pricing summary used in the design tool
+                              and onboarding wizard. Updates live as the
+                              markup input changes. */}
+                          <div style={{ marginBottom: 12 }}>
+                            <ProfitDisplay
+                              basePrice={product.basePrice}
+                              markup={product.markup}
+                              platformFeePercent={platformFeePercent}
+                              density="compact"
+                            />
                           </div>
 
                           {/* Action buttons — extracted to ProductRowActions

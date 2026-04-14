@@ -32,6 +32,7 @@ import { MeasureTool } from "./controls/MeasureTool";
 import { EyedropperTool } from "./controls/EyedropperTool";
 import { ContextMenu, type ContextMenuAction } from "./controls/ContextMenu";
 import { AssetLibrary } from "./controls/AssetLibrary";
+import { ProfitDisplay } from "./components/ProfitDisplay";
 
 import { BRAND_COLOR } from "./tokens";
 
@@ -1860,12 +1861,19 @@ export function DesignTool({
           borderTop: panelBorder,
           gap: 16, flexShrink: 0,
         }}>
-          {/* LEFT — three pricing cards */}
-          <div style={{ display: "flex", alignItems: "stretch", gap: 10 }}>
-            <CostCard label="Base cost" value={`R${basePrice.toFixed(0)}`} tone="muted" />
-            <CostCard label="Selling price" value={`R${pricing.salePrice.toFixed(0)}`} tone="primary" />
-            <CostCard label="Your profit" value={`R${pricing.profit.toFixed(0)}`} tone="success" subtitle={`after R${pricing.fee.toFixed(0)} fee`} />
-          </div>
+          {/* LEFT — single profit-focused pricing block. The 4-row
+              ProfitDisplay replaces the three separate CostCard tiles
+              so "Your profit" is the dominant green number the seller
+              sees; the platform fee is shown explicitly (it used to be
+              a subtitle) so the math is transparent. */}
+          <ProfitDisplay
+            basePrice={basePrice}
+            markup={markup}
+            platformFeePercent={platformFeePercent}
+            density="compact"
+            style={{ minWidth: 260 }}
+          />
+
 
           {/* MIDDLE — subtle viewport / export-DPI context (kept but
               shrunk; this was cluttering the old bar) */}
@@ -1992,9 +2000,20 @@ export function DesignTool({
           padding: "6px 12px", background: panelBg, backdropFilter: panelBlur,
           borderTop: panelBorder, flexShrink: 0, gap: 8,
         }}>
-          <div style={{ fontSize: "0.68rem", color: "#64748b", display: "flex", gap: 6 }}>
-            <span>Sale: <strong>R{pricing.salePrice.toFixed(0)}</strong></span>
-            <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(0)}</strong></span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.72rem" }}>
+            <span style={{ color: "#64748b" }}>Sell <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(0)}</strong></span>
+            <span
+              style={{
+                padding: "3px 8px",
+                borderRadius: 8,
+                background: "rgba(22,163,74,0.08)",
+                border: "1px solid rgba(22,163,74,0.18)",
+                color: "#16a34a",
+                fontWeight: 700,
+              }}
+            >
+              Earn R{pricing.profit.toFixed(0)}
+            </span>
           </div>
           <button type="button" className="btn-primary" onClick={handleExport} disabled={exporting}
             style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #dc2626, #ef4444)", color: "#fff", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
@@ -3055,62 +3074,3 @@ export function DesignToolSafe(props: DesignToolProps) {
   );
 }
 
-/**
- * CostCard — small pricing tile for the bottom bar. Three of these sit
- * side-by-side (Base cost / Selling price / Your profit) so a seller can
- * scan the three numbers that matter without parsing a pipe-separated
- * text row. The `tone` drives the accent colour:
- *
- *   muted    — grey-on-white for "this is a cost, not yours"
- *   primary  — brand purple for "this is what the buyer pays"
- *   success  — success green for "this is your take"
- */
-type CostCardProps = {
-  label: string;
-  value: string;
-  subtitle?: string;
-  tone: "muted" | "primary" | "success";
-};
-function CostCard({ label, value, subtitle, tone }: CostCardProps) {
-  const accent =
-    tone === "success" ? "#16a34a" :
-    tone === "primary" ? "#7c3aed" :
-                         "#475569";
-  const background =
-    tone === "success" ? "rgba(22, 163, 74, 0.08)" :
-    tone === "primary" ? "rgba(124, 58, 237, 0.08)" :
-                         "rgba(15, 23, 42, 0.04)";
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        minWidth: 110,
-        padding: "6px 12px",
-        borderRadius: 12,
-        background,
-        border: `1px solid ${accent}22`,
-        lineHeight: 1.15,
-      }}
-    >
-      <span style={{
-        fontSize: "0.62rem",
-        fontWeight: 700,
-        letterSpacing: "0.06em",
-        textTransform: "uppercase",
-        color: "#64748b",
-      }}>
-        {label}
-      </span>
-      <span style={{ fontSize: "1.05rem", fontWeight: 800, color: accent, marginTop: 2 }}>
-        {value}
-      </span>
-      {subtitle && (
-        <span style={{ fontSize: "0.64rem", color: "#94a3b8", marginTop: 1 }}>
-          {subtitle}
-        </span>
-      )}
-    </div>
-  );
-}

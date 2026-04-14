@@ -1,6 +1,7 @@
 import { useCallback, useState, useMemo, useEffect, lazy, Suspense, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { DesignState, DesignExportPayload } from "@zomieks/design-tool";
+import { ProfitDisplay } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
@@ -887,29 +888,23 @@ export function DesignPage() {
               </div>
             )}
 
-            {/* Profit calculator */}
-            <div style={{
-              background: "linear-gradient(135deg, rgba(16,185,129,0.06), rgba(59,130,246,0.06))",
-              border: "1px solid rgba(16,185,129,0.15)", borderRadius: 12,
-              padding: "12px 16px", marginBottom: "0.75rem",
-            }}>
-              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8 }}>
-                Pricing Breakdown
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 16px", fontSize: "0.82rem" }}>
-                <span style={{ color: "#64748b" }}>Base cost:</span>
-                <span style={{ fontWeight: 600, textAlign: "right" }}>R{activeBasePrice.toFixed(2)}</span>
-                <span style={{ color: "#64748b" }}>Your markup:</span>
-                <span style={{ fontWeight: 600, textAlign: "right", color: "#059669" }}>R{designMarkup.toFixed(2)}</span>
-                <span style={{ color: "#64748b" }}>Sale price:</span>
-                <span style={{ fontWeight: 700, textAlign: "right" }}>R{salePrice.toFixed(2)}</span>
-                <span style={{ color: "#64748b" }}>Platform fee ({pricingSettings.platformFeePercent}%):</span>
-                <span style={{ fontWeight: 600, textAlign: "right", color: "#dc2626" }}>-R{platformFee.toFixed(2)}</span>
-                <div style={{ gridColumn: "1 / -1", borderTop: "1px solid rgba(0,0,0,0.08)", margin: "4px 0" }} />
-                <span style={{ fontWeight: 700, color: "#059669" }}>Your profit:</span>
-                <span style={{ fontWeight: 800, textAlign: "right", color: "#059669", fontSize: "1rem" }}>R{profitPerSale.toFixed(2)}</span>
-                <span style={{ color: "#64748b" }}>Margin:</span>
-                <span style={{ fontWeight: 600, textAlign: "right" }}>{profitMargin}%</span>
+            {/* Profit calculator — shared ProfitDisplay keeps the
+                listing dialog's breakdown identical to the design tool
+                and onboarding wizard. Margin % stays as a small extra
+                line below since it's specific to this publish flow. */}
+            <div style={{ marginBottom: "0.75rem" }}>
+              <ProfitDisplay
+                basePrice={activeBasePrice}
+                markup={designMarkup}
+                platformFeePercent={pricingSettings.platformFeePercent}
+              />
+              <div style={{
+                display: "flex", justifyContent: "space-between",
+                fontSize: "0.75rem", color: "#64748b",
+                padding: "6px 16px 0",
+              }}>
+                <span>Margin</span>
+                <span style={{ fontWeight: 600, color: "#475569" }}>{profitMargin}%</span>
               </div>
             </div>
 
