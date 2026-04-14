@@ -34,7 +34,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "comments" | "assets" | "palette"
+  | "preview" | "assets" | "palette"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -185,11 +185,11 @@ export function DesignSidebar({
 
   /* ---- Sidebar tab definitions --------------------------------------
      Trimmed to the five conversion-relevant tools. Removed tabs (colors,
-     clipart, history, pricing, settings, comments, assets, palette) are
-     STILL valid SidebarTab values — the parent (DesignToolV2) opens some
-     of them programmatically (e.g. mobile contextual colour picker, the
-     floating Comments / Assets panels rendered outside this component).
-     We just don't surface them in the icon strip anymore. */
+     clipart, history, pricing, settings, assets, palette) are STILL
+     valid SidebarTab values — the parent (DesignToolV2) opens some of
+     them programmatically (e.g. mobile contextual colour picker, the
+     floating Assets panel rendered outside this component). We just
+     don't surface them in the icon strip anymore. */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
     { id: "templates", icon: "\u{1F4CB}", label: "Templates" },
     { id: "text", icon: "T", label: "Text" },
@@ -773,16 +773,6 @@ export function DesignSidebar({
                 Add text, shapes, your own image, or pick a starter template
                 from the icon strip on the left.
               </p>
-            </div>
-          )}
-
-          {/* #19: Comments panel */}
-          {activeTab === "comments" && (
-            <div style={{ padding: "0 2px" }}>
-              <div style={{ textAlign: "center", padding: 16, color: "#94a3b8", fontSize: "0.78rem" }}>
-                Open the Comments panel from the sidebar to add and manage design comments.
-                Comments are placed directly on the canvas.
-              </div>
             </div>
           )}
 

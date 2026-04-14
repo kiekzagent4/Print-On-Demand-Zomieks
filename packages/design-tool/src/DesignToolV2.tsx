@@ -31,9 +31,7 @@ import { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
 import { MeasureTool } from "./controls/MeasureTool";
 import { EyedropperTool } from "./controls/EyedropperTool";
 import { ContextMenu, type ContextMenuAction } from "./controls/ContextMenu";
-import { CommentsPanel, createComment } from "./controls/CommentsPanel";
 import { AssetLibrary } from "./controls/AssetLibrary";
-import type { DesignComment } from "./engine/types";
 
 import { BRAND_COLOR } from "./tokens";
 
@@ -181,10 +179,6 @@ export function DesignTool({
 
   /* ---- #16: Context menu state -------------------------------------- */
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
-
-  /* ---- #19: Comments state ------------------------------------------ */
-  const [comments, setComments] = useState<DesignComment[]>(initialState?.comments ?? []);
-  const [commentPlacing, setCommentPlacing] = useState(false);
 
   /* ---- #13: Freehand draw mode ------------------------------------- */
   const [drawMode, setDrawMode] = useState(false);
@@ -729,12 +723,6 @@ export function DesignTool({
     if (eng) eng.setRulerGuides(rulerGuides);
   }, [rulerGuides]);
 
-  // #19: Sync comments to engine
-  useEffect(() => {
-    const eng = canvasHandle.current?.getEngine();
-    if (eng) eng.setComments(comments);
-  }, [comments]);
-
   // #13: Sync draw mode to engine
   useEffect(() => {
     const eng = canvasHandle.current?.getEngine();
@@ -793,18 +781,6 @@ export function DesignTool({
     else if (action === "zoomFit") { eng.zoomToFitAll(); setZoomState(eng.getZoom()); }
     else if (action === "zoomFitSelection") { eng.zoomToFitSelection(); setZoomState(eng.getZoom()); }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
-
-  // #19: Comment placement handler
-  const handleCanvasClickForComment = useCallback((e: React.MouseEvent) => {
-    if (!commentPlacing) return;
-    const eng = canvasHandle.current?.getEngine();
-    if (!eng) return;
-    const [cx, cy] = eng.canvasCoord(e.clientX, e.clientY);
-    const text = prompt("Enter comment:");
-    if (!text?.trim()) { setCommentPlacing(false); return; }
-    setComments((prev) => [...prev, createComment(cx, cy, text.trim(), "Designer")]);
-    setCommentPlacing(false);
-  }, [commentPlacing]);
 
   /* ---- Color change ----------------------------------------------- */
 
@@ -896,7 +872,6 @@ export function DesignTool({
         tshirtColor,
         sellableColors,
         previewColor,
-        comments: comments.length > 0 ? comments : undefined,
         guides: rulerGuides.length > 0 ? rulerGuides : undefined,
       };
 
@@ -1186,7 +1161,6 @@ export function DesignTool({
         setMeasureActive(false);
         setEyedropperActive(false);
         setDrawMode(false);
-        setCommentPlacing(false);
         setContextMenu(null);
       }
       // F11: Copy (Ctrl+C)
@@ -1569,24 +1543,6 @@ export function DesignTool({
         isMobile={isMobile}
       />
 
-      {/* #19: Comments floating panel */}
-      {activeTab === "comments" && !isMobile && (
-        <div style={{
-          position: "absolute", left: 340, top: 44, bottom: 40, width: 280, zIndex: 30,
-          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(20px)",
-          borderRadius: 14, border: "1px solid rgba(0,0,0,0.06)",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.1)", overflowY: "auto", padding: 14,
-        }}>
-          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "#1e293b", marginTop: 0, marginBottom: 12 }}>Comments</h3>
-          <CommentsPanel
-            comments={comments}
-            onCommentsChange={setComments}
-            isPlacing={commentPlacing}
-            onStartPlacing={() => setCommentPlacing(true)}
-            onCancelPlacing={() => setCommentPlacing(false)}
-          />
-        </div>
-      )}
 
       {/* #17: Asset Library floating panel */}
       {activeTab === "assets" && !isMobile && (
@@ -1611,7 +1567,6 @@ export function DesignTool({
                 tshirtColor,
                 sellableColors,
                 previewColor,
-                comments: comments.length > 0 ? comments : undefined,
                 guides: rulerGuides.length > 0 ? rulerGuides : undefined,
               };
             }}
@@ -1620,7 +1575,6 @@ export function DesignTool({
               const stateStr = JSON.stringify({ objects: state.objects ?? [] });
               canvasHandle.current.loadFromJSON(stateStr);
               if (state.tshirtColor) setTshirtColor(state.tshirtColor);
-              if (state.comments) setComments(state.comments);
               if (state.guides) setRulerGuides(state.guides);
               pushHistory();
             }}
@@ -1777,7 +1731,7 @@ export function DesignTool({
           minHeight: 0,
           position: "relative",
           touchAction: isMobile ? "none" : undefined,
-          cursor: drawMode ? "crosshair" : commentPlacing ? "crosshair" : eraserMode ? "not-allowed" : undefined,
+          cursor: drawMode ? "crosshair" : eraserMode ? "not-allowed" : undefined,
           filter: cmykPreview ? "saturate(0.82) contrast(0.93) brightness(0.96) hue-rotate(-3deg)" : undefined,
           transition: "filter 0.3s ease",
           userSelect: "none",
@@ -1787,8 +1741,6 @@ export function DesignTool({
             setContextMenu({ x: e.clientX, y: e.clientY });
           }}
           onClick={(e) => {
-            // #19: Comment placement
-            if (commentPlacing) { handleCanvasClickForComment(e); return; }
             // Click on canvas background → close sidebar panel + close FAB
             if (e.target === e.currentTarget) { setActiveTab(null); setFabOpen(false); }
             // Close context menu on click
