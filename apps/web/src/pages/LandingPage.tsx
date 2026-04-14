@@ -148,6 +148,55 @@ export function LandingPage() {
         flex-direction: column !important;
       }
     }
+
+    /* ------------------------------------------------------------ */
+    /*  Hero — mobile responsive (3-step grid + profit example)      */
+    /* ------------------------------------------------------------ */
+    @media (max-width: 768px) {
+      .landing-hero {
+        padding: 4.5rem 1.25rem 2.5rem !important;
+        min-height: auto !important;
+      }
+      .landing-hero-steps {
+        grid-template-columns: 1fr !important;
+        gap: 0.75rem !important;
+        margin-bottom: 2rem !important;
+      }
+      .landing-hero-profit {
+        padding: 0.85rem 1rem !important;
+        gap: 0.35rem !important;
+      }
+      .landing-hero-cta-primary {
+        width: 100% !important;
+        justify-content: center !important;
+      }
+    }
+
+    /* On very narrow screens, stack the profit example vertically so the
+       maths stays readable. */
+    @media (max-width: 520px) {
+      .landing-hero-profit {
+        flex-direction: column !important;
+      }
+      .landing-hero-profit > [aria-hidden] {
+        display: none !important;
+      }
+    }
+
+    /* ------------------------------------------------------------ */
+    /*  Social proof — mobile responsive (stat tiles + quote cards)  */
+    /* ------------------------------------------------------------ */
+    @media (max-width: 768px) {
+      .landing-proof-stats {
+        grid-template-columns: 1fr !important;
+        gap: 1.25rem !important;
+        padding: 1.5rem 1rem !important;
+      }
+      .landing-proof-quotes {
+        grid-template-columns: 1fr !important;
+        gap: 1rem !important;
+      }
+    }
   `, []);
 
   return (

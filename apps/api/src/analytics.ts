@@ -588,8 +588,7 @@ analyticsRouter.get("/admin/finances", async (c) => {
       `SELECT
          (SELECT COALESCE(SUM(partner_price), 0) FROM partner_orders WHERE status = 'completed') AS partner_printing_costs,
          (SELECT COALESCE(SUM(actual_shipping_cost), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS shipping_costs,
-         (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS shipping_profit,
-         (SELECT COALESCE(SUM(amount_zar), 0) FROM ai_credit_purchases WHERE status = 'paid') AS ai_generation_costs`
+         (SELECT COALESCE(SUM(shipping_markup), 0) FROM orders WHERE status IN ('paid','completed','shipped','delivered')) AS shipping_profit`
     ).first<Record<string, number>>(),
 
     // 6. Marketplace (Design Hub) financial overview — wrapped in catch for fresh DBs
@@ -670,7 +669,6 @@ analyticsRouter.get("/admin/finances", async (c) => {
       partnerPrintingCosts: Number(costs?.partner_printing_costs || 0),
       shippingCosts: Number(costs?.shipping_costs || 0),
       shippingProfit: Number(costs?.shipping_profit || 0),
-      aiGenerationCosts: Number(costs?.ai_generation_costs || 0),
     },
     marketplace: {
       totalSales: Number(marketplaceOverview?.total_sales || 0),

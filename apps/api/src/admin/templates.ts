@@ -428,12 +428,9 @@ templatesRouter.get("/admin/sellers", async (context) => {
                       COALESCE(sb.available_amount, 0) AS available_amount,
                       COALESCE(sb.pending_amount, 0) AS pending_amount,
                       (SELECT COUNT(*) FROM products WHERE seller_id = s.id) AS product_count,
-                      (SELECT COUNT(*) FROM orders WHERE seller_id = s.id) AS order_count,
-                      COALESCE(ac.balance, 0) AS ai_credits,
-                      COALESCE(ac.free_monthly_balance, 0) AS ai_free_credits
+                      (SELECT COUNT(*) FROM orders WHERE seller_id = s.id) AS order_count
                FROM sellers s
-               LEFT JOIN seller_balances sb ON sb.seller_id = s.id
-               LEFT JOIN seller_ai_credits ac ON ac.seller_id = s.id`;
+               LEFT JOIN seller_balances sb ON sb.seller_id = s.id`;
 
   const conditions: string[] = ["(s.is_sandbox IS NULL OR s.is_sandbox = 0)"];
   const binds: unknown[] = [];
@@ -551,7 +548,6 @@ templatesRouter.delete("/admin/sellers/:id", async (context) => {
     database.prepare("DELETE FROM orders WHERE seller_id = ?1").bind(sellerId),
     database.prepare("DELETE FROM products WHERE seller_id = ?1").bind(sellerId),
     database.prepare("DELETE FROM seller_assets WHERE seller_id = ?1").bind(sellerId),
-    database.prepare("DELETE FROM ai_generation_log WHERE seller_id = ?1").bind(sellerId),
     database.prepare("DELETE FROM platform_settings WHERE key LIKE '%' || ?1 || '%'").bind(sellerId),
     database.prepare("DELETE FROM sellers WHERE id = ?1").bind(sellerId),
   ]);
@@ -559,31 +555,8 @@ templatesRouter.delete("/admin/sellers/:id", async (context) => {
   return context.json({ ok: true });
 });
 
-/** PUT /admin/sellers/:id/credits — set AI credit balance for a seller */
-templatesRouter.put("/admin/sellers/:id/credits", async (context) => {
-  const authError = requireRole(context, ["admin"]);
-  if (authError) return authError;
-  const database = requireDatabase(context);
-  if (!database) return context.json({ error: "DB not configured" }, 503);
-
-  const sellerId = context.req.param("id");
-  const body = await context.req.json<{ balance: number }>();
-
-  if (typeof body.balance !== "number" || body.balance < 0) {
-    return context.json({ error: "balance must be a non-negative number" }, 400);
-  }
-
-  const credits = Math.round(body.balance);
-
-  // Upsert seller_ai_credits row (seller_id is the PRIMARY KEY — no separate id column)
-  await database.prepare(
-    `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_used, updated_at)
-     VALUES (?1, ?2, 0, 0, CURRENT_TIMESTAMP)
-     ON CONFLICT(seller_id) DO UPDATE SET balance = ?2, updated_at = CURRENT_TIMESTAMP`,
-  ).bind(sellerId, credits).run();
-
-  return context.json({ ok: true, balance: credits });
-});
+/* (Removed: PUT /admin/sellers/:id/credits — AI credit balance endpoint;
+   AI generation feature retired.) */
 
 /* ------------------------------------------------------------------ */
 /* Admin: Seller verify email                                          */

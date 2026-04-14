@@ -6,6 +6,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { PublicLayout } from "./layouts/PublicLayout";
 import { DashboardLayout } from "./layouts/DashboardLayout";
 import { ToastProvider } from "./components/Toast";
+import { TokensStyleInjector } from "./components/TokensStyleInjector";
 import { CartProvider } from "./context/CartContext";
 import { CartDrawer } from "./components/CartDrawer";
 // [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
@@ -59,6 +60,7 @@ const AdminLoginPage = lazyRetry(() => import("./pages/AdminLoginPage").then(m =
 const OverviewPage = lazyRetry(() => import("./pages/dashboard/OverviewPage").then(m => ({ default: m.OverviewPage })));
 const OnboardingWizard = lazyRetry(() => import("./pages/dashboard/onboarding/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
 const ProductsPage = lazyRetry(() => import("./pages/dashboard/ProductsPage").then(m => ({ default: m.ProductsPage })));
+const SalesPage = lazyRetry(() => import("./pages/dashboard/SalesPage").then(m => ({ default: m.SalesPage })));
 const DesignPage = lazyRetry(() => import("./pages/dashboard/DesignPage").then(m => ({ default: m.DesignPage })));
 const DesignHubPage = lazyRetry(() => import("./pages/dashboard/DesignHubPage").then(m => ({ default: m.DesignHubPage })));
 const DesignHubDetailPage = lazyRetry(() => import("./pages/dashboard/DesignHubDetailPage").then(m => ({ default: m.DesignHubDetailPage })));
@@ -110,9 +112,6 @@ const KycPage = lazyRetry(() => import("./pages/dashboard/KycPage").then(m => ({
 // const PartnerSubscriptionPage = lazyRetry(() => import("./pages/partner/PartnerSubscriptionPage"));
 // const AdminPartnersPage = lazyRetry(() => import("./pages/admin/AdminPartnersPage").then(m => ({ default: m.AdminPartnersPage })));
 // const AdminPartnerAnalyticsPage = lazyRetry(() => import("./pages/admin/AdminPartnerAnalyticsPage").then(m => ({ default: m.AdminPartnerAnalyticsPage })));
-// [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate
-// const AdminAiSettingsPage = lazyRetry(() => import("./pages/admin/AdminAiSettingsPage").then(m => ({ default: m.AdminAiSettingsPage })));
-// const CreditsPage = lazyRetry(() => import("./pages/dashboard/CreditsPage").then(m => ({ default: m.CreditsPage })));
 const CompetitionsPage = lazyRetry(() => import("./pages/dashboard/CompetitionsPage").then(m => ({ default: m.CompetitionsPage })));
 const MarketplacePage = lazyRetry(() => import("./pages/dashboard/MarketplacePage").then(m => ({ default: m.MarketplacePage })));
 const AdminDesignHubPage = lazyRetry(() => import("./pages/admin/AdminDesignHubPage").then(m => ({ default: m.AdminDesignHubPage })));
@@ -149,6 +148,10 @@ function DashboardRoutes() {
 export function App() {
   return (
     <AuthProvider>
+      {/* Mounts a <style> block built from tokens.ts so the JS object
+          drives the CSS variables that base.css consumes. Mounted once
+          at the very top of the tree; never unmounts. */}
+      <TokensStyleInjector />
       <ToastProvider>
       <CartProvider>
       <BrowserRouter>
@@ -212,6 +215,7 @@ export function App() {
               <Route path="/dashboard" element={<OverviewPage />} />
               <Route path="/dashboard/onboarding" element={<OnboardingWizard />} />
               <Route path="/dashboard/products" element={<ProductsPage />} />
+              <Route path="/dashboard/sales" element={<SalesPage />} />
               <Route path="/dashboard/collections" element={<CollectionsPage />} />
               <Route path="/dashboard/products/design" element={<DesignPage />} />
               <Route path="/dashboard/storefront" element={<WebsiteBuilderPage />} />
@@ -222,7 +226,6 @@ export function App() {
               <Route path="/dashboard/settings" element={<SettingsPage />} />
               <Route path="/dashboard/competitions" element={<CompetitionsPage />} />
               <Route path="/dashboard/marketplace" element={<MarketplacePage />} />
-              {/* [AI FEATURE HIDDEN] <Route path="/dashboard/credits" element={<CreditsPage />} /> */}
               <Route path="/dashboard/design-hub" element={<DesignHubPage />} />
               <Route path="/dashboard/design-hub/:designId" element={<DesignHubDetailPage />} />
               <Route path="/dashboard/kyc" element={<KycPage />} />
@@ -248,7 +251,6 @@ export function App() {
               <Route path="/admin/partners" element={<AdminPartnersPage />} />
               <Route path="/admin/partner-analytics" element={<AdminPartnerAnalyticsPage />} />
               */}
-              {/* [AI FEATURE HIDDEN] <Route path="/admin/ai-settings" element={<AdminAiSettingsPage />} /> */}
               <Route path="/admin/competitions" element={<AdminCompetitionsPage />} />
               <Route path="/admin/ledger" element={<AdminLedgerPage />} />
               <Route path="/admin/withdrawals" element={<AdminWithdrawalsPage />} />

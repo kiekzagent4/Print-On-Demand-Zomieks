@@ -25,6 +25,11 @@ function saveItems(items: SampleCartItem[]) {
 
 export function useSampleCart() {
   const [items, setItems] = useState<SampleCartItem[]>(loadItems);
+  /* Rush-delivery is a per-cart flag (not per-item) — sellers either
+     want their entire sample bundle in 2-3 days for an extra R50, or
+     they don't. Lives in component state so it resets per session;
+     persisting it would risk silently re-charging on the next visit. */
+  const [rushDelivery, setRushDelivery] = useState(false);
 
   useEffect(() => { saveItems(items); }, [items]);
 
@@ -40,12 +45,13 @@ export function useSampleCart() {
     setItems((prev) => prev.filter((i) => !(i.productId === productId && i.size === size && i.color === color)));
   }, []);
 
-  const clearCart = useCallback(() => { setItems([]); }, []);
+  const clearCart = useCallback(() => { setItems([]); setRushDelivery(false); }, []);
+  const toggleRush = useCallback(() => { setRushDelivery((r) => !r); }, []);
 
   const subtotal = items.reduce((sum, i) => sum + i.basePrice, 0);
   const shipping = items.length > 0 ? 100 + Math.max(0, items.length - 1) * 30 : 0; // R100 base + R30 per extra
 
-  return { items, addItem, removeItem, clearCart, subtotal, shipping, itemCount: items.length };
+  return { items, addItem, removeItem, clearCart, subtotal, shipping, itemCount: items.length, rushDelivery, toggleRush };
 }
 
 interface SampleCartDrawerProps {

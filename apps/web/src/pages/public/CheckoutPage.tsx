@@ -4,6 +4,8 @@ import { API_BASE as API } from "../../lib/api";
 import { useCart } from "../../context/CartContext";
 import { validateForm, validateField, field, required, email as emailRule, phone as phoneRule, postalCode as postalCodeRule, minLength } from "../../lib/validation";
 import { FormField } from "../../components/FormField";
+import { TrustBar } from "../../components/TrustBar";
+import { tokens, brandGradient } from "../../styles/tokens";
 
 const checkoutSchema = {
   fullName: field(required("Full name is required"), minLength(2, "Name must be at least 2 characters")),
@@ -499,144 +501,101 @@ export function CheckoutPage() {
     );
   }
 
-  if (state === "processing" || state === "redirecting") {
-    return (
-      <div className="checkout-page">
-        <div className="checkout-card" style={{ textAlign: "center" }}>
-          <div className="spinner" style={{ margin: "0 auto var(--space-6)" }} />
-          <h2>{state === "redirecting" ? "Redirecting to Ozow..." : "Processing Payment..."}</h2>
-          <p style={{ color: "var(--color-text-secondary)" }}>
-            {state === "redirecting"
-              ? "You'll be redirected to Ozow for secure payment."
-              : "Please do not close this window."}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   // Compute totals — sample mode uses base price only, regular mode uses cart
   const displaySubtotal = isSample && sampleProduct ? sampleProduct.basePrice : subtotal;
   const displayTotal = displaySubtotal + shippingAmount;
   const displayVat = displayTotal * (vatRatePercent / (100 + vatRatePercent));
+  const isProcessing = state === "processing" || state === "redirecting";
+
+  // SAMPLE ORDER — isolated, opinionated path for sellers buying their own
+  // product. Kept in the same file so route logic stays simple, but rendered
+  // through a dedicated component so the buyer-facing flow above doesn't have
+  // to know about it.
+  if (isSample && sampleProduct) {
+    return (
+      <SampleCheckoutView
+        product={sampleProduct}
+        size={sampleSize}
+        color={sampleColor}
+        shippingAmount={shippingAmount}
+        vatRatePercent={vatRatePercent}
+        // Buyer fields + handler reused from the parent state
+        name={name} setName={setName}
+        email={email} setEmail={setEmail}
+        phone={phone} setPhone={setPhone}
+        address={address} setAddress={setAddress}
+        city={city} setCity={setCity}
+        province={province} setProvince={setProvince}
+        postalCode={postalCode} setPostalCode={setPostalCode}
+        fieldErrors={fieldErrors} handleBlur={handleBlur}
+        error={error} state={state}
+        onCheckout={handleCheckout}
+      />
+    );
+  }
 
   return (
     <div className="checkout-page">
-      <style>{`
-        @media (max-width: 480px) {
-          .checkout-form-grid { grid-template-columns: 1fr !important; }
-          .checkout-bank-buttons { flex-wrap: wrap; }
-          .checkout-bank-buttons button { flex: 1 1 100%; min-width: 0; }
-        }
-      `}</style>
       <div className="checkout-layout">
-        {/* Order summary */}
-        <div className="checkout-summary">
-          {isSample && (
-            <div style={{ background: "rgba(59, 130, 246, 0.08)", color: "var(--color-primary, #2563EB)", padding: "8px 12px", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid rgba(59, 130, 246, 0.2)", fontSize: "0.85rem", fontWeight: 600 }}>
-              Sample Order — Base cost only, no markup
-            </div>
-          )}
-          <h3 style={{ marginBottom: "var(--space-4)" }}>
-            {isSample ? "Sample Order" : `Order Summary (${items.length} ${items.length === 1 ? "item" : "items"})`}
-          </h3>
-
-          {isSample && sampleProduct ? (
-            <div className="checkout-item">
-              {sampleProduct.imageUrl && (
-                <img src={sampleProduct.imageUrl} alt={sampleProduct.name} className="checkout-item__img" loading="lazy" />
-              )}
-              <div className="checkout-item__info">
-                <div style={{ fontWeight: 600 }}>{sampleProduct.name}</div>
-                <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
-                  Qty: 1
-                  <span style={{ width: 14, height: 14, borderRadius: 3, background: sampleColor, border: "1px solid #ccc", display: "inline-block" }} />
-                  {COLOR_NAMES[sampleColor.toUpperCase()] || ""}
-                </div>
-                <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {sampleSize}</span>
-              </div>
-              <div style={{ fontWeight: 700 }}>R{sampleProduct.basePrice.toFixed(2)}</div>
-            </div>
-          ) : (
-            items.map((item) => (
-              <div key={`${item.productId}-${item.tshirtColor}-${item.size}`} className="checkout-item">
-                {item.imageUrl && (
-                  <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" />
-                )}
-                <div className="checkout-item__info">
-                  <div style={{ fontWeight: 600 }}>{item.productName}</div>
-                  <div style={{ color: "var(--color-text-muted)", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
-                    Qty: {item.quantity}
-                    <span style={{ width: 14, height: 14, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
-                    {COLOR_NAMES[item.tshirtColor.toUpperCase()] || ""}
-                  </div>
-                  <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>Size: {item.size || "M"}</span>
-                </div>
-                <div style={{ fontWeight: 700 }}>R{(item.price * item.quantity).toFixed(2)}</div>
-              </div>
-            ))
-          )}
-          <div className="checkout-divider" />
-
-          <div className="checkout-totals">
-            <div className="checkout-totals__row">
-              <span>{isSample ? "Base cost" : "Subtotal"}</span>
-              <span>R{displaySubtotal.toFixed(2)}</span>
-            </div>
-            <div className="checkout-totals__row">
-              <span>Shipping (nationwide)</span>
-              <span>R{shippingAmount.toFixed(2)}</span>
-            </div>
-            <div className="checkout-divider" />
-            <div className="checkout-totals__row checkout-totals__total">
-              <span>Total</span>
-              <span>R{displayTotal.toFixed(2)}</span>
-            </div>
-            <div className="checkout-totals__row" style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
-              <span>Includes VAT ({vatRatePercent.toFixed(0)}%)</span>
-              <span>R{displayVat.toFixed(2)}</span>
-            </div>
-          </div>
-
-          <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(59, 130, 246, 0.08)", borderRadius: "var(--radius-md)", border: "1px solid rgba(59, 130, 246, 0.15)" }}>
-            <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", margin: 0 }}>
-              {isSample
-                ? "Sample orders are for marketing purposes. Standard shipping applies."
-                : <>14-day refund policy applies. <a href="/policies/refund" style={{ color: "var(--color-primary)", textDecoration: "underline" }}>View Refund Policy</a></>
-              }
-            </p>
-          </div>
-        </div>
-
-        {/* Checkout form */}
+        {/* ── Form column (LEFT on desktop, BELOW summary on mobile) ── */}
         <div className="checkout-form">
-          <h3 style={{ marginBottom: "var(--space-4)" }}>Shipping Details</h3>
+          {/* 3-step progress so buyers know how close they are. */}
+          <div className="checkout-stepper" aria-label="Checkout progress">
+            <span className="checkout-stepper__dot checkout-stepper__dot--done">✓</span> Cart
+            <span aria-hidden>›</span>
+            <span className="checkout-stepper__dot checkout-stepper__dot--active">2</span>
+            <strong style={{ color: "var(--color-text)" }}>Your details</strong>
+            <span aria-hidden>›</span>
+            <span className="checkout-stepper__dot">3</span> Pay
+          </div>
+
+          <h2 style={{ margin: "0 0 var(--space-1)", fontSize: "1.4rem", fontWeight: 800 }}>
+            Almost done — where should we ship it?
+          </h2>
+          <p style={{ margin: "0 0 var(--space-5)", color: "var(--color-text-muted, #6b7280)", fontSize: "0.88rem" }}>
+            Pay with your bank app via Ozow. We don't store any card details.
+          </p>
 
           {error && (
-            <div style={{ background: "rgba(248, 113, 113, 0.1)", color: "#fca5a5", padding: "0.75rem 1rem", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid rgba(248, 113, 113, 0.2)" }}>
+            <div
+              role="alert"
+              style={{
+                background: "#fef2f2",
+                color: "#b91c1c",
+                padding: "10px 14px",
+                borderRadius: "var(--radius-md)",
+                marginBottom: "var(--space-4)",
+                border: "1px solid #fecaca",
+                fontSize: "0.88rem",
+                fontWeight: 600,
+              }}
+            >
               {error}
             </div>
           )}
 
-          <FormField label="Full Name *" htmlFor="checkout-name" error={fieldErrors.fullName}>
-            <input type="text" className="form-input" id="checkout-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => handleBlur("fullName", name)} placeholder="John Doe" />
-          </FormField>
+          <span className="checkout-section-label">Contact</span>
           <FormField label="Email *" htmlFor="checkout-email" error={fieldErrors.email}>
-            <input type="email" className="form-input" id="checkout-email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => handleBlur("email", email)} placeholder="you@example.com" />
+            <input type="email" className="form-input" id="checkout-email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => handleBlur("email", email)} placeholder="you@example.com" autoComplete="email" inputMode="email" />
           </FormField>
           <FormField label="Phone *" htmlFor="checkout-phone" error={fieldErrors.phone}>
-            <input type="tel" className="form-input" id="checkout-phone" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => handleBlur("phone", phone)} placeholder="082 123 4567" />
+            <input type="tel" className="form-input" id="checkout-phone" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => handleBlur("phone", phone)} placeholder="082 123 4567" autoComplete="tel" inputMode="tel" />
           </FormField>
-          <FormField label="Street Address *" htmlFor="checkout-address" error={fieldErrors.address}>
-            <input type="text" className="form-input" id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} onBlur={() => handleBlur("address", address)} placeholder="123 Main Street" />
+
+          <span className="checkout-section-label">Shipping address</span>
+          <FormField label="Full name *" htmlFor="checkout-name" error={fieldErrors.fullName}>
+            <input type="text" className="form-input" id="checkout-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => handleBlur("fullName", name)} placeholder="John Doe" autoComplete="name" />
+          </FormField>
+          <FormField label="Street address *" htmlFor="checkout-address" error={fieldErrors.address}>
+            <input type="text" className="form-input" id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} onBlur={() => handleBlur("address", address)} placeholder="123 Main Street" autoComplete="street-address" />
           </FormField>
           <div className="checkout-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
             <FormField label="City *" htmlFor="checkout-city" error={fieldErrors.city}>
-              <input type="text" className="form-input" id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} onBlur={() => handleBlur("city", city)} />
+              <input type="text" className="form-input" id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} onBlur={() => handleBlur("city", city)} autoComplete="address-level2" />
             </FormField>
             <FormField label="Province *" htmlFor="checkout-province" error={fieldErrors.province}>
-              <select className="form-input" id="checkout-province" value={province} onChange={(e) => setProvince(e.target.value)} onBlur={() => handleBlur("province", province)}>
-                <option value="">Select...</option>
+              <select className="form-input" id="checkout-province" value={province} onChange={(e) => setProvince(e.target.value)} onBlur={() => handleBlur("province", province)} autoComplete="address-level1">
+                <option value="">Select…</option>
                 <option>Eastern Cape</option>
                 <option>Free State</option>
                 <option>Gauteng</option>
@@ -649,60 +608,372 @@ export function CheckoutPage() {
               </select>
             </FormField>
           </div>
-          <FormField label="Postal Code *" htmlFor="checkout-postal" error={fieldErrors.postalCode}>
-            <input type="text" className="form-input" id="checkout-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} onBlur={() => handleBlur("postalCode", postalCode)} placeholder="2000" />
+          <FormField label="Postal code *" htmlFor="checkout-postal" error={fieldErrors.postalCode}>
+            <input type="text" className="form-input" id="checkout-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} onBlur={() => handleBlur("postalCode", postalCode)} placeholder="2000" autoComplete="postal-code" inputMode="numeric" />
+          </FormField>
+
+          {/* Trust strip — sits directly above the primary CTA. */}
+          <div style={{ marginTop: "var(--space-4)" }}>
+            <TrustBar />
+          </div>
+
+          {/* Primary CTA — single, dominant. */}
+          <button
+            type="button"
+            className="btn w-full"
+            style={{
+              marginTop: "var(--space-3)",
+              padding: "14px",
+              fontSize: "1rem",
+              fontWeight: 700,
+              background: isProcessing ? "#a78bfa" : brandGradient,
+              cursor: isProcessing ? "wait" : "pointer",
+            }}
+            onClick={() => handleCheckout()}
+            disabled={state !== "form"}
+          >
+            {isProcessing
+              ? state === "redirecting" ? "Opening Ozow…" : "Processing…"
+              : `Pay R${displayTotal.toFixed(2)} — Secure EFT via Ozow`}
+          </button>
+
+          {/* Inline progress strip — replaces the full-screen takeover so
+              the buyer doesn't lose page context if Ozow takes a moment. */}
+          {isProcessing && (
+            <div className="checkout-processing-strip" role="status" aria-live="polite">
+              <div className="spinner" />
+              <span>
+                {state === "redirecting"
+                  ? "Redirecting to Ozow for secure payment…"
+                  : "Creating your order…"}
+              </span>
+            </div>
+          )}
+
+          {/* Other ways to pay — disclosure so Capitec/ABSA stay one tap
+              away without competing with the primary CTA. */}
+          <details className="checkout-other-pay">
+            <summary
+              className="checkout-other-pay__toggle"
+              style={{ listStyle: "none", cursor: "pointer" }}
+            >
+              <span aria-hidden>▾</span> Other ways to pay (Capitec Pay, ABSA Pay)
+            </summary>
+            <div className="checkout-bank-buttons" style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-3)" }}>
+              <BankButton bank="capitec" disabled={state !== "form"} onClick={() => handleCheckout("capitec")} />
+              <BankButton bank="absa" disabled={state !== "form"} onClick={() => handleCheckout("absa")} />
+            </div>
+          </details>
+
+          <p style={{ textAlign: "center", marginTop: "var(--space-3)", fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+            🔒 Secure payment via Ozow — instant EFT. No card needed.
+          </p>
+        </div>
+
+        {/* ── Summary column (RIGHT on desktop, ABOVE form on mobile) ── */}
+        <aside className="checkout-summary" aria-labelledby="checkout-summary-title">
+          <h3 id="checkout-summary-title" style={{ margin: 0, fontSize: "1rem", fontWeight: 700 }}>
+            Your order
+          </h3>
+          <p style={{ margin: "2px 0 var(--space-4)", color: "var(--color-text-muted)", fontSize: "0.78rem" }}>
+            {items.length} {items.length === 1 ? "item" : "items"}
+          </p>
+
+          {items.map((item) => (
+            <div key={`${item.productId}-${item.tshirtColor}-${item.size}`} className="checkout-item">
+              {item.imageUrl && (
+                <img src={item.imageUrl} alt={item.productName} className="checkout-item__img" loading="lazy" />
+              )}
+              <div className="checkout-item__info">
+                <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{item.productName}</div>
+                <div style={{ color: "var(--color-text-muted)", fontSize: "0.78rem", display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                  Qty {item.quantity}
+                  <span style={{ width: 12, height: 12, borderRadius: 3, background: item.tshirtColor, border: "1px solid #ccc", display: "inline-block" }} />
+                  {COLOR_NAMES[item.tshirtColor.toUpperCase()] || ""} · {item.size || "M"}
+                </div>
+              </div>
+              <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>R{(item.price * item.quantity).toFixed(2)}</div>
+            </div>
+          ))}
+
+          <div className="checkout-divider" />
+
+          <div className="checkout-totals">
+            <div className="checkout-totals__row">
+              <span>Subtotal</span>
+              <span>R{displaySubtotal.toFixed(2)}</span>
+            </div>
+            <div className="checkout-totals__row">
+              <span>Shipping (nationwide, tracked)</span>
+              <span>R{shippingAmount.toFixed(2)}</span>
+            </div>
+          </div>
+
+          <div className="checkout-total">
+            <span className="checkout-total__label">Total</span>
+            <div style={{ textAlign: "right" }}>
+              <div className="checkout-total__amount">R{displayTotal.toFixed(2)}</div>
+              <small className="checkout-total__vat">incl. R{displayVat.toFixed(2)} VAT ({vatRatePercent.toFixed(0)}%)</small>
+            </div>
+          </div>
+
+          <p style={{ marginTop: "var(--space-4)", fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
+            Free returns within 14 days · <a href="/policies/refund" style={{ color: "var(--color-primary)", textDecoration: "underline" }}>Refund policy</a>
+          </p>
+        </aside>
+      </div>
+
+      {/* Sticky mobile pay bar — total + Pay CTA always reachable while
+          scrolling the form. Hidden on desktop via CSS. */}
+      <div className="checkout-mobile-paybar" role="region" aria-label="Sticky payment bar">
+        <div className="checkout-mobile-paybar__total">
+          <span className="checkout-mobile-paybar__amount">R{displayTotal.toFixed(2)}</span>
+          <span className="checkout-mobile-paybar__label">incl. shipping &amp; VAT</span>
+        </div>
+        <button
+          type="button"
+          className="checkout-mobile-paybar__btn"
+          onClick={() => handleCheckout()}
+          disabled={state !== "form"}
+        >
+          {isProcessing
+            ? state === "redirecting" ? "Opening Ozow…" : "Processing…"
+            : "Pay with Ozow"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────────── */
+/*  BankButton — small presentational helper, kept out of the main render  */
+/*  so the primary path reads cleanly.                                     */
+/* ────────────────────────────────────────────────────────────────────── */
+function BankButton({ bank, disabled, onClick }: { bank: "capitec" | "absa"; disabled: boolean; onClick: () => void }) {
+  const meta = bank === "capitec"
+    ? { label: "Capitec Pay", color: "#003B7C" }
+    : { label: "ABSA Pay",    color: "#AF1832" };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        flex: 1,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        padding: "12px 16px",
+        borderRadius: "var(--radius-md)",
+        background: disabled ? "#94a3b8" : meta.color,
+        color: tokens.colors.textInverse,
+        border: "none",
+        cursor: disabled ? "not-allowed" : "pointer",
+        fontWeight: 600,
+        fontSize: "0.9rem",
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="6" width="20" height="12" rx="2" />
+        <line x1="2" y1="10" x2="22" y2="10" />
+      </svg>
+      {meta.label}
+    </button>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────────── */
+/*  SampleCheckoutView — isolated path for sellers buying their own        */
+/*  product. Visually distinct (yellow context strip), simpler form copy,  */
+/*  and reuses the parent's checkout handler so the Ozow flow stays the    */
+/*  same. The buyer-facing CheckoutPage above never renders this.          */
+/* ────────────────────────────────────────────────────────────────────── */
+type SampleCheckoutViewProps = {
+  product: { name: string; basePrice: number; imageUrl?: string };
+  size: string;
+  color: string;
+  shippingAmount: number;
+  vatRatePercent: number;
+  name: string; setName: (v: string) => void;
+  email: string; setEmail: (v: string) => void;
+  phone: string; setPhone: (v: string) => void;
+  address: string; setAddress: (v: string) => void;
+  city: string; setCity: (v: string) => void;
+  province: string; setProvince: (v: string) => void;
+  postalCode: string; setPostalCode: (v: string) => void;
+  fieldErrors: Record<string, string | undefined>;
+  handleBlur: (fieldName: string, value: string) => void;
+  error: string;
+  state: CheckoutState;
+  onCheckout: (bank?: "capitec" | "absa") => Promise<void>;
+};
+function SampleCheckoutView(props: SampleCheckoutViewProps) {
+  const total = props.product.basePrice + props.shippingAmount;
+  const vat = total * (props.vatRatePercent / (100 + props.vatRatePercent));
+  const isProcessing = props.state === "processing" || props.state === "redirecting";
+
+  return (
+    <div className="checkout-page">
+      <div className="checkout-layout">
+        <div className="checkout-form">
+          {/* Sample-context banner — yellow so it can't be confused with the
+              regular blue trust styling on the buyer surface. */}
+          <div
+            style={{
+              background: "#fffbeb",
+              border: "1px solid #fde68a",
+              color: "#92400e",
+              padding: "10px 14px",
+              borderRadius: 10,
+              marginBottom: "var(--space-4)",
+              fontSize: "0.85rem",
+              fontWeight: 600,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+            }}
+          >
+            <span>👕 Sample order — base cost only, no markup</span>
+            <Link to="/dashboard/products" style={{ color: "#92400e", fontSize: "0.78rem", fontWeight: 700, textDecoration: "underline" }}>
+              Back to products
+            </Link>
+          </div>
+
+          <h2 style={{ margin: "0 0 var(--space-1)", fontSize: "1.3rem", fontWeight: 800 }}>
+            Order a sample for yourself
+          </h2>
+          <p style={{ margin: "0 0 var(--space-5)", color: "var(--color-text-muted)", fontSize: "0.85rem" }}>
+            Wear it once, post a clip — real photos sell more than mockups.
+          </p>
+
+          {props.error && (
+            <div role="alert" style={{ background: "#fef2f2", color: "#b91c1c", padding: "10px 14px", borderRadius: "var(--radius-md)", marginBottom: "var(--space-4)", border: "1px solid #fecaca", fontSize: "0.88rem", fontWeight: 600 }}>
+              {props.error}
+            </div>
+          )}
+
+          <span className="checkout-section-label">Contact</span>
+          <FormField label="Email *" htmlFor="sample-email" error={props.fieldErrors.email}>
+            <input type="email" className="form-input" id="sample-email" value={props.email} onChange={(e) => props.setEmail(e.target.value)} onBlur={() => props.handleBlur("email", props.email)} autoComplete="email" />
+          </FormField>
+          <FormField label="Phone *" htmlFor="sample-phone" error={props.fieldErrors.phone}>
+            <input type="tel" className="form-input" id="sample-phone" value={props.phone} onChange={(e) => props.setPhone(e.target.value)} onBlur={() => props.handleBlur("phone", props.phone)} autoComplete="tel" />
+          </FormField>
+
+          <span className="checkout-section-label">Shipping address</span>
+          <FormField label="Full name *" htmlFor="sample-name" error={props.fieldErrors.fullName}>
+            <input type="text" className="form-input" id="sample-name" value={props.name} onChange={(e) => props.setName(e.target.value)} onBlur={() => props.handleBlur("fullName", props.name)} autoComplete="name" />
+          </FormField>
+          <FormField label="Street address *" htmlFor="sample-address" error={props.fieldErrors.address}>
+            <input type="text" className="form-input" id="sample-address" value={props.address} onChange={(e) => props.setAddress(e.target.value)} onBlur={() => props.handleBlur("address", props.address)} autoComplete="street-address" />
+          </FormField>
+          <div className="checkout-form-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
+            <FormField label="City *" htmlFor="sample-city" error={props.fieldErrors.city}>
+              <input type="text" className="form-input" id="sample-city" value={props.city} onChange={(e) => props.setCity(e.target.value)} onBlur={() => props.handleBlur("city", props.city)} autoComplete="address-level2" />
+            </FormField>
+            <FormField label="Province *" htmlFor="sample-province" error={props.fieldErrors.province}>
+              <select className="form-input" id="sample-province" value={props.province} onChange={(e) => props.setProvince(e.target.value)} onBlur={() => props.handleBlur("province", props.province)} autoComplete="address-level1">
+                <option value="">Select…</option>
+                <option>Eastern Cape</option>
+                <option>Free State</option>
+                <option>Gauteng</option>
+                <option>KwaZulu-Natal</option>
+                <option>Limpopo</option>
+                <option>Mpumalanga</option>
+                <option>North West</option>
+                <option>Northern Cape</option>
+                <option>Western Cape</option>
+              </select>
+            </FormField>
+          </div>
+          <FormField label="Postal code *" htmlFor="sample-postal" error={props.fieldErrors.postalCode}>
+            <input type="text" className="form-input" id="sample-postal" value={props.postalCode} onChange={(e) => props.setPostalCode(e.target.value)} onBlur={() => props.handleBlur("postalCode", props.postalCode)} autoComplete="postal-code" inputMode="numeric" />
           </FormField>
 
           <button
             type="button"
             className="btn w-full"
-            style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", fontSize: "1rem" }}
-            onClick={() => handleCheckout()}
-            disabled={state !== "form"}
+            style={{
+              marginTop: "var(--space-4)",
+              padding: "14px",
+              fontSize: "1rem",
+              fontWeight: 700,
+              background: isProcessing ? "#a78bfa" : brandGradient,
+              cursor: isProcessing ? "wait" : "pointer",
+            }}
+            onClick={() => props.onCheckout()}
+            disabled={props.state !== "form"}
           >
-            Pay R{displayTotal.toFixed(2)} with OZOW
+            {isProcessing
+              ? props.state === "redirecting" ? "Opening Ozow…" : "Processing…"
+              : `Order sample for R${total.toFixed(2)}`}
           </button>
 
-          {/* Bank pullout buttons — direct Capitec Pay & ABSA Pay */}
-          <div className="checkout-bank-buttons" style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-3)" }}>
-            <button
-              type="button"
-              onClick={() => handleCheckout("capitec")}
-              disabled={state !== "form"}
-              style={{
-                flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                padding: "12px 16px", borderRadius: "var(--radius-md)",
-                background: state !== "form" ? "#94a3b8" : "#003B7C", color: "#fff",
-                border: "none", cursor: state !== "form" ? "not-allowed" : "pointer",
-                fontWeight: 600, fontSize: "0.9rem", transition: "opacity 0.15s",
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-              Capitec Pay
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCheckout("absa")}
-              disabled={state !== "form"}
-              style={{
-                flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                padding: "12px 16px", borderRadius: "var(--radius-md)",
-                background: state !== "form" ? "#94a3b8" : "#AF1832", color: "#fff",
-                border: "none", cursor: state !== "form" ? "not-allowed" : "pointer",
-                fontWeight: 600, fontSize: "0.9rem", transition: "opacity 0.15s",
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-              ABSA Pay
-            </button>
-          </div>
-
-          <div style={{ textAlign: "center", marginTop: "var(--space-3)" }}>
-            <p style={{ fontSize: "0.78rem", color: "var(--color-text-muted)" }}>
-              Secure payment via OZOW — instant EFT, Capitec Pay, or ABSA Pay. No card needed.
-            </p>
-          </div>
+          {isProcessing && (
+            <div className="checkout-processing-strip" role="status" aria-live="polite">
+              <div className="spinner" />
+              <span>{props.state === "redirecting" ? "Redirecting to Ozow…" : "Creating your sample order…"}</span>
+            </div>
+          )}
         </div>
+
+        <aside className="checkout-summary" aria-labelledby="sample-summary-title">
+          <h3 id="sample-summary-title" style={{ margin: "0 0 var(--space-4)", fontSize: "1rem", fontWeight: 700 }}>
+            Sample summary
+          </h3>
+          <div className="checkout-item">
+            {props.product.imageUrl && (
+              <img src={props.product.imageUrl} alt={props.product.name} className="checkout-item__img" loading="lazy" />
+            )}
+            <div className="checkout-item__info">
+              <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{props.product.name}</div>
+              <div style={{ color: "var(--color-text-muted)", fontSize: "0.78rem", display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                Qty 1
+                <span style={{ width: 12, height: 12, borderRadius: 3, background: props.color, border: "1px solid #ccc", display: "inline-block" }} />
+                {COLOR_NAMES[props.color.toUpperCase()] || ""} · {props.size}
+              </div>
+            </div>
+            <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>R{props.product.basePrice.toFixed(2)}</div>
+          </div>
+          <div className="checkout-divider" />
+          <div className="checkout-totals">
+            <div className="checkout-totals__row">
+              <span>Base cost</span>
+              <span>R{props.product.basePrice.toFixed(2)}</span>
+            </div>
+            <div className="checkout-totals__row">
+              <span>Shipping</span>
+              <span>R{props.shippingAmount.toFixed(2)}</span>
+            </div>
+          </div>
+          <div className="checkout-total">
+            <span className="checkout-total__label">Total</span>
+            <div style={{ textAlign: "right" }}>
+              <div className="checkout-total__amount">R{total.toFixed(2)}</div>
+              <small className="checkout-total__vat">incl. R{vat.toFixed(2)} VAT</small>
+            </div>
+          </div>
+          <p style={{ marginTop: "var(--space-4)", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+            Sellers don't earn markup on samples. Standard shipping applies.
+          </p>
+        </aside>
+      </div>
+
+      <div className="checkout-mobile-paybar">
+        <div className="checkout-mobile-paybar__total">
+          <span className="checkout-mobile-paybar__amount">R{total.toFixed(2)}</span>
+          <span className="checkout-mobile-paybar__label">sample order</span>
+        </div>
+        <button
+          type="button"
+          className="checkout-mobile-paybar__btn"
+          onClick={() => props.onCheckout()}
+          disabled={props.state !== "form"}
+        >
+          {isProcessing ? "Opening Ozow…" : "Order sample"}
+        </button>
       </div>
     </div>
   );

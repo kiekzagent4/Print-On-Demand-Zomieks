@@ -141,7 +141,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   ├── index.ts        # Package exports
 │       │   ├── tokens.ts       # Design tokens
 │       │   ├── viewModes.ts    # View mode definitions
-│       │   ├── engine/          # ~40-file custom Canvas 2D renderer (pro-grade)
+│       │   ├── engine/          # ~55-file custom Canvas 2D renderer (pro-grade)
 │       │   │   ├── CanvasEngine.ts       # Core renderer (RAF-throttled, dirty-rect)
 │       │   │   ├── BundleCompositor.ts   # 7-step layer compositing pipeline
 │       │   │   ├── ExportManager.ts      # Export orchestration
@@ -149,6 +149,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   │   ├── ShapeRenderer.ts      # Shape drawing
 │       │   │   ├── TextRenderer.ts       # Text rendering
 │       │   │   ├── SelectionRenderer.ts  # Selection UI overlay
+│       │   │   ├── sceneRenderer.ts      # Scene graph renderer
 │       │   │   ├── printValidation.ts    # Preflight score (0-100)
 │       │   │   ├── printQualityUtils.ts  # Print quality checks + helpers
 │       │   │   ├── safezoneDetection.ts  # Per-garment-type safezone heuristics
@@ -164,11 +165,25 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   │   ├── advancedTools.ts, advancedVector.ts # Advanced editing primitives
 │       │   │   ├── pathOperations.ts, nodeEditor.ts # Vector path editing
 │       │   │   ├── colorProfile.ts, colorScience.ts # Color management (CMYK, sRGB)
+│       │   │   ├── cmykSoftProof.ts      # CMYK soft-proof preview
+│       │   │   ├── colorBlindFilter.ts   # Color-blind simulation filter
+│       │   │   ├── plateSeparations.ts   # Print plate separation preview
+│       │   │   ├── inkLimitOverlay.ts    # Total ink coverage overlay
+│       │   │   ├── swatchLinks.ts        # Global swatch linking
+│       │   │   ├── meshGradientEditor.ts # Mesh gradient editing
+│       │   │   ├── widthProfileEditor.ts # Variable-width stroke profiles
+│       │   │   ├── appearanceStack.ts    # Multi-fill/stroke appearance stack
+│       │   │   ├── artboards.ts          # Multi-artboard support
 │       │   │   ├── imageFilters.ts, imageProAnd3D.ts # Image filters + 3D effects
+│       │   │   ├── imageDpi.ts           # Image DPI detection + warnings
+│       │   │   ├── textureManager.ts     # Texture asset manager
 │       │   │   ├── typographyPro.ts      # Pro typography features
 │       │   │   ├── aiQuality.ts          # AI-driven quality enhancements
 │       │   │   ├── fineDetail.ts         # Fine-detail rendering pass
 │       │   │   ├── gpuRenderer.ts        # GPU-accelerated rendering path
+│       │   │   ├── backendRenderer.ts, rendererBackendSelector.ts # Render backend abstraction
+│       │   │   ├── offscreenRenderClient.ts # OffscreenCanvas worker client
+│       │   │   ├── qualityScaler.ts      # Adaptive quality scaling
 │       │   │   ├── performanceTools.ts   # Runtime perf instrumentation
 │       │   │   ├── proGrade.ts, proTools.ts # Pro-tier gated tools
 │       │   │   ├── corelDrawParity.ts    # CorelDRAW feature parity helpers
@@ -198,14 +213,17 @@ zomieks-pod/                    # npm workspaces monorepo
 │   ├── tests/                  # 6 spec files + auth.setup.ts
 │   └── helpers/credentials.ts
 │
-├── docs/                       # Detailed documentation (8 .md files)
+├── docs/                       # Detailed documentation (11 .md files)
 │   ├── ADMIN_PRODUCT_TEMPLATES.md
 │   ├── AI_FEATURE.md
 │   ├── BACKEND.md
 │   ├── CLOUDFLARE_DEPLOYMENT.md
 │   ├── DESIGN_ASSET_PROMPTS.md
+│   ├── DESIGN_TOOL_INTEGRATION.md
+│   ├── DESIGN_TOOL_PHASE_PLAN.md
 │   ├── FRONTEND.md
 │   ├── PARTNER_FEATURE.md
+│   ├── PRIVACY_POLICY.md
 │   └── USER_TUTORIAL.md
 │
 ├── scripts/deploy.sh           # Deployment script
@@ -304,12 +322,12 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 
 ### Design Tool
 
-- **Custom Canvas 2D engine**: ~40-file engine, RAF-throttled, dirty-rect tracking, off-screen caching, optional GPU path (`gpuRenderer.ts`)
+- **Custom Canvas 2D engine**: ~55-file engine, RAF-throttled, dirty-rect tracking, off-screen caching, pluggable render backend (`rendererBackendSelector.ts` → Canvas2D, GPU via `gpuRenderer.ts`, or OffscreenCanvas worker via `offscreenRenderClient.ts`)
 - **BundleCompositor**: 7-step layer compositing for realistic mockups
 - **Print validation**: Preflight checks with score (0-100), neckline/hem proximity, font count, plus `printQualityUtils.ts` helpers
 - **Safezone detection**: Per-garment-type heuristics for printable area
 - **Export**: PNG (mockup), SVG (vector), PDF (print-ready 300 DPI) — with web worker support, pro export pipelines (`professionalExport`, `exportDeliveryPolish`)
-- **Pro/CorelDRAW-parity tools**: Advanced vector path ops, node editor, typography pro, color science (CMYK/sRGB profiles), image filters + 3D, specialty print modes (foil, puff), AI quality pass
+- **Pro/CorelDRAW-parity tools**: Advanced vector path ops, node editor, width-profile editor, mesh gradients, appearance stack (multi fill/stroke), multi-artboards, typography pro, color science (CMYK/sRGB profiles), CMYK soft proof, color-blind simulation, plate separations + ink-limit overlay, global swatch links, image filters + 3D, specialty print modes (foil, puff), AI quality pass
 - **Zero external canvas libs**: Entirely custom renderer
 - **18 control panels**: AI generate, bulk create, clipart browser, color picker, filters, gradients, history, image editor, layers, print queue, ruler, shapes, shortcuts, stock photos, text controls, toolbar
 - **3 preview modes**: Storefront, split-view, mockup

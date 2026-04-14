@@ -3,10 +3,6 @@
  *                                                                      *
  *  Pure math + classification helpers. No canvas, no DOM. Used by the *
  *  DpiBadgeOverlay control to flag low-resolution images before print.*
- *                                                                      *
- *  The math mirrors the (intentionally unexported) calculateAiImageDpi *
- *  in engine/aiQuality.ts so that ZomieksPOD can ship live DPI badges  *
- *  without re-enabling the hidden AI feature surface.                  *
  * ------------------------------------------------------------------ */
 
 export type DpiSeverity = "ok" | "warn" | "error";

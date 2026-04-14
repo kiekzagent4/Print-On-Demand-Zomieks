@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
-import { verifyPassword, hashPassword, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
+import { verifyPassword, hashPassword, needsRehash, createJWT, verifyJWT, type JWTPayload, checkRateLimit } from "./security";
 import { requireDatabase } from "./db";
 import { setPartnerCookie, clearPartnerCookie, getPartnerTokenFromCookie } from "./cookies";
 
@@ -114,11 +114,13 @@ partnerAuthRouter.post("/partner/register", async (c) => {
     ).bind(id, body.companyName ? `${body.companyName.trim()} printing partner` : null, null),
   ]);
 
-  // Auto-login: create JWT and set cookie
+  // Auto-login: create JWT and set cookie. The third "24h" expiry arg
+  // was dropped when createJWT was refactored to accept a key ring (S1);
+  // expiry now lives inside security.ts as JWT_EXPIRY_SECONDS (1h) and
+  // refreshes via the standard partner-auth refresh flow.
   const token = await createJWT(
     { sub: id, role: "partner", email, name },
     jwtSecret,
-    "24h"
   );
   setPartnerCookie(c, token);
 
@@ -172,6 +174,19 @@ partnerAuthRouter.post("/partner/login", async (c) => {
   const valid = await verifyPassword(body.password, partner.password_hash);
   if (!valid) {
     return c.json({ error: "Invalid email or password." }, 401);
+  }
+
+  // Silent upgrade for legacy PBKDF2 partner hashes — best-effort.
+  if (needsRehash(partner.password_hash)) {
+    try {
+      const upgraded = await hashPassword(body.password);
+      await db
+        .prepare("UPDATE partners SET password_hash = ?1 WHERE id = ?2")
+        .bind(upgraded, partner.id)
+        .run();
+    } catch (err) {
+      console.warn(`[security] silent rehash failed for partner ${partner.id}:`, (err as Error)?.message);
+    }
   }
 
   if (!partner.is_active) {
@@ -966,180 +981,6 @@ partnerAuthRouter.post("/partner/assets", requirePartner, async (c) => {
   return c.json({ ok: true, url: assetUrl, assetId, r2Key });
 });
 
-/* ================================================================== */
-/* Partner AI Generation                                               */
-/* Uses platform's configured AI keys, partner gets limited free usage */
-/* ================================================================== */
-
-partnerAuthRouter.get("/partner/ai/config", requirePartner, async (c) => {
-  const db = requireDatabase(c);
-  if (!db) return c.json({ error: "Database unavailable." }, 500);
-
-  // Load AI config from sys_settings (same as seller AI)
-  const configRow = await db
-    .prepare("SELECT value FROM sys_settings WHERE key = 'ai_config'")
-    .first<{ value: string }>();
-
-  if (!configRow?.value) {
-    return c.json({ enabled: false, models: [], creditPacks: [] });
-  }
-
-  try {
-    const config = JSON.parse(configRow.value);
-    // Partners get a subset of models (no premium-only) and limited credits
-    const enabledModels = (config.models || [])
-      .filter((m: { enabled: boolean }) => m.enabled)
-      .map((m: { id: string; label: string; credits: number; quality: string; provider: string }) => ({
-        id: m.id,
-        label: m.label,
-        credits: m.credits,
-        quality: m.quality,
-        provider: m.provider,
-      }));
-
-    return c.json({
-      enabled: config.enabled ?? false,
-      models: enabledModels,
-      maxPromptLength: config.max_prompt_length || 1000,
-      freeCredits: 20, // Partners get 20 free credits for mockup generation
-    });
-  } catch {
-    return c.json({ enabled: false, models: [], creditPacks: [] });
-  }
-});
-
-partnerAuthRouter.post("/partner/ai/generate", requirePartner, async (c) => {
-  const db = requireDatabase(c);
-  if (!db) return c.json({ error: "Database unavailable." }, 500);
-
-  const partner = c.get("partner");
-
-  // Rate limit: 5 generations per minute
-  if (!(await checkRateLimit(`partner-ai:${partner.id}`, 5))) {
-    return c.json({ error: "Rate limit exceeded. Max 5 generations per minute." }, 429);
-  }
-
-  // Load AI config
-  const configRow = await db
-    .prepare("SELECT value FROM sys_settings WHERE key = 'ai_config'")
-    .first<{ value: string }>();
-
-  if (!configRow?.value) {
-    return c.json({ error: "AI generation is not configured." }, 503);
-  }
-
-  const config = JSON.parse(configRow.value);
-  if (!config.enabled) {
-    return c.json({ error: "AI generation is currently disabled." }, 503);
-  }
-
-  const body = await c.req.json() as {
-    modelId?: string;
-    prompt?: string;
-    style?: string;
-    transparentBg?: boolean;
-  };
-
-  if (!body.prompt || body.prompt.trim().length === 0) {
-    return c.json({ error: "Prompt is required." }, 400);
-  }
-  if (body.prompt.length > (config.max_prompt_length || 1000)) {
-    return c.json({ error: `Prompt too long (max ${config.max_prompt_length || 1000} characters).` }, 400);
-  }
-
-  const modelId = body.modelId || "gpt-image-mini";
-  const model = (config.models || []).find((m: { id: string; enabled: boolean }) => m.id === modelId && m.enabled);
-  if (!model) {
-    return c.json({ error: "Model not found or disabled." }, 400);
-  }
-
-  // Determine which API key to use
-  const env = c.env as Partial<{ OPENAI_API_KEY: string; ANTHROPIC_API_KEY: string; GEMINI_API_KEY: string }>;
-  let apiKey: string | undefined;
-  if (model.provider === "openai") apiKey = config.openai_api_key || env.OPENAI_API_KEY;
-  else if (model.provider === "anthropic") apiKey = config.anthropic_api_key || env.ANTHROPIC_API_KEY;
-  else if (model.provider === "gemini") apiKey = config.gemini_api_key || env.GEMINI_API_KEY;
-
-  if (!apiKey) {
-    return c.json({ error: `API key not configured for ${model.provider}.` }, 503);
-  }
-
-  // Build the prompt for garment/mockup generation
-  const stylePrefix = body.style ? `${body.style} style, ` : "";
-  const bgSuffix = body.transparentBg ? " Transparent background, no background." : "";
-  const fullPrompt = `${stylePrefix}${body.prompt.trim()}${bgSuffix}`;
-
-  try {
-    let imageData: string | null = null;
-
-    if (model.provider === "openai") {
-      const resp = await fetch("https://api.openai.com/v1/images/generations", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: model.model,
-          prompt: fullPrompt,
-          n: 1,
-          size: "1024x1024",
-          quality: model.quality === "high" ? "hd" : "standard",
-          output_format: "png",
-          background: body.transparentBg ? "transparent" : "auto",
-        }),
-      });
-      if (!resp.ok) {
-        const errBody = await resp.text();
-        console.error("[partner-ai] OpenAI error:", errBody);
-        return c.json({ error: "AI generation failed." }, 502);
-      }
-      const data = await resp.json() as { data: Array<{ b64_json?: string; url?: string }> };
-      imageData = data.data?.[0]?.b64_json || null;
-      if (!imageData && data.data?.[0]?.url) {
-        // Download from URL and convert to base64
-        const imgResp = await fetch(data.data[0].url);
-        const buf = await imgResp.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i += 8192) {
-          binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 8192)));
-        }
-        imageData = btoa(binary);
-      }
-    } else if (model.provider === "gemini") {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model.model}:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: fullPrompt }] }],
-            generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-          }),
-        }
-      );
-      if (!resp.ok) {
-        console.error("[partner-ai] Gemini error:", await resp.text());
-        return c.json({ error: "AI generation failed." }, 502);
-      }
-      const data = await resp.json() as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data: string } }> } }> };
-      const parts = data.candidates?.[0]?.content?.parts || [];
-      const imgPart = parts.find((p: { inlineData?: unknown }) => p.inlineData);
-      imageData = (imgPart as { inlineData?: { data: string } })?.inlineData?.data || null;
-    }
-
-    if (!imageData) {
-      return c.json({ error: "No image generated." }, 502);
-    }
-
-    return c.json({
-      ok: true,
-      image: `data:image/png;base64,${imageData}`,
-      model: modelId,
-    });
-  } catch (err) {
-    console.error("[partner-ai] generation error:", (err as Error)?.message);
-    return c.json({ error: "AI generation failed." }, 500);
-  }
-});
 
 /* ================================================================== */
 /* Partner View Management - Update & Delete                           */
@@ -1409,7 +1250,10 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
     ErrorUrl: `${siteBaseUrl}/partner/dashboard/subscription?error=1`,
     SuccessUrl: `${siteBaseUrl}/partner/dashboard/subscription?success=1`,
     NotifyUrl: `${apiBaseUrl}/payments/ozow/partner-subscription-webhook`,
-    IsTest: env.OZOW_IS_TEST === "true",
+    /* OzowPaymentFields.IsTest is a string literal ("true" | "false") in
+       the Ozow API. Keep the existing env-var-driven semantic but format
+       it as the string the gateway expects. */
+    IsTest: env.OZOW_IS_TEST === "true" ? "true" : "false",
   }, privateKey);
 
   return c.json({ ok: true, formHtml, transactionRef });

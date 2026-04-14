@@ -31,9 +31,8 @@ import { OnboardingTour, TourHelpButton } from "./controls/OnboardingTour";
 import { MeasureTool } from "./controls/MeasureTool";
 import { EyedropperTool } from "./controls/EyedropperTool";
 import { ContextMenu, type ContextMenuAction } from "./controls/ContextMenu";
-import { CommentsPanel, createComment } from "./controls/CommentsPanel";
 import { AssetLibrary } from "./controls/AssetLibrary";
-import type { DesignComment } from "./engine/types";
+import { ProfitDisplay } from "./components/ProfitDisplay";
 
 import { BRAND_COLOR } from "./tokens";
 
@@ -61,12 +60,6 @@ export type DesignToolProps = {
   editMode?: boolean;
   /** Admin-configured available t-shirt colours. */
   availableColors?: Array<{ name: string; hex: string }>;
-  /** AI generation: API base URL for AI endpoints */
-  aiApiBase?: string;
-  /** AI generation: auth token for API calls */
-  aiAuthToken?: string;
-  /** AI generation: callback to refresh expired auth token */
-  aiTokenRefresh?: () => Promise<string | null>;
   /** Custom safezones per view (e.g. { front: { x, y, width, height }, back: { ... } }). Overrides defaults when provided. */
   safezones?: Record<string, Rect> | null;
   /** Mockup images keyed by "viewName|#hexcolor" e.g. { "front|#ffffff": "https://..." } */
@@ -92,9 +85,6 @@ export function DesignTool({
   onBack,
   editMode,
   availableColors,
-  aiApiBase,
-  aiAuthToken,
-  aiTokenRefresh,
   safezones,
   mockupImages,
   bundleManifest,
@@ -191,10 +181,6 @@ export function DesignTool({
   /* ---- #16: Context menu state -------------------------------------- */
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
-  /* ---- #19: Comments state ------------------------------------------ */
-  const [comments, setComments] = useState<DesignComment[]>(initialState?.comments ?? []);
-  const [commentPlacing, setCommentPlacing] = useState(false);
-
   /* ---- #13: Freehand draw mode ------------------------------------- */
   const [drawMode, setDrawMode] = useState(false);
 
@@ -219,8 +205,12 @@ export function DesignTool({
   /* ---- Export DPI setting ------------------------------------------ */
   const [exportDpi, setExportDpi] = useState(300);
 
-  /* ---- Mobile FAB (floating action button) state ------------------- */
-  const [fabOpen, setFabOpen] = useState(false);
+  /* ---- Mobile "More" bottom-sheet state ---------------------------- *
+   * The simplified mobile nav keeps 4 primary actions in the bottom   *
+   * bar (Templates / Text / Upload / Publish). Everything else        *
+   * (Colors, Shapes, Layers, Settings) lives behind a "More" button   *
+   * that opens this bottom sheet so the main bar stays calm.          */
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   /* ---- Mobile swipe-to-switch-view state -------------------------- */
   const canvasSwipeStartX = useRef<number | null>(null);
@@ -738,12 +728,6 @@ export function DesignTool({
     if (eng) eng.setRulerGuides(rulerGuides);
   }, [rulerGuides]);
 
-  // #19: Sync comments to engine
-  useEffect(() => {
-    const eng = canvasHandle.current?.getEngine();
-    if (eng) eng.setComments(comments);
-  }, [comments]);
-
   // #13: Sync draw mode to engine
   useEffect(() => {
     const eng = canvasHandle.current?.getEngine();
@@ -802,18 +786,6 @@ export function DesignTool({
     else if (action === "zoomFit") { eng.zoomToFitAll(); setZoomState(eng.getZoom()); }
     else if (action === "zoomFitSelection") { eng.zoomToFitSelection(); setZoomState(eng.getZoom()); }
   }, [selectedObject, onDelete, onDuplicate, onGroup, onUngroup, handleCanvasModified]);
-
-  // #19: Comment placement handler
-  const handleCanvasClickForComment = useCallback((e: React.MouseEvent) => {
-    if (!commentPlacing) return;
-    const eng = canvasHandle.current?.getEngine();
-    if (!eng) return;
-    const [cx, cy] = eng.canvasCoord(e.clientX, e.clientY);
-    const text = prompt("Enter comment:");
-    if (!text?.trim()) { setCommentPlacing(false); return; }
-    setComments((prev) => [...prev, createComment(cx, cy, text.trim(), "Designer")]);
-    setCommentPlacing(false);
-  }, [commentPlacing]);
 
   /* ---- Color change ----------------------------------------------- */
 
@@ -905,7 +877,6 @@ export function DesignTool({
         tshirtColor,
         sellableColors,
         previewColor,
-        comments: comments.length > 0 ? comments : undefined,
         guides: rulerGuides.length > 0 ? rulerGuides : undefined,
       };
 
@@ -1195,7 +1166,6 @@ export function DesignTool({
         setMeasureActive(false);
         setEyedropperActive(false);
         setDrawMode(false);
-        setCommentPlacing(false);
         setContextMenu(null);
       }
       // F11: Copy (Ctrl+C)
@@ -1575,30 +1545,9 @@ export function DesignTool({
         editMode={editMode}
         onBack={onBack}
         mockupImages={effectiveMockupImages}
-        aiApiBase={aiApiBase}
-        aiAuthToken={aiAuthToken}
-        aiTokenRefresh={aiTokenRefresh}
         isMobile={isMobile}
       />
 
-      {/* #19: Comments floating panel */}
-      {activeTab === "comments" && !isMobile && (
-        <div style={{
-          position: "absolute", left: 340, top: 44, bottom: 40, width: 280, zIndex: 30,
-          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(20px)",
-          borderRadius: 14, border: "1px solid rgba(0,0,0,0.06)",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.1)", overflowY: "auto", padding: 14,
-        }}>
-          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "#1e293b", marginTop: 0, marginBottom: 12 }}>Comments</h3>
-          <CommentsPanel
-            comments={comments}
-            onCommentsChange={setComments}
-            isPlacing={commentPlacing}
-            onStartPlacing={() => setCommentPlacing(true)}
-            onCancelPlacing={() => setCommentPlacing(false)}
-          />
-        </div>
-      )}
 
       {/* #17: Asset Library floating panel */}
       {activeTab === "assets" && !isMobile && (
@@ -1623,7 +1572,6 @@ export function DesignTool({
                 tshirtColor,
                 sellableColors,
                 previewColor,
-                comments: comments.length > 0 ? comments : undefined,
                 guides: rulerGuides.length > 0 ? rulerGuides : undefined,
               };
             }}
@@ -1632,7 +1580,6 @@ export function DesignTool({
               const stateStr = JSON.stringify({ objects: state.objects ?? [] });
               canvasHandle.current.loadFromJSON(stateStr);
               if (state.tshirtColor) setTshirtColor(state.tshirtColor);
-              if (state.comments) setComments(state.comments);
               if (state.guides) setRulerGuides(state.guides);
               pushHistory();
             }}
@@ -1789,7 +1736,7 @@ export function DesignTool({
           minHeight: 0,
           position: "relative",
           touchAction: isMobile ? "none" : undefined,
-          cursor: drawMode ? "crosshair" : commentPlacing ? "crosshair" : eraserMode ? "not-allowed" : undefined,
+          cursor: drawMode ? "crosshair" : eraserMode ? "not-allowed" : undefined,
           filter: cmykPreview ? "saturate(0.82) contrast(0.93) brightness(0.96) hue-rotate(-3deg)" : undefined,
           transition: "filter 0.3s ease",
           userSelect: "none",
@@ -1799,10 +1746,8 @@ export function DesignTool({
             setContextMenu({ x: e.clientX, y: e.clientY });
           }}
           onClick={(e) => {
-            // #19: Comment placement
-            if (commentPlacing) { handleCanvasClickForComment(e); return; }
             // Click on canvas background → close sidebar panel + close FAB
-            if (e.target === e.currentTarget) { setActiveTab(null); setFabOpen(false); }
+            if (e.target === e.currentTarget) { setActiveTab(null); setMobileMoreOpen(false); }
             // Close context menu on click
             if (contextMenu) setContextMenu(null);
           }}
@@ -1870,7 +1815,7 @@ export function DesignTool({
               // On mobile, sidebars are overlays, so full width is available
               // Note: properties panel (260px) overlaps the canvas — don't include in sidebarWidth
               // to prevent canvas resizing/jumping when an element is selected
-              const sidebarWidth = isMobile ? 0 : (48 + (activeTab ? 280 : 0));
+              const sidebarWidth = isMobile ? 0 : (72 + (activeTab ? 280 : 0));
               const availableWidth = window.innerWidth - sidebarWidth - (isMobile ? 0 : 8);
               return Math.min(widthFromHeight, availableWidth, isMobile ? window.innerWidth : 2400);
             })()}
@@ -1905,26 +1850,37 @@ export function DesignTool({
           )}
         </div>
 
-        {/* BOTTOM BAR — pricing summary + finish (hidden on mobile, replaced by mobile bar) */}
+        {/* BOTTOM BAR — three cost cards + a dominant "Publish Product"
+            button. Replaces the previous pipe-separated readout so the
+            seller's eye lands on the two numbers that matter (selling
+            price, your profit) instead of parsing a row of text. The
+            Preview / Pro ZIP / Rm BG actions move to a secondary kebab
+            since they're expert-only; the Publish button becomes the
+            single conversion target. */}
         {!isMobile && (
         <div className="dt-bottom-bar" style={{
-          display: "flex", alignItems: "center", justifyContent: "center",
-          padding: "4px 12px",
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "10px 20px",
           background: panelBg, backdropFilter: panelBlur,
           borderTop: panelBorder,
-          gap: 16, flexWrap: "nowrap", flexShrink: 0,
+          gap: 16, flexShrink: 0,
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.72rem", color: "#64748b" }}>
-            <span>Cost: <strong>R{basePrice.toFixed(0)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span>Sale: <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(2)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span>Fee: <strong style={{ color: "#f59e0b" }}>R{pricing.fee.toFixed(2)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span style={{ color: "#94a3b8" }}>Shipping: R{pricing.shipping.toFixed(0)}</span>
-          </div>
+          {/* LEFT — single profit-focused pricing block. The 4-row
+              ProfitDisplay replaces the three separate CostCard tiles
+              so "Your profit" is the dominant green number the seller
+              sees; the platform fee is shown explicitly (it used to be
+              a subtitle) so the math is transparent. */}
+          <ProfitDisplay
+            basePrice={basePrice}
+            markup={markup}
+            platformFeePercent={platformFeePercent}
+            density="compact"
+            style={{ minWidth: 260 }}
+          />
+
+
+          {/* MIDDLE — subtle viewport / export-DPI context (kept but
+              shrunk; this was cluttering the old bar) */}
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.68rem", color: "#94a3b8" }}>
             <span style={{ fontStyle: "italic" }}>{currentViewLabel} · {viewportCopy.badge}</span>
             <select
@@ -1941,6 +1897,8 @@ export function DesignTool({
               <option value={600}>600 DPI</option>
             </select>
           </div>
+
+          {/* RIGHT — export cluster: in-flight progress OR publish + kebab */}
           {exporting ? (
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <div style={{ position: "relative", width: 120, height: 24, background: "#334155", borderRadius: 12, overflow: "hidden" }}>
@@ -1960,46 +1918,79 @@ export function DesignTool({
               </button>
             </div>
           ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <button type="button" onClick={handlePrintPreview}
-                style={{
-                  background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
-                }}
-                title="Preview print quality">
-                Preview
-              </button>
-              {selectedObject?.type === "image" && (
-                <button type="button" onClick={handleRemoveBackground}
-                  style={{
-                    background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
-                    borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
-                  }}
-                  title="Remove image background">
-                  Rm BG
-                </button>
-              )}
-              <button type="button" onClick={handleProDownload}
-                style={{
-                  background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
-                  color: "#fff", border: "none", borderRadius: 8,
-                  padding: "6px 10px", cursor: "pointer",
-                  fontWeight: 700, fontSize: "0.68rem",
-                  boxShadow: "0 2px 8px rgba(123,44,191,0.3)",
-                }}
-                title="Download complete project (print files, source, mockups, specs) as ZIP">
-                Pro ZIP
-              </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {/* Primary CTA — "Publish Product" replaces the old green
+                  "Finish Design" label. Larger hit area + explicit verb
+                  so the seller's next step is unmistakable. */}
               <button type="button" onClick={handleExport}
                 style={{
                   background: "linear-gradient(135deg, #16a34a, #22c55e)",
                   color: "#fff", border: "none", borderRadius: 12,
-                  padding: "6px 18px", cursor: "pointer",
-                  fontWeight: 700, fontSize: "0.78rem",
-                  boxShadow: "0 4px 16px rgba(22,163,74,0.2)",
-                }}>
-                {editMode ? "Save Design" : "Finish Design"}
+                  padding: "10px 22px", cursor: "pointer",
+                  fontWeight: 800, fontSize: "0.88rem",
+                  boxShadow: "0 6px 20px rgba(22,163,74,0.32)",
+                  transition: "transform 120ms ease, box-shadow 120ms ease",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 10px 26px rgba(22,163,74,0.4)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 6px 20px rgba(22,163,74,0.32)"; }}>
+                {editMode ? "Save changes" : "Publish product"}
               </button>
+              {/* Secondary actions (Preview / Pro ZIP / Remove BG) kept
+                  reachable via a small kebab. Expert-only, doesn't need
+                  primary real estate. */}
+              <details style={{ position: "relative" }}>
+                <summary
+                  style={{
+                    listStyle: "none", cursor: "pointer",
+                    width: 32, height: 32, borderRadius: 10,
+                    border: "1px solid rgba(15,23,42,0.08)", background: "rgba(255,255,255,0.6)",
+                    color: "#64748b",
+                    display: "inline-flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "1rem", fontWeight: 700,
+                  }}
+                  title="More actions"
+                >⋯</summary>
+                <div style={{
+                  position: "absolute", right: 0, bottom: "calc(100% + 6px)",
+                  background: "#fff", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 12,
+                  boxShadow: "0 12px 32px rgba(15,23,42,0.12)",
+                  padding: 6, display: "flex", flexDirection: "column", gap: 2,
+                  minWidth: 160, zIndex: 50,
+                }}>
+                  <button type="button" onClick={handlePrintPreview}
+                    style={{
+                      background: "transparent", border: "none", borderRadius: 8,
+                      padding: "8px 12px", cursor: "pointer", textAlign: "left",
+                      fontSize: "0.82rem", color: "#334155",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.06)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+                    Preview print quality
+                  </button>
+                  {selectedObject?.type === "image" && (
+                    <button type="button" onClick={handleRemoveBackground}
+                      style={{
+                        background: "transparent", border: "none", borderRadius: 8,
+                        padding: "8px 12px", cursor: "pointer", textAlign: "left",
+                        fontSize: "0.82rem", color: "#334155",
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.06)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+                      Remove background
+                    </button>
+                  )}
+                  <button type="button" onClick={handleProDownload}
+                    style={{
+                      background: "transparent", border: "none", borderRadius: 8,
+                      padding: "8px 12px", cursor: "pointer", textAlign: "left",
+                      fontSize: "0.82rem", color: "#334155",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.06)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+                    Download pro ZIP
+                  </button>
+                </div>
+              </details>
             </div>
           )}
         </div>
@@ -2013,9 +2004,20 @@ export function DesignTool({
           padding: "6px 12px", background: panelBg, backdropFilter: panelBlur,
           borderTop: panelBorder, flexShrink: 0, gap: 8,
         }}>
-          <div style={{ fontSize: "0.68rem", color: "#64748b", display: "flex", gap: 6 }}>
-            <span>Sale: <strong>R{pricing.salePrice.toFixed(0)}</strong></span>
-            <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(0)}</strong></span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.72rem" }}>
+            <span style={{ color: "#64748b" }}>Sell <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(0)}</strong></span>
+            <span
+              style={{
+                padding: "3px 8px",
+                borderRadius: 8,
+                background: "rgba(22,163,74,0.08)",
+                border: "1px solid rgba(22,163,74,0.18)",
+                color: "#16a34a",
+                fontWeight: 700,
+              }}
+            >
+              Earn R{pricing.profit.toFixed(0)}
+            </span>
           </div>
           <button type="button" className="btn-primary" onClick={handleExport} disabled={exporting}
             style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #dc2626, #ef4444)", color: "#fff", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
@@ -2040,8 +2042,12 @@ export function DesignTool({
           padding: isMobile && propsCollapsed ? "0 14px" : isMobile ? "8px 14px" : "16px 14px",
           display: "flex", flexDirection: "column", gap: propsCollapsed ? 0 : isMobile ? 8 : 12,
           ...(isMobile ? {
+            /* Contextual selection sheet — max 35% viewport height per
+               the mobile-UX spec so the seller can still see the canvas
+               while editing the selected object. 16px top radius reads
+               as "sheet attached to the bottom nav below". */
             position: "fixed" as const, left: 0, right: 0, bottom: 64, top: "auto",
-            maxHeight: propsCollapsed ? "44px" : "28vh", borderTop: "1px solid rgba(0,0,0,0.08)",
+            maxHeight: propsCollapsed ? "44px" : "35vh", borderTop: "1px solid rgba(0,0,0,0.08)",
             borderRadius: "16px 16px 0 0", zIndex: 45,
             transition: "max-height 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
             fontSize: "0.85em",
@@ -2179,50 +2185,9 @@ export function DesignTool({
                     const engine = canvasHandle.current?.getEngine();
                     if (engine) { engine.updateObject(selectedObject.id, { filters: newFilters } as Partial<ImageObject>); handleCanvasModified(); }
                   }}
-                  onRemoveBackground={aiApiBase && aiAuthToken ? async () => {
-                    const engine = canvasHandle.current?.getEngine();
-                    if (!engine) return;
-                    const obj = engine.getObjects().find((o) => o.id === selectedObject.id) as ImageObject | undefined;
-                    if (!obj) return;
-                    // Get image data from the image element
-                    const drawable = obj.bitmap || obj.imageElement;
-                    if (!drawable) return;
-                    const offscreen = document.createElement("canvas");
-                    const w = obj.naturalWidth || (drawable as HTMLImageElement).naturalWidth || obj.width;
-                    const h = obj.naturalHeight || (drawable as HTMLImageElement).naturalHeight || obj.height;
-                    offscreen.width = w;
-                    offscreen.height = h;
-                    const ctx2 = offscreen.getContext("2d");
-                    if (!ctx2) return;
-                    ctx2.drawImage(drawable as CanvasImageSource, 0, 0, w, h);
-                    // Use async toBlob to avoid blocking the main thread
-                    const blob = await new Promise<Blob | null>((resolve) => offscreen.toBlob(resolve, "image/png"));
-                    if (!blob) return;
-                    const arrayBuf = await blob.arrayBuffer();
-                    const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuf)));
-                    const resp = await fetch(`${aiApiBase}/seller/ai/remove-background`, {
-                      method: "POST",
-                      headers: { ...(aiAuthToken && aiAuthToken !== "cookie-auth" ? { "Authorization": `Bearer ${aiAuthToken}` } : {}), "Content-Type": "application/json" },
-                      body: JSON.stringify({ imageData: base64 }),
-                      credentials: "include",
-                    });
-                    if (!resp.ok) {
-                      const err = await resp.json().catch(() => ({ error: "Failed" }));
-                      alert((err as { error?: string }).error || "Background removal failed");
-                      return;
-                    }
-                    const result = await resp.json() as { imageData?: string; imageUrl?: string };
-                    // Load new image and replace
-                    const newSrc = result.imageUrl || `data:image/png;base64,${result.imageData}`;
-                    const img = new Image();
-                    img.crossOrigin = "anonymous";
-                    img.onload = () => {
-                      engine.updateObject(selectedObject.id, { src: newSrc, imageElement: img, bitmap: undefined } as unknown as Partial<ImageObject>);
-                      handleCanvasModified();
-                      pushHistory();
-                    };
-                    img.src = newSrc;
-                  } : undefined}
+                  /* AI background-removal removed — feature retired. The
+                     FilterPanel falls back to gracefully hiding the button
+                     when onRemoveBackground is undefined. */
                 />
                 <hr style={{ border: "none", borderTop: "1px solid rgba(0,0,0,0.06)", margin: "2px 0" }} />
 
@@ -2551,50 +2516,14 @@ export function DesignTool({
         </div>
       )}
 
-      {/* ========== MOBILE BOTTOM ACTION BAR — contextual + native-feel ========== */}
-      {/* ========== MOBILE FAB — quick add text/image/shape ========== */}
-      {isMobile && !hasSelection && !activeTab && (
-        <div style={{ position: "fixed", bottom: 80, right: 16, zIndex: 90, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-          {fabOpen && (
-            <>
-              <button type="button" onClick={() => { onAddText(); setFabOpen(false); }}
-                style={{
-                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
-                  background: "linear-gradient(135deg, #4f46e5, #6366f1)", color: "#fff",
-                  fontSize: "1.1rem", fontWeight: 800, boxShadow: "0 4px 16px rgba(79,70,229,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1)",
-                }}>T</button>
-              <button type="button" onClick={() => { setActiveTab("images"); setFabOpen(false); }}
-                style={{
-                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
-                  background: "linear-gradient(135deg, #0891b2, #06b6d4)", color: "#fff",
-                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(8,145,178,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both",
-                }}>🖼</button>
-              <button type="button" onClick={() => { canvasHandle.current?.addShape("rectangle"); pushHistory(); setFabOpen(false); }}
-                style={{
-                  width: 48, height: 48, borderRadius: "50%", border: "none", cursor: "pointer",
-                  background: "linear-gradient(135deg, #d946ef, #a855f7)", color: "#fff",
-                  fontSize: "1rem", boxShadow: "0 4px 16px rgba(168,85,247,0.35)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  animation: "dtFabPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both",
-                }}>◇</button>
-            </>
-          )}
-          <button type="button" onClick={() => setFabOpen((o) => !o)}
-            style={{
-              width: 56, height: 56, borderRadius: "50%", border: "none", cursor: "pointer",
-              background: fabOpen ? "linear-gradient(135deg, #ef4444, #f87171)" : "linear-gradient(135deg, #7c3aed, #a855f7)",
-              color: "#fff", fontSize: "1.5rem", fontWeight: 300,
-              boxShadow: "0 6px 24px rgba(124,58,237,0.4)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              transform: fabOpen ? "rotate(45deg)" : "none",
-              transition: "transform 0.2s, background 0.2s",
-            }}>+</button>
-        </div>
-      )}
+      {/* ========== MOBILE BOTTOM ACTION BAR — simplified 4-item nav ==========
+          The FAB + contextual tab-switching bar got replaced with a fixed
+          4-item nav (Templates / Text / Upload / Publish) plus a "More"
+          bottom sheet for Colors / Shapes / Layers / Settings. Rationale:
+          the old bar was re-arranging itself as the seller selected
+          objects, which moved the primary actions around and created
+          decision fatigue. The new bar is muscle-memory stable — Publish
+          is always in the same spot. */}
 
       {/* Mobile Quick Actions — floating bar for undo/redo/delete/duplicate */}
       <MobileQuickActions
@@ -2621,75 +2550,67 @@ export function DesignTool({
         padding: "0 4px",
         paddingBottom: "env(safe-area-inset-bottom, 0)",
       }}>
-        {/* Contextual tabs: adapt based on selected object type */}
+        {/* ---- Fixed 4-item primary nav + More + Publish ----
+             Each tab stays in the same spot regardless of selection, so
+             sellers build muscle memory. Object-specific controls live in
+             the selection bottom sheet that rises above this bar. */}
         {(() => {
-          // When an object is selected, show contextual actions
-          const contextualTabs: Array<{ icon: string; label: string; tab: SidebarTab }> = (() => {
-            if (hasSelection && selectedObject) {
-              switch (selectedObject.type) {
-                case "text":
-                  return [
-                    { icon: "T", label: "Text", tab: "text" as SidebarTab },
-                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
-                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-                  ];
-                case "image":
-                  return [
-                    { icon: "🖼", label: "Image", tab: "images" as SidebarTab },
-                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
-                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-                  ];
-                case "shape":
-                  return [
-                    { icon: "◇", label: "Shape", tab: "shapes" as SidebarTab },
-                    { icon: "🎨", label: "Color", tab: "colors" as SidebarTab },
-                    { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-                  ];
-                default:
-                  break;
-              }
-            }
-            // Default tabs (nothing selected)
-            return [
-              { icon: "🎨", label: "Colors", tab: "colors" as SidebarTab },
-              { icon: "T", label: "Text", tab: "text" as SidebarTab },
-              { icon: "🖼", label: "Images", tab: "images" as SidebarTab },
-              { icon: "◇", label: "Shapes", tab: "shapes" as SidebarTab },
-              { icon: "☰", label: "Layers", tab: "layers" as SidebarTab },
-            ];
-          })();
+          const primaryItems: Array<{
+            icon: string; label: string; onClick: () => void; activeWhen: boolean;
+          }> = [
+            {
+              icon: "\u{1F4CB}",
+              label: "Templates",
+              onClick: () => {
+                setActiveTab(activeTab === "templates" ? null : "templates");
+                setMobileMoreOpen(false);
+              },
+              activeWhen: activeTab === "templates",
+            },
+            {
+              icon: "T",
+              label: "Text",
+              onClick: () => {
+                /* Nothing selected → drop a text box straight on the
+                   canvas (one tap to start typing). If there IS a
+                   selection or the text panel's already open, toggle the
+                   panel instead so the seller can edit. */
+                if (!hasSelection && activeTab !== "text") { onAddText(); return; }
+                setActiveTab(activeTab === "text" ? null : "text");
+                setMobileMoreOpen(false);
+              },
+              activeWhen: activeTab === "text",
+            },
+            {
+              icon: "\u{1F4E4}",
+              label: "Upload",
+              onClick: () => {
+                setActiveTab(activeTab === "images" ? null : "images");
+                setMobileMoreOpen(false);
+              },
+              activeWhen: activeTab === "images",
+            },
+          ];
 
-          return contextualTabs.map((item) => (
+          return primaryItems.map((item) => (
             <button
-              key={item.label + item.tab}
+              key={item.label}
               type="button"
-              onClick={() => {
-                // UX: "Text" button adds text directly when nothing is selected (no panel needed)
-                if (item.tab === "text" && !hasSelection && activeTab !== "text") {
-                  onAddText();
-                  return;
-                }
-                const newTab = activeTab === item.tab ? null : item.tab;
-                setActiveTab(newTab);
-                // Dismiss properties panel when opening a sidebar to prevent overlap
-                if (newTab && hasSelection) {
-                  const eng = canvasHandle.current?.getEngine();
-                  if (eng) { eng.clearSelection(); setSelectedObject(null); setHasSelection(false); }
-                }
-              }}
+              onClick={item.onClick}
               style={{
                 display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-                background: activeTab === item.tab ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-                color: activeTab === item.tab ? "#fff" : "#64748b",
+                background: item.activeWhen ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+                color: item.activeWhen ? "#fff" : "#64748b",
                 border: "none", cursor: "pointer", borderRadius: 12,
                 padding: "6px 10px", fontSize: "0.7rem", fontWeight: 600,
-                minWidth: 48, minHeight: 48, transition: "all 0.15s",
+                minWidth: 48, minHeight: 48,
+                transition: "background 0.15s ease, color 0.15s ease",
                 WebkitTapHighlightColor: "transparent",
               }}
             >
               <span style={{
-                fontSize: item.tab === "text" ? "1.1rem" : "1.05rem",
-                fontWeight: item.tab === "text" ? 800 : 400,
+                fontSize: item.label === "Text" ? "1.1rem" : "1.05rem",
+                fontWeight: item.label === "Text" ? 800 : 400,
               }}>
                 {item.icon}
               </span>
@@ -2698,34 +2619,26 @@ export function DesignTool({
           ));
         })()}
 
-        {/* More button — access Templates, History, Pricing, etc. */}
+        {/* More button — opens the secondary bottom sheet */}
         <button
           type="button"
-          onClick={() => {
-            const extraTabs: SidebarTab[] = ["templates", "clipart", "history", "pricing", "settings", "preview"];
-            const currentIdx = extraTabs.indexOf(activeTab as SidebarTab);
-            if (currentIdx >= 0) {
-              setActiveTab(null);
-            } else {
-              setActiveTab("templates");
-            }
-          }}
+          onClick={() => setMobileMoreOpen((v) => !v)}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-            background: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
-              ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
-            color: ["templates", "clipart", "history", "pricing", "settings", "preview"].includes(activeTab as string)
-              ? "#fff" : "#64748b",
+            background: mobileMoreOpen ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "transparent",
+            color: mobileMoreOpen ? "#fff" : "#64748b",
             border: "none", cursor: "pointer", borderRadius: 12,
             padding: "8px 12px", fontSize: "0.7rem", fontWeight: 600,
-            minWidth: 56, WebkitTapHighlightColor: "transparent",
+            minWidth: 56,
+            transition: "background 0.15s ease, color 0.15s ease",
+            WebkitTapHighlightColor: "transparent",
           }}
         >
           <span style={{ fontSize: "1.05rem" }}>⋯</span>
           <span style={{ fontSize: "0.62rem" }}>More</span>
         </button>
 
-        {/* Finish button — larger touch target */}
+        {/* Publish — always last, always green, always there */}
         <button type="button" onClick={handleExport} disabled={exporting}
           style={{
             display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
@@ -2735,45 +2648,91 @@ export function DesignTool({
             minWidth: 56, WebkitTapHighlightColor: "transparent",
           }}
         >
-          <span style={{ fontSize: "1.05rem" }}>✓</span>
-          <span style={{ fontSize: "0.62rem" }}>{exporting ? (exportProgress || "...") : "Done"}</span>
+          <span style={{ fontSize: "1.05rem" }}>{"\u2713"}</span>
+          <span style={{ fontSize: "0.62rem" }}>{exporting ? (exportProgress || "...") : "Publish"}</span>
         </button>
       </div>
       )}
 
-      {/* UX #10: Mobile color quick-picker bar — shows above mobile bar when Color tab is active */}
-      {isMobile && activeTab === "colors" && hasSelection && selectedObject && (
-        <div style={{
-          position: "fixed", bottom: 68, left: 0, right: 0, zIndex: 95,
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          padding: "8px 16px",
-          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
-          borderTop: "1px solid rgba(0,0,0,0.06)",
-        }}>
-          {["#000000", "#FFFFFF", "#EF4444", "#3B82F6", "#22C55E", "#EAB308", "#A855F7", "#F97316"].map((color) => (
-            <button key={color} type="button"
-              onClick={() => {
-                const engine = canvasHandle.current?.getEngine();
-                if (!engine) return;
-                if (selectedObject.type === "text") {
-                  engine.updateTextProps(selectedObject.id, { fill: color });
-                } else if (selectedObject.type === "shape") {
-                  engine.updateObject(selectedObject.id, { fill: color });
-                }
-                handleCanvasModified();
-                const updated = engine.getObject(selectedObject.id);
-                if (updated) setSelectedObject({ ...updated });
-                try { navigator.vibrate?.(5); } catch {}
-              }}
+      {/* ========== MOBILE "More" BOTTOM SHEET ==========
+          Four secondary actions (Colors, Shapes, Layers, Settings) live
+          here instead of in the main bar. Tapping one closes the sheet
+          and opens the corresponding sidebar panel. Backdrop click closes
+          with no action. Max 35vh so the canvas stays visible above. */}
+      {isMobile && mobileMoreOpen && (
+        <>
+          <div
+            onClick={() => setMobileMoreOpen(false)}
+            aria-hidden
+            style={{
+              position: "fixed", inset: 0, zIndex: 110,
+              background: "rgba(15,23,42,0.35)",
+              backdropFilter: "blur(2px)",
+            }}
+          />
+          <div
+            role="dialog"
+            aria-label="More actions"
+            style={{
+              position: "fixed",
+              left: 0, right: 0, bottom: 64,
+              zIndex: 120,
+              background: "#fff",
+              borderTopLeftRadius: 18, borderTopRightRadius: 18,
+              boxShadow: "0 -12px 40px rgba(15,23,42,0.18)",
+              padding: "14px 14px 18px",
+              maxHeight: "35vh",
+              overflowY: "auto",
+              animation: "dtFabPop 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
+            <div
+              aria-hidden
               style={{
-                width: 32, height: 32, borderRadius: "50%", border: color === "#FFFFFF" ? "2px solid #e2e8f0" : "2px solid transparent",
-                background: color, cursor: "pointer",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
-                transition: "transform 0.15s",
+                width: 44, height: 4, borderRadius: 2,
+                background: "rgba(0,0,0,0.12)",
+                margin: "0 auto 14px",
               }}
             />
-          ))}
-        </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 10,
+              }}
+            >
+              {([
+                { icon: "\u{1F3A8}", label: "Colors", tab: "colors" as SidebarTab },
+                { icon: "\u25C7",    label: "Shapes", tab: "shapes" as SidebarTab },
+                { icon: "\u2630",    label: "Layers", tab: "layers" as SidebarTab },
+                { icon: "\u2699",    label: "Settings", tab: "settings" as SidebarTab },
+              ]).map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.tab);
+                    setMobileMoreOpen(false);
+                  }}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 12,
+                    padding: "14px 16px",
+                    background: "#f8fafc",
+                    border: "1px solid rgba(15,23,42,0.06)",
+                    borderRadius: 12,
+                    fontSize: "0.9rem", fontWeight: 600, color: "#1e293b",
+                    cursor: "pointer", textAlign: "left",
+                    WebkitTapHighlightColor: "transparent",
+                    transition: "background 0.12s ease",
+                  }}
+                >
+                  <span style={{ fontSize: "1.4rem", lineHeight: 1 }}>{item.icon}</span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
       )}
 
       {/* Mobile toast notification */}
@@ -3116,3 +3075,4 @@ export function DesignToolSafe(props: DesignToolProps) {
     </DesignToolErrorBoundary>
   );
 }
+

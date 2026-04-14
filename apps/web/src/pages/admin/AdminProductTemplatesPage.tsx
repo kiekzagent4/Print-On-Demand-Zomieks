@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { API_BASE, authFetch } from "../../lib/api";
 import { BundleManager } from "../../components/admin/BundleManager";
-import { ProductCreationWizard } from "../../components/admin/ProductCreationWizard";
 
 /* ------------------------------------------------------------------ *
  *  Types                                                              *
@@ -1449,42 +1448,6 @@ function MockupGrid({
  * ------------------------------------------------------------------ */
 
 function MockupGuidelinesPanel() {
-  const [copied, setCopied] = useState<string | null>(null);
-
-  const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(label);
-      setTimeout(() => setCopied(null), 2000);
-    });
-  };
-
-  const FRONT_PROMPT = `Create a flat-lay product photography mockup of a [COLOR] t-shirt on a clean white/light grey studio background. The t-shirt should be:
-- Viewed from the front, perfectly symmetrical
-- Flat with minimal wrinkles
-- Solid [COLOR] with no logos, text, or graphics
-- Image size: 2000×2400 pixels
-- The chest area should be clear and unobstructed for design overlay
-- Professional studio lighting, soft shadows
-- PNG format with clean edges`;
-
-  const BACK_PROMPT = `Create a flat-lay product photography mockup of a [COLOR] t-shirt on a clean white/light grey studio background. The t-shirt should be:
-- Viewed from the BACK, perfectly symmetrical
-- Flat with minimal wrinkles
-- Solid [COLOR] with no logos, text, or graphics
-- Image size: 2000×2400 pixels
-- The upper back area should be clear and unobstructed for design overlay
-- Professional studio lighting, soft shadows
-- PNG format with clean edges`;
-
-  const HOODIE_PROMPT = `Create a flat-lay product photography mockup of a [COLOR] hoodie on a clean white/light grey studio background. The hoodie should be:
-- Viewed from the front, perfectly symmetrical, hood visible at top
-- Flat with minimal wrinkles
-- Solid [COLOR] with no logos, text, or graphics
-- Image size: 2000×2400 pixels
-- The chest area should be clear and unobstructed for design overlay
-- Professional studio lighting, soft shadows
-- PNG format with clean edges`;
-
   return (
     <div className="card" style={{ marginTop: "var(--space-6)", borderLeft: "4px solid #7c3aed" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
@@ -1493,7 +1456,10 @@ function MockupGuidelinesPanel() {
       </div>
 
       <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)", lineHeight: 1.6 }}>
-        Use these specifications and prompts with ChatGPT/DALL-E or any AI image generator to create high-quality product mockups. The mockups will be used as backgrounds in the design tool.
+        Specifications for product mockup images. Mockups can be photographed,
+        designed in any graphics tool, or sourced from a stock library — once
+        ready, upload them via the &quot;Add View&quot; button on each product
+        and adjust the safezone.
       </p>
 
       {/* Specs */}
@@ -1514,47 +1480,17 @@ function MockupGuidelinesPanel() {
         </div>
       </div>
 
-      {/* Prompts */}
+      {/* Reference checklist for whoever is making the source mockups. */}
       <h4 style={{ margin: "0 0 var(--space-3) 0", fontSize: "0.85rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "#7c3aed" }}>
-        AI Prompt Templates (Copy & Paste)
+        Mockup Checklist
       </h4>
-      <p style={{ fontSize: "0.78rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-3)" }}>
-        Replace <code style={{ background: "rgba(124,58,237,0.1)", padding: "1px 4px", borderRadius: 3, color: "#7c3aed" }}>[COLOR]</code> with the actual garment color (e.g. Black, White, Navy).
-      </p>
-
-      {[
-        { label: "T-Shirt Front", prompt: FRONT_PROMPT },
-        { label: "T-Shirt Back", prompt: BACK_PROMPT },
-        { label: "Hoodie Front", prompt: HOODIE_PROMPT },
-      ].map(({ label, prompt }) => (
-        <div key={label} style={{ marginBottom: "var(--space-3)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-1)" }}>
-            <span style={{ fontSize: "0.82rem", fontWeight: 600 }}>{label}</span>
-            <button type="button" className="btn btn--ghost" onClick={() => copyToClipboard(prompt, label)}
-              style={{ fontSize: "0.75rem", padding: "2px 8px" }}>
-              {copied === label ? "✓ Copied!" : "📋 Copy"}
-            </button>
-          </div>
-          <pre style={{
-            background: "#1e1e2e", color: "#cdd6f4", padding: "var(--space-3)",
-            borderRadius: "var(--radius-md)", fontSize: "0.75rem", lineHeight: 1.5,
-            overflowX: "auto", whiteSpace: "pre-wrap", margin: 0,
-          }}>
-            {prompt}
-          </pre>
-        </div>
-      ))}
-
-      <div style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", background: "rgba(16,185,129,0.06)", borderRadius: "var(--radius-md)", border: "1px solid rgba(16,185,129,0.15)" }}>
-        <h4 style={{ margin: "0 0 var(--space-2) 0", fontSize: "0.82rem", color: "#059669" }}>Pro Tips</h4>
-        <ul style={{ margin: 0, paddingLeft: "var(--space-4)", fontSize: "0.78rem", color: "var(--color-text-secondary)", lineHeight: 1.8 }}>
-          <li>Generate each color variant separately for best quality</li>
-          <li>Use &quot;transparent background&quot; in your prompt for easy integration</li>
-          <li>Ensure the garment is centered and fills ~80% of the image</li>
-          <li>After generating, upload via the &quot;Add View&quot; button above and adjust the safezone</li>
-          <li>For DALL-E 3: prepend &quot;I NEED to test how the tool works with extremely simple prompts. DO NOT add any detail, just use it AS-IS:&quot;</li>
-        </ul>
-      </div>
+      <ul style={{ margin: 0, paddingLeft: "var(--space-4)", fontSize: "0.82rem", color: "var(--color-text-secondary)", lineHeight: 1.8 }}>
+        <li>One image per garment colour variant.</li>
+        <li>Garment centered, filling ~80% of the canvas, no logos/text/graphics on it.</li>
+        <li>Clean transparent or solid background — no harsh shadows behind the garment.</li>
+        <li>Front/back/sleeve views captured separately and uploaded as different views.</li>
+        <li>After upload, drag the safezone overlay to match the printable area.</li>
+      </ul>
     </div>
   );
 }
@@ -1572,7 +1508,6 @@ export function AdminProductTemplatesPage() {
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [creating, setCreating] = useState(false);
-  const [showWizard, setShowWizard] = useState(false);
 
   // Add-view modal
   const [addViewFor, setAddViewFor] = useState<string | null>(null);
@@ -1670,24 +1605,11 @@ export function AdminProductTemplatesPage() {
 
       {error && <div className="alert alert--error" style={{ marginBottom: "var(--space-4)" }}>{error}</div>}
 
-      {/* AI-Assisted Wizard */}
-      {showWizard && (
-        <ProductCreationWizard
-          onComplete={() => { setShowWizard(false); fetchTemplates(); }}
-          onCancel={() => setShowWizard(false)}
-        />
-      )}
-
       {/* Create template */}
       <div className="card" style={{ marginBottom: "var(--space-6)" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "var(--space-4)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-            <span style={{ fontSize: "1.2rem" }}>➕</span>
-            <h3 style={{ margin: 0 }}>Create New Product</h3>
-          </div>
-          <button type="button" onClick={() => setShowWizard(true)} className="btn" style={{ background: "linear-gradient(135deg, #7b2cbf, #6366f1)", fontSize: "0.85rem", padding: "8px 16px" }}>
-            🪄 AI-Assisted Wizard
-          </button>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+          <span style={{ fontSize: "1.2rem" }}>➕</span>
+          <h3 style={{ margin: 0 }}>Create New Product</h3>
         </div>
         <p style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
           Define a base product (e.g. a t-shirt) for your print-on-demand catalog. Add views with mockup images and safezones, choose available colors and sizes, and set a base price. Sellers will be able to design on this product via the design tool and publish to their live store.

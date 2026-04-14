@@ -14,7 +14,6 @@ const FREE_FEATURES = [
   { text: "Basic design tool", included: true },
   { text: "Basic analytics", included: true },
   { text: "Zomieks subdomain store", included: true },
-  // { text: "10 free AI credits/month", included: true }, // [AI FEATURE HIDDEN]
   { text: "Premium themes", included: false },
   { text: "Remove Zomieks branding", included: false },
   { text: "Advanced analytics & growth tools", included: false },

@@ -945,7 +945,6 @@ export function AdminSandboxPage() {
                   <option value="pro">Pro</option>
                 </select>
               </div>
-              {/* [AI FEATURE HIDDEN] — AI Credits control removed */}
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input type="checkbox" defaultChecked id="sb-email-verified"
                   onChange={async (e) => {

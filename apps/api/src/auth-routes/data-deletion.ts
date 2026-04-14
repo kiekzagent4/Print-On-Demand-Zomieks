@@ -176,7 +176,6 @@ dataDeletionRouter.post("/auth/delete-account", async (context) => {
   // This deletes: seller_balances, seller_subscriptions, kyc_profiles,
   // withdrawal_requests, ledger_entries, products, seller_assets,
   // seller_designs, seller_coupons, referral_codes, design_marketplace,
-  // seller_ai_credits, ai_generation_log, ai_credit_purchases,
   // storefront_settings, storefront_templates, seller_theme_purchases,
   // seller_template_purchases, notifications, seller_goals,
   // competition_entries, and more via ON DELETE CASCADE.

@@ -3,6 +3,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import type { ThemeData, SectionSettings, PaidThemeConfig, ActivePanel } from "./types";
 import { TEMPLATES } from "./constants";
 import {
+  BUILDER_NAV,
+  SECTION_PANELS,
+  SECTION_SUB_TABS,
+  type BuilderNavItem,
+} from "./sidebarConfig";
+import {
   TemplatePanel,
   ColorsPanel,
   HeroPanel,
@@ -48,6 +54,34 @@ interface SidebarProps {
   className?: string;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Website Builder sidebar — grouped Shopify-style nav.               *
+ *                                                                     *
+ *  Structure:                                                         *
+ *    ┌─────────────────────┐  ┌──────────────────────────┐            *
+ *    │  [Preview] [Publish]│  │                          │            *
+ *    ├─────────────────────┤  │                          │            *
+ *    │  CONTENT            │  │     Active panel content │            *
+ *    │   Pages  (soon)     │  │     (template / colors / │            *
+ *    │   Sections   ●      │  │      hero / products /…) │            *
+ *    │   Products          │  │                          │            *
+ *    │                     │  │                          │            *
+ *    │  STYLE              │  │                          │            *
+ *    │   Theme             │  │                          │            *
+ *    │   Colors            │  │                          │            *
+ *    │   Typography (soon) │  │                          │            *
+ *    │                     │  │                          │            *
+ *    │  STORE              │  │                          │            *
+ *    │   Navigation (soon) │  │                          │            *
+ *    │   SEO               │  │                          │            *
+ *    │   Settings          │  │                          │            *
+ *    └─────────────────────┘  └──────────────────────────┘            *
+ *                                                                     *
+ *  Config lives in sidebarConfig.ts so the component stays mostly    *
+ *  presentational. Items flagged comingSoon render as greyed-out     *
+ *  non-clickable pills with a "soon" badge rather than shipping fake *
+ *  placeholder panels.                                                *
+ * ------------------------------------------------------------------ */
 export function Sidebar({
   theme,
   sections,
@@ -79,34 +113,104 @@ export function Sidebar({
   save,
   className,
 }: SidebarProps) {
-  const tabs: { id: ActivePanel & string; icon: string; label: string }[] = [
-    { id: "template", icon: "\uD83C\uDFA8", label: "Theme" },
-    { id: "colors", icon: "\uD83C\uDFAF", label: "Colors" },
-    { id: "hero", icon: "\uD83D\uDDBC\uFE0F", label: "Hero" },
-    { id: "products", icon: "\uD83D\uDC55", label: "Products" },
-    { id: "footer", icon: "\uD83D\uDCCB", label: "Footer" },
-    { id: "seo", icon: "\uD83D\uDD0D", label: "SEO" },
-  ];
-
-  // Add effects tab for paid themes
   const activeTmpl = TEMPLATES.find((t) => t.id === theme.templateId);
-  if (activeTmpl && !activeTmpl.isFree) {
-    tabs.push({ id: "effects", icon: "\u2728", label: "Effects" });
-  }
+  const isPaidTheme = !!(activeTmpl && !activeTmpl.isFree);
+
+  /* Filter Effects out of the sub-tabs for free themes — preserves the
+   * previous sidebar's behaviour. */
+  const visibleSubTabs = SECTION_SUB_TABS.filter((s) => !s.paidOnly || isPaidTheme);
+
+  /* A nav item is "active" when its `opens` panel is open, OR — for
+   * the Sections virtual group — any of the sub-panels is open. */
+  const isItemActive = (item: BuilderNavItem) => {
+    if (!item.opens) return false;
+    if (item.id === "sections") return SECTION_PANELS.includes(activePanel);
+    return activePanel === item.opens;
+  };
+
+  const storeHref = theme.storeSlug ? `/store/${theme.storeSlug}` : null;
 
   return (
     <aside className={`wb-sidebar${className ? ` ${className}` : ""}`}>
-      <div className="wb-sidebar__tabs">
-        {tabs.map((tab) => (
+      <div className="wb-sidebar__nav">
+        {/* ---- Primary CTAs (Preview / Publish) ---- */}
+        <div className="wb-sidebar__cta-row">
+          {storeHref ? (
+            <a
+              href={storeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="wb-sidebar__cta wb-sidebar__cta--secondary"
+              title="Open the live store in a new tab"
+            >
+              <span aria-hidden>{"\u{1F441}"}</span> Preview Store
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="wb-sidebar__cta wb-sidebar__cta--secondary"
+              disabled
+              title="Preview available once your store slug is set"
+            >
+              <span aria-hidden>{"\u{1F441}"}</span> Preview Store
+            </button>
+          )}
           <button
-            key={tab.id}
             type="button"
-            className={`wb-sidebar__tab ${activePanel === tab.id ? "wb-sidebar__tab--active" : ""}`}
-            onClick={() => setActivePanel(activePanel === tab.id ? null : tab.id)}
+            onClick={save}
+            disabled={saving || !!previewingPaidTheme}
+            className="wb-sidebar__cta wb-sidebar__cta--primary"
+            title={previewingPaidTheme ? "Purchase this theme to publish changes" : "Publish all pending changes"}
           >
-            <span>{tab.icon}</span>
-            <span className="wb-sidebar__tab-label">{tab.label}</span>
+            {previewingPaidTheme
+              ? "Purchase to Publish"
+              : saving
+                ? "Publishing\u2026"
+                : "Publish Changes"}
           </button>
+          {saveMessage && (
+            <small
+              style={{
+                color: saveMessage === "Saved!" ? "#16a34a" : "#dc2626",
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                padding: "0 4px",
+              }}
+            >
+              {saveMessage}
+            </small>
+          )}
+        </div>
+
+        {/* ---- Grouped nav sections ---- */}
+        {BUILDER_NAV.map((group) => (
+          <div key={group.section} className="wb-sidebar__group">
+            <div className="wb-sidebar__group-label">{group.section}</div>
+            {group.items.map((item) => {
+              const active = isItemActive(item);
+              const disabled = !!item.comingSoon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={disabled}
+                  aria-current={active ? "page" : undefined}
+                  className={`wb-sidebar__link${active ? " wb-sidebar__link--active" : ""}${disabled ? " wb-sidebar__link--disabled" : ""}`}
+                  onClick={() => {
+                    if (disabled || !item.opens) return;
+                    setActivePanel(active ? null : item.opens);
+                  }}
+                  title={disabled ? item.comingSoonHint : item.label}
+                >
+                  <span className="wb-sidebar__link-icon" aria-hidden>{item.icon}</span>
+                  <span className="wb-sidebar__link-label">{item.label}</span>
+                  {disabled && (
+                    <span className="wb-sidebar__soon-badge" aria-label="coming soon">soon</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         ))}
       </div>
 
@@ -120,6 +224,48 @@ export function Sidebar({
             transition={{ duration: 0.2 }}
             className="wb-sidebar__panel"
           >
+            {/* Sub-chooser for the Sections virtual group. */}
+            {SECTION_PANELS.includes(activePanel) && (
+              <div
+                role="tablist"
+                aria-label="Section editor"
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  padding: "0 0 12px",
+                  marginBottom: 12,
+                  borderBottom: "1px solid rgba(15,23,42,0.08)",
+                }}
+              >
+                {visibleSubTabs.map((sub) => {
+                  const subActive = activePanel === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={subActive}
+                      onClick={() => setActivePanel(sub.id)}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: 999,
+                        border: "1px solid",
+                        borderColor: subActive ? "transparent" : "rgba(15,23,42,0.08)",
+                        background: subActive ? "linear-gradient(135deg, #7c3aed, #a855f7)" : "#f1f5f9",
+                        color: subActive ? "#fff" : "#475569",
+                        fontWeight: 700,
+                        fontSize: "0.78rem",
+                        cursor: "pointer",
+                        transition: "background 150ms ease, color 150ms ease",
+                      }}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {activePanel === "template" && (
               <TemplatePanel
                 theme={theme}
@@ -201,14 +347,6 @@ export function Sidebar({
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Save */}
-      <div className="wb-sidebar__save">
-        <button type="button" className="btn btn-full" onClick={save} disabled={saving || !!previewingPaidTheme}>
-          {previewingPaidTheme ? "Purchase Theme to Save" : saving ? "Saving\u2026" : "Save & Publish"}
-        </button>
-        {saveMessage && <small style={{ color: saveMessage === "Saved!" ? "var(--color-success)" : "var(--color-danger)", marginTop: "0.25rem" }}>{saveMessage}</small>}
-      </div>
     </aside>
   );
 }

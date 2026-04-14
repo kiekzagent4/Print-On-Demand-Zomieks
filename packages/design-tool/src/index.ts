@@ -548,6 +548,8 @@ export { ContextMenu } from "./controls/ContextMenu";
 export type { ContextMenuAction } from "./controls/ContextMenu";
 export { CommentsPanel, createComment } from "./controls/CommentsPanel";
 export { AssetLibrary } from "./controls/AssetLibrary";
+export { ProfitDisplay, computeProfitBreakdown } from "./components/ProfitDisplay";
+export type { ProfitDisplayProps } from "./components/ProfitDisplay";
 export type { DesignComment, RulerGuide } from "./engine/types";
 
 export { EyedropperTool } from "./controls/EyedropperTool";
@@ -566,7 +568,4 @@ export {
   getPublishProgress, generateVersionThumbnail,
 } from "./engine/websiteQuality";
 export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
-
-// [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate
-// AI image quality utilities preserved in engine/aiQuality.ts but not exported
 

@@ -111,7 +111,7 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
           {verification === "confirmed" && (
             <>
               <div style={{ fontSize: "3rem", marginBottom: "var(--space-4)", color: "#22c55e" }}>&#10003;</div>
-              <h2>Payment Confirmed!</h2>
+              <h2>Payment confirmed!</h2>
               <p style={{ color: "var(--color-text-secondary)", marginBottom: "var(--space-4)" }}>
                 {ref ? (
                   <>Your order <strong>{ref}</strong> has been confirmed and is being processed.</>
@@ -120,6 +120,66 @@ export function CheckoutReturnPage({ state }: { state: ReturnState }) {
                 )}
                 <br />You'll receive a confirmation email shortly.
               </p>
+
+              {/* Loyalty + amplification hook — every completed order is a
+                  chance for the buyer to bring the seller their next sale.
+                  Only shown when we know which store they came from. */}
+              {store && (
+                <div
+                  style={{
+                    marginTop: "var(--space-4)",
+                    padding: "14px 16px",
+                    background: "linear-gradient(135deg, #f0fdf4, #faf5ff)",
+                    border: "1px solid #d1fae5",
+                    borderRadius: 12,
+                    textAlign: "left",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#0f172a", marginBottom: 4 }}>
+                    Love the design? Help the seller out.
+                  </div>
+                  <p style={{ margin: "0 0 10px", fontSize: "0.82rem", color: "#475569" }}>
+                    Most South African brands grow from one share at a time. Send the store to a friend who'd wear it.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(`Just bought from this SA brand — you'd love it 👇\n${window.location.origin}/store/${store}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: 8,
+                        background: "#25D366",
+                        color: "#fff",
+                        fontSize: "0.82rem",
+                        fontWeight: 700,
+                        textDecoration: "none",
+                      }}
+                    >
+                      Share on WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = `${window.location.origin}/store/${store}`;
+                        navigator.clipboard.writeText(url).catch(() => {});
+                      }}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: 8,
+                        background: "#fff",
+                        color: "#374151",
+                        border: "1px solid #d1d5db",
+                        fontSize: "0.82rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Copy store link
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           )}
           {verification === "pending" && (

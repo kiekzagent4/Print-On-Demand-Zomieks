@@ -19,6 +19,19 @@ type NavItem = {
   icon: (props: NavIconProps) => ReactNode;
   label: string;
   end?: boolean;
+  /** When true, the item is hidden behind the desktop "More" disclosure
+   *  and excluded from the mobile bottom nav's primary slots. Only used
+   *  by the admin nav (seller nav is grouped into sections instead). */
+  secondary?: boolean;
+};
+
+/** Seller sidebar is grouped into sections with labels so the sidebar
+ *  reads as a curated hierarchy (Primary → Growth → Business) instead
+ *  of one long flat list. Admin nav stays flat since its 17 items are
+ *  already ordered by workflow. */
+type NavSection = {
+  section: string;
+  items: NavItem[];
 };
 
 function SidebarGlyph({ children, ...props }: NavIconProps & { children: ReactNode }) {
@@ -235,18 +248,45 @@ const TrophyIcon = (props: NavIconProps) => (
   </SidebarGlyph>
 );
 
-const SELLER_NAV: NavItem[] = [
-  { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
-  { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
-  { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
-  { to: "/dashboard/design-hub", icon: FileIcon, label: "Design Hub" },
-  { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
-  { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
-  { to: "/dashboard/plans", icon: CrownIcon, label: "My Plans" },
-  { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
-  { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate" },
-  { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
-  { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
+/* ------------------------------------------------------------------ *
+ *  Seller sidebar — 3 grouped sections.                               *
+ *                                                                     *
+ *  The old flat list of 12 items made the sidebar read as a menu bar. *
+ *  Grouping into Primary / Growth / Business gives sellers a clear    *
+ *  mental map ("where's my storefront?" → Primary, "how do I grow?"   *
+ *  → Growth, "where's the money stuff?" → Business) and lets the      *
+ *  first-sale workflow live at the top where eyes land first.         *
+ *                                                                     *
+ *  Routes dropped from the sidebar (still accessible by URL):         *
+ *   /dashboard/design-hub  — niche, power-user feature                 *
+ *   /dashboard/plans       — billing lives inside Settings anyway      *
+ * ------------------------------------------------------------------ */
+const SELLER_NAV: NavSection[] = [
+  {
+    section: "Primary",
+    items: [
+      { to: "/dashboard", icon: OverviewIcon, label: "Overview", end: true },
+      { to: "/dashboard/products", icon: ProductIcon, label: "Products" },
+      { to: "/dashboard/storefront", icon: StoreIcon, label: "Website Builder" },
+    ],
+  },
+  {
+    section: "Growth",
+    items: [
+      { to: "/dashboard/analytics", icon: AnalyticsIcon, label: "Analytics" },
+      { to: "/dashboard/affiliate", icon: ShareIcon, label: "Affiliate" },
+      { to: "/dashboard/competitions", icon: TrophyIcon, label: "Competitions" },
+    ],
+  },
+  {
+    section: "Business",
+    items: [
+      { to: "/dashboard/sales", icon: OrdersIcon, label: "Sales" },
+      { to: "/dashboard/finances", icon: WalletIcon, label: "Finances" },
+      { to: "/dashboard/kyc", icon: ClipboardIcon, label: "Verification" },
+      { to: "/dashboard/settings", icon: SettingsIcon, label: "Settings" },
+    ],
+  },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -264,7 +304,6 @@ const ADMIN_NAV: NavItem[] = [
   // [PARTNER FEATURE HIDDEN] — see docs/PARTNER_FEATURE.md to reactivate
   // { to: "/admin/partners", icon: PrinterIcon, label: "Print Partners" },
   // { to: "/admin/partner-analytics", icon: AnalyticsIcon, label: "Partner Analytics" },
-  // { to: "/admin/ai-settings", icon: SparklesIcon, label: "AI Generation" }, // [AI FEATURE HIDDEN]
   { to: "/admin/competitions", icon: TrophyIcon, label: "Competitions" },
   { to: "/admin/design-hub", icon: TagIcon, label: "Design Hub" },
   { to: "/admin/finances", icon: WalletIcon, label: "Finances" },
@@ -286,7 +325,7 @@ const MoreIcon = (props: NavIconProps) => (
 );
 
 /** Primary tabs shown in the mobile bottom bar (max 4 + More) */
-const SELLER_PRIMARY_PATHS = ["/dashboard", "/dashboard/products", "/dashboard/storefront", "/dashboard/finances"];
+const SELLER_PRIMARY_PATHS = ["/dashboard", "/dashboard/products", "/dashboard/sales", "/dashboard/storefront"];
 const ADMIN_PRIMARY_PATHS = ["/admin", "/admin/orders", "/admin/users", "/admin/settings"];
 
 /** Pages for swipe navigation (ordered) */
@@ -315,9 +354,10 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/dashboard/products": { title: "Products", breadcrumb: ["Dashboard", "Products"] },
   "/dashboard/collections": { title: "Collections", breadcrumb: ["Dashboard", "Collections"] },
   "/dashboard/products/design": { title: "Design Tool", breadcrumb: ["Dashboard", "Products", "Design"] },
-  "/dashboard/storefront": { title: "Website Builder", breadcrumb: ["Dashboard", "Website Builder"] },
+  "/dashboard/sales": { title: "Sales", breadcrumb: ["Dashboard", "Sales"] },
+  "/dashboard/storefront": { title: "Store", breadcrumb: ["Dashboard", "Store"] },
   "/dashboard/analytics": { title: "Analytics", breadcrumb: ["Dashboard", "Analytics"] },
-  "/dashboard/finances": { title: "Finances", breadcrumb: ["Dashboard", "Finances"] },
+  "/dashboard/finances": { title: "Earnings", breadcrumb: ["Dashboard", "Earnings"] },
   "/dashboard/affiliate": { title: "Affiliate Program", breadcrumb: ["Dashboard", "Affiliate"] },
   "/admin/affiliate": { title: "Affiliate Management", breadcrumb: ["Admin", "Affiliate"] },
   "/dashboard/settings": { title: "Settings", breadcrumb: ["Dashboard", "Settings"] },
@@ -335,7 +375,6 @@ const PAGE_META: Record<string, { title: string; breadcrumb?: string[] }> = {
   "/admin/templates": { title: "POD Products", breadcrumb: ["Admin", "POD Products"] },
   "/admin/themes": { title: "Theme Marketplace", breadcrumb: ["Admin", "Themes"] },
   // "/admin/partner-analytics": { title: "Partner Analytics", breadcrumb: ["Admin", "Partner Analytics"] }, // [PARTNER FEATURE HIDDEN]
-  // "/admin/ai-settings": { title: "AI Generation", breadcrumb: ["Admin", "AI Generation"] }, // [AI FEATURE HIDDEN]
   "/dashboard/competitions": { title: "Competitions", breadcrumb: ["Dashboard", "Competitions"] },
   "/admin/competitions": { title: "Competitions", breadcrumb: ["Admin", "Competitions"] },
   "/admin/finances": { title: "Platform Finances", breadcrumb: ["Admin", "Finances"] },
@@ -360,10 +399,35 @@ export function DashboardLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(false);
+  /** Sidebar collapse — persisted so the seller's preference survives a
+   *  refresh. Mirrors the Linear/Stripe pattern. */
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("zomieks_sidebar_collapsed") === "1";
+  });
+  useEffect(() => {
+    try { localStorage.setItem("zomieks_sidebar_collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }, [collapsed]);
+  /** Per-visit override for the design-tool route. The canvas needs all
+   *  available horizontal space, so we collapse on first entry — but if
+   *  the seller manually expands while on the route, honour that for
+   *  the rest of the visit. Reset to null whenever the route changes,
+   *  so leaving + re-entering re-collapses. The user's stored
+   *  `collapsed` preference is never written by this override. */
+  const [designToolOverride, setDesignToolOverride] = useState<boolean | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  /** Desktop "More" disclosure for secondary nav items. Persisted so a
+   *  seller who's been using a secondary route doesn't have to re-expand
+   *  it on every load. */
+  const [sidebarMoreOpen, setSidebarMoreOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("zomieks_sidebar_more") === "1";
+  });
+  useEffect(() => {
+    try { localStorage.setItem("zomieks_sidebar_more", sidebarMoreOpen ? "1" : "0"); } catch { /* ignore */ }
+  }, [sidebarMoreOpen]);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
   const shortcuts = useKeyboardShortcuts(() => setShowShortcuts(true));
   useEffect(() => { initTheme(); }, []);
@@ -409,15 +473,23 @@ export function DashboardLayout() {
   if (!user) return null;
 
   const isAdmin = user.role === "admin";
-  const navItems = isAdmin ? ADMIN_NAV : SELLER_NAV;
+  /* Flat list — used by the mobile bottom nav, FAB, and swipe pages.
+     Sidebar render below uses SELLER_NAV directly when !isAdmin so it
+     can iterate the grouped sections + render section headings. */
+  const navItems: NavItem[] = isAdmin
+    ? ADMIN_NAV
+    : SELLER_NAV.flatMap((s) => s.items);
 
   const breadcrumbLinks: Record<string, string> = {
     "Dashboard": "/dashboard",
     "Admin": "/admin",
     "Products": isAdmin ? "/admin/products" : "/dashboard/products",
     "Orders": "/admin/orders",
+    "Store": "/dashboard/storefront",
+    /* legacy label kept as fallback for crumbs that still use it */
     "Website Builder": "/dashboard/storefront",
     "Analytics": "/dashboard/analytics",
+    "Earnings": "/dashboard/finances",
     "Finances": "/dashboard/finances",
     "Settings": isAdmin ? "/admin/settings" : "/dashboard/settings",
     "Product Pricing": "/admin/products",
@@ -435,6 +507,18 @@ export function DashboardLayout() {
   const isWebsiteBuilderPage = location.pathname === "/dashboard/storefront";
   const isFullBleedPage = isDesignToolPage || isWebsiteBuilderPage;
   const isOverview = location.pathname === "/dashboard" || location.pathname === "/admin";
+
+  /* Effective collapse state. On the design-tool route, collapse by
+     default (canvas needs the space) but allow the in-visit override
+     to win. Everywhere else, the user's stored preference applies. */
+  const effectiveCollapsed = isDesignToolPage
+    ? (designToolOverride ?? true)
+    : collapsed;
+  /* Reset the design-tool override whenever the route changes, so
+     leaving + coming back re-collapses cleanly. */
+  useEffect(() => {
+    if (!isDesignToolPage) setDesignToolOverride(null);
+  }, [isDesignToolPage]);
 
   return (
     <div className="dashboard-layout">
@@ -472,17 +556,17 @@ export function DashboardLayout() {
       )}
 
       {/* Sidebar */}
-      <aside className={`sidebar ${collapsed ? "sidebar--collapsed" : ""}`} role="navigation" aria-label="Dashboard navigation">
+      <aside className={`sidebar ${effectiveCollapsed ? "sidebar--collapsed" : ""}`} role="navigation" aria-label="Dashboard navigation">
         <div className="sidebar__header">
           <div className="sidebar__brand">
             <div className="sidebar__logo">
-              {collapsed ? (
+              {effectiveCollapsed ? (
                 <span style={{ background: "var(--gradient-primary)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Z</span>
               ) : (
                 <span style={{ background: "var(--gradient-primary)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Zomieks</span>
               )}
             </div>
-            {!collapsed && (
+            {!effectiveCollapsed && (
               <div className="sidebar__eyebrow">
                 {isAdmin ? "Admin console" : "Creator workspace"}
               </div>
@@ -491,11 +575,21 @@ export function DashboardLayout() {
           <button
             type="button"
             className="sidebar__toggle"
-            onClick={() => setCollapsed(!collapsed)}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => {
+              /* On the design tool, the toggle flips the visit-only
+                 override (so we don't fight the route auto-collapse
+                 next time). Everywhere else it flips the persisted
+                 preference. */
+              if (isDesignToolPage) {
+                setDesignToolOverride(!effectiveCollapsed);
+              } else {
+                setCollapsed(!collapsed);
+              }
+            }}
+            title={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {collapsed ? (
+            {effectiveCollapsed ? (
               <ChevronRightIcon className="sidebar__toggle-icon" />
             ) : (
               <ChevronLeftIcon className="sidebar__toggle-icon" />
@@ -504,99 +598,209 @@ export function DashboardLayout() {
         </div>
 
         <nav className="sidebar__nav">
-          {!collapsed && (
-            <div className="sidebar__section-label">
-              {isAdmin ? "Administration" : "Seller Dashboard"}
-            </div>
-          )}
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isCompetition = item.label === "Competitions";
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
-                }
-                title={collapsed ? item.label : undefined}
-                style={isCompetition ? {
-                  animation: "competitionGlow 3s ease-in-out infinite",
-                  fontWeight: 700,
-                } : undefined}
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive && (
-                      <motion.div
-                        className="sidebar__link-active-pill"
-                        layoutId="sidebar-active"
-                        transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                      />
-                    )}
-                    <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
-                      <Icon className="sidebar__link-glyph" />
-                    </span>
-                    {!collapsed && (
-                      <span style={isCompetition ? {
-                        background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
-                        backgroundSize: "200% 100%",
-                        WebkitBackgroundClip: "text",
-                        WebkitTextFillColor: "transparent",
-                        animation: "competitionTextShift 3s ease-in-out infinite",
-                      } : undefined}>
-                        {item.label}
-                      </span>
-                    )}
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
-
-          {/* Quick create button for sellers */}
-          {!isAdmin && !collapsed && (
+          {/* ---- Create Design CTA ----
+               Lives ABOVE the nav so it's the first thing sellers see —
+               the whole dashboard exists to get them to click this
+               button. Full-width gradient with purple shadow, collapses
+               to an icon-only square in collapsed mode. */}
+          {!isAdmin && (
             <Link
               to="/dashboard/products/design"
               className="sidebar__quick-create"
+              title={effectiveCollapsed ? "Create Design" : undefined}
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: "var(--space-2)",
-                margin: "var(--space-3) 0",
-                padding: "10px 14px",
-                borderRadius: "var(--radius-md)",
-                background: "var(--gradient-primary)",
+                justifyContent: effectiveCollapsed ? "center" : "flex-start",
+                gap: effectiveCollapsed ? 0 : 10,
+                margin: "4px 0 14px",
+                padding: effectiveCollapsed ? "10px" : "10px 14px",
+                borderRadius: 12,
+                background: "linear-gradient(135deg, #7c3aed, #a855f7)",
                 color: "white",
-                fontSize: "0.82rem",
+                fontSize: "0.88rem",
                 fontWeight: 700,
                 textDecoration: "none",
-                transition: "all 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
-                boxShadow: "0 4px 16px rgba(123, 44, 191, 0.2)",
+                transition: "transform 0.2s ease, box-shadow 0.2s ease",
+                boxShadow: "0 6px 20px rgba(124, 58, 237, 0.28)",
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 8px 24px rgba(123, 44, 191, 0.3)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 4px 16px rgba(123, 44, 191, 0.2)"; }}
+              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 10px 26px rgba(124, 58, 237, 0.38)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 6px 20px rgba(124, 58, 237, 0.28)"; }}
             >
               <PlusIcon style={{ width: 16, height: 16 }} />
-              <span>Create Design</span>
+              {!effectiveCollapsed && <span>Create Design</span>}
             </Link>
           )}
+
+          {(() => {
+            /* Shared link renderer — used for both the seller grouped
+               sections and the flat admin list. Keeping the renderer
+               identical means the active-pill layout animation + the
+               competition glow behave the same in both contexts. */
+            const renderItem = (item: NavItem) => {
+              const Icon = item.icon;
+              const isCompetition = item.label === "Competitions";
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `sidebar__link${isActive ? " sidebar__link--active" : ""}${isCompetition ? " sidebar__link--competition" : ""}`
+                  }
+                  title={effectiveCollapsed ? item.label : undefined}
+                  style={isCompetition ? {
+                    animation: "competitionGlow 3s ease-in-out infinite",
+                    fontWeight: 700,
+                  } : undefined}
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <motion.div
+                          className="sidebar__link-active-pill"
+                          layoutId="sidebar-active"
+                          transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                        />
+                      )}
+                      <span className="sidebar__link-icon" style={isCompetition ? { color: "#FFD700" } : undefined}>
+                        <Icon className="sidebar__link-glyph" />
+                      </span>
+                      {!effectiveCollapsed && (
+                        <span style={isCompetition ? {
+                          background: "linear-gradient(90deg, #FFD700, #FF6B6B, #7B2CBF, #00E5FF, #FFD700)",
+                          backgroundSize: "200% 100%",
+                          WebkitBackgroundClip: "text",
+                          WebkitTextFillColor: "transparent",
+                          animation: "competitionTextShift 3s ease-in-out infinite",
+                        } : undefined}>
+                          {item.label}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              );
+            };
+
+            /* Seller: grouped sections with subtle section labels + extra
+               spacing between groups. Admin: flat list (17 items already
+               workflow-ordered; grouping them would just add noise). */
+            if (!isAdmin) {
+              return (
+                <>
+                  {SELLER_NAV.map((group, idx) => (
+                    <div
+                      key={group.section}
+                      style={{
+                        marginTop: idx === 0 ? 0 : effectiveCollapsed ? 12 : 18,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 2,
+                      }}
+                    >
+                      {!effectiveCollapsed && (
+                        <div
+                          className="sidebar__section-label"
+                          style={{
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                            letterSpacing: "0.08em",
+                            textTransform: "uppercase",
+                            color: "#94a3b8",
+                            padding: "0 8px 6px",
+                          }}
+                        >
+                          {group.section}
+                        </div>
+                      )}
+                      {group.items.map(renderItem)}
+                    </div>
+                  ))}
+                </>
+              );
+            }
+
+            /* Admin — render flat, preserving the existing primary +
+               "More" disclosure behaviour so admin muscle memory is
+               intact (admins open the More disclosure once and get a
+               stable 17-item list). */
+            const primary = navItems.filter((i) => !i.secondary);
+            const secondary = navItems.filter((i) => i.secondary);
+            const hasSecondary = secondary.length > 0;
+            const isSecondaryActive = secondary.some(
+              (i) => location.pathname === i.to || location.pathname.startsWith(i.to + "/"),
+            );
+            return (
+              <>
+                {!effectiveCollapsed && (
+                  <div className="sidebar__section-label">Administration</div>
+                )}
+                {primary.map(renderItem)}
+
+                {hasSecondary && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarMoreOpen((v) => !v)}
+                      className={`sidebar__link${isSecondaryActive ? " sidebar__link--active" : ""}`}
+                      aria-expanded={sidebarMoreOpen}
+                      aria-controls="sidebar-more-group"
+                      title={effectiveCollapsed ? "More" : undefined}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        width: "100%",
+                        textAlign: "left",
+                        font: "inherit",
+                      }}
+                    >
+                      <span className="sidebar__link-icon" aria-hidden style={{ display: "inline-flex" }}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="5" cy="12" r="1.5" />
+                          <circle cx="12" cy="12" r="1.5" />
+                          <circle cx="19" cy="12" r="1.5" />
+                        </svg>
+                      </span>
+                      {!effectiveCollapsed && (
+                        <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "space-between", flex: 1 }}>
+                          More
+                          <span aria-hidden style={{ fontSize: "0.7rem", opacity: 0.7, transition: "transform 150ms ease", transform: sidebarMoreOpen ? "rotate(90deg)" : "none" }}>
+                            ›
+                          </span>
+                        </span>
+                      )}
+                    </button>
+                    {sidebarMoreOpen && (
+                      <div
+                        id="sidebar-more-group"
+                        style={{ display: "flex", flexDirection: "column", paddingLeft: effectiveCollapsed ? 0 : 4, gap: 0 }}
+                      >
+                        {secondary.map(renderItem)}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            );
+          })()}
+
 
           {/* Store link for sellers */}
           {!isAdmin && user.storeSlug && (
             <>
-              {!collapsed && <div className="sidebar__section-label">Your Store</div>}
+              {!effectiveCollapsed && <div className="sidebar__section-label">Your Store</div>}
               <a
                 href={`/store/${user.storeSlug}`}
                 className="sidebar__link"
-                title={collapsed ? `Store: ${user.storeSlug}` : undefined}
-                style={{ fontSize: collapsed ? "1rem" : "0.8rem" }}
+                title={effectiveCollapsed ? `Store: ${user.storeSlug}` : undefined}
+                style={{ fontSize: effectiveCollapsed ? "1rem" : "0.8rem" }}
               >
                 <span className="sidebar__link-icon">
                   <LinkIcon className="sidebar__link-glyph" />
                 </span>
-                {!collapsed && <span>/store/{user.storeSlug}</span>}
+                {!effectiveCollapsed && <span>/store/{user.storeSlug}</span>}
               </a>
             </>
           )}
@@ -611,14 +815,14 @@ export function DashboardLayout() {
             }}>
               {user.name.charAt(0).toUpperCase()}
             </div>
-            {!collapsed && (
+            {!effectiveCollapsed && (
               <div className="sidebar__user-info">
                 <div className="sidebar__user-name">{user.name}</div>
                 <div className="sidebar__user-role">{user.role}</div>
               </div>
             )}
           </div>
-          {!collapsed && (
+          {!effectiveCollapsed && (
             <button
               type="button"
               className="sidebar__logout-btn"
@@ -840,7 +1044,7 @@ export function DashboardLayout() {
 
       {/* Main */}
       <div
-        className={`dashboard-main ${collapsed ? "dashboard-main--expanded" : ""}`}
+        className={`dashboard-main ${effectiveCollapsed ? "dashboard-main--expanded" : ""}`}
         role="main"
         id="main-content"
         onTouchStart={handleTouchStart}

@@ -150,6 +150,61 @@ button:disabled {
   box-shadow: none;
 }
 
+/* ------------------------------------------------------------------ */
+/*  Premium polish — :active press-down + :focus-visible ring          */
+/*                                                                     */
+/*  Both were missing across the button system. Press-down gives the   */
+/*  one-frame tactile feedback modern apps use to feel "alive";        */
+/*  :focus-visible (instead of plain :focus) shows the ring only for   */
+/*  keyboard users, so mouse clicks don't leave a stale outline.       */
+/* ------------------------------------------------------------------ */
+
+.btn:active,
+.btn-primary:active,
+.btn-outline:active,
+.btn-ghost:active,
+.btn-danger:active,
+.btn-success:active,
+.btn--secondary:active,
+.btn--ghost:active,
+.btn--danger:active,
+button:not([class]):active {
+  /* Press-down: shave the lift, dim the shadow. Disabled buttons are
+     excluded automatically because their :hover state is suppressed
+     and they have no shadow to begin with. */
+  transform: translateY(0) scale(0.98);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  transition-duration: 80ms;
+}
+
+.btn:focus-visible,
+.btn-primary:focus-visible,
+.btn-outline:focus-visible,
+.btn-ghost:focus-visible,
+.btn-danger:focus-visible,
+.btn-success:focus-visible,
+.btn--secondary:focus-visible,
+.btn--ghost:focus-visible,
+.btn--danger:focus-visible,
+button:not([class]):focus-visible {
+  /* Soft brand-purple ring; uses outline so it doesn't shift layout
+     and respects the existing border-radius automatically. */
+  outline: 3px solid rgba(124, 58, 237, 0.45);
+  outline-offset: 2px;
+}
+
+/* Danger button gets a red ring so the keyboard-focus colour matches
+   the action's severity. */
+.btn-danger:focus-visible,
+.btn--danger:focus-visible {
+  outline-color: rgba(239, 68, 68, 0.55);
+}
+
+/* Success button gets a green ring. */
+.btn-success:focus-visible {
+  outline-color: rgba(22, 163, 74, 0.55);
+}
+
 .btn-sm { padding: 0.4rem 0.8rem; font-size: 0.8rem; }
 .btn-lg { padding: 0.8rem 1.6rem; font-size: 1rem; }
 .btn-full { width: 100%; }

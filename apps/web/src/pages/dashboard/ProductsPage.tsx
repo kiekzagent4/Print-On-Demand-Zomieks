@@ -1,11 +1,16 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { useSampleCart, SampleCartDrawer } from "../../components/SampleCart";
+import { FirstSaleSuccessPanel } from "../../components/FirstSaleSuccessPanel";
+import { OnboardingWelcomePanel } from "../../components/OnboardingWelcomePanel";
+import { ProfitInlay } from "../../components/ProfitInlay";
+import { ProfitDisplay } from "@zomieks/design-tool";
+import { ProductRowActions } from "./ProductRowActions";
 
 function getMarkupBand(markup: number) {
   if (markup < 80) return { label: "Weak", color: "#dc2626" };
@@ -24,6 +29,31 @@ export function ProductsPage() {
   const [showSampleCart, setShowSampleCart] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<string | null>(null);
+
+  /* ---- Post-onboarding welcome ------------------------------------ *
+   * The onboarding wizard redirects to this page with ?justOnboarded=1 *
+   * after the seller completes step 5. We read the flag once on mount *
+   * and show a dismissible welcome card above the products grid; the  *
+   * flag gets stripped from the URL so a refresh doesn't re-show it.  */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [showOnboardingWelcome, setShowOnboardingWelcome] = useState(
+    () => searchParams.get("justOnboarded") === "1",
+  );
+  useEffect(() => {
+    if (searchParams.get("justOnboarded") === "1") {
+      /* Strip the flag so the URL reads /dashboard/products cleanly
+         after the redirect. We keep the welcome state in React so the
+         card stays mounted until the user dismisses or navigates. */
+      const next = new URLSearchParams(searchParams);
+      next.delete("justOnboarded");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const onboardingProduct = showOnboardingWelcome ? vm.products[0] : null;
+  const welcomeStoreUrl = storeSlug
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}/store/${storeSlug}`
+    : "";
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState<"all" | "original" | "marketplace" | "samples">("all");
   const [platformFeePercent, setPlatformFeePercent] = useState(15);
@@ -72,6 +102,30 @@ export function ProductsPage() {
   const [sampleProduct, setSampleProduct] = useState<any | null>(null);
   const [sampleSize, setSampleSize] = useState("M");
   const [sampleColor, setSampleColor] = useState("");
+
+  // Track the most recently published product so we can surface the
+  // "what to do next" success panel inline at the top of the page.
+  // Cleared when the user dismisses or navigates away.
+  const [justPublishedId, setJustPublishedId] = useState<string | null>(null);
+  const justPublishedProduct = vm.products.find((p) => p.id === justPublishedId) || null;
+  const handlePublishProduct = useCallback(
+    async (product: typeof vm.products[number]) => {
+      try {
+        await vm.publishProduct(product, true);
+        setJustPublishedId(product.id);
+        addToast(`${product.name || "Product"} is live`, "success");
+        // Scroll the success panel into view on small screens
+        if (typeof window !== "undefined" && window.innerWidth < 900) {
+          requestAnimationFrame(() =>
+            window.scrollTo({ top: 0, behavior: "smooth" }),
+          );
+        }
+      } catch {
+        addToast("Couldn't publish — please try again", "error");
+      }
+    },
+    [vm, addToast],
+  );
 
   useEffect(() => {
     fetch(`${API}/pricing-settings`)
@@ -172,6 +226,32 @@ export function ProductsPage() {
 
   return (
     <>
+      {/* Onboarding welcome — shown exactly once after the wizard
+          redirects here with ?justOnboarded=1. Fires only if the
+          seller actually has a product (they might have skipped the
+          design step). Dismissible; doesn't persist across sessions. */}
+      {showOnboardingWelcome && onboardingProduct && (
+        <OnboardingWelcomePanel
+          product={onboardingProduct}
+          storeUrl={welcomeStoreUrl}
+          onDismiss={() => setShowOnboardingWelcome(false)}
+        />
+      )}
+
+      {/* Inline first-sale success path — fires the moment a product goes live
+          so the seller's dopamine is captured for the share action. Cleared
+          on dismiss; doesn't persist across navigation, so it stays a moment-
+          of-publish artefact rather than ambient nag. */}
+      {justPublishedProduct && storeSlug && !showOnboardingWelcome && (
+        <FirstSaleSuccessPanel
+          variant="fresh-publish"
+          storeName={user?.name || storeSlug || "your store"}
+          storeUrl={`${window.location.origin}/store/${storeSlug}`}
+          firstProductId={justPublishedProduct.id}
+          onDismiss={() => setJustPublishedId(null)}
+        />
+      )}
+
       <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <h1 className="page-header__title">Products</h1>
@@ -374,21 +454,63 @@ export function ProductsPage() {
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          style={{ textAlign: "center" }}
         >
           <div className="empty-state-enhanced__icon">👕</div>
-          <h3 className="empty-state-enhanced__title">No products yet</h3>
+          <h3 className="empty-state-enhanced__title">Your first product is one design away</h3>
           <p className="empty-state-enhanced__desc">
-            Create your first custom design to start selling. It only takes a few minutes to set up!
+            Set a markup, hit publish, and your store has something to sell. Most sellers price their first shirt around <strong style={{ color: "#0f172a" }}>R350</strong> and pocket about <strong style={{ color: "#16a34a" }}>R170</strong> per sale.
           </p>
-          <motion.button
-            type="button"
-            className="btn btn-lg btn-shimmer"
-            onClick={() => navigate("/dashboard/products/design")}
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
+
+          {/* Inline profit micro-explainer — same maths used everywhere else */}
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              justifyContent: "center",
+              margin: "16px auto 24px",
+              padding: "10px 16px",
+              borderRadius: 12,
+              background: "#f8fafc",
+              border: "1px solid #e5e7eb",
+              fontSize: "0.82rem",
+              color: "#475569",
+            }}
           >
-            Create Your First Design
-          </motion.button>
+            <span><strong style={{ color: "#0f172a" }}>R350</strong> sale</span>
+            <span aria-hidden style={{ color: "#cbd5e1" }}>−</span>
+            <span><strong style={{ color: "#0f172a" }}>R150</strong> print &amp; ship</span>
+            <span aria-hidden style={{ color: "#cbd5e1" }}>−</span>
+            <span><strong style={{ color: "#0f172a" }}>R30</strong> platform fee</span>
+            <span aria-hidden style={{ color: "#cbd5e1" }}>=</span>
+            <span style={{ color: "#16a34a", fontWeight: 800 }}>R170 you keep</span>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            <motion.button
+              type="button"
+              className="btn btn-lg btn-shimmer"
+              onClick={() => navigate("/dashboard/products/design")}
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+            >
+              Create your first design
+            </motion.button>
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={() => navigate("/dashboard/onboarding")}
+              style={{ padding: "0 18px" }}
+            >
+              Use the quick-start wizard
+            </button>
+          </div>
+
+          <p style={{ marginTop: 18, fontSize: "0.75rem", color: "#94a3b8" }}>
+            No stock. We print and ship every order. You keep the profit.
+          </p>
         </motion.div>
       ) : (
         <>
@@ -414,6 +536,12 @@ export function ProductsPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
                       <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--color-primary, #6366f1)" }}>R{salePrice.toFixed(2)}</span>
                       <span className={product.status === "published" ? "badge badge--published" : "badge badge--draft"} style={{ fontSize: "0.65rem" }}>{product.status}</span>
+                    </div>
+                    {/* "You earn R___ per sale" pill — the single-source profit
+                        inlay so every grid card uses the same formula as the
+                        rest of the app. */}
+                    <div style={{ marginTop: 6 }}>
+                      <ProfitInlay basePrice={product.basePrice} markup={product.markup} feeRate={platformFeePercent / 100} />
                     </div>
                   </div>
                 </div>
@@ -669,45 +797,34 @@ export function ProductsPage() {
                               />
                             </div>
                           </label>
-                          {/* Live profit calculator */}
-                          <div style={{ display: "flex", gap: 12, fontSize: "0.75rem", color: "#6b7280", marginBottom: 12, flexWrap: "wrap" }}>
-                            <span>Sale: <strong style={{ color: "#111" }}>R{(product.basePrice + product.markup).toFixed(0)}</strong></span>
-                            <span>Fee: <strong style={{ color: "#f59e0b" }}>R{(product.markup * platformFeePercent / 100).toFixed(2)}</strong></span>
-                            <span>Profit: <strong style={{ color: "#16a34a" }}>R{(product.markup * (1 - platformFeePercent / 100)).toFixed(2)}</strong></span>
+                          {/* Live profit breakdown — shared ProfitDisplay
+                              replaces the old 3-span flat row so sellers see
+                              the same pricing summary used in the design tool
+                              and onboarding wizard. Updates live as the
+                              markup input changes. */}
+                          <div style={{ marginBottom: 12 }}>
+                            <ProfitDisplay
+                              basePrice={product.basePrice}
+                              markup={product.markup}
+                              platformFeePercent={platformFeePercent}
+                              density="compact"
+                            />
                           </div>
 
-                          {/* Action buttons */}
-                          <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-                            <button type="button" className="btn btn-sm" onClick={() => vm.saveProduct(product)}>Save</button>
-                            <button type="button" className="btn-outline btn-sm" onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>Edit Design</button>
-                            {product.status === "published" ? (
-                              <button type="button" className="btn-outline btn-sm" onClick={() => vm.publishProduct(product, false)}>Unpublish</button>
-                            ) : (
-                              <button type="button" className="btn-success btn-sm" onClick={() => vm.publishProduct(product, true)}>Publish</button>
-                            )}
-                            <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                              onClick={async () => {
-                                const newId = await vm.addProduct();
-                                if (!newId) return;
-                                await vm.saveProduct({ ...product, id: newId, name: `${product.name} (Copy)`, status: "draft" });
-                                addToast("Product duplicated as draft", "success");
-                              }}>Duplicate</button>
-                            {storeSlug && (
-                              <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                                onClick={() => window.open(`/store/${storeSlug}/product/${product.id}`, "_blank")}>
-                                Live Preview
-                              </button>
-                            )}
-                            <button type="button" className="btn-outline btn-sm" style={{ fontSize: "0.78rem" }}
-                              onClick={() => {
-                                setSampleProduct(product);
-                                setSampleSize("M");
-                                setSampleColor(product.tshirtColor || product.sellableColors?.[0] || "#FFFFFF");
-                              }}>
-                              Purchase Sample
-                            </button>
-                            <button type="button" className="btn-outline btn-sm btn--danger" onClick={() => vm.removeProduct(product.id)}>Delete</button>
-                          </div>
+                          {/* Action buttons — extracted to ProductRowActions
+                              so each row gets its own private busy state via
+                              useAsyncAction. Cross-disables siblings while
+                              any one action is in flight. */}
+                          <ProductRowActions
+                            product={product}
+                            storeSlug={storeSlug}
+                            onPublish={handlePublishProduct}
+                            onPurchaseSample={(p) => {
+                              setSampleProduct(p);
+                              setSampleSize("M");
+                              setSampleColor(p.tshirtColor || p.sellableColors?.[0] || "#FFFFFF");
+                            }}
+                          />
                         </div>
                       </div>
                     </motion.div>

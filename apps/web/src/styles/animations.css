@@ -219,6 +219,19 @@ textarea:focus-visible {
   opacity: 1;
 }
 
+/* Press-down feedback on clickable cards — only fires when the card is
+   actually a button/link or has tabindex, so static cards don't react. */
+.card-interactive:is(button, a, [tabindex]):active {
+  transform: translateY(-1px) scale(0.997);
+  transition-duration: 80ms;
+}
+
+/* Keyboard focus ring on clickable cards (matches button system). */
+.card-interactive:is(button, a, [tabindex]):focus-visible {
+  outline: 3px solid rgba(124, 58, 237, 0.45);
+  outline-offset: 3px;
+}
+
 /* ---- Shimmer Button ---- */
 
 .btn-shimmer {

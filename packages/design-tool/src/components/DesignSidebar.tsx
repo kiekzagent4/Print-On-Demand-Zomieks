@@ -3,7 +3,6 @@
  * ------------------------------------------------------------------ */
 
 import { useCallback, useRef, useState } from "react";
-// [AI FEATURE HIDDEN] import { enhanceForPrint } from "../engine/aiQuality";
 import type {
   DesignObject,
   TextObject,
@@ -19,15 +18,11 @@ import type { CanvasHandle } from "../canvas/DesignCanvasV2";
 
 import { TSHIRT_COLORS, FRONT_SAFEZONE } from "../templates/tshirt";
 import { ColorPicker } from "../controls/ColorPicker";
-import { ColorPalettePanel } from "../controls/ColorPalettePanel";
 import { TextControls } from "../controls/TextControlsV2";
 import { ImageUpload } from "../controls/ImageUpload";
 import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
-// [AI FEATURE HIDDEN] import { AiGeneratePanel } from "../controls/AiGeneratePanel";
-// StockPhotosPanel removed — replaced by enhanced AI panel
 import { ClipartBrowser } from "../controls/ClipartBrowser";
-import { HistoryPanel } from "../controls/HistoryPanel";
 import { MockupPreview } from "../preview/MockupPreview";
 import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES } from "../templates/designTemplates";
 // printValidation available via export but not used in sidebar UI
@@ -39,7 +34,7 @@ const BRAND_COLOR = "#7b2cbf";
 export type SidebarTab =
   | "colors" | "text" | "shapes" | "images" | "clipart"
   | "templates" | "layers" | "history" | "pricing" | "settings"
-  | "preview" | "ai" | "comments" | "assets" | "palette"
+  | "preview" | "assets" | "palette"
   | null;
 
 /* ------------------------------------------------------------------ */
@@ -118,11 +113,6 @@ export type DesignSidebarProps = {
   /* Navigation */
   onBack?: () => void;
 
-  /* AI */
-  aiApiBase?: string;
-  aiAuthToken?: string;
-  aiTokenRefresh?: () => Promise<string | null>;
-
   /* Mobile */
   isMobile?: boolean;
 };
@@ -176,15 +166,10 @@ export function DesignSidebar({
   exporting,
   onExport,
   onBack,
-  aiApiBase,
-  aiAuthToken,
-  aiTokenRefresh,
   isMobile = false,
 }: DesignSidebarProps) {
   /* ---- Local state -------------------------------------------------- */
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory | "all">("all");
-  const [showAiGallery, setShowAiGallery] = useState(false);
-  const [aiGalleryImages, setAiGalleryImages] = useState<Array<{ dataUrl: string; prompt: string }>>([]);
 
   const toggleTab = useCallback((tab: SidebarTab) => {
     onTabChange(activeTab === tab ? null : tab);
@@ -198,24 +183,30 @@ export function DesignSidebar({
         { name: "Black", hex: "#1A1A1A" },
       ];
 
-  /* ---- Sidebar tab definitions -------------------------------------- */
+  /* ---- Sidebar tab definitions --------------------------------------
+     Trimmed to the five conversion-relevant tools. Removed tabs (colors,
+     clipart, history, pricing, settings, assets, palette) are STILL
+     valid SidebarTab values — the parent (DesignToolV2) opens some of
+     them programmatically (e.g. mobile contextual colour picker, the
+     floating Assets panel rendered outside this component). We just
+     don't surface them in the icon strip anymore. */
   const SIDEBAR_TABS: Array<{ id: SidebarTab; icon: string; label: string }> = [
-    // { id: "ai", icon: "\u{1F9E0}", label: "AI Design" }, // [AI FEATURE HIDDEN]
-    { id: "colors", icon: "\u{1F3A8}", label: "Colors" },
-    // palette tab hidden for now
-    { id: "text", icon: "T", label: "Text" },
-    { id: "shapes", icon: "\u25C6", label: "Shapes" },
-    { id: "images", icon: "\u{1F5BC}", label: "Images" },
-    { id: "clipart", icon: "\u273F", label: "Clipart" },
     { id: "templates", icon: "\u{1F4CB}", label: "Templates" },
+    { id: "text", icon: "T", label: "Text" },
+    { id: "images", icon: "\u{1F5BC}", label: "Images" },
+    { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "layers", icon: "\u2630", label: "Layers" },
-    { id: "history", icon: "\u21BB", label: "History" },
-    { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
-    { id: "settings", icon: "\u2699", label: "Settings" },
-    // preview tab removed
-    { id: "comments", icon: "\u{1F4AC}", label: "Comments" },
-    { id: "assets", icon: "\u{1F4E6}", label: "My Assets" },
   ];
+
+  /* Default to Templates the first time the sidebar mounts so first-time
+     designers land on a starting point, not a blank canvas. We only flip
+     the parent's null → "templates" once; we don't fight the user once
+     they've chosen a different tab. */
+  const didDefaultTab = useRef(false);
+  if (!didDefaultTab.current && activeTab === null) {
+    didDefaultTab.current = true;
+    onTabChange("templates");
+  }
 
   /* ---- Styling constants -------------------------------------------- */
   const panelBg = "rgba(255,255,255,0.88)";
@@ -229,155 +220,113 @@ export function DesignSidebar({
   /* ---- Render ------------------------------------------------------- */
   return (
     <>
-      {/* ========== LEFT ICON STRIP (48px) — hidden on mobile ========== */}
+      {/* ========== LEFT ICON STRIP (72px, icon + label) — hidden on mobile ========== */}
       {!isMobile && (
       <div className="dt-icon-strip" style={{
-        width: 48, flexShrink: 0,
+        width: 72, flexShrink: 0,
         display: "flex", flexDirection: "column", alignItems: "center",
-        padding: "8px 0", gap: 2,
-        background: "rgba(255,255,255,0.82)",
+        padding: "10px 6px", gap: 4,
+        background: "rgba(255,255,255,0.92)",
         backdropFilter: panelBlur,
-        borderRight: "1px solid rgba(0,0,0,0.04)",
+        borderRight: "1px solid rgba(15,23,42,0.06)",
         zIndex: 30,
       }}>
         {/* Back button */}
         {onBack && (
           <button type="button" onClick={onBack} title="Back to Products"
             style={{
-              width: 34, height: 34, borderRadius: 10, border: "none",
-              background: "transparent", cursor: "pointer", fontSize: "0.9rem",
+              width: 56, height: 36, borderRadius: 10, border: "none",
+              background: "transparent", cursor: "pointer", fontSize: "0.95rem",
               display: "flex", alignItems: "center", justifyContent: "center",
-              color: "#64748b", marginBottom: 8, transition: "all 0.15s",
+              color: "#64748b", marginBottom: 6, transition: "all 0.15s",
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(0,0,0,0.05)"; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(15,23,42,0.05)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
           >
             {"\u2190"}
           </button>
         )}
 
-        {/* Tool tabs */}
+        {/* Tool tabs — icon stacked over label, 56px tall */}
         {SIDEBAR_TABS.map((tab) => {
-          const isAi = tab.id === "ai";
           const isActive = activeTab === tab.id;
           return (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => toggleTab(tab.id)}
-            title={tab.label}
-            style={{
-              width: isAi ? 40 : 36, height: isAi ? 40 : 36, borderRadius: 10,
-              border: isAi && !isActive ? "1.5px solid rgba(124,58,237,0.3)" : "none",
-              background: isActive
-                ? "linear-gradient(135deg, #7c3aed, #a855f7)"
-                : isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent",
-              color: isActive ? "#fff" : isAi ? "#7c3aed" : "#64748b",
-              cursor: "pointer",
-              fontSize: isAi ? "1.1rem" : tab.id === "text" ? "1rem" : "0.9rem",
-              fontWeight: tab.id === "text" ? 800 : isAi ? 600 : 400,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              transition: "all 0.15s ease",
-              boxShadow: isActive ? "0 2px 8px rgba(124,58,237,0.25)" : isAi ? "0 1px 4px rgba(124,58,237,0.12)" : "none",
-              marginBottom: isAi ? 4 : 0,
-            }}
-            onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.15), rgba(168,85,247,0.2))" : "rgba(123,44,191,0.08)"; } if (!activeTab) onTabChange(tab.id); }}
-            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = isAi ? "linear-gradient(135deg, rgba(124,58,237,0.08), rgba(168,85,247,0.12))" : "transparent"; }}
-          >
-            {tab.icon}
-          </button>
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => toggleTab(tab.id)}
+              title={tab.label}
+              style={{
+                width: 60, height: 56, borderRadius: 16,
+                border: "none",
+                background: isActive
+                  ? "linear-gradient(135deg, #7c3aed, #a855f7)"
+                  : "transparent",
+                color: isActive ? "#fff" : "#475569",
+                cursor: "pointer",
+                display: "flex", flexDirection: "column",
+                alignItems: "center", justifyContent: "center",
+                gap: 4, padding: "8px 0",
+                transition: "background 150ms ease, color 150ms ease, transform 150ms ease",
+                boxShadow: isActive ? "0 6px 18px rgba(124,58,237,0.28)" : "none",
+              }}
+              onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.background = "rgba(124,58,237,0.08)"; } }}
+              onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "transparent"; }}
+            >
+              <span style={{
+                fontSize: tab.id === "text" ? "1.1rem" : "1.05rem",
+                fontWeight: tab.id === "text" ? 800 : 500,
+                lineHeight: 1,
+              }}>
+                {tab.icon}
+              </span>
+              <span style={{
+                fontSize: "0.65rem",
+                fontWeight: 600,
+                letterSpacing: "0.01em",
+                lineHeight: 1,
+              }}>
+                {tab.label}
+              </span>
+            </button>
           );
         })}
-
-        {/* AI Gallery mini-button — removed, all AI images now in main AI Designs tab */}
-        {false && aiGalleryImages.length > 0 && (
-          <button type="button" onClick={() => setShowAiGallery(!showAiGallery)}
-            title={`AI Gallery (${aiGalleryImages.length} designs)`}
-            style={{
-              width: 36, height: 36, borderRadius: 10, border: showAiGallery ? "2px solid #7c3aed" : "1px solid #e5e7eb",
-              background: showAiGallery ? "#f5f3ff" : "#fff",
-              color: "#7c3aed", cursor: "pointer",
-              fontSize: "0.65rem", fontWeight: 700,
-              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-              position: "relative",
-            }}
-          >
-            {"\u{1F5BC}"}
-            <span style={{
-              position: "absolute", top: -4, right: -4,
-              width: 16, height: 16, borderRadius: "50%",
-              background: "#7c3aed", color: "#fff",
-              fontSize: "0.5rem", fontWeight: 800,
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              {aiGalleryImages.length}
-            </span>
-          </button>
-        )}
 
         {/* Spacer */}
         <div style={{ flex: 1 }} />
 
-        {/* Export button at bottom */}
-        <button type="button" onClick={onExport} disabled={exporting} title="Finish Design"
+        {/* Publish button — large, labeled, green gradient. The primary
+            outcome of the design tool, so it earns prominence at the bottom
+            of the strip. */}
+        <button type="button" onClick={onExport} disabled={exporting} title="Publish your design"
           style={{
-            width: 36, height: 36, borderRadius: 10, border: "none",
-            background: exporting ? "#94a3b8" : "linear-gradient(135deg, #16a34a, #22c55e)",
+            width: 60, height: 56, borderRadius: 16, border: "none",
+            background: exporting
+              ? "#94a3b8"
+              : "linear-gradient(135deg, #16a34a, #22c55e)",
             color: "#fff", cursor: exporting ? "wait" : "pointer",
-            fontSize: "0.85rem", fontWeight: 700,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            boxShadow: "0 4px 12px rgba(22,163,74,0.25)",
+            display: "flex", flexDirection: "column",
+            alignItems: "center", justifyContent: "center",
+            gap: 3, padding: "8px 0",
+            boxShadow: "0 8px 22px rgba(22,163,74,0.32)",
+            transition: "transform 150ms ease, box-shadow 150ms ease",
           }}
+          onMouseEnter={(e) => { if (!exporting) { e.currentTarget.style.transform = "translateY(-1px)"; } }}
+          onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; }}
         >
-          {"\u2713"}
+          <span style={{ fontSize: "1.05rem", lineHeight: 1, fontWeight: 800 }}>{exporting ? "\u23F3" : "\u2713"}</span>
+          <span style={{ fontSize: "0.65rem", fontWeight: 700, letterSpacing: "0.02em", lineHeight: 1 }}>
+            {exporting ? "Saving" : "Publish"}
+          </span>
         </button>
       </div>
-      )}
-
-      {/* ========== AI GALLERY POPUP — removed, all images in main AI tab ========== */}
-      {false && showAiGallery && aiGalleryImages.length > 0 && (
-        <div style={{
-          position: "absolute", left: isMobile ? 0 : 48, top: isMobile ? "auto" : "50%",
-          transform: isMobile ? "none" : "translateY(-50%)",
-          bottom: isMobile ? 64 : "auto",
-          width: isMobile ? "100%" : 200, maxHeight: 320, overflowY: "auto",
-          background: "rgba(255,255,255,0.95)", backdropFilter: "blur(12px)",
-          borderRadius: 12, border: "1px solid rgba(0,0,0,0.08)",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.12)", zIndex: 200,
-          padding: 8,
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569" }}>AI Designs ({aiGalleryImages.length})</span>
-            <button type="button" onClick={() => setShowAiGallery(false)}
-              style={{ border: "none", background: "transparent", fontSize: "1rem", cursor: "pointer", color: "#94a3b8" }}>
-              {"\u00D7"}
-            </button>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
-            {aiGalleryImages.map((img, idx) => (
-              <div key={idx} style={{ borderRadius: 6, overflow: "hidden", border: "1px solid #e5e7eb", cursor: "pointer" }}
-                onClick={() => {
-                  const engine = canvasHandle.current;
-                  if (engine) {
-                    engine.addImage(img.dataUrl, "ai-design.png").then(() => {
-                      handleCanvasModified();
-                    }).catch(() => {});
-                  }
-                }}
-                title="Click to place on canvas"
-              >
-                <img src={img.dataUrl} alt={img.prompt} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
-              </div>
-            ))}
-          </div>
-        </div>
       )}
 
       {/* ========== FLOATING LEFT PANEL (280px, overlays canvas) ========== */}
       {activeTab && (
         <div className="dt-left-panel" style={{
           position: isMobile ? "fixed" : "absolute",
-          left: isMobile ? 0 : 48,
+          left: isMobile ? 0 : 72,
           right: isMobile ? 0 : "auto",
           top: isMobile ? "auto" : 0,
           bottom: isMobile ? 64 : 44,
@@ -457,25 +406,9 @@ export function DesignSidebar({
             </>
           )}
 
-          {/* Item 12: USER PALETTE PANEL */}
-          {activeTab === "palette" && (
-            <ColorPalettePanel
-              currentColor={selectedObject && selectedObject.type === "shape" && typeof (selectedObject as ShapeObject).fill === "string"
-                ? (selectedObject as ShapeObject).fill as string
-                : tshirtColor}
-              onColorSelect={(hex) => {
-                if (selectedObject?.type === "shape") {
-                  canvasHandle.current?.getEngine()?.updateObject(selectedObject.id, { fill: hex });
-                  handleCanvasModified();
-                } else if (selectedObject?.type === "text") {
-                  canvasHandle.current?.getEngine()?.updateObject(selectedObject.id, { fill: hex });
-                  handleCanvasModified();
-                } else {
-                  onColorChange(hex);
-                }
-              }}
-            />
-          )}
+          {/* (palette panel removed — colour management now lives inside the
+              colours tab, which is opened from the parent's mobile contextual
+              UI rather than the icon strip.) */}
 
           {/* TEXT PANEL */}
           {activeTab === "text" && (
@@ -557,184 +490,289 @@ export function DesignSidebar({
             }} />
           )}
 
-          {/* TEMPLATES PANEL */}
-          {activeTab === "templates" && (
-            <div style={{ display: "grid", gap: 10 }}>
-              {/* Category filters */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                <button type="button" onClick={() => setTemplateCategory("all")}
-                  style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: templateCategory === "all" ? BRAND_COLOR : "#fff", color: templateCategory === "all" ? "#fff" : "#64748b", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600 }}>
-                  All
-                </button>
-                {TEMPLATE_CATEGORIES.map((cat) => (
-                  <button key={cat.id} type="button" onClick={() => setTemplateCategory(cat.id)}
-                    style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.06)", background: templateCategory === cat.id ? BRAND_COLOR : "#fff", color: templateCategory === cat.id ? "#fff" : "#64748b", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600 }}>
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-              {/* Template grid */}
-              <div style={{ display: "grid", gap: 6 }}>
-                {DESIGN_TEMPLATES
-                  .filter((t) => templateCategory === "all" || t.category === templateCategory)
-                  .map((template) => (
-                    <button key={template.id} type="button"
-                      onClick={async () => {
-                        if (!canvasHandle.current) return;
-                        const engine = canvasHandle.current.getEngine();
-                        if (!engine) return;
-                        const objs = template.objects;
-                        if (objs.length === 0) return;
+          {/* TEMPLATES PANEL — conversion-focused card grid */}
+          {activeTab === "templates" && (() => {
+            /* Mock sell price + profit by category. The template schema
+               doesn't carry pricing today; using opinionated defaults keeps
+               the seller's earnings visible inline without a backend
+               round-trip. Matches the "you keep the profit" framing used
+               on the landing page. */
+            const PRICE_BY_CATEGORY: Record<string, { sell: number; base: number }> = {
+              vintage:      { sell: 350, base: 180 },
+              minimalist:   { sell: 320, base: 180 },
+              bold:         { sell: 380, base: 180 },
+              streetwear:   { sell: 399, base: 180 },
+              motivational: { sell: 350, base: 180 },
+              gym:          { sell: 380, base: 180 },
+              quotes:       { sell: 320, base: 180 },
+              graphic:      { sell: 380, base: 180 },
+            };
+            const profitFor = (categoryId: string) => {
+              const p = PRICE_BY_CATEGORY[categoryId] ?? { sell: 350, base: 180 };
+              const markup = p.sell - p.base;
+              const fee = Math.round(markup * 0.15);
+              return { sell: p.sell, earn: markup - fee };
+            };
 
-                        // Step 0: Ensure template fonts are loaded before measuring
-                        const fontFamilies = new Set<string>();
-                        for (const o of objs) {
-                          if (o.type === "text" && "fontFamily" in o) {
-                            fontFamilies.add((o as any).fontFamily);
-                          }
-                        }
-                        if (typeof document !== "undefined" && document.fonts && fontFamilies.size > 0) {
-                          const fontLoads = [...fontFamilies].map((f) =>
-                            document.fonts.load(`16px ${f}`).catch(() => {}),
-                          );
-                          await Promise.all(fontLoads);
-                        }
+            /* The template-application math (font-load → measure → fit-to-
+               safezone → reposition) is non-trivial — extracted here so the
+               card surface and any future "Use template" button share one
+               implementation. */
+            const applyTemplate = async (template: typeof DESIGN_TEMPLATES[number]) => {
+              if (!canvasHandle.current) return;
+              const engine = canvasHandle.current.getEngine();
+              if (!engine) return;
+              const objs = template.objects;
+              if (objs.length === 0) return;
 
-                        // Step 1: Load raw template objects (text gets correctly measured by engine)
-                        const rawObjs = objs.map((o) => ({ ...o, id: o.id + "-" + Date.now() }));
-                        await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: rawObjs }));
+              const fontFamilies = new Set<string>();
+              for (const o of objs) {
+                if (o.type === "text" && "fontFamily" in o) {
+                  fontFamilies.add((o as any).fontFamily);
+                }
+              }
+              if (typeof document !== "undefined" && document.fonts && fontFamilies.size > 0) {
+                await Promise.all(
+                  [...fontFamilies].map((f) => document.fonts.load(`16px ${f}`).catch(() => {})),
+                );
+              }
 
-                        // Step 1b: Re-measure text now that fonts are loaded
-                        engine.remeasureAllText();
+              const rawObjs = objs.map((o) => ({ ...o, id: o.id + "-" + Date.now() }));
+              await canvasHandle.current.loadFromJSON(JSON.stringify({ objects: rawObjs }));
+              engine.remeasureAllText();
 
-                        // Step 2: Compute bounding box from *measured* objects (actual text widths)
-                        const loaded = engine.getObjects();
-                        if (loaded.length === 0) return;
-                        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-                        for (const o of loaded) {
-                          const hw = (o.width * o.scaleX) / 2;
-                          const hh = (o.height * o.scaleY) / 2;
-                          minX = Math.min(minX, o.x - hw);
-                          minY = Math.min(minY, o.y - hh);
-                          maxX = Math.max(maxX, o.x + hw);
-                          maxY = Math.max(maxY, o.y + hh);
-                        }
-                        const bw = maxX - minX || 1;
-                        const bh = maxY - minY || 1;
-                        const sz = FRONT_SAFEZONE;
-                        const pad = 8;
-                        // Scale to fit within safezone; never enlarge
-                        const scale = Math.min((sz.width - pad * 2) / bw, (sz.height - pad * 2) / bh, 1);
-                        const szCx = sz.x + sz.width / 2;
-                        const szCy = sz.y + sz.height / 2;
-                        const bCx = (minX + maxX) / 2;
-                        const bCy = (minY + maxY) / 2;
-                        // Step 3: Reposition & scale objects in place
-                        for (const o of loaded) {
-                          o.x = szCx + (o.x - bCx) * scale;
-                          o.y = szCy + (o.y - bCy) * scale;
-                          o.scaleX *= scale;
-                          o.scaleY *= scale;
-                        }
-                        engine.markDirty();
-                        handleCanvasModified();
-                      }}
-                      style={{
-                        padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(0,0,0,0.06)",
-                        background: "#fff", cursor: "pointer", textAlign: "left",
-                        display: "grid", gap: 2, transition: "all 0.15s ease",
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = BRAND_COLOR; e.currentTarget.style.background = "rgba(123,44,191,0.03)"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = "rgba(0,0,0,0.06)"; e.currentTarget.style.background = "#fff"; }}
-                    >
-                      <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#1e293b" }}>{template.name}</span>
-                      <span style={{ fontSize: "0.68rem", color: "#94a3b8" }}>{template.description}</span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
-                        <span style={{ width: 14, height: 14, borderRadius: 3, background: template.tshirtColor, border: "1px solid rgba(0,0,0,0.1)", display: "inline-block" }} />
-                        <span style={{ fontSize: "0.6rem", color: "#94a3b8", textTransform: "capitalize" }}>{template.category}</span>
-                      </div>
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
+              const loaded = engine.getObjects();
+              if (loaded.length === 0) return;
+              let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+              for (const o of loaded) {
+                const hw = (o.width * o.scaleX) / 2;
+                const hh = (o.height * o.scaleY) / 2;
+                minX = Math.min(minX, o.x - hw);
+                minY = Math.min(minY, o.y - hh);
+                maxX = Math.max(maxX, o.x + hw);
+                maxY = Math.max(maxY, o.y + hh);
+              }
+              const bw = maxX - minX || 1;
+              const bh = maxY - minY || 1;
+              const sz = FRONT_SAFEZONE;
+              const pad = 8;
+              const scale = Math.min((sz.width - pad * 2) / bw, (sz.height - pad * 2) / bh, 1);
+              const szCx = sz.x + sz.width / 2;
+              const szCy = sz.y + sz.height / 2;
+              const bCx = (minX + maxX) / 2;
+              const bCy = (minY + maxY) / 2;
+              for (const o of loaded) {
+                o.x = szCx + (o.x - bCx) * scale;
+                o.y = szCy + (o.y - bCy) * scale;
+                o.scaleX *= scale;
+                o.scaleY *= scale;
+              }
+              engine.markDirty();
+              handleCanvasModified();
 
-          {/* HISTORY PANEL */}
-          {activeTab === "history" && (
-            <HistoryPanel
-              snapshots={historySnapshots}
-              currentIndex={historyIndex}
-              onJumpTo={onHistoryJumpTo}
-              onStar={onHistoryStar}
-              onLabel={onHistoryLabel}
-            />
-          )}
+              /* Auto-close the templates panel after a successful pick. If
+                 the template contains editable text, jump the user straight
+                 to the text panel so their next move (renaming the headline)
+                 is one tap away. */
+              const hasText = objs.some((o) => o.type === "text");
+              onTabChange(hasText ? "text" : null);
+            };
 
-          {/* PRICING PANEL */}
-          {activeTab === "pricing" && (
-            <div style={{ display: "grid", gap: 10 }}>
-              <label style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.05em", display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ fontSize: "1rem" }}>{"\u{1F4B0}"}</span> Markup (R)
-              </label>
-              <input type="number" min={0} value={markup}
-                onChange={(e) => onMarkupChange(Number(e.target.value))}
-                style={{ border: "1px solid rgba(0,0,0,0.08)", borderRadius: 12, padding: "10px 12px", fontSize: "0.85rem", width: "100%", boxSizing: "border-box", background: "#fff" }}
-              />
-              <div style={{ fontSize: "0.8rem", color: "#64748b", display: "grid", gap: 5, padding: "10px 12px", background: "rgba(0,0,0,0.02)", borderRadius: 12 }}>
-                <span>Base cost: <strong>R{basePrice.toFixed(2)}</strong></span>
-                <span>Sale price: <strong>R{pricing.salePrice.toFixed(2)}</strong></span>
-                <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>+ R{pricing.shipping.toFixed(2)} shipping (buyer pays)</span>
-                <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>Platform fee: R{pricing.fee.toFixed(2)} ({platformFeePercent}% of markup)</span>
-                <span style={{ color: "#16a34a", fontWeight: 700, fontSize: "0.85rem", background: "rgba(22,163,74,0.06)", padding: "5px 10px", borderRadius: 10, marginTop: 2 }}>
-                  Your profit: R{pricing.profit.toFixed(2)}
-                </span>
-              </div>
-            </div>
-          )}
+            const filtered = DESIGN_TEMPLATES.filter((t) =>
+              templateCategory === "all" || t.category === templateCategory,
+            );
 
-          {/* SETTINGS PANEL */}
-          {activeTab === "settings" && (
-            <div style={{ display: "grid", gap: 12 }}>
-              <div style={{ padding: "12px 14px", background: "rgba(124,58,237,0.04)", borderRadius: 10, border: "1px solid rgba(124,58,237,0.1)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <span style={{ fontSize: "1rem" }}>{editorMode === "focus" ? "\uD83C\uDFAF" : "\uD83D\uDD0D"}</span>
-                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
-                    {editorMode === "focus" ? "Focus Mode" : "Full Mockup"}
-                  </span>
-                  <span style={{ fontSize: "0.65rem", color: "#94a3b8", marginLeft: "auto" }}>
-                    {currentViewLabel} · {viewportCopy.badge}
-                  </span>
+            return (
+              <div style={{ display: "grid", gap: 12 }}>
+                {/* Section header — "templates that already sell" framing */}
+                <div>
+                  <div style={{ fontSize: "1rem", fontWeight: 800, color: "#0f172a", lineHeight: 1.2 }}>
+                    Templates
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: 2 }}>
+                    Start with a design that already sells.
+                  </div>
                 </div>
-                <p style={{ margin: "0 0 10px", fontSize: "0.72rem", color: "#64748b", lineHeight: 1.5 }}>
-                  {viewportCopy.helper}
-                </p>
-                <button type="button" onClick={onToggleEditorMode}
-                  style={{
-                    width: "100%", padding: "8px 14px", borderRadius: 8, border: "none",
-                    background: "linear-gradient(135deg, #7c3aed, #a855f7)", color: "#fff",
-                    fontWeight: 700, fontSize: "0.78rem", cursor: "pointer",
-                    boxShadow: "0 2px 8px rgba(124,58,237,0.25)",
-                  }}>
-                  {viewportCopy.toggleLabel}
-                </button>
+
+                {/* Pill category filters */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {[{ id: "all" as const, label: "All" }, ...TEMPLATE_CATEGORIES].map((cat) => {
+                    const isActive = templateCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setTemplateCategory(cat.id as TemplateCategory | "all")}
+                        style={{
+                          padding: "5px 12px",
+                          borderRadius: 999,
+                          border: "1px solid",
+                          borderColor: isActive ? "transparent" : "rgba(15,23,42,0.08)",
+                          background: isActive
+                            ? "linear-gradient(135deg, #7c3aed, #a855f7)"
+                            : "#f1f5f9",
+                          color: isActive ? "#fff" : "#475569",
+                          cursor: "pointer",
+                          fontSize: "0.72rem",
+                          fontWeight: 700,
+                          letterSpacing: "0.01em",
+                          transition: "background 150ms ease, color 150ms ease",
+                        }}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Empty state when filter has no matches */}
+                {filtered.length === 0 && (
+                  <div style={{ padding: "16px 12px", textAlign: "center", fontSize: "0.78rem", color: "#94a3b8" }}>
+                    No templates in this category yet.
+                  </div>
+                )}
+
+                {/* 2-column card grid */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  {filtered.map((template) => {
+                    const profit = profitFor(template.category);
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        onClick={() => { void applyTemplate(template); }}
+                        style={{
+                          textAlign: "left",
+                          padding: 12,
+                          borderRadius: 16,
+                          border: "1px solid rgba(15,23,42,0.06)",
+                          background: "#ffffff",
+                          cursor: "pointer",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                          transition: "box-shadow 150ms ease, border-color 150ms ease, transform 150ms ease",
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.boxShadow = "0 8px 24px rgba(15,23,42,0.08)";
+                          e.currentTarget.style.borderColor = "#7c3aed";
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.boxShadow = "none";
+                          e.currentTarget.style.borderColor = "rgba(15,23,42,0.06)";
+                        }}
+                      >
+                        {/* Header row: shirt swatch + category pill */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span
+                            aria-hidden
+                            style={{
+                              width: 18,
+                              height: 18,
+                              borderRadius: 6,
+                              background: template.tshirtColor,
+                              border: "1px solid rgba(15,23,42,0.1)",
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span
+                            style={{
+                              fontSize: "0.6rem",
+                              fontWeight: 700,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.05em",
+                              color: "#7c3aed",
+                              background: "rgba(124,58,237,0.08)",
+                              padding: "2px 6px",
+                              borderRadius: 4,
+                            }}
+                          >
+                            {template.category}
+                          </span>
+                        </div>
+
+                        {/* Title + description */}
+                        <div style={{ fontSize: "0.85rem", fontWeight: 800, color: "#0f172a", lineHeight: 1.25 }}>
+                          {template.name}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "0.68rem",
+                            color: "#64748b",
+                            lineHeight: 1.4,
+                            display: "-webkit-box",
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: "vertical" as const,
+                            overflow: "hidden",
+                          }}
+                        >
+                          {template.description}
+                        </div>
+
+                        {/* Pricing strip — sell price + earn label */}
+                        <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: "auto" }}>
+                          <span style={{ fontSize: "0.85rem", fontWeight: 800, color: "#0f172a" }}>
+                            R{profit.sell}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: "0.65rem",
+                              fontWeight: 700,
+                              color: "#16a34a",
+                              background: "rgba(22,163,74,0.08)",
+                              padding: "2px 6px",
+                              borderRadius: 4,
+                            }}
+                          >
+                            Earn ~R{profit.earn}
+                          </span>
+                        </div>
+
+                        {/* CTA pill — visual only; the whole card is the button. */}
+                        <span
+                          aria-hidden
+                          style={{
+                            display: "inline-flex",
+                            alignSelf: "stretch",
+                            justifyContent: "center",
+                            padding: "6px 12px",
+                            borderRadius: 10,
+                            background: "linear-gradient(135deg, #7c3aed, #a855f7)",
+                            color: "#fff",
+                            fontWeight: 700,
+                            fontSize: "0.72rem",
+                            boxShadow: "0 2px 6px rgba(124,58,237,0.25)",
+                          }}
+                        >
+                          Use template
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <p style={{ margin: 0, fontSize: "0.68rem", color: "#94a3b8", lineHeight: 1.5, fontStyle: "italic" }}>
-                Tip: You can also toggle this from the toolbar above the canvas.
+            );
+          })()}
+
+          {/* (HISTORY / PRICING / SETTINGS panels removed from the sidebar.
+              Pricing now lives on the seller dashboard pricing step where
+              the seller's mental model expects it. History is reachable via
+              the keyboard (⌘Z / ⌘⇧Z) and the bottom-of-canvas history rail.
+              Settings live in the canvas toolbar.) */}
+
+          {/* Manual-design starting points — replaces the retired AI panel.
+              Encourages first-time designers to begin from a template, type,
+              or pre-built shape rather than a blank canvas. */}
+          {activeTab === "templates" && DESIGN_TEMPLATES.length === 0 && (
+            <div style={{ padding: "12px 2px", textAlign: "center", color: "#64748b" }}>
+              <div style={{ fontSize: "1.4rem", marginBottom: 8 }}>{"\u{1F3A8}"}</div>
+              <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0f172a" }}>
+                Build your design manually
+              </div>
+              <p style={{ margin: "6px auto 12px", maxWidth: 240, fontSize: "0.78rem", lineHeight: 1.5 }}>
+                Add text, shapes, your own image, or pick a starter template
+                from the icon strip on the left.
               </p>
-            </div>
-          )}
-
-          {/* Preview panel removed */}
-
-          {/* [AI FEATURE HIDDEN] — see docs/AI_FEATURE.md to reactivate */}
-
-          {/* #19: Comments panel */}
-          {activeTab === "comments" && (
-            <div style={{ padding: "0 2px" }}>
-              <div style={{ textAlign: "center", padding: 16, color: "#94a3b8", fontSize: "0.78rem" }}>
-                Open the Comments panel from the sidebar to add and manage design comments.
-                Comments are placed directly on the canvas.
-              </div>
             </div>
           )}
 

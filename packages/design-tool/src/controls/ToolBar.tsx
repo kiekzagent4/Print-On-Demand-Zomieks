@@ -1,6 +1,15 @@
 /* ------------------------------------------------------------------ *
- *  ToolBar — delete, undo/redo, layer ordering, align, duplicate,     *
- *  grid toggle, zoom indicator                                        *
+ *  ToolBar — simplified top-toolbar control row.                       *
+ *                                                                      *
+ *  Primary row keeps ONLY the three controls a seller actually hits    *
+ *  every few seconds while laying out a design:                        *
+ *    • Undo / Redo                                                     *
+ *    • Zoom indicator                                                  *
+ *                                                                      *
+ *  Everything else (delete, duplicate, group/ungroup, layer ordering,  *
+ *  align, distribute, grid/ruler toggles, symbol/instance) hides       *
+ *  behind a "⋯ More" dropdown. Matches the bottom-bar kebab pattern    *
+ *  so the canvas chrome reads as calm instead of a tool palette.       *
  * ------------------------------------------------------------------ */
 
 type AlignType = "left" | "centerH" | "right" | "top" | "centerV" | "bottom";
@@ -67,19 +76,98 @@ const btnDisabled: React.CSSProperties = {
   boxShadow: "none",
 };
 
-const btnSmall: React.CSSProperties = {
-  ...btnBase,
-  padding: "4px 6px",
-  fontSize: "0.8rem",
-  minWidth: 26,
-};
-
 const separatorStyle: React.CSSProperties = {
   width: 1,
   height: 18,
   background: "rgba(0,0,0,0.08)",
   margin: "0 2px",
 };
+
+/* ---- "More" menu item styles — full-width rows inside the popover ---- */
+const menuRow: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  width: "100%",
+  background: "transparent",
+  border: "none",
+  color: "#334155",
+  padding: "8px 10px",
+  borderRadius: 6,
+  cursor: "pointer",
+  fontSize: "0.82rem",
+  fontWeight: 500,
+  textAlign: "left",
+  transition: "background 0.12s ease",
+};
+
+const menuRowDisabled: React.CSSProperties = {
+  ...menuRow,
+  opacity: 0.4,
+  cursor: "default",
+};
+
+const menuSectionLabel: React.CSSProperties = {
+  fontSize: "0.68rem",
+  fontWeight: 700,
+  color: "#94a3b8",
+  textTransform: "uppercase",
+  letterSpacing: "0.05em",
+  padding: "8px 10px 4px",
+};
+
+const menuKbd: React.CSSProperties = {
+  fontSize: "0.68rem",
+  color: "#94a3b8",
+  fontFamily: "ui-monospace, SFMono-Regular, monospace",
+  marginLeft: 12,
+};
+
+/* Small helper — a button row that lives inside the kebab popover. */
+function MenuItem({
+  label,
+  kbd,
+  disabled,
+  onClick,
+  tone,
+  active,
+}: {
+  label: string;
+  kbd?: string;
+  disabled?: boolean;
+  onClick?: () => void;
+  tone?: "danger" | "accent";
+  active?: boolean;
+}) {
+  const style: React.CSSProperties = {
+    ...(disabled ? menuRowDisabled : menuRow),
+    color: disabled
+      ? "#334155"
+      : tone === "danger"
+        ? "#dc2626"
+        : tone === "accent" || active
+          ? "#4f46e5"
+          : "#334155",
+    background: active ? "rgba(79,70,229,0.08)" : "transparent",
+  };
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      style={style}
+      onMouseEnter={(e) => {
+        if (!disabled) (e.currentTarget as HTMLButtonElement).style.background = "rgba(0,0,0,0.04)";
+      }}
+      onMouseLeave={(e) => {
+        (e.currentTarget as HTMLButtonElement).style.background = active ? "rgba(79,70,229,0.08)" : "transparent";
+      }}
+    >
+      <span>{label}</span>
+      {kbd && <span style={menuKbd}>{kbd}</span>}
+    </button>
+  );
+}
 
 export function ToolBar({
   hasSelection,
@@ -109,6 +197,18 @@ export function ToolBar({
   onCreateSymbol,
   onAddInstance,
 }: ToolBarProps) {
+  /* Alignment buttons in the kebab are shown as a compact 6-cell grid —
+     the six icons are recognisable enough that spelling them out as rows
+     would bloat the menu. Distribute shares the row when available. */
+  const alignItems: [AlignType, string, string][] = [
+    ["left", "⫷", "Align Left"],
+    ["centerH", "⫿", "Center H"],
+    ["right", "⫸", "Align Right"],
+    ["top", "⫠", "Align Top"],
+    ["centerV", "⫟", "Center V"],
+    ["bottom", "⫡", "Align Bottom"],
+  ];
+
   return (
     <div
       style={{
@@ -118,112 +218,11 @@ export function ToolBar({
         alignItems: "center",
       }}
     >
+      {/* ---- Primary row: Undo / Redo / Zoom ---- */}
       <button type="button" onClick={onUndo} disabled={!canUndo} title="Undo (Ctrl+Z)"
         style={canUndo ? btnBase : btnDisabled}>↩</button>
       <button type="button" onClick={onRedo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)"
         style={canRedo ? btnBase : btnDisabled}>↪</button>
-
-      <span style={separatorStyle} />
-
-      <button type="button" onClick={onDelete} disabled={!hasSelection} title="Delete (Del)"
-        style={hasSelection ? { ...btnBase, color: "#dc2626" } : btnDisabled}>🗑</button>
-      <button type="button" onClick={onDuplicate} disabled={!hasSelection} title="Duplicate (Ctrl+D)"
-        style={hasSelection ? { ...btnBase, color: "#16a34a" } : btnDisabled}>⧉</button>
-
-      {/* Group / Ungroup */}
-      {(canGroup || canUngroup) && (
-        <>
-          <span style={separatorStyle} />
-          {canGroup && onGroup && (
-            <button type="button" onClick={onGroup} title="Group (Ctrl+G)"
-              style={{ ...btnBase, color: "#7c3aed" }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-                <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
-              </svg>
-            </button>
-          )}
-          {canUngroup && onUngroup && (
-            <button type="button" onClick={onUngroup} title="Ungroup (Ctrl+Shift+G)"
-              style={{ ...btnBase, color: "#94a3b8" }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2">
-                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-                <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
-              </svg>
-            </button>
-          )}
-        </>
-      )}
-
-      {/* #15: Symbol / Instance */}
-      {(canCreateSymbol || canAddInstance) && (
-        <>
-          <span style={separatorStyle} />
-          {canCreateSymbol && onCreateSymbol && (
-            <button type="button" onClick={onCreateSymbol} title="Create Symbol"
-              style={{ ...btnBase, color: "#7c3aed", fontSize: "0.7rem", fontWeight: 700, padding: "4px 8px" }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{ marginRight: 3 }}>
-                <path d="M12 2L22 12L12 22L2 12Z"/>
-              </svg>
-              Sym
-            </button>
-          )}
-          {canAddInstance && onAddInstance && (
-            <button type="button" onClick={onAddInstance} title="Add Instance"
-              style={{ ...btnBase, color: "#3b82f6", fontSize: "0.7rem", fontWeight: 700, padding: "4px 8px" }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginRight: 3 }}>
-                <path d="M12 2L22 12L12 22L2 12Z"/>
-              </svg>
-              +Inst
-            </button>
-          )}
-        </>
-      )}
-
-      <span style={separatorStyle} />
-
-      <button type="button" onClick={onBringForward} disabled={!hasSelection} title="Bring forward"
-        style={hasSelection ? btnBase : btnDisabled}>↑</button>
-      <button type="button" onClick={onSendBackward} disabled={!hasSelection} title="Send backward"
-        style={hasSelection ? btnBase : btnDisabled}>↓</button>
-
-      {hasSelection && onAlign && (
-        <>
-          <span style={separatorStyle} />
-          {([
-            ["left", "⫷", "Align Left"],
-            ["centerH", "⫿", "Center H"],
-            ["right", "⫸", "Align Right"],
-            ["top", "⫠", "Align Top"],
-            ["centerV", "⫟", "Center V"],
-            ["bottom", "⫡", "Align Bottom"],
-          ] as [AlignType, string, string][]).map(([type, icon, title]) => (
-            <button key={type} type="button" onClick={() => onAlign(type)} title={title}
-              style={btnSmall}>{icon}</button>
-          ))}
-          {onDistribute && canDistribute && (
-            <>
-              <span style={separatorStyle} />
-              <button type="button" onClick={() => onDistribute("horizontal")} title="Distribute Horizontally (3+ objects)"
-                style={btnSmall}>⫼</button>
-              <button type="button" onClick={() => onDistribute("vertical")} title="Distribute Vertically (3+ objects)"
-                style={btnSmall}>⫻</button>
-            </>
-          )}
-        </>
-      )}
-
-      <span style={separatorStyle} />
-
-      {onToggleGrid && (
-        <button type="button" onClick={onToggleGrid} title={showGrid ? "Hide Grid" : "Show Grid"}
-          style={{ ...btnBase, color: showGrid ? "#4f46e5" : "#475569" }}>⊞</button>
-      )}
-
-      {onToggleRulers && (
-        <button type="button" onClick={onToggleRulers} title={showRulers ? "Hide Rulers" : "Show Rulers"}
-          style={{ ...btnBase, color: showRulers ? "#4f46e5" : "#475569", fontSize: "0.75rem", fontWeight: 700 }}>R</button>
-      )}
 
       {onResetZoom && (
         <button type="button" onClick={onResetZoom} title="Reset zoom (double-click)"
@@ -231,6 +230,204 @@ export function ToolBar({
           {Math.round(zoom * 100)}%
         </button>
       )}
+
+      <span style={separatorStyle} />
+
+      {/* ---- "More" kebab — everything else lives here ---- */}
+      <details
+        style={{ position: "relative" }}
+        onToggle={(e) => {
+          /* Close the menu on any click outside so it doesn't linger
+             over the canvas when the seller moves on. */
+          const el = e.currentTarget as HTMLDetailsElement;
+          if (!el.open) return;
+          const closeOnOutside = (evt: MouseEvent) => {
+            if (!el.contains(evt.target as Node)) {
+              el.open = false;
+              document.removeEventListener("mousedown", closeOnOutside);
+            }
+          };
+          document.addEventListener("mousedown", closeOnOutside);
+        }}
+      >
+        <summary
+          title="More actions"
+          style={{
+            ...btnBase,
+            listStyle: "none",
+            userSelect: "none",
+            fontSize: "1rem",
+            lineHeight: 1,
+          }}
+        >
+          ⋯
+        </summary>
+
+        <div
+          role="menu"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            right: 0,
+            zIndex: 50,
+            minWidth: 240,
+            background: "#fff",
+            border: "1px solid rgba(0,0,0,0.08)",
+            borderRadius: 10,
+            boxShadow: "0 12px 40px rgba(15,23,42,0.15)",
+            padding: 6,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <div style={menuSectionLabel}>Selection</div>
+          <MenuItem
+            label="Delete"
+            kbd="Del"
+            tone="danger"
+            disabled={!hasSelection}
+            onClick={onDelete}
+          />
+          {onDuplicate && (
+            <MenuItem
+              label="Duplicate"
+              kbd="Ctrl+D"
+              disabled={!hasSelection}
+              onClick={onDuplicate}
+            />
+          )}
+
+          {(canGroup || canUngroup || onGroup || onUngroup) && (
+            <>
+              <div style={{ height: 1, background: "rgba(0,0,0,0.06)", margin: "4px 0" }} />
+              <div style={menuSectionLabel}>Group</div>
+              <MenuItem
+                label="Group"
+                kbd="Ctrl+G"
+                disabled={!canGroup}
+                onClick={onGroup}
+                tone="accent"
+              />
+              <MenuItem
+                label="Ungroup"
+                kbd="Ctrl+Shift+G"
+                disabled={!canUngroup}
+                onClick={onUngroup}
+              />
+            </>
+          )}
+
+          {(canCreateSymbol || canAddInstance || onCreateSymbol || onAddInstance) && (
+            <>
+              <div style={{ height: 1, background: "rgba(0,0,0,0.06)", margin: "4px 0" }} />
+              <div style={menuSectionLabel}>Symbols</div>
+              <MenuItem
+                label="Create symbol"
+                disabled={!canCreateSymbol}
+                onClick={onCreateSymbol}
+                tone="accent"
+              />
+              <MenuItem
+                label="Add instance"
+                disabled={!canAddInstance}
+                onClick={onAddInstance}
+              />
+            </>
+          )}
+
+          <div style={{ height: 1, background: "rgba(0,0,0,0.06)", margin: "4px 0" }} />
+          <div style={menuSectionLabel}>Layer order</div>
+          <MenuItem
+            label="Bring forward"
+            disabled={!hasSelection}
+            onClick={onBringForward}
+          />
+          <MenuItem
+            label="Send backward"
+            disabled={!hasSelection}
+            onClick={onSendBackward}
+          />
+
+          {onAlign && (
+            <>
+              <div style={{ height: 1, background: "rgba(0,0,0,0.06)", margin: "4px 0" }} />
+              <div style={menuSectionLabel}>Align</div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(6, 1fr)",
+                  gap: 4,
+                  padding: "4px 10px 4px",
+                }}
+              >
+                {alignItems.map(([type, icon, title]) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => onAlign(type)}
+                    title={title}
+                    disabled={!hasSelection}
+                    style={hasSelection ? btnBase : btnDisabled}
+                  >
+                    {icon}
+                  </button>
+                ))}
+              </div>
+              {onDistribute && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 4,
+                    padding: "0 10px 6px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onDistribute("horizontal")}
+                    title="Distribute Horizontally (3+ objects)"
+                    disabled={!canDistribute}
+                    style={canDistribute ? btnBase : btnDisabled}
+                  >
+                    ⫼ H
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDistribute("vertical")}
+                    title="Distribute Vertically (3+ objects)"
+                    disabled={!canDistribute}
+                    style={canDistribute ? btnBase : btnDisabled}
+                  >
+                    ⫻ V
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {(onToggleGrid || onToggleRulers) && (
+            <>
+              <div style={{ height: 1, background: "rgba(0,0,0,0.06)", margin: "4px 0" }} />
+              <div style={menuSectionLabel}>Guides</div>
+              {onToggleGrid && (
+                <MenuItem
+                  label={showGrid ? "Hide grid" : "Show grid"}
+                  onClick={onToggleGrid}
+                  active={!!showGrid}
+                />
+              )}
+              {onToggleRulers && (
+                <MenuItem
+                  label={showRulers ? "Hide rulers" : "Show rulers"}
+                  onClick={onToggleRulers}
+                  active={!!showRulers}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </details>
     </div>
   );
 }

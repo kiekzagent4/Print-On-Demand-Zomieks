@@ -13,6 +13,13 @@ import { SEOHead } from "../../components/SEOHead";
 import { ShareButtons } from "../../components/ShareButtons";
 import { OptimizedImage } from "../../components/OptimizedImage";
 import { ImageZoomModal } from "../../components/ImageZoomModal";
+import {
+  PdpTrustRow,
+  PdpWhyBuyCard,
+  PdpSellerCard,
+  PdpDetailsAccordion,
+} from "./PdpPersuasionBlocks";
+import { PdpGallery } from "./PdpGallery";
 
 /* ---- Inline Reviews Component ---- */
 function ProductReviews({ productId }: { productId: string }) {
@@ -255,12 +262,9 @@ function colorsMatch(a: string, b: string): boolean {
   return dist < 50; // e.g. #1A1A1A and #000000 have distance ~45
 }
 
-// Trust badges shown on every PDP
-const TRUST_BADGES = [
-  { icon: "✅", text: "Premium quality print-on-demand" },
-  { icon: "📦", text: "Made to order — ships in 3-5 business days" },
-  { icon: "🔒", text: "Secure checkout with OZOW" },
-];
+/* TRUST_BADGES removed — the three-line text row was replaced by the
+ * richer <PdpTrustRow /> component in PdpPersuasionBlocks.tsx which
+ * uses tiled icons + titles + descriptions. See that file for copy. */
 
 const DEFAULT_SIZES = ["S", "M", "L", "XL", "2XL", "3XL"];
 
@@ -299,7 +303,8 @@ export function ProductDetailPage() {
   const [selectedSize, setSelectedSize] = useState<string>("M");
   const [viewSide, setViewSide] = useState<"front" | "back">("front");
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  /* detailsExpanded removed — PdpDetailsAccordion manages its own open
+     state internally (one section open at a time). */
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const addToCartButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -483,88 +488,34 @@ export function ProductDetailPage() {
         </motion.div>
 
         <div className="pdp-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "3rem", alignItems: "start" }}>
-          {/* LEFT: Mockup preview with download protection + image zoom */}
+          {/* LEFT: Gallery — hero + thumbnail strip + hover zoom + swipe.
+              All the previous inline mockup chrome (HD badge, front/back
+              toggle, click-to-zoom overlay) lives inside PdpGallery now.
+              The parent wires zoom requests into its ImageZoomModal so
+              the full-screen behaviour stays identical. */}
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
-            style={{
-              background: "#edeff1",
-              borderRadius: 20,
-              position: "relative",
-              aspectRatio: "5 / 6",
-              maxHeight: "75vh",
-              margin: "0 auto",
-            }}
+            style={{ margin: "0 auto", width: "100%", maxWidth: 640 }}
           >
-            {/* Item 1: Click to open zoom lightbox */}
-            <div
-              style={{ position: "absolute", inset: 0, zIndex: 2, cursor: "zoom-in" }}
-              onClick={() => {
-                const imgUrl = (viewSide === "front" ? currentMockupFront : currentMockupBack)
-                  || product.mockupImageUrlFront || product.designImageUrl;
-                if (imgUrl) setZoomImageUrl(imgUrl);
-              }}
-              title="Click to zoom"
+            <PdpGallery
+              designFrontUrl={product.designImageUrl}
+              designBackUrl={product.designImageUrlBack}
+              mockupFrontUrl={currentMockupFront}
+              mockupBackUrl={currentMockupBack}
+              tshirtColor={selectedColor}
+              safezones={
+                product.safezones
+                  ? {
+                      front: product.safezones.front,
+                      back: product.safezones.back,
+                    }
+                  : null
+              }
+              accent={primary}
+              viewSide={viewSide}
+              onViewSideChange={setViewSide}
+              onRequestZoom={setZoomImageUrl}
             />
-
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`mockup-${viewSide}-${selectedColor}`}
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                style={{
-                  position: "relative", zIndex: 1,
-                  width: "100%",
-                }}
-              >
-                {/* Color-aware mockup with design composited via MockupPreview */}
-                <div style={{ width: "100%" }}>
-                  <MockupPreview
-                    designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                    tshirtColor={selectedColor}
-                    mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
-                    safezone={product.safezones?.[viewSide] ?? null}
-                    width={600}
-                  />
-                </div>
-              </motion.div>
-            </AnimatePresence>
-
-            {/* HD badge — shown when color template mockup is available */}
-            {currentMockupFront && (
-              <div style={{
-                position: "absolute", top: 16, left: 16, zIndex: 3,
-                background: "rgba(0,0,0,0.6)", color: "#fff",
-                padding: "3px 8px", borderRadius: 6, fontSize: "0.65rem",
-                fontWeight: 700, letterSpacing: "0.05em", backdropFilter: "blur(4px)",
-              }}>
-                HD
-              </div>
-            )}
-
-            {(currentMockupBack || product.mockupImageUrlBack || product.designImageUrlBack) && (
-              <div style={{
-                position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", zIndex: 3,
-                display: "flex", gap: 8, background: "rgba(255,255,255,0.9)",
-                backdropFilter: "blur(8px)", borderRadius: 20, padding: "4px 6px",
-                boxShadow: "0 2px 12px rgba(0,0,0,0.1)",
-              }}>
-                {(["front", "back"] as const).map((side) => (
-                  <button key={side} type="button" onClick={(e) => { e.stopPropagation(); setViewSide(side); }}
-                    style={{
-                      padding: "6px 16px", borderRadius: 16, border: "none",
-                      background: viewSide === side ? primary : "transparent",
-                      color: viewSide === side ? "#fff" : "#4b5563",
-                      fontWeight: 600, fontSize: "0.8rem", cursor: "pointer",
-                      transition: "all 0.2s ease", textTransform: "capitalize",
-                    }}
-                  >
-                    {side}
-                  </button>
-                ))}
-              </div>
-            )}
           </motion.div>
 
           {/* RIGHT: Product info */}
@@ -648,53 +599,13 @@ export function ProductDetailPage() {
               </div>
             </motion.div>
 
-            {/* Product details (expandable) */}
+            {/* Product details accordion — replaces the old single
+                "Product Details" toggle. Four expandable sections
+                (materials / fit / shipping / refund) so buyers can
+                answer their own question without scrolling through
+                everything. Lives in PdpPersuasionBlocks.tsx. */}
             <motion.div custom={3.8} initial="hidden" animate="visible" variants={fadeUp}>
-              <button type="button" onClick={() => setDetailsExpanded(!detailsExpanded)}
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%",
-                  padding: "12px 16px", borderRadius: 12, border: "1px solid #e5e7eb",
-                  background: "#f8fafc", cursor: "pointer", fontSize: "0.88rem", fontWeight: 600, color: "#374151",
-                }}>
-                <span>Product Details</span>
-                <span style={{ transition: "transform 0.2s", transform: detailsExpanded ? "rotate(180deg)" : "rotate(0)" }}>
-                  ▼
-                </span>
-              </button>
-              <AnimatePresence>
-                {detailsExpanded && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.25 }}
-                    style={{ overflow: "hidden" }}
-                  >
-                    <div style={{ padding: "12px 16px", fontSize: "0.85rem", color: "#6b7280", lineHeight: 1.8 }}>
-                      <div><strong>Material:</strong> 100% Ring-spun Cotton</div>
-                      <div><strong>Print Method:</strong> Direct-to-Garment (DTG)</div>
-                      <div><strong>Care:</strong> Machine wash cold, tumble dry low</div>
-                      <div><strong>Fit:</strong> Unisex regular fit</div>
-                      <div><strong>Available Sizes:</strong> {sizes.join(", ")}</div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-
-            {/* Trust badges */}
-            <motion.div custom={4} initial="hidden" animate="visible" variants={fadeUp}
-              style={{
-                background: "linear-gradient(135deg, rgba(248, 250, 252, 0.8), rgba(238, 242, 255, 0.6))",
-                borderRadius: 16, padding: "1.25rem 1.5rem", border: "1px solid rgba(0, 0, 0, 0.04)",
-              }}>
-              {TRUST_BADGES.map((badge, i) => (
-                <motion.div key={i} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.5 + i * 0.08, duration: 0.35 }}
-                  style={{ fontSize: "0.88rem", color: "#475569", lineHeight: 2, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span>{badge.icon}</span><span>{badge.text}</span>
-                </motion.div>
-              ))}
+              <PdpDetailsAccordion />
             </motion.div>
 
             {/* Social proof */}
@@ -724,33 +635,14 @@ export function ProductDetailPage() {
             </motion.div>
 
             {/* Buy Now button */}
+            {/* Primary CTA — Add to Cart.
+                Swapped with Buy Now per the conversion spec: cart flow
+                is the lower-friction path (users can come back and
+                review), so it gets the dominant gradient treatment.
+                Buy Now stays as the strong secondary for users who
+                know they want it now. */}
             <motion.button custom={5} initial="hidden" animate="visible" variants={fadeUp}
               whileHover={{ scale: 1.02, y: -2 }} whileTap={{ scale: 0.98 }}
-              type="button"
-              onClick={() => {
-                const ckParams = new URLSearchParams({
-                  productId: product.id, productName: product.name,
-                  price: product.salePrice.toString(), sellerId: store.sellerId,
-                  color: selectedColor, size: selectedSize, qty: quantity.toString(),
-                  imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || "",
-                });
-                navigate(`/checkout?${ckParams.toString()}`);
-              }}
-              className="btn-shimmer"
-              style={{
-                background: `linear-gradient(135deg, ${primary}, ${secondary})`,
-                color: "#fff", border: "none", borderRadius: 16,
-                padding: "16px 36px", fontSize: "1.1rem", fontWeight: 700,
-                cursor: "pointer", boxShadow: `0 8px 24px ${primary}35`,
-                transition: "box-shadow 0.3s ease", position: "relative", overflow: "hidden",
-              }}
-            >
-              Buy Now — R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}
-            </motion.button>
-
-            {/* Add to Cart button */}
-            <motion.button custom={5.5} initial="hidden" animate="visible" variants={fadeUp}
-              whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
               type="button"
               ref={addToCartButtonRef}
               onClick={() => {
@@ -765,6 +657,36 @@ export function ProductDetailPage() {
                   size: selectedSize,
                 }, quantity);
               }}
+              className="btn-shimmer"
+              style={{
+                background: `linear-gradient(135deg, ${primary}, ${secondary})`,
+                color: "#fff", border: "none", borderRadius: 16,
+                padding: "18px 36px", fontSize: "1.1rem", fontWeight: 700,
+                cursor: "pointer", boxShadow: `0 10px 28px ${primary}3d`,
+                transition: "box-shadow 0.3s ease", position: "relative", overflow: "hidden",
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+              }}
+            >
+              <span aria-hidden>{"\u{1F6D2}"}</span>
+              Add to Cart — R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}
+            </motion.button>
+
+            {/* Secondary CTA — Buy Now.
+                Strong but visually quieter than Add to Cart (outlined,
+                smaller padding). Skips the cart and jumps straight to
+                checkout for users who've decided. */}
+            <motion.button custom={5.5} initial="hidden" animate="visible" variants={fadeUp}
+              whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+              type="button"
+              onClick={() => {
+                const ckParams = new URLSearchParams({
+                  productId: product.id, productName: product.name,
+                  price: product.salePrice.toString(), sellerId: store.sellerId,
+                  color: selectedColor, size: selectedSize, qty: quantity.toString(),
+                  imageUrl: currentMockupFront || product.mockupImageUrlFront || product.designImageUrl || "",
+                });
+                navigate(`/checkout?${ckParams.toString()}`);
+              }}
               style={{
                 background: "transparent",
                 color: primary,
@@ -777,7 +699,7 @@ export function ProductDetailPage() {
                 transition: "all 0.2s ease",
               }}
             >
-              Add to Cart
+              Buy Now {"\u2192"}
             </motion.button>
 
             {/* Delivery estimate */}
@@ -793,6 +715,36 @@ export function ProductDetailPage() {
                 })()}
               </strong></span>
             </div>
+
+            {/* ---- Persuasion stack ----
+                Three cards stacked directly under the CTAs so a buyer
+                who scrolls past the Add to Cart button hits reassurance
+                immediately, not a footer. Order matters:
+                  1. Trust row — quiet the "is this site legit?" voice
+                  2. Why buy   — positive reasons to say yes
+                  3. Seller    — parasocial trust ("who made this?") */}
+            <motion.div custom={5.8} initial="hidden" animate="visible" variants={fadeUp}>
+              <PdpTrustRow />
+            </motion.div>
+            <motion.div custom={6} initial="hidden" animate="visible" variants={fadeUp}>
+              <PdpWhyBuyCard />
+            </motion.div>
+            <motion.div custom={6.2} initial="hidden" animate="visible" variants={fadeUp}>
+              <PdpSellerCard
+                storeSlug={storeSlug || ""}
+                storeName={store.storeName || storeSlug || "Independent seller"}
+                /* tagline isn't a first-class field on StoreData yet;
+                   check settings.tagline as a soft convention so a
+                   seller who has set one sees it surfaced here. Falls
+                   back to the component's default trust line. */
+                tagline={
+                  (typeof store.settings?.tagline === "string"
+                    ? store.settings.tagline
+                    : null) as string | null
+                }
+                accentColor={primary}
+              />
+            </motion.div>
 
             {/* Back to store + Share */}
             <motion.div custom={6} initial="hidden" animate="visible" variants={fadeUp}
@@ -1010,10 +962,27 @@ export function ProductDetailPage() {
             }}
           >
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#1a1a1a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {product.name}
+              <div style={{ fontWeight: 800, color: primary, fontSize: "1.1rem", fontVariantNumeric: "tabular-nums" }}>
+                R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}
               </div>
-              <div style={{ fontWeight: 800, color: primary, fontSize: "1.05rem" }}>R{(product.salePrice * quantity).toFixed(2)}{quantity > 1 ? ` (${quantity}x)` : ""}</div>
+              {/* Live-updating summary of the current selection so the
+                  seller's choices are always visible at the moment of
+                  purchase — size/color pills are far above the fold on
+                  mobile. Updates the moment selectedSize/Color/quantity
+                  change because the bar re-renders on every state tick. */}
+              <div style={{ fontSize: "0.72rem", color: "#6b7280", display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span
+                    aria-hidden
+                    style={{
+                      width: 10, height: 10, borderRadius: "50%",
+                      background: selectedColor,
+                      border: "1px solid rgba(15,23,42,0.15)",
+                    }}
+                  />
+                  Size {selectedSize}
+                </span>
+              </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", border: "1px solid #d1d5db", borderRadius: 8, overflow: "hidden" }}>
               <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))}

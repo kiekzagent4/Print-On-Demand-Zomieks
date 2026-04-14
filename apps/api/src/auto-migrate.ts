@@ -65,10 +65,9 @@ const createStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS partner_product_prices (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL, product_type TEXT NOT NULL DEFAULT 'tshirt', price_zar REAL NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (partner_id) REFERENCES printing_partners(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS partner_orders (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, partner_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'assigned', partner_price REAL NOT NULL DEFAULT 0, assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, accepted_at TEXT, completed_at TEXT, notes TEXT, FOREIGN KEY (order_id) REFERENCES orders(id), FOREIGN KEY (partner_id) REFERENCES printing_partners(id))`,
   `CREATE TABLE IF NOT EXISTS partner_payments (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL, amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending', reference TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT, FOREIGN KEY (partner_id) REFERENCES printing_partners(id))`,
-  // 0031 - AI Credit System
-  `CREATE TABLE IF NOT EXISTS seller_ai_credits (seller_id TEXT PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0, free_monthly_balance INTEGER NOT NULL DEFAULT 0, free_monthly_reset_at TEXT, total_purchased INTEGER NOT NULL DEFAULT 0, total_used INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
-  `CREATE TABLE IF NOT EXISTS ai_generation_log (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, prompt TEXT NOT NULL, credits_used INTEGER NOT NULL, cost_usd REAL NOT NULL, cost_zar REAL NOT NULL, image_width INTEGER, image_height INTEGER, quality TEXT, status TEXT NOT NULL DEFAULT 'completed', error_message TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
-  `CREATE TABLE IF NOT EXISTS ai_credit_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, pack_name TEXT NOT NULL, credits INTEGER NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'pending', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
+  // 0031 - AI Credit System (REMOVED — feature retired; tables are dropped
+  // by migration 0062_drop_ai_tables. Do NOT recreate them here on fresh
+  // installs. Existing rows are deleted by 0062.)
   `CREATE TABLE IF NOT EXISTS seller_template_purchases (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, template_id TEXT NOT NULL, amount_zar REAL NOT NULL, payment_ref TEXT, status TEXT NOT NULL DEFAULT 'paid', purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (seller_id) REFERENCES sellers(id), FOREIGN KEY (template_id) REFERENCES product_templates(id), UNIQUE(seller_id, template_id))`,
   // 0038 - Design Marketplace
   `CREATE TABLE IF NOT EXISTS design_marketplace (id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT DEFAULT '', category TEXT NOT NULL DEFAULT 'general', design_data TEXT NOT NULL, preview_image_url TEXT, preview_image_url_back TEXT, price INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', sales_count INTEGER NOT NULL DEFAULT 0, view_count INTEGER NOT NULL DEFAULT 0, total_revenue INTEGER NOT NULL DEFAULT 0, seller_bio TEXT DEFAULT '', tags TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (seller_id) REFERENCES sellers(id))`,
@@ -214,13 +213,8 @@ const alterStatements: string[] = [
   // Order tracking / fulfillment
   "ALTER TABLE orders ADD COLUMN tracking_number TEXT DEFAULT NULL",
   "ALTER TABLE orders ADD COLUMN courier TEXT DEFAULT NULL",
-  // AI credit purchases: align columns with code usage
-  "ALTER TABLE ai_credit_purchases ADD COLUMN pack_id TEXT DEFAULT NULL",
-  "ALTER TABLE ai_credit_purchases ADD COLUMN paid_at TEXT DEFAULT NULL",
-  // AI generation log: align columns with code usage
-  "ALTER TABLE ai_generation_log ADD COLUMN model_id TEXT DEFAULT NULL",
-  "ALTER TABLE ai_generation_log ADD COLUMN model_label TEXT DEFAULT NULL",
-  "ALTER TABLE ai_generation_log ADD COLUMN format TEXT DEFAULT NULL",
+  // (AI credit purchases / generation log ALTERs removed — tables dropped by
+  // migration 0062_drop_ai_tables.)
   // 0057 - Fix bundle_assets uniqueness
   "ALTER TABLE bundle_assets ADD COLUMN variant_scope TEXT NOT NULL DEFAULT 'base'",
   "ALTER TABLE bundle_assets ADD COLUMN generation_job_id TEXT",
@@ -333,9 +327,7 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_partner_orders_partner ON partner_orders(partner_id)",
   "CREATE INDEX IF NOT EXISTS idx_partner_orders_order ON partner_orders(order_id)",
   "CREATE INDEX IF NOT EXISTS idx_partner_payments_partner ON partner_payments(partner_id)",
-  // AI Credit System indexes
-  "CREATE INDEX IF NOT EXISTS idx_ai_gen_log_seller ON ai_generation_log(seller_id, created_at)",
-  "CREATE INDEX IF NOT EXISTS idx_ai_credit_purchases_seller ON ai_credit_purchases(seller_id)",
+  // (AI Credit System indexes removed — tables dropped by 0062.)
   "CREATE INDEX IF NOT EXISTS idx_seller_template_purchases_seller ON seller_template_purchases(seller_id)",
   "CREATE INDEX IF NOT EXISTS idx_seller_template_purchases_template ON seller_template_purchases(template_id)",
   // Competition indexes

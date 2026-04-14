@@ -1341,6 +1341,99 @@ ordersRouter.post("/seller/sample-order/batch", async (context) => {
 /* ------------------------------------------------------------------ */
 /*  GET /seller/sample-orders — List seller's sample orders             */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* GET /seller/sales                                                    */
+/* Read-only feed of real customer orders for this seller.              */
+/*                                                                      */
+/* This is the seller-facing "what was sold and what did I make" view. */
+/* It deliberately EXCLUDES sample orders (where the seller bought      */
+/* their own product to wear / photograph) — those live on the          */
+/* dedicated /seller/sample-orders endpoint above.                      */
+/*                                                                      */
+/* The seller has NO fulfillment-side actions on these orders; printing */
+/* and shipping are owned by admin / printing partners. This endpoint   */
+/* surfaces transparency only: status, tracking link, payout amount.    */
+/* ------------------------------------------------------------------ */
+ordersRouter.get("/seller/sales", async (context) => {
+  const authError = requireRole(context, ["seller", "admin"]);
+  if (authError) return authError;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const user = getUserContext(context);
+
+  /* Optional status filter — `?status=paid` etc. Whitelisted to avoid
+     SQL-injection via free-text. */
+  const statusFilter = context.req.query("status");
+  const allowedStatuses = ["paid", "completed", "shipped", "delivered", "refunded", "pending_payment"];
+  const safeStatus = statusFilter && allowedStatuses.includes(statusFilter) ? statusFilter : null;
+
+  /* Pagination — keyset by created_at. Caller passes the previous
+     page's last `created_at` as `?cursor=...`. */
+  const cursor = context.req.query("cursor");
+  const limit = Math.min(Math.max(parseInt(context.req.query("limit") || "20", 10) || 20, 1), 50);
+
+  const conditions: string[] = ["o.seller_id = ?1", "(o.order_type IS NULL OR o.order_type != 'sample')"];
+  const binds: unknown[] = [user.id];
+  let idx = 2;
+  if (safeStatus) {
+    conditions.push(`o.status = ?${idx++}`);
+    binds.push(safeStatus);
+  }
+  if (cursor) {
+    conditions.push(`o.created_at < ?${idx++}`);
+    binds.push(cursor);
+  }
+  binds.push(limit + 1);
+
+  const result = await database
+    .prepare(
+      `SELECT o.id, o.order_ref, o.product_id, p.name AS product_name,
+              o.tshirt_size, o.tshirt_color, o.quantity,
+              o.subtotal, o.platform_fee, o.seller_amount,
+              o.status, o.fulfillment_status,
+              o.tracking_number, o.courier, o.buyer_email, o.created_at,
+              p.mockup_image_url_front, p.design_image_url
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY o.created_at DESC
+       LIMIT ?${idx}`,
+    )
+    .bind(...binds)
+    .all();
+
+  const rows = (result.results || []) as Record<string, unknown>[];
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String(page[page.length - 1].created_at) : null;
+
+  /* Lifetime stats — one extra round-trip, but the seller's mental
+     model expects the totals at the top of the page. */
+  const totalsRow = await database
+    .prepare(
+      `SELECT
+         COUNT(*) AS total_orders,
+         COALESCE(SUM(seller_amount), 0) AS total_earnings,
+         COALESCE(SUM(subtotal), 0) AS gross_sales
+       FROM orders
+       WHERE seller_id = ?1
+         AND (order_type IS NULL OR order_type != 'sample')
+         AND status IN ('paid', 'completed', 'shipped', 'delivered')`,
+    )
+    .bind(user.id)
+    .first<Record<string, number>>();
+
+  return context.json({
+    sales: page,
+    nextCursor,
+    totals: {
+      totalOrders: Number(totalsRow?.total_orders || 0),
+      totalEarnings: Number(totalsRow?.total_earnings || 0),
+      grossSales: Number(totalsRow?.gross_sales || 0),
+    },
+  });
+});
+
 ordersRouter.get("/seller/sample-orders", async (context) => {
   const authError = requireRole(context, ["seller"]);
   if (authError) return authError;

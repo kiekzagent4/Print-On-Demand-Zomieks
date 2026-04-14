@@ -13,79 +13,178 @@
 
 .wb-sidebar {
   display: flex;
-  background: rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, #ffffff 0%, #faf7ff 100%);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-right: 1px solid rgba(0, 0, 0, 0.06);
+  border-right: 1px solid rgba(15, 23, 42, 0.06);
   height: 100%;
   overflow: hidden;
   position: relative;
 }
 
-.wb-sidebar__tabs {
+/* ------------------------------------------------------------------ *
+ *  wb-sidebar__nav — the grouped vertical nav column (Content / Style *
+ *  / Store). Replaces the old narrow icon-rail so section labels have *
+ *  room to breathe and items read as a proper nav list rather than   *
+ *  cryptic icon tabs.                                                *
+ * ------------------------------------------------------------------ */
+.wb-sidebar__nav {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 1rem 0.5rem;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.9), rgba(241, 243, 245, 0.9));
-  border-right: 1px solid rgba(0, 0, 0, 0.04);
-  width: 76px;
+  gap: 20px;
+  padding: 16px 12px;
+  width: 220px;
   flex-shrink: 0;
   z-index: 2;
+  overflow-y: auto;
+  border-right: 1px solid rgba(15, 23, 42, 0.04);
 }
 
-.wb-sidebar__tab {
+/* Primary CTAs row (Preview Store / Publish Changes) */
+.wb-sidebar__cta-row {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.wb-sidebar__cta {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  padding: 0.75rem 0.25rem;
-  border: none;
-  background: transparent;
-  color: var(--color-text-muted);
-  border-radius: var(--radius-md);
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.85rem;
   cursor: pointer;
-  font-size: 1.25rem;
-  transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-  position: relative;
+  border: 1px solid transparent;
+  text-decoration: none;
+  transition: transform 0.18s ease, box-shadow 0.18s ease,
+    background 0.18s ease, color 0.18s ease;
 }
 
-.wb-sidebar__tab:hover {
-  background: rgba(123, 44, 191, 0.08);
-  color: var(--color-primary);
+.wb-sidebar__cta--primary {
+  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.28);
+}
+.wb-sidebar__cta--primary:hover:not(:disabled) {
   transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(124, 58, 237, 0.38);
 }
 
-.wb-sidebar__tab--active {
-  background: linear-gradient(135deg, rgba(123, 44, 191, 0.12), rgba(99, 102, 241, 0.08));
-  color: var(--color-primary);
-  box-shadow: 0 4px 12px rgba(123, 44, 191, 0.1);
+.wb-sidebar__cta--secondary {
+  background: #ffffff;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+.wb-sidebar__cta--secondary:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.06);
+  color: #1e1b4b;
+  border-color: rgba(124, 58, 237, 0.2);
 }
 
-.wb-sidebar__tab--active::after {
-  content: '';
-  position: absolute;
-  left: -8px;
-  top: 10%;
-  bottom: 10%;
-  width: 4px;
-  background: var(--gradient-primary);
-  border-radius: 0 4px 4px 0;
+.wb-sidebar__cta:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
 }
 
-.wb-sidebar__tab-label {
-  font-size: 0.65rem;
-  font-weight: 600;
-  line-height: 1.2;
+/* Group container + label */
+.wb-sidebar__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
+.wb-sidebar__group-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  padding: 0 8px 6px;
+}
+
+/* Individual nav items (44px height, 12px radius, pill-style) */
+.wb-sidebar__link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.wb-sidebar__link:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.08);
+  color: #1e1b4b;
+}
+
+.wb-sidebar__link--active {
+  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.28);
+}
+.wb-sidebar__link--active:hover {
+  /* Preserve the gradient on hover so the active pill doesn't
+     flicker to the lighter hover tint. */
+  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  color: #ffffff;
+}
+
+.wb-sidebar__link--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.wb-sidebar__link-icon {
+  font-size: 1rem;
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+}
+
+.wb-sidebar__link-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "soon" badge on items not yet wired to a real panel. */
+.wb-sidebar__soon-badge {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.05);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+/* Panel area (the right column that shows the active panel content) */
 .wb-sidebar__panel {
   width: 320px;
   overflow-y: auto;
   padding: var(--space-4);
   background: rgba(255, 255, 255, 0.98);
-  padding-bottom: 5rem; /* space for save button */
 }
 
 @media (max-width: 1024px) {
@@ -95,23 +194,6 @@
 @keyframes slideIn {
   from { opacity: 0; transform: translateX(-8px); }
   to { opacity: 1; transform: translateX(0); }
-}
-
-.wb-sidebar__save {
-  position: absolute;
-  bottom: 0;
-  left: 76px;
-  width: 320px;
-  padding: 1rem;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  z-index: 10;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.04);
 }
 
 .wb-panel__title {
@@ -439,16 +521,36 @@
     border: none !important;
     box-shadow: none !important;
   }
-  .wb-sidebar--mobile-sheet .wb-sidebar__tabs {
-    display: none; /* Tabs are in the sheet header instead */
+  .wb-sidebar--mobile-sheet .wb-sidebar__nav {
+    /* Mobile bottom-sheet mode: the grouped nav slides horizontally
+       instead of stacking, and the primary CTAs compact into a single
+       row so the nav column doesn't eat the sheet height. */
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 12px;
+    padding: 12px 16px;
+    border-right: none;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  }
+  .wb-sidebar--mobile-sheet .wb-sidebar__cta-row {
+    flex-direction: row;
+    border-bottom: none;
+    padding-bottom: 0;
+    flex-shrink: 0;
+  }
+  .wb-sidebar--mobile-sheet .wb-sidebar__group {
+    flex-direction: row;
+    flex-shrink: 0;
+  }
+  .wb-sidebar--mobile-sheet .wb-sidebar__group-label {
+    display: none;
   }
   .wb-sidebar--mobile-sheet .wb-sidebar__panel {
     width: 100%;
     padding: 0 16px 16px;
     overflow-y: visible;
-  }
-  .wb-sidebar--mobile-sheet .wb-sidebar__save {
-    display: none; /* Save is in the bottom tab bar */
   }
 
   /* Preview takes full width — always visible above sheet */

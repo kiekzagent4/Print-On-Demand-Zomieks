@@ -418,7 +418,7 @@ sandboxRouter.put("/admin/sandbox/:sellerId/settings", async (context) => {
 
   const sellerId = context.req.param("sellerId");
   const body = await context.req.json<{
-    plan?: string; aiCredits?: number; emailVerified?: boolean; kycStatus?: string;
+    plan?: string; emailVerified?: boolean; kycStatus?: string;
   }>();
 
   // Update subscription plan
@@ -434,14 +434,7 @@ sandboxRouter.put("/admin/sandbox/:sellerId/settings", async (context) => {
     ).bind(body.plan, p.limit, p.amount, sellerId).run();
   }
 
-  // Update AI credits
-  if (body.aiCredits !== undefined) {
-    await database.prepare(
-      `INSERT INTO seller_ai_credits (seller_id, balance, free_monthly_balance, total_purchased, total_used, updated_at)
-       VALUES (?1, ?2, 5, ?2, 0, CURRENT_TIMESTAMP)
-       ON CONFLICT(seller_id) DO UPDATE SET balance = ?2, updated_at = CURRENT_TIMESTAMP`
-    ).bind(sellerId, body.aiCredits).run();
-  }
+  // (AI credit seeding removed — AI generation feature retired.)
 
   // Update email verified + KYC
   const updates: string[] = [];
