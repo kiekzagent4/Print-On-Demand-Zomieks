@@ -90,6 +90,11 @@ export function AdminCompetitionsPage() {
   const [winners, setWinners] = useState<Winner[]>([]);
   const [drawingId, setDrawingId] = useState<string | null>(null);
 
+  // Manual winner selection
+  const [selectingForId, setSelectingForId] = useState<string | null>(null);
+  const [selectedWinners, setSelectedWinners] = useState<{ w1: string; w2: string; w3: string }>({ w1: "", w2: "", w3: "" });
+  const [submittingSelection, setSubmittingSelection] = useState(false);
+
   useEffect(() => {
     fetchCompetitions();
   }, []);
@@ -196,6 +201,69 @@ export function AdminCompetitionsPage() {
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Draw failed");
       setDrawingId(null);
+    }
+  };
+
+  const openWinnerPicker = async (compId: string) => {
+    setSelectingForId(compId);
+    setSelectedWinners({ w1: "", w2: "", w3: "" });
+    setMessage("");
+    // Load entrants if not already loaded for this comp
+    if (entrantsCompId !== compId) {
+      setEntrantsCompId(compId);
+      setEntrantsLoading(true);
+      try {
+        const res = await authFetch(`${API_BASE}/admin/competitions/${compId}/entrants`);
+        const data = await res.json();
+        setEntrants(data.entrants || []);
+      } catch {
+        setEntrants([]);
+      } finally {
+        setEntrantsLoading(false);
+      }
+    }
+  };
+
+  const cancelWinnerPicker = () => {
+    setSelectingForId(null);
+    setSelectedWinners({ w1: "", w2: "", w3: "" });
+  };
+
+  const submitSelectedWinners = async (compId: string) => {
+    const { w1, w2, w3 } = selectedWinners;
+    if (!w1 && !w2 && !w3) {
+      setMessage("Pick at least one winner.");
+      return;
+    }
+    const picked = [w1, w2, w3].filter(Boolean);
+    if (new Set(picked).size !== picked.length) {
+      setMessage("The same seller cannot win multiple places.");
+      return;
+    }
+    setSubmittingSelection(true);
+    try {
+      const res = await authFetch(`${API_BASE}/admin/competitions/${compId}/select-winners`, {
+        method: "POST",
+        body: JSON.stringify({
+          winner_1st_id: w1 || null,
+          winner_2nd_id: w2 || null,
+          winner_3rd_id: w3 || null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Failed to select winners");
+      }
+      const data = await res.json();
+      setDrawingId(compId);
+      setWinners(data.winners || []);
+      setSelectingForId(null);
+      setSelectedWinners({ w1: "", w2: "", w3: "" });
+      fetchCompetitions();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Failed to select winners");
+    } finally {
+      setSubmittingSelection(false);
     }
   };
 
@@ -445,23 +513,121 @@ export function AdminCompetitionsPage() {
                           {entrantsCompId === comp.id ? "Hide Entrants" : "View Entrants"}
                         </button>
                         {(comp.status === "ended" || comp.status === "active") && !comp.winner_1st_id && (
-                          <button
-                            type="button"
-                            className="btn-sm"
-                            onClick={() => drawWinners(comp.id)}
-                            style={{
-                              fontSize: "0.75rem",
-                              background: "#7b2cbf",
-                              color: "#fff",
-                              border: "none",
-                            }}
-                          >
-                            Draw Winners
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="btn-sm"
+                              onClick={() => openWinnerPicker(comp.id)}
+                              style={{
+                                fontSize: "0.75rem",
+                                background: "#10b981",
+                                color: "#fff",
+                                border: "none",
+                              }}
+                            >
+                              Choose Winners
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-sm"
+                              onClick={() => drawWinners(comp.id)}
+                              style={{
+                                fontSize: "0.75rem",
+                                background: "#7b2cbf",
+                                color: "#fff",
+                                border: "none",
+                              }}
+                            >
+                              Random Draw
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
                   </tr>
+
+                  {/* Manual Winner Picker */}
+                  {selectingForId === comp.id && !comp.winner_1st_id && (
+                    <tr key={`${comp.id}-picker`}>
+                      <td colSpan={10} style={{ padding: "16px 20px", background: "rgba(16,185,129,0.06)", borderTop: "1px solid rgba(16,185,129,0.2)" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                            <strong style={{ fontSize: "0.9rem", color: "#065f46" }}>
+                              Choose winners for "{comp.title}"
+                            </strong>
+                            <button
+                              type="button"
+                              onClick={cancelWinnerPicker}
+                              style={{ background: "transparent", border: "none", cursor: "pointer", color: "#6b7581", fontSize: "1.2rem" }}
+                              aria-label="Cancel"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                          {entrantsLoading ? (
+                            <div style={{ padding: "1rem", textAlign: "center" }}><div className="spinner" /></div>
+                          ) : entrants.length === 0 ? (
+                            <div style={{ padding: "1rem", color: "#6b7581", fontSize: "0.85rem" }}>
+                              No entrants available to choose from.
+                            </div>
+                          ) : (
+                            <>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+                                {([
+                                  { key: "w1" as const, place: 1, prize: comp.prize_1st, label: "1st Place" },
+                                  { key: "w2" as const, place: 2, prize: comp.prize_2nd, label: "2nd Place" },
+                                  { key: "w3" as const, place: 3, prize: comp.prize_3rd, label: "3rd Place" },
+                                ]).map(({ key, place, prize, label }) => (
+                                  <div key={key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                    <label style={{ fontSize: "0.78rem", fontWeight: 600, color: placeColor(place), display: "flex", justifyContent: "space-between" }}>
+                                      <span>{label}</span>
+                                      <span>R{Number(prize).toFixed(0)}</span>
+                                    </label>
+                                    <select
+                                      value={selectedWinners[key]}
+                                      onChange={(e) => setSelectedWinners((prev) => ({ ...prev, [key]: e.target.value }))}
+                                      disabled={Number(prize) <= 0}
+                                      style={{
+                                        padding: "8px 10px",
+                                        borderRadius: 6,
+                                        border: "1px solid rgba(0,0,0,0.15)",
+                                        fontSize: "0.85rem",
+                                        background: Number(prize) <= 0 ? "rgba(0,0,0,0.04)" : "#fff",
+                                      }}
+                                    >
+                                      <option value="">— Select an entrant —</option>
+                                      {entrants.map((e) => (
+                                        <option key={e.id} value={e.id}>
+                                          {e.name || "(unnamed)"} · {e.email}{e.qualified ? " ✓" : ""}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                ))}
+                              </div>
+                              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
+                                <button type="button" className="btn-sm btn-outline" onClick={cancelWinnerPicker} disabled={submittingSelection}>
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-sm"
+                                  onClick={() => submitSelectedWinners(comp.id)}
+                                  disabled={submittingSelection}
+                                  style={{ background: "#10b981", color: "#fff", border: "none", fontWeight: 600 }}
+                                >
+                                  {submittingSelection ? "Submitting…" : "Confirm & Pay Out Winners"}
+                                </button>
+                              </div>
+                              <div style={{ fontSize: "0.72rem", color: "#6b7581", marginTop: 4 }}>
+                                ✓ = qualified (completed all required tasks). You can pick unqualified entrants too if you want. Prizes are paid out immediately upon confirmation.
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
 
                   {/* Winner Display */}
                   {comp.winner_1st_id && (

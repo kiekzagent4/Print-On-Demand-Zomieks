@@ -683,6 +683,124 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
 });
 
 /* ------------------------------------------------------------------ */
+/*  ADMIN — manually select winners (instead of random draw)           */
+/* ------------------------------------------------------------------ */
+
+competitionsRouter.post("/admin/competitions/:id/select-winners", attachUserContext, async (c) => {
+  const roleErr = requireRole(c, ["admin"]);
+  if (roleErr) return roleErr;
+  const db = requireDatabase(c);
+  if (!db) return c.json({ error: "Database not configured" }, 503);
+  const compId = c.req.param("id");
+
+  const body = await c.req.json<{
+    winner_1st_id?: string | null;
+    winner_2nd_id?: string | null;
+    winner_3rd_id?: string | null;
+  }>().catch(() => ({} as { winner_1st_id?: string | null; winner_2nd_id?: string | null; winner_3rd_id?: string | null }));
+
+  const pick1 = body.winner_1st_id || null;
+  const pick2 = body.winner_2nd_id || null;
+  const pick3 = body.winner_3rd_id || null;
+
+  if (!pick1 && !pick2 && !pick3) {
+    return c.json({ error: "Select at least one winner." }, 400);
+  }
+
+  // Ensure winners are distinct
+  const picked = [pick1, pick2, pick3].filter(Boolean) as string[];
+  if (new Set(picked).size !== picked.length) {
+    return c.json({ error: "The same seller cannot be chosen for multiple places." }, 400);
+  }
+
+  // Verify competition exists and hasn't been awarded
+  const comp = await db
+    .prepare("SELECT * FROM competitions WHERE id = ?1")
+    .bind(compId)
+    .first<Record<string, unknown>>();
+  if (!comp) return c.json({ error: "Competition not found" }, 404);
+  if (comp.winner_1st_id) return c.json({ error: "Winners already selected for this competition." }, 400);
+
+  // Verify each selected seller has an entry for this competition (don't require qualified —
+  // admin may choose any entrant on merit)
+  const placeholders = picked.map((_, i) => `?${i + 2}`).join(",");
+  const entriesResult = await db
+    .prepare(
+      `SELECT ce.seller_id, s.name, s.email
+       FROM competition_entries ce
+       JOIN sellers s ON s.id = ce.seller_id
+       WHERE ce.competition_id = ?1 AND ce.seller_id IN (${placeholders})`
+    )
+    .bind(compId, ...picked)
+    .all();
+  const entries = (entriesResult.results || []) as Array<{ seller_id: string; name: string; email: string }>;
+  const entryMap = new Map(entries.map((e) => [String(e.seller_id), e]));
+  for (const id of picked) {
+    if (!entryMap.has(id)) {
+      return c.json({ error: `Selected seller ${id} is not an entrant for this competition.` }, 400);
+    }
+  }
+
+  // Build winners list with prize amounts
+  const winners: Array<{ sellerId: string; name: string; email: string; place: string; amount: number }> = [];
+  const pushWin = (place: string, sellerId: string | null, amount: number) => {
+    if (!sellerId || amount <= 0) return;
+    const e = entryMap.get(sellerId);
+    if (!e) return;
+    winners.push({ sellerId, name: e.name || "there", email: e.email || "", place, amount });
+  };
+  pushWin("1st", pick1, Number(comp.prize_1st));
+  pushWin("2nd", pick2, Number(comp.prize_2nd));
+  pushWin("3rd", pick3, Number(comp.prize_3rd));
+
+  // Update competition with winners
+  await db
+    .prepare(
+      `UPDATE competitions SET status = 'awarded',
+       winner_1st_id = ?1, winner_2nd_id = ?2, winner_3rd_id = ?3
+       WHERE id = ?4`
+    )
+    .bind(pick1, pick2, pick3, compId)
+    .run();
+
+  // Payout through ledger + update balances + notify winners
+  for (const w of winners) {
+    await addLedgerEntry(db, {
+      sellerId: w.sellerId,
+      type: "competition_prize",
+      amount: w.amount,
+      referenceType: "competition",
+      referenceId: compId,
+      description: `Competition prize (${w.place}) - ${comp.title}`,
+    });
+
+    await db
+      .prepare(
+        `INSERT INTO seller_balances (seller_id, available_amount, pending_amount)
+         VALUES (?1, ?2, 0)
+         ON CONFLICT(seller_id) DO UPDATE SET
+           available_amount = available_amount + ?2,
+           updated_at = CURRENT_TIMESTAMP`
+      )
+      .bind(w.sellerId, w.amount)
+      .run();
+
+    if (w.email) {
+      const wonEmail = competitionWonEmail(w.name, w.place, w.amount, String(comp.title));
+      wonEmail.to = w.email;
+      c.executionCtx.waitUntil(
+        sendEmail(wonEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:winner] email failed:", err?.message || err))
+      );
+    }
+  }
+
+  return c.json({
+    ok: true,
+    winners: winners.map(({ sellerId, name, place, amount }) => ({ sellerId, name, place, amount })),
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  PUBLIC — check if seller has competition badge                     */
 /* ------------------------------------------------------------------ */
 
