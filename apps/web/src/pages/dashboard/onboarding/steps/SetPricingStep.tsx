@@ -4,6 +4,7 @@ import { API_BASE, authFetch } from "../../../../lib/api";
 import { useToast } from "../../../../components/Toast";
 import type { useOnboardingWizard } from "../useOnboardingWizard";
 import type { DashboardViewModel } from "../../../../hooks/dashboardViewModel.types";
+import { cardStyle, stepTitle, stepSubtitle, primaryBtn, secondaryBtn, ONB_PURPLE } from "../styles";
 
 type Props = {
   wizard: ReturnType<typeof useOnboardingWizard>;
@@ -12,7 +13,7 @@ type Props = {
   onSkip: () => void;
 };
 
-const ACCENT = "#7b2cbf";
+const ACCENT = ONB_PURPLE;
 
 export function SetPricingStep({ wizard, vm, onNext, onSkip }: Props) {
   const { addToast } = useToast();
@@ -49,12 +50,10 @@ export function SetPricingStep({ wizard, vm, onNext, onSkip }: Props) {
   };
 
   return (
-    <div style={{ background: "#fff", borderRadius: 16, padding: "32px 28px", boxShadow: "0 2px 12px rgba(0,0,0,0.06)" }}>
-      <h2 style={{ margin: "0 0 4px", fontSize: "1.2rem", fontWeight: 700, color: "#111827" }}>
-        Set Your Pricing
-      </h2>
-      <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 24px" }}>
-        Choose how much profit you want per sale. The base production cost is R{basePrice.toFixed(0)}.
+    <div style={cardStyle}>
+      <h2 style={stepTitle}>Set your pricing</h2>
+      <p style={stepSubtitle}>
+        Pick how much profit you want per sale. Base production cost is R{basePrice.toFixed(0)}.
       </p>
 
       {/* Markup slider */}
@@ -96,20 +95,10 @@ export function SetPricingStep({ wizard, vm, onNext, onSkip }: Props) {
       )}
 
       <div style={{ display: "flex", gap: 12 }}>
-        <button type="button" className="btn-primary" onClick={handleNext} disabled={saving}
-          style={{
-            flex: 1, padding: "12px", borderRadius: 10, border: "none",
-            background: "linear-gradient(135deg, #7b2cbf, #6366f1)", color: "#fff",
-            fontWeight: 700, fontSize: "0.9rem", cursor: saving ? "wait" : "pointer",
-            opacity: saving ? 0.7 : 1,
-          }}>
-          {saving ? "Saving..." : "Next"}
+        <button type="button" onClick={handleNext} disabled={saving} style={primaryBtn(saving)}>
+          {saving ? "Saving..." : "Next \u2192"}
         </button>
-        <button type="button" className="btn-outline" onClick={onSkip}
-          style={{
-            padding: "12px 20px", borderRadius: 10, border: "1px solid #d1d5db",
-            background: "#fff", color: "#6b7280", fontSize: "0.85rem", cursor: "pointer",
-          }}>
+        <button type="button" onClick={onSkip} style={secondaryBtn}>
           Skip
         </button>
       </div>

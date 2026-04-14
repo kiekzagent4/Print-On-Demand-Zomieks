@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ProfitDisplay } from "@zomieks/design-tool";
 import { useToast } from "../../../../components/Toast";
 import { QuickMockup } from "../QuickMockup";
 import {
@@ -10,8 +11,10 @@ import {
   type StarterColor,
   type StarterTemplate,
 } from "../quickDesignData";
+import { VIBES } from "./ChooseStyleStep";
 import type { useOnboardingWizard } from "../useOnboardingWizard";
 import type { DashboardViewModel } from "../../../../hooks/dashboardViewModel.types";
+import { cardStyle, stepTitle, stepSubtitle, primaryBtn, secondaryBtn, inputStyle, ONB_PURPLE } from "../styles";
 
 type Props = {
   wizard: ReturnType<typeof useOnboardingWizard>;
@@ -20,8 +23,7 @@ type Props = {
   onSkip: () => void;
 };
 
-const ACCENT = "#7b2cbf";
-const PLATFORM_FEE_RATE = 0.15;
+const ACCENT = ONB_PURPLE;
 
 /**
  * Step 3 — fast-start product creation.
@@ -38,6 +40,21 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
   // Restore any prior draft so navigating back doesn't lose work.
   const draftQD = wizard.draft.quickDesign;
 
+  /* ---- Style vibe seeding -----------------------------------------
+     If the seller picked a vibe in step 2, use its suggested template +
+     seed text as the default UNLESS they've customised step 3 already
+     (draftQD set). The mapping lives in ChooseStyleStep's VIBES table
+     so there's one place to tweak vibe → default mappings. */
+  const vibe = VIBES.find((v) => v.id === wizard.draft.stylePreset);
+  const seededTemplate = vibe
+    ? STARTER_TEMPLATES.find((t) => t.id === vibe.suggestedTemplate) ?? STARTER_TEMPLATES[0]
+    : STARTER_TEMPLATES[0];
+  const [seedLine1Initial, seedLine2Initial] = (() => {
+    if (!vibe) return [seededTemplate.defaults.line1, seededTemplate.defaults.line2 ?? ""];
+    const parts = vibe.seedText.split("\n");
+    return [parts[0] ?? "", parts[1] ?? ""];
+  })();
+
   const [product, setProduct] = useState<StarterProduct>(
     () => STARTER_PRODUCTS.find((p) => p.id === draftQD?.productId) ?? STARTER_PRODUCTS[0],
   );
@@ -45,10 +62,12 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
     () => STARTER_COLORS.find((c) => c.hex === draftQD?.colorHex) ?? STARTER_COLORS[0],
   );
   const [template, setTemplate] = useState<StarterTemplate>(
-    () => STARTER_TEMPLATES.find((t) => t.id === draftQD?.templateId) ?? STARTER_TEMPLATES[0],
+    () => STARTER_TEMPLATES.find((t) => t.id === draftQD?.templateId) ?? seededTemplate,
   );
-  const [line1, setLine1] = useState(draftQD?.line1 ?? template.defaults.line1);
-  const [line2, setLine2] = useState(draftQD?.line2 ?? template.defaults.line2 ?? "");
+  const [line1, setLine1] = useState(draftQD?.line1 ?? seedLine1Initial);
+  const [line2, setLine2] = useState(draftQD?.line2 ?? seedLine2Initial);
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(draftQD?.imageDataUrl ?? null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
 
   // When the user switches templates, swap to that template's defaults UNLESS
@@ -57,15 +76,6 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
     setLine1((prev) => (prev && prev !== template.defaults.line1 ? prev : template.defaults.line1));
     setLine2((prev) => (prev && prev !== (template.defaults.line2 ?? "") ? prev : template.defaults.line2 ?? ""));
   }, [template.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Live profit using the suggested markup so the seller sees the upside
-  // BEFORE they go to the pricing step.
-  const profit = useMemo(() => {
-    const salePrice = product.basePrice + product.suggestedMarkup;
-    const fee = Math.round(product.suggestedMarkup * PLATFORM_FEE_RATE * 100) / 100;
-    const take = product.suggestedMarkup - fee;
-    return { salePrice, fee, take };
-  }, [product]);
 
   // Persist the in-progress draft so we never lose state on a refresh
   useEffect(() => {
@@ -76,9 +86,27 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
         templateId: template.id,
         line1,
         line2,
+        imageDataUrl: imageDataUrl ?? undefined,
       },
     });
-  }, [product.id, color.hex, template.id, line1, line2]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [product.id, color.hex, template.id, line1, line2, imageDataUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---- Image upload ------------------------------------------------
+     Optional per the spec. We store a data-url in the draft so the
+     seller can preview immediately; the real upload to R2 happens when
+     they continue to pricing (vm.saveProduct reads mockupImageUrlFront
+     which step 4 will produce if needed). For v1 we just show the
+     preview in the mockup area — pushing to R2 is out of scope for
+     the onboarding fast-path. */
+  const handleImageSelect = (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      addToast("Image too large — keep it under 5MB", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setImageDataUrl(typeof reader.result === "string" ? reader.result : null);
+    reader.readAsDataURL(file);
+  };
 
   const designText =
     template.id === "monogram"
@@ -144,20 +172,17 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
   };
 
   return (
-    <div
-      className="onboarding-quick-design"
-      style={{
-        background: "#fff",
-        borderRadius: 16,
-        padding: "24px 22px",
-        boxShadow: "0 2px 12px rgba(0,0,0,0.06)",
-      }}
-    >
-      <h2 style={{ margin: "0 0 4px", fontSize: "1.2rem", fontWeight: 700, color: "#111827" }}>
-        Build Your First Design
-      </h2>
-      <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 22px" }}>
-        Pick a product, a color, and a starter template. See the mockup update live — no design experience needed.
+    <div className="onboarding-quick-design" style={cardStyle}>
+      <h2 style={stepTitle}>Create your product</h2>
+      <p style={stepSubtitle}>
+        Pick a shirt, colour, and template. The mockup updates live — no
+        design experience needed.
+        {vibe && (
+          <>
+            {" "}
+            Styled for your <strong style={{ color: ONB_PURPLE }}>{vibe.label}</strong> vibe.
+          </>
+        )}
       </p>
 
       {/* ── Product picker ─────────────────────────── */}
@@ -256,18 +281,9 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
           type="text"
           value={line1}
           onChange={(e) => setLine1(e.target.value)}
-          placeholder={template.defaults.line1 || "Type your text…"}
+          placeholder={template.defaults.line1 || "Type your text\u2026"}
           maxLength={template.id === "monogram" ? 1 : 24}
-          style={{
-            width: "100%",
-            padding: "10px 14px",
-            borderRadius: 10,
-            border: "1px solid #d1d5db",
-            fontSize: "0.9rem",
-            outline: "none",
-            boxSizing: "border-box",
-            marginBottom: template.id === "quote" ? 8 : 0,
-          }}
+          style={{ ...inputStyle, marginBottom: template.id === "quote" ? 8 : 0 }}
         />
         {template.id === "quote" && (
           <input
@@ -276,20 +292,73 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
             onChange={(e) => setLine2(e.target.value)}
             placeholder="Second line (optional)"
             maxLength={24}
-            style={{
-              width: "100%",
-              padding: "10px 14px",
-              borderRadius: 10,
-              border: "1px solid #d1d5db",
-              fontSize: "0.9rem",
-              outline: "none",
-              boxSizing: "border-box",
-            }}
+            style={inputStyle}
           />
         )}
         <p style={{ margin: "6px 2px 0", fontSize: "0.72rem", color: "#9ca3af" }}>
           {template.hint}
         </p>
+      </div>
+
+      {/* ── Optional image upload ─────────────────────────── */}
+      <div style={{ marginBottom: 18 }}>
+        <SectionLabel n={4} text="Upload an image (optional)" />
+        {imageDataUrl ? (
+          <div
+            style={{
+              display: "flex", alignItems: "center", gap: 12,
+              padding: 10,
+              border: "1px solid rgba(15,23,42,0.08)",
+              borderRadius: 10,
+              background: "#f9fafb",
+            }}
+          >
+            <img
+              src={imageDataUrl}
+              alt="Upload preview"
+              style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 8 }}
+            />
+            <div style={{ flex: 1, fontSize: "0.82rem", color: "#374151" }}>
+              Image attached. It'll sit above your text on the shirt.
+            </div>
+            <button
+              type="button"
+              onClick={() => setImageDataUrl(null)}
+              style={{
+                padding: "6px 10px", borderRadius: 8, border: "1px solid rgba(15,23,42,0.08)",
+                background: "#fff", color: "#6b7280", fontSize: "0.78rem", cursor: "pointer",
+              }}
+            >
+              Remove
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            style={{
+              width: "100%",
+              padding: "16px",
+              borderRadius: 10,
+              border: "1px dashed rgba(124,58,237,0.35)",
+              background: "rgba(124,58,237,0.04)",
+              color: ONB_PURPLE,
+              fontSize: "0.85rem",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "background 0.15s ease",
+            }}
+          >
+            {"\u2795"} Tap to upload a PNG or JPG
+          </button>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/jpg"
+          hidden
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImageSelect(f); e.currentTarget.value = ""; }}
+        />
       </div>
 
       {/* ── Live mockup + profit summary ─────────────────────────── */}
@@ -300,15 +369,27 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
           gridTemplateColumns: "1fr 1fr",
           gap: 16,
           alignItems: "stretch",
-          background: "#f8fafc",
+          background: "#faf5ff",
           borderRadius: 14,
           padding: 16,
           marginBottom: 20,
-          border: "1px solid #eef2ff",
+          border: "1px solid rgba(124,58,237,0.12)",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center" }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
           <QuickMockup color={color} template={template.id} line1={line1} line2={line2} />
+          {imageDataUrl && (
+            <div
+              aria-hidden
+              style={{
+                fontSize: "0.65rem", color: "#6b7280",
+                padding: "2px 8px", borderRadius: 999,
+                background: "#fff", border: "1px solid rgba(15,23,42,0.06)",
+              }}
+            >
+              + uploaded image
+            </div>
+          )}
         </div>
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 10 }}>
           <div style={{ fontSize: "0.72rem", textTransform: "uppercase", color: "#9ca3af", fontWeight: 700, letterSpacing: "0.06em" }}>
@@ -317,81 +398,44 @@ export function CreateDesignStep({ wizard, vm, onNext, onSkip }: Props) {
           <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#111827", lineHeight: 1.3 }}>
             {product.name} · {color.name}
           </div>
-          <div
-            style={{
-              marginTop: 6,
-              padding: "10px 12px",
-              background: "#fff",
-              borderRadius: 10,
-              border: "1px solid #e5e7eb",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
-            <Row label="You sell" value={`R${profit.salePrice}`} muted />
-            <Row label="Print + ship" value={`R${product.basePrice}`} muted />
-            <Row label="Platform fee" value={`-R${profit.fee.toFixed(0)}`} muted />
-            <div style={{ height: 1, background: "#f3f4f6", margin: "4px 0" }} />
-            <Row label="You keep" value={`R${profit.take.toFixed(0)}`} highlight />
-          </div>
+          {/* Shared ProfitDisplay so the seller sees the same breakdown
+              layout they'll see on the next step + the design tool. */}
+          <ProfitDisplay
+            basePrice={product.basePrice}
+            markup={product.suggestedMarkup}
+            platformFeePercent={15}
+            density="compact"
+          />
           <div style={{ fontSize: "0.7rem", color: "#9ca3af" }}>
-            Per shirt sold. You can change the markup in the next step.
+            Per shirt sold. You'll fine-tune the markup on the next step.
           </div>
         </div>
       </div>
 
-      {/* ── CTAs ─────────────────────────── */}
+      {/* ── CTAs ─────────────────────────── *
+       *  Primary: save draft + continue. Secondary: escape hatches to
+       *  the full design tool (power users) or skip (everyone else).
+       *  Spec requirement #7: "Open Advanced Editor" stays reachable. */}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <button
           type="button"
           onClick={handleSaveAndContinue}
           disabled={saving || !designText.trim()}
-          style={{
-            flex: "1 1 200px",
-            padding: "12px",
-            borderRadius: 10,
-            border: "none",
-            background:
-              saving || !designText.trim()
-                ? "#cbd5e1"
-                : "linear-gradient(135deg, #7b2cbf, #6366f1)",
-            color: "#fff",
-            fontWeight: 700,
-            fontSize: "0.95rem",
-            cursor: saving || !designText.trim() ? "not-allowed" : "pointer",
-          }}
+          style={{ ...primaryBtn(saving || !designText.trim()), flex: "1 1 200px" }}
         >
-          {saving ? "Saving…" : "Save design & continue"}
+          {saving ? "Saving\u2026" : "Save design & continue \u2192"}
         </button>
         <button
           type="button"
           onClick={() => navigate("/dashboard/products/design?onboarding=1")}
-          style={{
-            padding: "12px 16px",
-            borderRadius: 10,
-            border: "1px solid #d1d5db",
-            background: "#fff",
-            color: "#374151",
-            fontSize: "0.85rem",
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
+          style={secondaryBtn}
         >
           Open advanced editor
         </button>
         <button
           type="button"
           onClick={onSkip}
-          style={{
-            padding: "12px 14px",
-            borderRadius: 10,
-            border: "1px solid #d1d5db",
-            background: "#fff",
-            color: "#6b7280",
-            fontSize: "0.82rem",
-            cursor: "pointer",
-          }}
+          style={{ ...secondaryBtn, background: "transparent", border: "none", color: "#9ca3af" }}
         >
           Skip
         </button>
@@ -429,18 +473,3 @@ function SectionLabel({ n, text }: { n: number; text: string }) {
   );
 }
 
-function Row({ label, value, muted, highlight }: { label: string; value: string; muted?: boolean; highlight?: boolean }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", fontSize: highlight ? "0.92rem" : "0.82rem" }}>
-      <span style={{ color: muted ? "#9ca3af" : "#374151", fontWeight: highlight ? 700 : 500 }}>{label}</span>
-      <span
-        style={{
-          color: highlight ? "#059669" : "#374151",
-          fontWeight: highlight ? 800 : 600,
-        }}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}

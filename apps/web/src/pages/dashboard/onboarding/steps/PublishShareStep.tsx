@@ -4,6 +4,7 @@ import { useAuth } from "../../../../context/AuthContext";
 import { useToast } from "../../../../components/Toast";
 import type { useOnboardingWizard } from "../useOnboardingWizard";
 import type { DashboardViewModel } from "../../../../hooks/dashboardViewModel.types";
+import { cardStyle, stepTitle, stepSubtitle, primaryBtn, secondaryBtn, ONB_GRADIENT, ONB_PURPLE } from "../styles";
 
 type Props = {
   wizard: ReturnType<typeof useOnboardingWizard>;
@@ -14,6 +15,19 @@ type Props = {
   hasPublishedProduct: boolean;
 };
 
+/* ------------------------------------------------------------------ *
+ *  Step 5 — publish + share.                                          *
+ *                                                                     *
+ *  Two modes:                                                         *
+ *    • Pre-publish: show the draft product + a big Publish button.    *
+ *    • Post-publish: success screen with store link, TikTok share,   *
+ *      WhatsApp message copy, and "Create another product" CTA       *
+ *      (spec requirement #5).                                         *
+ *                                                                     *
+ *  The seller MUST publish before the completion gate unlocks — the  *
+ *  wizard's requirePublished flag enforces this via completeStep().  *
+ * ------------------------------------------------------------------ */
+
 export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -21,43 +35,48 @@ export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
   const product = vm.products[0];
   const storeUrl = user?.storeSlug ? `${window.location.origin}/store/${user.storeSlug}` : "";
 
-  // Mirror the canonical flag locally so the per-step UI updates instantly
-  // when the user clicks Publish (vm.products refreshes async).
   const [published, setPublished] = useState(hasPublishedProduct || product?.status === "published");
   const [publishing, setPublishing] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<null | "url" | "whatsapp">(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [completed, setCompleted] = useState(false);
 
-  // Sync local published state when vm.products refreshes.
-  useEffect(() => {
-    if (hasPublishedProduct) setPublished(true);
-  }, [hasPublishedProduct]);
+  useEffect(() => { if (hasPublishedProduct) setPublished(true); }, [hasPublishedProduct]);
 
   const handlePublish = async () => {
     if (!product || published) return;
     setPublishing(true);
     try {
-      // Use the VM action so listing-limit + plan checks fire and vm.products
-      // refreshes — this is what makes hasPublishedProduct flip to true and
-      // unlocks the Complete Setup button.
       await vm.publishProduct(product, true);
       setPublished(true);
+      setShowConfetti(true);
+      setTimeout(() => setShowConfetti(false), 2000);
       addToast("Product live \u2713", "success");
     } catch {
-      addToast("Couldn't publish — please try again", "error");
+      addToast("Couldn't publish \u2014 please try again", "error");
     } finally {
       setPublishing(false);
     }
   };
 
   const handleCopyUrl = useCallback(() => {
-    if (storeUrl) {
-      navigator.clipboard.writeText(storeUrl).catch(() => {});
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!storeUrl) return;
+    navigator.clipboard.writeText(storeUrl).catch(() => {});
+    setCopied("url");
+    setTimeout(() => setCopied(null), 2000);
   }, [storeUrl]);
+
+  /* ---- WhatsApp message template ---------------------------------- *
+   * Pre-written so sellers don't stare at a blank WhatsApp compose    *
+   * screen. Emoji-forward and casual on purpose — matches how sellers *
+   * actually message family/friends about their new store. */
+  const whatsappMessage = `\u{1F525} Just launched my store on Zomieks! Check it out \u{1F447}\n${storeUrl}\n\nWould love your support \u{1F64F}`;
+  const handleCopyWhatsApp = useCallback(() => {
+    navigator.clipboard.writeText(whatsappMessage).catch(() => {});
+    setCopied("whatsapp");
+    setTimeout(() => setCopied(null), 2000);
+    addToast("WhatsApp message copied \u2014 paste into any chat", "success");
+  }, [whatsappMessage, addToast]);
 
   const handleComplete = async () => {
     setShowConfetti(true);
@@ -65,45 +84,89 @@ export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
     setCompleted(true);
   };
 
-  // Redirect after confetti
+  /* Redirect home after celebrating. */
   useEffect(() => {
     if (completed) {
-      const timer = setTimeout(() => navigate("/dashboard", { replace: true }), 2500);
+      const timer = setTimeout(() => navigate("/dashboard", { replace: true }), 2800);
       return () => clearTimeout(timer);
     }
   }, [completed, navigate]);
 
+  /* "Create another product" keeps the seller in build-mode instead of
+   * dumping them onto a quiet dashboard — the spec's real intent here
+   * is "momentum after the first win". */
+  const handleCreateAnother = () => {
+    navigate("/dashboard/products/design");
+  };
+
   const shareText = encodeURIComponent(`Check out my store on Zomieks! ${storeUrl}`);
+  /* TikTok doesn't have a web share-intent URL (mobile app only). We
+   * route to the profile landing page and copy the URL to clipboard so
+   * the seller can paste into bio or a video caption. */
+  const handleShareTikTok = () => {
+    if (storeUrl) navigator.clipboard.writeText(storeUrl).catch(() => {});
+    addToast("Store link copied \u2014 paste into your TikTok bio", "success");
+    window.open("https://www.tiktok.com/", "_blank", "noopener,noreferrer");
+  };
+
+  /* Pre-publish mode: product exists but hasn't been published yet. */
+  const showPrePublish = product && !published;
 
   return (
-    <div style={{ background: "#fff", borderRadius: 16, padding: "32px 28px", boxShadow: "0 2px 12px rgba(0,0,0,0.06)", position: "relative", overflow: "hidden" }}>
-      {/* Confetti overlay */}
+    <div style={{ ...cardStyle, position: "relative", overflow: "hidden" }}>
+      {/* ---- Celebration overlay ---- */}
       {showConfetti && (
-        <div style={{
-          position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none",
-          display: "flex", justifyContent: "center", alignItems: "center",
-        }}>
-          <div style={{ fontSize: "4rem", animation: "confettiBounce 0.6s ease" }}>&#127881;</div>
+        <div
+          aria-hidden
+          style={{
+            position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none",
+            display: "flex", justifyContent: "center", alignItems: "center",
+          }}
+        >
+          <div style={{ fontSize: "5rem", animation: "confettiBounce 0.8s ease" }}>{"\u{1F389}"}</div>
           <style>{`
             @keyframes confettiBounce {
               0% { transform: scale(0) rotate(-20deg); opacity: 0; }
-              50% { transform: scale(1.3) rotate(10deg); opacity: 1; }
+              50% { transform: scale(1.4) rotate(10deg); opacity: 1; }
               100% { transform: scale(1) rotate(0deg); opacity: 1; }
             }
           `}</style>
         </div>
       )}
 
-      <h2 style={{ margin: "0 0 4px", fontSize: "1.2rem", fontWeight: 700, color: "#111827" }}>
-        {completed ? "You're all set!" : "Publish & share"}
-      </h2>
-      <p style={{ color: "#6b7280", fontSize: "0.85rem", margin: "0 0 24px" }}>
-        {completed
-          ? "Your store is live. Start sharing it with the world!"
-          : "Make your product visible and share your store link."}
-      </p>
+      {/* ---- Heading ---- */}
+      {published ? (
+        <div style={{ textAlign: "center", marginBottom: 24 }}>
+          <div
+            aria-hidden
+            style={{
+              width: 72, height: 72, borderRadius: "50%",
+              background: ONB_GRADIENT,
+              color: "#fff", fontSize: "2rem", fontWeight: 800,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              margin: "0 auto 16px",
+              boxShadow: "0 12px 30px rgba(124,58,237,0.3)",
+            }}
+          >
+            {"\u2713"}
+          </div>
+          <h2 style={{ ...stepTitle, fontSize: "1.8rem", marginBottom: 6, textAlign: "center" }}>
+            You're live!
+          </h2>
+          <p style={{ ...stepSubtitle, marginBottom: 0, textAlign: "center" }}>
+            Your store is open for business. Now let's get your first sale.
+          </p>
+        </div>
+      ) : (
+        <>
+          <h2 style={stepTitle}>Publish & share</h2>
+          <p style={stepSubtitle}>
+            One tap away from being live. After that, grab your link and share it.
+          </p>
+        </>
+      )}
 
-      {/* Empty state: no draft product yet → send them back to step 3 */}
+      {/* ---- No draft yet ---- */}
       {!product && (
         <div
           style={{
@@ -119,21 +182,16 @@ export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
             flexWrap: "wrap",
           }}
         >
-          <div style={{ fontSize: "0.85rem", color: "#92400e", fontWeight: 600 }}>
-            You haven't created a design yet. Add one to publish your first product.
+          <div style={{ fontSize: "0.88rem", color: "#92400e", fontWeight: 600 }}>
+            You haven't created a design yet. Go back to step 3 to add one.
           </div>
           <button
             type="button"
             onClick={() => navigate("/dashboard/onboarding")}
             style={{
-              padding: "8px 16px",
-              borderRadius: 8,
-              border: "none",
-              background: "#f59e0b",
-              color: "#fff",
-              fontWeight: 700,
-              fontSize: "0.82rem",
-              cursor: "pointer",
+              padding: "9px 16px", borderRadius: 10, border: "none",
+              background: "#f59e0b", color: "#fff", fontWeight: 700,
+              fontSize: "0.82rem", cursor: "pointer",
             }}
           >
             Add a design
@@ -141,124 +199,225 @@ export function PublishShareStep({ vm, onNext, hasPublishedProduct }: Props) {
         </div>
       )}
 
-      {/* Publish section */}
-      {product && !published && (
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          background: "#f8f7ff", borderRadius: 12, padding: "14px 18px", marginBottom: 20,
-          border: "1px solid #ede9fe",
-        }}>
+      {/* ---- Pre-publish CTA ---- */}
+      {showPrePublish && (
+        <div
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "space-between",
+            background: "#faf5ff", borderRadius: 14, padding: "16px 18px", marginBottom: 22,
+            border: "1px solid rgba(124,58,237,0.15)",
+            gap: 12, flexWrap: "wrap",
+          }}
+        >
           <div>
-            <div style={{ fontWeight: 600, fontSize: "0.88rem", color: "#111827" }}>{product.name || "Your Design"}</div>
-            <div style={{ fontSize: "0.78rem", color: "#6b7280" }}>Status: Draft</div>
+            <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#111827" }}>
+              {product.name || "Your Design"}
+            </div>
+            <div style={{ fontSize: "0.78rem", color: "#6b7280" }}>
+              Ready to publish. One tap makes it live on your store.
+            </div>
           </div>
-          <button type="button" className="btn-success" onClick={handlePublish} disabled={publishing}
+          <button
+            type="button"
+            onClick={handlePublish}
+            disabled={publishing}
             style={{
-              padding: "8px 20px", borderRadius: 8, border: "none",
-              background: "#059669", color: "#fff", fontWeight: 700,
-              fontSize: "0.82rem", cursor: publishing ? "wait" : "pointer",
-            }}>
-            {publishing ? "..." : "Publish"}
+              padding: "12px 22px", borderRadius: 12, border: "none",
+              background: publishing ? "#9ca3af" : ONB_GRADIENT,
+              color: "#fff", fontWeight: 700, fontSize: "0.92rem",
+              cursor: publishing ? "wait" : "pointer",
+              boxShadow: publishing ? "none" : "0 8px 20px rgba(124,58,237,0.3)",
+            }}
+          >
+            {publishing ? "Publishing\u2026" : `Publish \u{1F680}`}
           </button>
         </div>
       )}
 
-      {published && (
-        <div style={{
-          background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 12,
-          padding: "12px 18px", marginBottom: 20, fontSize: "0.88rem", color: "#065f46", fontWeight: 600,
-        }}>
-          Your product is live!
-        </div>
-      )}
-
-      {/* Store URL */}
-      {storeUrl && (
-        <div style={{ marginBottom: 20 }}>
-          <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>
-            Your Store Link
-          </label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <input
-              type="text"
-              readOnly
-              value={storeUrl}
-              style={{
-                flex: 1, padding: "10px 14px", borderRadius: 10,
-                border: "1px solid #d1d5db", fontSize: "0.85rem", background: "#f9fafb",
-                color: "#374151", outline: "none",
-              }}
-            />
-            <button type="button" className="btn-outline" onClick={handleCopyUrl}
-              style={{
-                padding: "10px 16px", borderRadius: 10, border: "1px solid #d1d5db",
-                background: copied ? "#059669" : "#fff", color: copied ? "#fff" : "#374151",
-                fontWeight: 600, fontSize: "0.82rem", cursor: "pointer", whiteSpace: "nowrap",
-                transition: "all 0.2s",
-              }}>
-              {copied ? "Copied!" : "Copy"}
-            </button>
+      {/* ---- Post-publish share block ---- */}
+      {published && storeUrl && (
+        <>
+          {/* Store URL with copy */}
+          <div style={{ marginBottom: 20 }}>
+            <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: 6, color: "#374151" }}>
+              Your store link
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                type="text"
+                readOnly
+                value={storeUrl}
+                style={{
+                  flex: 1, padding: "11px 14px", borderRadius: 10,
+                  border: "1px solid #d1d5db", fontSize: "0.88rem",
+                  background: "#f9fafb", color: "#374151", outline: "none",
+                }}
+              />
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                style={{
+                  padding: "11px 18px", borderRadius: 10,
+                  border: "1px solid rgba(15,23,42,0.08)",
+                  background: copied === "url" ? "#059669" : "#fff",
+                  color: copied === "url" ? "#fff" : "#374151",
+                  fontWeight: 600, fontSize: "0.82rem",
+                  cursor: "pointer", whiteSpace: "nowrap",
+                  transition: "all 0.2s",
+                }}
+              >
+                {copied === "url" ? "Copied!" : "Copy"}
+              </button>
+            </div>
           </div>
-        </div>
+
+          {/* Share actions: 3-up grid — Share on TikTok / Copy WhatsApp / Create another */}
+          <div
+            className="onb-success-actions"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1fr",
+              gap: 10,
+              marginBottom: 24,
+            }}
+          >
+            <ShareTile
+              onClick={handleShareTikTok}
+              icon={"\u{1F3B5}"}
+              label="Share on TikTok"
+              hint="Opens TikTok + copies your link"
+              accent="#000000"
+            />
+            <ShareTile
+              onClick={handleCopyWhatsApp}
+              icon={"\u{1F4AC}"}
+              label={copied === "whatsapp" ? "Message copied!" : "Copy WhatsApp message"}
+              hint="Paste into family + friend chats"
+              accent="#25D366"
+              active={copied === "whatsapp"}
+            />
+            <ShareTile
+              onClick={handleCreateAnother}
+              icon={"\u2795"}
+              label="Create another product"
+              hint="Keep the momentum — add variant #2"
+              accent={ONB_PURPLE}
+            />
+          </div>
+
+          {/* Legacy quick-share row (Facebook / X) — kept small because
+              TikTok + WhatsApp are the primary SA sellers' channels. */}
+          <div style={{ display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
+            <a
+              href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(storeUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                padding: "7px 14px", borderRadius: 8, background: "#1877F2", color: "#fff",
+                fontWeight: 600, fontSize: "0.75rem", textDecoration: "none",
+              }}
+            >
+              Facebook
+            </a>
+            <a
+              href={`https://twitter.com/intent/tweet?text=${shareText}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                padding: "7px 14px", borderRadius: 8, background: "#111", color: "#fff",
+                fontWeight: 600, fontSize: "0.75rem", textDecoration: "none",
+              }}
+            >
+              X (Twitter)
+            </a>
+          </div>
+        </>
       )}
 
-      {/* Share links */}
-      {storeUrl && (
-        <div style={{ display: "flex", gap: 10, marginBottom: 28, flexWrap: "wrap" }}>
-          <a href={`https://wa.me/?text=${shareText}`} target="_blank" rel="noopener noreferrer"
-            style={{
-              padding: "8px 16px", borderRadius: 8, background: "#25D366", color: "#fff",
-              fontWeight: 600, fontSize: "0.8rem", textDecoration: "none",
-            }}>
-            WhatsApp
-          </a>
-          <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(storeUrl)}`} target="_blank" rel="noopener noreferrer"
-            style={{
-              padding: "8px 16px", borderRadius: 8, background: "#1877F2", color: "#fff",
-              fontWeight: 600, fontSize: "0.8rem", textDecoration: "none",
-            }}>
-            Facebook
-          </a>
-          <a href={`https://twitter.com/intent/tweet?text=${shareText}`} target="_blank" rel="noopener noreferrer"
-            style={{
-              padding: "8px 16px", borderRadius: 8, background: "#1DA1F2", color: "#fff",
-              fontWeight: 600, fontSize: "0.8rem", textDecoration: "none",
-            }}>
-            Twitter
-          </a>
-        </div>
-      )}
-
-      {/* Completion CTA — disabled until a product is actually published.
-          This is the canonical onboarding-complete gate (mirrored on the
-          wizard shell via requirePublished). */}
+      {/* ---- Completion CTA ---- */}
       <button
         type="button"
         onClick={handleComplete}
         disabled={completed || !hasPublishedProduct}
         title={!hasPublishedProduct ? "Publish your product first" : undefined}
         style={{
+          ...primaryBtn(completed || !hasPublishedProduct),
           width: "100%",
           padding: "14px",
-          borderRadius: 12,
-          border: "none",
-          background: completed
-            ? "#059669"
-            : hasPublishedProduct
-              ? "linear-gradient(135deg, #7b2cbf, #6366f1)"
-              : "#cbd5e1",
-          color: "#fff",
-          fontWeight: 700,
           fontSize: "1rem",
-          cursor: completed || !hasPublishedProduct ? "not-allowed" : "pointer",
         }}
       >
         {completed
-          ? "Redirecting to dashboard…"
+          ? "Redirecting to dashboard\u2026"
           : hasPublishedProduct
-            ? "Complete setup \uD83C\uDF89"
+            ? `Complete setup \u{1F389}`
             : "Publish a product to finish"}
       </button>
+
+      <style>{`
+        @media (max-width: 640px) {
+          .onb-success-actions {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ *  ShareTile — one tile in the success-screen 3-up grid.              *
+ *  Designed to feel tappable + distinct per-channel without needing  *
+ *  per-channel brand SVGs (emoji carry the identity at this scale).  *
+ * ------------------------------------------------------------------ */
+function ShareTile({
+  onClick,
+  icon,
+  label,
+  hint,
+  accent,
+  active,
+}: {
+  onClick: () => void;
+  icon: string;
+  label: string;
+  hint: string;
+  accent: string;
+  active?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6,
+        padding: "14px 14px 12px",
+        borderRadius: 14,
+        border: `1px solid ${active ? accent : "rgba(15,23,42,0.08)"}`,
+        background: active ? `${accent}14` : "#fff",
+        cursor: "pointer", textAlign: "left",
+        transition: "transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease",
+        boxShadow: "0 2px 8px rgba(15,23,42,0.04)",
+      }}
+    >
+      <div
+        aria-hidden
+        style={{
+          width: 36, height: 36, borderRadius: 10,
+          background: `${accent}14`,
+          color: accent,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: "1.2rem",
+        }}
+      >
+        {icon}
+      </div>
+      <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#111827", lineHeight: 1.25 }}>
+        {label}
+      </div>
+      <div style={{ fontSize: "0.72rem", color: "#6b7280", lineHeight: 1.35 }}>
+        {hint}
+      </div>
+    </button>
   );
 }

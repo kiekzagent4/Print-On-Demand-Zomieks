@@ -5,20 +5,20 @@ import { useOnboardingWizard } from "./useOnboardingWizard";
 import { useDashboard } from "../../../context/DashboardContext";
 import { useToast } from "../../../components/Toast";
 import { StoreIdentityStep } from "./steps/StoreIdentityStep";
-import { ChooseThemeStep } from "./steps/ChooseThemeStep";
+import { ChooseStyleStep } from "./steps/ChooseStyleStep";
 import { CreateDesignStep } from "./steps/CreateDesignStep";
 import { SetPricingStep } from "./steps/SetPricingStep";
 import { PublishShareStep } from "./steps/PublishShareStep";
 
 const STEPS = [
-  { num: 1, label: "Store name", short: "Name" },
-  { num: 2, label: "Theme",       short: "Theme" },
-  { num: 3, label: "Quick design", short: "Design" },
-  { num: 4, label: "Pricing",     short: "Price" },
-  { num: 5, label: "Publish",     short: "Publish" },
+  { num: 1, label: "Store setup",  short: "Setup" },
+  { num: 2, label: "Choose style", short: "Style" },
+  { num: 3, label: "Create product", short: "Product" },
+  { num: 4, label: "Pricing",      short: "Price" },
+  { num: 5, label: "Publish",      short: "Publish" },
 ] as const;
 
-const ACCENT = "#7b2cbf";
+const ACCENT = "#7c3aed";
 
 /**
  * Onboarding wizard shell.
@@ -90,11 +90,11 @@ export function OnboardingWizard() {
   return (
     <div className="onboarding-wizard" style={{ maxWidth: 720, margin: "0 auto", padding: "32px 20px" }}>
       {/* ── Header ──────────────────────────────────────────── */}
-      <div style={{ textAlign: "center", marginBottom: 24 }}>
-        <h1 style={{ fontSize: "1.5rem", fontWeight: 800, margin: "0 0 6px", color: "#111827" }}>
-          Set up your store
+      <div style={{ textAlign: "center", marginBottom: 28 }}>
+        <h1 style={{ fontSize: "1.8rem", fontWeight: 800, margin: "0 0 8px", color: "#111827", letterSpacing: "-0.01em" }}>
+          Launch your store in 2 minutes
         </h1>
-        <p style={{ color: "#6b7280", fontSize: "0.88rem", margin: 0 }}>
+        <p style={{ color: "#6b7280", fontSize: "0.95rem", margin: 0 }}>
           Five quick steps to your first published product.
         </p>
       </div>
@@ -171,7 +171,7 @@ export function OnboardingWizard() {
           transition={{ duration: 0.25 }}
         >
           {wizard.currentStep === 1 && <StoreIdentityStep {...stepProps} />}
-          {wizard.currentStep === 2 && <ChooseThemeStep {...stepProps} />}
+          {wizard.currentStep === 2 && <ChooseStyleStep {...stepProps} />}
           {wizard.currentStep === 3 && <CreateDesignStep {...stepProps} />}
           {wizard.currentStep === 4 && <SetPricingStep {...stepProps} />}
           {wizard.currentStep === 5 && <PublishShareStep {...stepProps} hasPublishedProduct={hasPublishedProduct} />}
@@ -195,19 +195,19 @@ export function OnboardingWizard() {
           type="button"
           onClick={() => wizard.currentStep > 1 ? wizard.goToStep(wizard.currentStep - 1) : navigate("/dashboard")}
           style={{
-            padding: "8px 18px", borderRadius: 8, border: "1px solid #d1d5db",
-            background: "#fff", color: "#6b7280", fontSize: "0.85rem", cursor: "pointer",
+            padding: "9px 18px", borderRadius: 10, border: "1px solid rgba(15,23,42,0.08)",
+            background: "#fff", color: "#4b5563", fontSize: "0.85rem", fontWeight: 600, cursor: "pointer",
           }}
         >
-          {wizard.currentStep > 1 ? "Back" : "Exit"}
+          {wizard.currentStep > 1 ? "\u2190 Back" : "Exit"}
         </button>
         <button
           type="button"
           onClick={handleDismiss}
           style={{
-            background: "none", border: "1px solid #d1d5db", color: "#6b7280",
-            padding: "8px 18px", borderRadius: 8,
-            fontSize: "0.82rem", cursor: "pointer",
+            background: "transparent", border: "none", color: "#9ca3af",
+            padding: "9px 14px", borderRadius: 10,
+            fontSize: "0.82rem", cursor: "pointer", fontWeight: 500,
           }}
         >
           Skip setup

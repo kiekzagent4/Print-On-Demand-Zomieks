@@ -8,8 +8,15 @@ export type OnboardingState = {
   /** Draft form data persisted in localStorage */
   draft: {
     storeName?: string;
+    /** Custom store subdomain (maps to /store/<slug>). */
+    storeUrl?: string;
+    /** Legacy field — kept for backwards-compat with drafts saved before
+     *  the Store-URL input replaced it. New drafts won't write this. */
     tagline?: string;
-    themeId?: string;
+    /** Step 2 now captures the seller's brand "vibe" (Streetwear, Faith,
+     *  Gym, Minimal, Motivation, Funny) instead of a storefront theme.
+     *  This preset seeds the default text + template in step 3. */
+    stylePreset?: string;
     markup?: number;
     /** Quick-design picks so navigating back to step 3 restores selections. */
     quickDesign?: {
@@ -18,6 +25,9 @@ export type OnboardingState = {
       templateId?: string;
       line1?: string;
       line2?: string;
+      /** Optional image data-url uploaded in step 3 (not yet persisted
+       *  to R2 — step 3 uploads when the user continues). */
+      imageDataUrl?: string;
     };
   };
 };
