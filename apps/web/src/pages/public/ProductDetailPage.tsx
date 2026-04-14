@@ -19,6 +19,7 @@ import {
   PdpSellerCard,
   PdpDetailsAccordion,
 } from "./PdpPersuasionBlocks";
+import { PdpGallery } from "./PdpGallery";
 
 /* ---- Inline Reviews Component ---- */
 function ProductReviews({ productId }: { productId: string }) {
@@ -483,88 +484,34 @@ export function ProductDetailPage() {
         </motion.div>
 
         <div className="pdp-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "3rem", alignItems: "start" }}>
-          {/* LEFT: Mockup preview with download protection + image zoom */}
+          {/* LEFT: Gallery — hero + thumbnail strip + hover zoom + swipe.
+              All the previous inline mockup chrome (HD badge, front/back
+              toggle, click-to-zoom overlay) lives inside PdpGallery now.
+              The parent wires zoom requests into its ImageZoomModal so
+              the full-screen behaviour stays identical. */}
           <motion.div
             custom={0} initial="hidden" animate="visible" variants={fadeUp}
-            style={{
-              background: "#edeff1",
-              borderRadius: 20,
-              position: "relative",
-              aspectRatio: "5 / 6",
-              maxHeight: "75vh",
-              margin: "0 auto",
-            }}
+            style={{ margin: "0 auto", width: "100%", maxWidth: 640 }}
           >
-            {/* Item 1: Click to open zoom lightbox */}
-            <div
-              style={{ position: "absolute", inset: 0, zIndex: 2, cursor: "zoom-in" }}
-              onClick={() => {
-                const imgUrl = (viewSide === "front" ? currentMockupFront : currentMockupBack)
-                  || product.mockupImageUrlFront || product.designImageUrl;
-                if (imgUrl) setZoomImageUrl(imgUrl);
-              }}
-              title="Click to zoom"
+            <PdpGallery
+              designFrontUrl={product.designImageUrl}
+              designBackUrl={product.designImageUrlBack}
+              mockupFrontUrl={currentMockupFront}
+              mockupBackUrl={currentMockupBack}
+              tshirtColor={selectedColor}
+              safezones={
+                product.safezones
+                  ? {
+                      front: product.safezones.front,
+                      back: product.safezones.back,
+                    }
+                  : null
+              }
+              accent={primary}
+              viewSide={viewSide}
+              onViewSideChange={setViewSide}
+              onRequestZoom={setZoomImageUrl}
             />
-
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`mockup-${viewSide}-${selectedColor}`}
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                style={{
-                  position: "relative", zIndex: 1,
-                  width: "100%",
-                }}
-              >
-                {/* Color-aware mockup with design composited via MockupPreview */}
-                <div style={{ width: "100%" }}>
-                  <MockupPreview
-                    designImageUrl={viewSide === "front" ? product.designImageUrl : product.designImageUrlBack}
-                    tshirtColor={selectedColor}
-                    mockupImageUrl={viewSide === "front" ? currentMockupFront : currentMockupBack}
-                    safezone={product.safezones?.[viewSide] ?? null}
-                    width={600}
-                  />
-                </div>
-              </motion.div>
-            </AnimatePresence>
-
-            {/* HD badge — shown when color template mockup is available */}
-            {currentMockupFront && (
-              <div style={{
-                position: "absolute", top: 16, left: 16, zIndex: 3,
-                background: "rgba(0,0,0,0.6)", color: "#fff",
-                padding: "3px 8px", borderRadius: 6, fontSize: "0.65rem",
-                fontWeight: 700, letterSpacing: "0.05em", backdropFilter: "blur(4px)",
-              }}>
-                HD
-              </div>
-            )}
-
-            {(currentMockupBack || product.mockupImageUrlBack || product.designImageUrlBack) && (
-              <div style={{
-                position: "absolute", bottom: 16, left: "50%", transform: "translateX(-50%)", zIndex: 3,
-                display: "flex", gap: 8, background: "rgba(255,255,255,0.9)",
-                backdropFilter: "blur(8px)", borderRadius: 20, padding: "4px 6px",
-                boxShadow: "0 2px 12px rgba(0,0,0,0.1)",
-              }}>
-                {(["front", "back"] as const).map((side) => (
-                  <button key={side} type="button" onClick={(e) => { e.stopPropagation(); setViewSide(side); }}
-                    style={{
-                      padding: "6px 16px", borderRadius: 16, border: "none",
-                      background: viewSide === side ? primary : "transparent",
-                      color: viewSide === side ? "#fff" : "#4b5563",
-                      fontWeight: 600, fontSize: "0.8rem", cursor: "pointer",
-                      transition: "all 0.2s ease", textTransform: "capitalize",
-                    }}
-                  >
-                    {side}
-                  </button>
-                ))}
-              </div>
-            )}
           </motion.div>
 
           {/* RIGHT: Product info */}
