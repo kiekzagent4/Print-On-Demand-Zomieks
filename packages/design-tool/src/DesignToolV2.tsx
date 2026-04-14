@@ -1893,26 +1893,30 @@ export function DesignTool({
           )}
         </div>
 
-        {/* BOTTOM BAR — pricing summary + finish (hidden on mobile, replaced by mobile bar) */}
+        {/* BOTTOM BAR — three cost cards + a dominant "Publish Product"
+            button. Replaces the previous pipe-separated readout so the
+            seller's eye lands on the two numbers that matter (selling
+            price, your profit) instead of parsing a row of text. The
+            Preview / Pro ZIP / Rm BG actions move to a secondary kebab
+            since they're expert-only; the Publish button becomes the
+            single conversion target. */}
         {!isMobile && (
         <div className="dt-bottom-bar" style={{
-          display: "flex", alignItems: "center", justifyContent: "center",
-          padding: "4px 12px",
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "10px 20px",
           background: panelBg, backdropFilter: panelBlur,
           borderTop: panelBorder,
-          gap: 16, flexWrap: "nowrap", flexShrink: 0,
+          gap: 16, flexShrink: 0,
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.72rem", color: "#64748b" }}>
-            <span>Cost: <strong>R{basePrice.toFixed(0)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span>Sale: <strong style={{ color: "#1e293b" }}>R{pricing.salePrice.toFixed(2)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span>Fee: <strong style={{ color: "#f59e0b" }}>R{pricing.fee.toFixed(2)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span>Profit: <strong style={{ color: "#16a34a" }}>R{pricing.profit.toFixed(2)}</strong></span>
-            <span style={{ color: "#d1d5db" }}>|</span>
-            <span style={{ color: "#94a3b8" }}>Shipping: R{pricing.shipping.toFixed(0)}</span>
+          {/* LEFT — three pricing cards */}
+          <div style={{ display: "flex", alignItems: "stretch", gap: 10 }}>
+            <CostCard label="Base cost" value={`R${basePrice.toFixed(0)}`} tone="muted" />
+            <CostCard label="Selling price" value={`R${pricing.salePrice.toFixed(0)}`} tone="primary" />
+            <CostCard label="Your profit" value={`R${pricing.profit.toFixed(0)}`} tone="success" subtitle={`after R${pricing.fee.toFixed(0)} fee`} />
           </div>
+
+          {/* MIDDLE — subtle viewport / export-DPI context (kept but
+              shrunk; this was cluttering the old bar) */}
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.68rem", color: "#94a3b8" }}>
             <span style={{ fontStyle: "italic" }}>{currentViewLabel} · {viewportCopy.badge}</span>
             <select
@@ -1929,6 +1933,8 @@ export function DesignTool({
               <option value={600}>600 DPI</option>
             </select>
           </div>
+
+          {/* RIGHT — export cluster: in-flight progress OR publish + kebab */}
           {exporting ? (
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <div style={{ position: "relative", width: 120, height: 24, background: "#334155", borderRadius: 12, overflow: "hidden" }}>
@@ -1948,46 +1954,79 @@ export function DesignTool({
               </button>
             </div>
           ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <button type="button" onClick={handlePrintPreview}
-                style={{
-                  background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
-                }}
-                title="Preview print quality">
-                Preview
-              </button>
-              {selectedObject?.type === "image" && (
-                <button type="button" onClick={handleRemoveBackground}
-                  style={{
-                    background: "rgba(255,255,255,0.08)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)",
-                    borderRadius: 8, padding: "6px 8px", cursor: "pointer", fontSize: "0.68rem", fontWeight: 600,
-                  }}
-                  title="Remove image background">
-                  Rm BG
-                </button>
-              )}
-              <button type="button" onClick={handleProDownload}
-                style={{
-                  background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
-                  color: "#fff", border: "none", borderRadius: 8,
-                  padding: "6px 10px", cursor: "pointer",
-                  fontWeight: 700, fontSize: "0.68rem",
-                  boxShadow: "0 2px 8px rgba(123,44,191,0.3)",
-                }}
-                title="Download complete project (print files, source, mockups, specs) as ZIP">
-                Pro ZIP
-              </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {/* Primary CTA — "Publish Product" replaces the old green
+                  "Finish Design" label. Larger hit area + explicit verb
+                  so the seller's next step is unmistakable. */}
               <button type="button" onClick={handleExport}
                 style={{
                   background: "linear-gradient(135deg, #16a34a, #22c55e)",
                   color: "#fff", border: "none", borderRadius: 12,
-                  padding: "6px 18px", cursor: "pointer",
-                  fontWeight: 700, fontSize: "0.78rem",
-                  boxShadow: "0 4px 16px rgba(22,163,74,0.2)",
-                }}>
-                {editMode ? "Save Design" : "Finish Design"}
+                  padding: "10px 22px", cursor: "pointer",
+                  fontWeight: 800, fontSize: "0.88rem",
+                  boxShadow: "0 6px 20px rgba(22,163,74,0.32)",
+                  transition: "transform 120ms ease, box-shadow 120ms ease",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 10px 26px rgba(22,163,74,0.4)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 6px 20px rgba(22,163,74,0.32)"; }}>
+                {editMode ? "Save changes" : "Publish product"}
               </button>
+              {/* Secondary actions (Preview / Pro ZIP / Remove BG) kept
+                  reachable via a small kebab. Expert-only, doesn't need
+                  primary real estate. */}
+              <details style={{ position: "relative" }}>
+                <summary
+                  style={{
+                    listStyle: "none", cursor: "pointer",
+                    width: 32, height: 32, borderRadius: 10,
+                    border: "1px solid rgba(15,23,42,0.08)", background: "rgba(255,255,255,0.6)",
+                    color: "#64748b",
+                    display: "inline-flex", alignItems: "center", justifyContent: "center",
+                    fontSize: "1rem", fontWeight: 700,
+                  }}
+                  title="More actions"
+                >⋯</summary>
+                <div style={{
+                  position: "absolute", right: 0, bottom: "calc(100% + 6px)",
+                  background: "#fff", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 12,
+                  boxShadow: "0 12px 32px rgba(15,23,42,0.12)",
+                  padding: 6, display: "flex", flexDirection: "column", gap: 2,
+                  minWidth: 160, zIndex: 50,
+                }}>
+                  <button type="button" onClick={handlePrintPreview}
+                    style={{
+                      background: "transparent", border: "none", borderRadius: 8,
+                      padding: "8px 12px", cursor: "pointer", textAlign: "left",
+                      fontSize: "0.82rem", color: "#334155",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.06)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+                    Preview print quality
+                  </button>
+                  {selectedObject?.type === "image" && (
+                    <button type="button" onClick={handleRemoveBackground}
+                      style={{
+                        background: "transparent", border: "none", borderRadius: 8,
+                        padding: "8px 12px", cursor: "pointer", textAlign: "left",
+                        fontSize: "0.82rem", color: "#334155",
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.06)"; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+                      Remove background
+                    </button>
+                  )}
+                  <button type="button" onClick={handleProDownload}
+                    style={{
+                      background: "transparent", border: "none", borderRadius: 8,
+                      padding: "8px 12px", cursor: "pointer", textAlign: "left",
+                      fontSize: "0.82rem", color: "#334155",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(124,58,237,0.06)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+                    Download pro ZIP
+                  </button>
+                </div>
+              </details>
             </div>
           )}
         </div>
@@ -3061,5 +3100,65 @@ export function DesignToolSafe(props: DesignToolProps) {
     <DesignToolErrorBoundary>
       <DesignTool {...props} />
     </DesignToolErrorBoundary>
+  );
+}
+
+/**
+ * CostCard — small pricing tile for the bottom bar. Three of these sit
+ * side-by-side (Base cost / Selling price / Your profit) so a seller can
+ * scan the three numbers that matter without parsing a pipe-separated
+ * text row. The `tone` drives the accent colour:
+ *
+ *   muted    — grey-on-white for "this is a cost, not yours"
+ *   primary  — brand purple for "this is what the buyer pays"
+ *   success  — success green for "this is your take"
+ */
+type CostCardProps = {
+  label: string;
+  value: string;
+  subtitle?: string;
+  tone: "muted" | "primary" | "success";
+};
+function CostCard({ label, value, subtitle, tone }: CostCardProps) {
+  const accent =
+    tone === "success" ? "#16a34a" :
+    tone === "primary" ? "#7c3aed" :
+                         "#475569";
+  const background =
+    tone === "success" ? "rgba(22, 163, 74, 0.08)" :
+    tone === "primary" ? "rgba(124, 58, 237, 0.08)" :
+                         "rgba(15, 23, 42, 0.04)";
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        minWidth: 110,
+        padding: "6px 12px",
+        borderRadius: 12,
+        background,
+        border: `1px solid ${accent}22`,
+        lineHeight: 1.15,
+      }}
+    >
+      <span style={{
+        fontSize: "0.62rem",
+        fontWeight: 700,
+        letterSpacing: "0.06em",
+        textTransform: "uppercase",
+        color: "#64748b",
+      }}>
+        {label}
+      </span>
+      <span style={{ fontSize: "1.05rem", fontWeight: 800, color: accent, marginTop: 2 }}>
+        {value}
+      </span>
+      {subtitle && (
+        <span style={{ fontSize: "0.64rem", color: "#94a3b8", marginTop: 1 }}>
+          {subtitle}
+        </span>
+      )}
+    </div>
   );
 }

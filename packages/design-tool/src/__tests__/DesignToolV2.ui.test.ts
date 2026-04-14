@@ -132,11 +132,24 @@ describe("DesignTool new layout", () => {
     expect(screen.getByText("Publish")).toBeTruthy();
   });
 
-  it("shows pricing in bottom bar", () => {
+  it("shows the three cost cards in the bottom bar", () => {
     render(React.createElement(DesignTool, { basePrice: 180 }));
 
-    // Bottom bar shows pricing
-    expect(screen.getByText(/Sale:/)).toBeTruthy();
-    expect(screen.getByText(/Profit:/)).toBeTruthy();
+    /* The flat pipe-separated pricing row was replaced with three
+       cost cards (Base cost / Selling price / Your profit). Pin the
+       new labels so a future regression that drops a card or
+       re-flattens the bar fails loudly. */
+    expect(screen.getByText(/base cost/i)).toBeTruthy();
+    expect(screen.getByText(/selling price/i)).toBeTruthy();
+    expect(screen.getByText(/your profit/i)).toBeTruthy();
+  });
+
+  it("renders 'Publish product' as the primary CTA", () => {
+    render(React.createElement(DesignTool, { basePrice: 180 }));
+
+    /* The green CTA's label changed from "Finish Design" → "Publish
+       product" to name the outcome. Non-editMode should show the
+       new label. */
+    expect(screen.getByText(/publish product/i)).toBeTruthy();
   });
 });
