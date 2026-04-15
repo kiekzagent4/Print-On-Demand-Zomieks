@@ -248,11 +248,14 @@ app.use("*", async (context, next) => {
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return next();
 
   const path = context.req.path;
-  // Exempt server-to-server / webhook paths that legitimately omit Origin
+  // Exempt server-to-server / webhook paths that legitimately omit Origin,
+  // plus telemetry endpoints whose bodies are diagnostic-only and can't be
+  // used to abuse auth state.
   const isExempt =
     path.startsWith("/payments/webhook") ||
     path.startsWith("/partners/webhook") ||
     path.startsWith("/csp-report") ||
+    path === "/client-error" ||
     path === "/health";
   if (isExempt) return next();
 
