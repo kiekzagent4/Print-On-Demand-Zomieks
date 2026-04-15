@@ -184,16 +184,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // AWAIT the server cookie clear (bounded by a 3s abort) so the HttpOnly
     // session/refresh cookies are actually gone before the caller navigates.
-    // Previously this was fire-and-forget, which left cookies valid when the
-    // Worker was cold-starting — on the next session-check AuthContext would
-    // re-hydrate the user and silently log them back in. Awaiting fixes that;
-    // the 3s cap means a genuinely hung server still can't freeze the UI.
+    //
+    // CRITICAL: we MUST send Content-Type: application/json + a JSON body.
+    // The API has a content-type-validation middleware ahead of all routes
+    // that 415s any non-GET request without application/json. Without these
+    // headers the logout request was dying at the middleware and never
+    // reaching clearAuthCookies — which is why users stayed logged in even
+    // though the UI redirected to /login (the still-valid refresh cookie
+    // would re-hydrate the user on the next session check).
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000);
       try {
         await fetch(`${API_BASE}/auth/logout`, {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
           credentials: "include",
           signal: controller.signal,
         });
@@ -201,9 +207,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearTimeout(timeoutId);
       }
     } catch {
-      // Hung/aborted/offline — state is already cleared. The cookie will
-      // expire naturally; any next request will still 401 because the
-      // refresh token row has been deleted server-side once logout lands.
+      // Hung/aborted/offline — local state is already cleared. The cookie
+      // will expire naturally; in the worst case the user re-appears as
+      // authenticated until the 7-day refresh cookie expires, but that's
+      // better than blocking the UI forever.
     }
   }, []);
 
