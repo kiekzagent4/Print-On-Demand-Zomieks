@@ -24,6 +24,7 @@ import { LayersPanel } from "../controls/LayersPanel";
 import { ShapePicker } from "../controls/ShapePicker";
 import { ClipartBrowser } from "../controls/ClipartBrowser";
 import { MockupPreview } from "../preview/MockupPreview";
+import { ProfitDisplay } from "./ProfitDisplay";
 import { DESIGN_TEMPLATES, TEMPLATE_CATEGORIES } from "../templates/designTemplates";
 // printValidation available via export but not used in sidebar UI
 import { getViewportCopy, type EditorViewportMode } from "../viewModes";
@@ -196,6 +197,10 @@ export function DesignSidebar({
     { id: "images", icon: "\u{1F5BC}", label: "Images" },
     { id: "shapes", icon: "\u25C6", label: "Shapes" },
     { id: "layers", icon: "\u2630", label: "Layers" },
+    // Pricing brought back from the seller-dashboard-only surface: sellers
+    // asked to set their markup while designing so they can see earnings
+    // live as they iterate, not only at publish time.
+    { id: "pricing", icon: "\u{1F4B0}", label: "Pricing" },
   ];
 
   /* Default to Templates the first time the sidebar mounts so first-time
@@ -329,14 +334,21 @@ export function DesignSidebar({
           left: isMobile ? 0 : 72,
           right: isMobile ? 0 : "auto",
           top: isMobile ? "auto" : 0,
-          bottom: isMobile ? 64 : 44,
+          // Reserve ~110px on desktop for the dt-bottom-bar (ProfitDisplay
+          // 4-row stack + padding totals ~105px). The previous 44px let
+          // the panel overlap the bottom bar and hide its top rows.
+          bottom: isMobile ? 64 : 110,
           width: isMobile ? "auto" : 280,
           maxHeight: isMobile ? "70vh" : undefined,
           background: panelBg, backdropFilter: panelBlur,
           borderRight: isMobile ? "none" : panelBorder, boxShadow: panelShadow,
           zIndex: isMobile ? 50 : 25, overflowY: "auto", overflowX: "hidden",
           paddingTop: isMobile ? 12 : 16, paddingLeft: 14, paddingRight: 14,
-          paddingBottom: isMobile ? 14 : 120,
+          // Dropped from 120 → 24. The oversized padding created a huge
+          // empty region at the bottom of every tab (most visible on
+          // Templates with its tall card grid). 24px is enough to keep
+          // the last card from kissing the rounded corner.
+          paddingBottom: isMobile ? 14 : 24,
           display: "flex", flexDirection: "column", gap: isMobile ? 8 : 12,
           borderRadius: isMobile ? "16px 16px 0 0" : undefined,
           borderTop: isMobile ? "1px solid rgba(0,0,0,0.08)" : undefined,
@@ -754,11 +766,113 @@ export function DesignSidebar({
             );
           })()}
 
-          {/* (HISTORY / PRICING / SETTINGS panels removed from the sidebar.
-              Pricing now lives on the seller dashboard pricing step where
-              the seller's mental model expects it. History is reachable via
-              the keyboard (⌘Z / ⌘⇧Z) and the bottom-of-canvas history rail.
-              Settings live in the canvas toolbar.) */}
+          {/* PRICING PANEL — restored after the sidebar trim. Lets the
+              seller set their markup live while designing, so the
+              ProfitDisplay below updates the moment they type or nudge.
+              The markup + onMarkupChange props were kept on the sidebar
+              even after the panel was removed, so no new wiring needed
+              on the DesignToolV2 side. */}
+          {activeTab === "pricing" && (
+            <div style={{ padding: "0 2px", display: "flex", flexDirection: "column", gap: 14 }}>
+              <div>
+                <div style={{
+                  display: "flex", justifyContent: "space-between", alignItems: "baseline",
+                  marginBottom: 8,
+                }}>
+                  <span style={{
+                    fontSize: "0.78rem", fontWeight: 700, color: "#475569",
+                    textTransform: "uppercase", letterSpacing: "0.04em",
+                  }}>Your Markup</span>
+                  <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                    Profit before fee
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "stretch", gap: 6, marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    aria-label="Decrease markup"
+                    onClick={() => onMarkupChange(Math.max(0, markup - 10))}
+                    style={{
+                      width: 36, borderRadius: 10,
+                      border: "2px solid #e2e8f0", background: "#fff",
+                      color: "#475569", fontSize: "1.05rem", fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >–</button>
+                  <div style={{
+                    flex: 1, position: "relative",
+                    display: "flex", alignItems: "center",
+                  }}>
+                    <span style={{
+                      position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)",
+                      color: "#64748b", fontWeight: 600, fontSize: "0.95rem", pointerEvents: "none",
+                    }}>R</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      step={10}
+                      value={markup}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        onMarkupChange(Number.isFinite(n) && n >= 0 ? n : 0);
+                      }}
+                      style={{
+                        width: "100%", padding: "10px 12px 10px 28px",
+                        borderRadius: 10, border: "2px solid #e2e8f0",
+                        fontSize: "0.95rem", fontWeight: 700, color: "#1e293b",
+                        outline: "none", background: "#fff",
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Increase markup"
+                    onClick={() => onMarkupChange(markup + 10)}
+                    style={{
+                      width: 36, borderRadius: 10,
+                      border: "2px solid #e2e8f0", background: "#fff",
+                      color: "#475569", fontSize: "1.05rem", fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >+</button>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                  {[40, 60, 80, 100, 150, 200].map((v) => {
+                    const selected = markup === v;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => onMarkupChange(v)}
+                        style={{
+                          padding: "4px 9px", borderRadius: 14, fontSize: "0.72rem", fontWeight: 600,
+                          cursor: "pointer", transition: "all 0.15s",
+                          border: selected ? "2px solid #7b2cbf" : "2px solid #e2e8f0",
+                          background: selected ? "rgba(123,44,191,0.08)" : "#fff",
+                          color: selected ? "#7b2cbf" : "#64748b",
+                        }}
+                      >R{v}</button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <ProfitDisplay
+                basePrice={basePrice}
+                markup={markup}
+                platformFeePercent={platformFeePercent}
+                density="compact"
+              />
+            </div>
+          )}
+
+          {/* (HISTORY / SETTINGS panels still live outside the sidebar.
+              History is reachable via keyboard (⌘Z / ⌘⇧Z) and the
+              bottom-of-canvas history rail. Settings live in the canvas
+              toolbar.) */}
 
           {/* Manual-design starting points — replaces the retired AI panel.
               Encourages first-time designers to begin from a template, type,
