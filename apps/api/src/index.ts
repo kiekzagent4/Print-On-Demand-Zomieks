@@ -33,7 +33,6 @@ import {
   checkRateLimit,
   getRateLimitTier,
   isKnownBot,
-  isKnownBotWithKv,
   detectBotFingerprint,
   blockIp,
   logSecurityEvent,
@@ -318,8 +317,8 @@ app.use("*", async (context, next) => {
   // Local dev: skip bot protection (Vite proxy lacks browser fingerprint headers)
   if (ip === "unknown" || ip === "127.0.0.1") return next();
 
-  // 1. Block known AI/scraper user agents (static list + dynamic KV blocklist)
-  if (await isKnownBotWithKv(ua, context.env.CONFIG_CACHE)) {
+  // 1. Block known AI/scraper user agents (static list)
+  if (isKnownBot(ua)) {
     logSecurityEvent("bot_ua_blocked", ip, ua, path);
     return context.json({ error: "Forbidden" }, 403);
   }
