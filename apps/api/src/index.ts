@@ -345,6 +345,20 @@ app.post("/csp-report", async (context) => {
   return new Response(null, { status: 204 });
 });
 
+// Client-side error beacons — the SPA uses navigator.sendBeacon (text/plain)
+// during page unload to report uncaught errors. Exempted from the content-type
+// gate above; here we just log and ack so the browser doesn't surface 404s.
+app.post("/client-error", async (context) => {
+  try {
+    const body = await context.req.text();
+    // Truncate to avoid log bloat; real observability should use a proper sink.
+    console.log("[Client Error]", body.slice(0, 2000));
+  } catch {
+    // sendBeacon bodies can be weird (Blob, FormData); don't throw.
+  }
+  return new Response(null, { status: 204 });
+});
+
 // ── Honeypot Trap ────────────────────────────────────────────────────────────
 // This path is listed as Disallow in robots.txt so well-behaved bots never
 // visit it. Any request here is a strong signal of a scraper or path-guesser.

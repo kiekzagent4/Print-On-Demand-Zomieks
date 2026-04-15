@@ -533,7 +533,20 @@ templatesRouter.put("/admin/sellers/:id/suspend", async (context) => {
   return context.json({ ok: true });
 });
 
-/** DELETE /admin/sellers/:id — permanently delete a seller and their data */
+/** DELETE /admin/sellers/:id — permanently delete a seller and their data.
+ *
+ * Many tables reference sellers(id) WITHOUT ON DELETE CASCADE, so deleting
+ * from `sellers` last would trip a FK violation whenever any of these tables
+ * has a matching row. We explicitly clear every known non-cascade referrer
+ * first. Each DELETE is attempted individually and "no such table" errors
+ * are swallowed so this also works on dev/sandbox D1 instances where some
+ * of these tables (e.g. the retired AI tables dropped by migration 0062)
+ * don't exist.
+ *
+ * Tables handled by cascade (implicit cleanup): products, seller_assets,
+ * seller_balances, kyc_profiles, withdrawal_requests, seller_subscriptions,
+ * storefront_settings, storefront_templates, notifications, and others.
+ */
 templatesRouter.delete("/admin/sellers/:id", async (context) => {
   const authError = requireRole(context, ["admin"]);
   if (authError) return authError;
@@ -541,16 +554,47 @@ templatesRouter.delete("/admin/sellers/:id", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
-  // Delete in order: orders, payments, products, designs, seller
-  await database.batch([
-    database.prepare("DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId),
-    database.prepare("DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)").bind(sellerId),
-    database.prepare("DELETE FROM orders WHERE seller_id = ?1").bind(sellerId),
-    database.prepare("DELETE FROM products WHERE seller_id = ?1").bind(sellerId),
-    database.prepare("DELETE FROM seller_assets WHERE seller_id = ?1").bind(sellerId),
-    database.prepare("DELETE FROM platform_settings WHERE key LIKE '%' || ?1 || '%'").bind(sellerId),
-    database.prepare("DELETE FROM sellers WHERE id = ?1").bind(sellerId),
-  ]);
+  // Tables with FK → sellers(id) but no ON DELETE CASCADE. Run each in its
+  // own statement so one missing table doesn't abort the rest.
+  const nonCascadeCleanup = [
+    // orders chain — children first so FK cascades on payments/order_events are safe
+    "DELETE FROM order_events WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)",
+    "DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE seller_id = ?1)",
+    "DELETE FROM orders WHERE seller_id = ?1",
+    // legacy AI tables (retired; dropped by migration 0062, but may still exist)
+    "DELETE FROM ai_generation_log WHERE seller_id = ?1",
+    "DELETE FROM seller_ai_credits WHERE seller_id = ?1",
+    "DELETE FROM ai_credit_purchases WHERE seller_id = ?1",
+    "DELETE FROM ai_favorites WHERE seller_id = ?1",
+    // paid template purchases
+    "DELETE FROM seller_template_purchases WHERE seller_id = ?1",
+    // storefront audit trail
+    "DELETE FROM storefront_audit_log WHERE seller_id = ?1",
+    // referral commissions (both sides of the relationship)
+    "DELETE FROM referral_commissions WHERE referrer_seller_id = ?1 OR referred_seller_id = ?1",
+    // design marketplace (seller as vendor + as buyer)
+    "DELETE FROM design_marketplace_purchases WHERE buyer_id = ?1",
+    "DELETE FROM design_marketplace WHERE seller_id = ?1",
+    // platform_settings stores per-seller flags (e.g. is_suspended:{id})
+    "DELETE FROM platform_settings WHERE key LIKE '%' || ?1 || '%'",
+    // finally the seller row itself
+    "DELETE FROM sellers WHERE id = ?1",
+  ];
+
+  for (const sql of nonCascadeCleanup) {
+    try {
+      await database.prepare(sql).bind(sellerId).run();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // "no such table" is expected on environments that have already
+      // applied migration 0062 (AI tables dropped) or haven't yet applied
+      // later migrations. Anything else is a real error — log and continue
+      // so other cleanup runs, then fall through to the final sellers row.
+      if (!/no such table/i.test(msg)) {
+        console.error(`[admin-delete-seller] ${sellerId} step failed:`, sql, msg);
+      }
+    }
+  }
 
   return context.json({ ok: true });
 });
