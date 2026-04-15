@@ -1701,7 +1701,13 @@ export function DesignTool({
               <span style={{ fontSize: "0.8rem" }}>&#9998;</span>
               Draw
             </button>
-            {/* #20: Help / Shortcuts button */}
+            {/* #20: Guided tour — 5-step overlay introducing the editor.
+                 Separate from the Shortcuts button so first-time users get
+                 product guidance instead of a keyboard cheat sheet. */}
+            <TourHelpButton onClick={() => setShowTour(true)} />
+            {/* #20: Keyboard shortcuts cheat sheet. Previously labelled
+                 "Help" which shadowed the tour button; renamed to
+                 "Shortcuts" so the two are distinguishable. */}
             <button
               type="button"
               className="btn-ghost"
@@ -1709,7 +1715,7 @@ export function DesignTool({
               title="Keyboard shortcuts (?)"
               style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 10px", borderRadius: 8, border: "none", background: "rgba(0,0,0,0.04)", cursor: "pointer", fontSize: "0.72rem", color: "#64748b", fontWeight: 600 }}
             >
-              ? Help
+              ⌘ Shortcuts
             </button>
           </div>
         )}
