@@ -22,6 +22,46 @@ import {
 } from "../../components/premium-elements";
 
 /* ------------------------------------------------------------------ */
+/*  Debug reporter                                                     */
+/* ------------------------------------------------------------------ */
+/**
+ * Reports storefront fetch failures to the /client-error sink so we have
+ * production visibility when a user says "my store link errored". Mirrors
+ * the sendBeacon-with-fetch-fallback pattern used in ErrorBoundary.tsx.
+ * Never throws.
+ */
+function reportStorefrontFetchError(details: {
+  stage: "response-not-ok" | "network" | "timeout";
+  url: string;
+  status?: number;
+  statusText?: string;
+  bodySnippet?: string;
+  errorMessage?: string;
+}): void {
+  try {
+    const payload = JSON.stringify({
+      message: `[storefront-fetch] ${details.stage} status=${details.status ?? "n/a"} ${details.statusText ?? ""}`.trim(),
+      stack: details.errorMessage ? `error: ${details.errorMessage}` : undefined,
+      componentStack: `PublicStorefrontPage | url=${details.url} | body=${(details.bodySnippet ?? "").slice(0, 500)}`,
+      url: typeof window !== "undefined" ? window.location.href : "",
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+    });
+    const sinkUrl = `${API_BASE}/client-error`;
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      navigator.sendBeacon(sinkUrl, payload);
+      return;
+    }
+    void fetch(sinkUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+      credentials: "include",
+    }).catch(() => {});
+  } catch { /* never let reporting itself throw */ }
+}
+
+/* ------------------------------------------------------------------ */
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
 type StoreTheme = ShellTheme & {
@@ -240,6 +280,10 @@ export function PublicStorefrontPage() {
   const [store, setStore] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Distinguishes a genuine 404 from a transient/network error so we can show
+  // the right message + a "Try again" button on transient failures.
+  const [errorKind, setErrorKind] = useState<"notfound" | "transient" | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   // Hydrate search/sort/filter from URL params
   const [searchQuery, setSearchQueryLocal] = useState(searchParams.get("search") || "");
   const [sortBy, setSortByLocal] = useState<string>(searchParams.get("sort") || "newest");
@@ -288,34 +332,81 @@ export function PublicStorefrontPage() {
   useEffect(() => {
     if (!storeSlug) return;
     let cancelled = false;
+    // 15s timeout — prevents stuck loading spinner on flaky mobile networks.
+    // Same AbortController pattern as authFetch() in lib/api.ts.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
 
     async function loadStore() {
       setLoading(true);
       setError("");
+      setErrorKind(null);
       try {
         const storeUrl = sortBy === "popular"
           ? `${API_BASE}/stores/${encodeURIComponent(storeSlug!)}?sort=popular`
           : `${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`;
-        const res = await fetch(storeUrl);
-        if (!res.ok) throw new Error("Store not found");
+        const res = await fetch(storeUrl, { signal: controller.signal });
+        if (!res.ok) {
+          // Peek at response body (best-effort, small snippet) for debug reporter.
+          let bodySnippet = "";
+          try { bodySnippet = (await res.clone().text()).slice(0, 500); } catch { /* ignore */ }
+          reportStorefrontFetchError({
+            stage: "response-not-ok",
+            url: storeUrl,
+            status: res.status,
+            statusText: res.statusText,
+            bodySnippet,
+          });
+          // Differentiate a real 404 from a transient server/network error.
+          if (res.status === 404) {
+            const e = new Error("Store not found") as Error & { kind?: "notfound" };
+            e.kind = "notfound";
+            throw e;
+          }
+          const e = new Error("We couldn't reach this store. Check your connection and try again.") as Error & { kind?: "transient" };
+          e.kind = "transient";
+          throw e;
+        }
         const data = await res.json() as StoreData;
         if (!cancelled) {
           setStore({ ...data, products: data.products || [] });
-          // Check competition badge
+          // Check competition badge — purely decorative, silent failure.
           fetch(`${API_BASE}/competitions/badge/${data.sellerId}`)
             .then(r => r.json())
             .then(d => { if (!cancelled && d.hasBadge) setHasCompBadge(true); })
-            .catch((err) => console.error("[PublicStorefront] competition badge fetch failed:", err));
+            .catch(() => { /* silent — badge is optional */ });
         }
       } catch (err: unknown) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load store");
+        if (cancelled) return;
+        const kind = (err as { kind?: "notfound" | "transient" }).kind;
+        if (kind === "notfound") {
+          setError("This store doesn't exist or hasn't been set up yet.");
+          setErrorKind("notfound");
+        } else {
+          // AbortError (timeout), TypeError (network), or transient server error.
+          // Reporter for response-not-ok has already fired above; only log here
+          // for genuine network/timeout failures that never produced a Response.
+          if (!kind) {
+            const errorMessage = err instanceof Error ? err.message : String(err);
+            const stage: "timeout" | "network" = errorMessage.includes("abort") || errorMessage.includes("timeout") ? "timeout" : "network";
+            reportStorefrontFetchError({
+              stage,
+              url: `${API_BASE}/stores/${encodeURIComponent(storeSlug!)}`,
+              errorMessage,
+            });
+          }
+          setError("We couldn't reach this store. Check your connection and try again.");
+          setErrorKind("transient");
+        }
       } finally {
+        clearTimeout(timeoutId);
         if (!cancelled) setLoading(false);
       }
     }
     loadStore();
-    return () => { cancelled = true; };
-  }, [storeSlug]);
+    return () => { cancelled = true; clearTimeout(timeoutId); controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps — sortBy intentionally omitted (preserves pre-existing behavior); retryTick bumps re-run the effect on "Try again".
+  }, [storeSlug, retryTick]);
 
   /* Fetch collection items when a collection is selected */
   useEffect(() => {
@@ -399,11 +490,34 @@ export function PublicStorefrontPage() {
   }
 
   if (error || !store) {
+    const isTransient = errorKind === "transient";
+    const heading = isTransient ? "Couldn't load this store" : "Store Not Found";
+    const icon = isTransient ? "📡" : "🏪";
+    const message = error || "This store doesn't exist or hasn't been set up yet.";
     return (
       <div style={{ minHeight: "100vh", background: "#f8f9fa", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "2rem" }}>
-        <div style={{ fontSize: "4rem", marginBottom: "1rem" }}>🏪</div>
-        <h3 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.5rem" }}>Store Not Found</h3>
-        <p style={{ color: "#6b7280", maxWidth: 400, textAlign: "center" }}>{error || "This store doesn't exist or hasn't been set up yet."}</p>
+        <div style={{ fontSize: "4rem", marginBottom: "1rem" }}>{icon}</div>
+        <h3 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#1a1a1a", marginBottom: "0.5rem", textAlign: "center" }}>{heading}</h3>
+        <p style={{ color: "#6b7280", maxWidth: 400, textAlign: "center", marginBottom: isTransient ? "1.25rem" : 0 }}>{message}</p>
+        {isTransient && (
+          <button
+            type="button"
+            onClick={() => setRetryTick((t) => t + 1)}
+            style={{
+              padding: "0.625rem 1.5rem",
+              borderRadius: 8,
+              background: "linear-gradient(135deg, #7b2cbf, #6366f1)",
+              color: "#fff",
+              fontSize: 14,
+              fontWeight: 600,
+              border: "none",
+              cursor: "pointer",
+              minHeight: 44, // iOS touch-target
+            }}
+          >
+            Try again
+          </button>
+        )}
       </div>
     );
   }

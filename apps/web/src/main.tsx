@@ -13,18 +13,38 @@ import "./styles/animations.css";
 import { ClaudeSelector } from "./dev/ClaudeSelector";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <App />
-      {import.meta.env.DEV && <ClaudeSelector />}
-    </ErrorBoundary>
-  </React.StrictMode>
-);
-
-// Unregister any existing service workers (PWA removed)
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations().then((regs) => {
-    for (const reg of regs) reg.unregister();
-  });
+/**
+ * Clear any service workers and caches left behind by the removed PWA.
+ * Runs BEFORE React render so a stale SW can't intercept the initial chunk
+ * fetches and serve outdated JS (which caused blank/white screens on mobile
+ * for visitors who had installed the old PWA). New visitors pay zero cost —
+ * both promises resolve immediately when there's nothing to clear.
+ */
+async function clearLegacyPwa(): Promise<void> {
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+    }
+  } catch { /* ignore */ }
+  try {
+    if ("caches" in globalThis) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+    }
+  } catch { /* ignore */ }
 }
+
+function mount(): void {
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <App />
+        {import.meta.env.DEV && <ClaudeSelector />}
+      </ErrorBoundary>
+    </React.StrictMode>
+  );
+}
+
+// Render inside .finally so SW/cache issues never block app start.
+clearLegacyPwa().finally(mount);

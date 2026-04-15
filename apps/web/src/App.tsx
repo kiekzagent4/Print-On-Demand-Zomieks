@@ -18,18 +18,47 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { OfflineBar } from "./components/OfflineBar";
 
 /* ---- Lazy-load with retry on chunk failure (stale deploy recovery) ---- */
+// Module-level fallback counter for environments where sessionStorage is
+// blocked/throws (notably iOS Safari private mode). Ensures we still get one
+// recovery reload on the first chunk failure instead of being stuck on the
+// ChunkError UI forever.
+let _chunkRetryFallback: { ts: number; count: number } | null = null;
+const CHUNK_RETRY_KEY = "zomieks_chunk_retry";
+const CHUNK_RETRY_WINDOW_MS = 60_000;
+const CHUNK_RETRY_MAX = 3;
+
+function readChunkRetryState(now: number): { ts: number; count: number } {
+  let raw: { ts: number; count: number } | null = null;
+  try { raw = JSON.parse(sessionStorage.getItem(CHUNK_RETRY_KEY) || "null"); } catch { raw = null; }
+  if (!raw) raw = _chunkRetryFallback;
+  return raw && now - raw.ts < CHUNK_RETRY_WINDOW_MS ? raw : { ts: now, count: 0 };
+}
+
+function writeChunkRetryState(state: { ts: number; count: number }): void {
+  _chunkRetryFallback = state;
+  try { sessionStorage.setItem(CHUNK_RETRY_KEY, JSON.stringify(state)); } catch { /* iOS private mode: fallback counter already set */ }
+}
+
+function clearChunkRetryState(): void {
+  _chunkRetryFallback = null;
+  try { sessionStorage.removeItem(CHUNK_RETRY_KEY); } catch { /* ignore */ }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lazyRetry(factory: () => Promise<{ default: React.ComponentType<any> }>) {
   return React.lazy(() =>
     factory().catch(() => {
       // Chunk load failed — likely stale cache after redeployment.
       // Hard-reload once to pick up the new asset manifest.
-      const key = "zomieks_chunk_retry";
-      if (!sessionStorage.getItem(key)) {
-        sessionStorage.setItem(key, "1");
+      // Guard: allow reload every 60s (fresh deploys) but cap at 3 attempts per window
+      // to prevent infinite reload loops when the chunk is genuinely broken.
+      const now = Date.now();
+      const state = readChunkRetryState(now);
+      if (state.count < CHUNK_RETRY_MAX) {
+        writeChunkRetryState({ ts: state.ts, count: state.count + 1 });
         window.location.reload();
       } else {
-        sessionStorage.removeItem(key);
+        clearChunkRetryState();
       }
       // Show error UI instead of rendering nothing
       const ChunkError: React.FC = () =>
@@ -41,7 +70,7 @@ function lazyRetry(factory: () => Promise<{ default: React.ComponentType<any> }>
             "This page could not be loaded. Please reload to try again."
           ),
           React.createElement("button", {
-            onClick: () => { sessionStorage.removeItem(key); window.location.reload(); },
+            onClick: () => { clearChunkRetryState(); window.location.reload(); },
             style: { padding: "0.5rem 1rem", borderRadius: 8, border: "1px solid #d1d5db", cursor: "pointer" },
           }, "Reload Page"),
         );
