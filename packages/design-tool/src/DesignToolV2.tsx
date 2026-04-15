@@ -890,11 +890,15 @@ export function DesignTool({
         }
         if (exportCancelledRef.current) throw new Error("cancelled");
 
-        // Export front print area and mockup in parallel
+        // Export front print area and mockup in parallel.
+        // Use exportRealisticMockup (displacement + fabric warp via
+        // generateHDWrinkleMap fallback) instead of the flat exportFullMockup
+        // so the saved mockup reads as real fabric, not a sticker on a
+        // vector t-shirt. Plan item #1+#2 — starter-bundle chunk 1.
         setExportPercent(20);
         const [frontPrintArea, frontMockup] = await Promise.all([
           canvasHandle.current.exportPrintArea(exportDpi),
-          canvasHandle.current.exportFullMockup(),
+          canvasHandle.current.exportRealisticMockup(),
         ]);
         setExportPercent(50);
         if (exportCancelledRef.current) throw new Error("cancelled");
@@ -911,9 +915,11 @@ export function DesignTool({
           if (exportCancelledRef.current) throw new Error("cancelled");
 
           setExportPercent(65);
+          // Same realistic path for the back side — otherwise front/back would
+          // have mismatched fabric fidelity, which is worse than both being flat.
           [backPrintArea, backMockup] = await Promise.all([
             canvasHandle.current.exportPrintArea(exportDpi),
-            canvasHandle.current.exportFullMockup(),
+            canvasHandle.current.exportRealisticMockup(),
           ]);
           setExportPercent(85);
 
