@@ -473,6 +473,22 @@ export function DashboardLayout() {
   if (!user) return null;
 
   const isAdmin = user.role === "admin";
+
+  /**
+   * Wrap logout() with an explicit hard navigation. Three reasons:
+   *   1. Immediate UX — the user sees the login page without a stale-dashboard
+   *      flash while ProtectedRoute re-renders.
+   *   2. Hard reload (window.location) discards ALL React state, including
+   *      anything other contexts may have cached (cart, dashboard VM, etc.).
+   *   3. If the server cookie clear was slow/offline, the hard reload forces
+   *      a fresh session check on mount — so any stale session re-hydration
+   *      can't silently re-log the user in.
+   */
+  const handleSignOut = useCallback(async () => {
+    await logout();
+    const target = isAdmin ? "/admin/login" : "/login";
+    window.location.href = target;
+  }, [logout, isAdmin]);
   /* Flat list — used by the mobile bottom nav, FAB, and swipe pages.
      Sidebar render below uses SELLER_NAV directly when !isAdmin so it
      can iterate the grouped sections + render section headings. */
@@ -826,7 +842,7 @@ export function DashboardLayout() {
             <button
               type="button"
               className="sidebar__logout-btn"
-              onClick={logout}
+              onClick={handleSignOut}
             >
               <LogoutIcon className="sidebar__action-icon" />
               <span>Sign Out</span>
@@ -1007,7 +1023,7 @@ export function DashboardLayout() {
               <div style={{ borderTop: "1px solid rgba(0,0,0,0.06)", marginTop: 8, paddingTop: 8 }}>
                 <button
                   type="button"
-                  onClick={logout}
+                  onClick={handleSignOut}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -1173,7 +1189,7 @@ export function DashboardLayout() {
             }}>
               {user.email}
             </span>
-            <button type="button" className="btn-ghost btn-sm dashboard-topbar__signout" onClick={logout}>
+            <button type="button" className="btn-ghost btn-sm dashboard-topbar__signout" onClick={handleSignOut}>
               Sign Out
             </button>
           </div>

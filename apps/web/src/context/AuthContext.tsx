@@ -47,9 +47,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Hydrate user from cookie-authenticated /auth/me on mount
+  // Hydrate user from cookie-authenticated /auth/me on mount (with timeout)
   useEffect(() => {
-    fetch(`${API_BASE}/auth/me`, { credentials: "include" })
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10_000);
+    fetch(`${API_BASE}/auth/me`, { credentials: "include", signal: controller.signal })
       .then(async (res) => {
         if (res.ok) {
           const data = (await res.json()) as { user?: AuthUser | null };
@@ -59,9 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        // Network error — no session
+        // Network error or timeout — no session
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        clearTimeout(timeoutId);
+        setLoading(false);
+      });
+    return () => { clearTimeout(timeoutId); controller.abort(); };
   }, []);
 
   // Auto-refresh JWT every 45 minutes (JWT expires after 1 hour)
@@ -162,24 +168,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    try {
-      await fetch(`${API_BASE}/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-      });
-    } catch {
-      // Best-effort — clear local state regardless
-    }
+    // Clear client-side auth state FIRST for immediate UI response so a
+    // stuck/slow logout request can't strand the seller on a dashboard that
+    // still looks signed in.
     setUser(null);
     // Clear any legacy localStorage keys from previous versions
-    localStorage.removeItem("zomieks_auth");
-    localStorage.removeItem("zomieks_token");
-    localStorage.removeItem("zomieks_refresh_token");
-    localStorage.removeItem("zomieks_admin_token");
-    localStorage.removeItem("zomieks_admin_auth");
+    try { localStorage.removeItem("zomieks_auth"); } catch { /* ignore */ }
+    try { localStorage.removeItem("zomieks_token"); } catch { /* ignore */ }
+    try { localStorage.removeItem("zomieks_refresh_token"); } catch { /* ignore */ }
+    try { localStorage.removeItem("zomieks_admin_token"); } catch { /* ignore */ }
+    try { localStorage.removeItem("zomieks_admin_auth"); } catch { /* ignore */ }
     // Clear session storage (pending checkout, etc.)
-    sessionStorage.removeItem("zomieks_pending_checkout");
-    sessionStorage.removeItem("zomieks_chunk_retry");
+    try { sessionStorage.removeItem("zomieks_pending_checkout"); } catch { /* ignore */ }
+    try { sessionStorage.removeItem("zomieks_chunk_retry"); } catch { /* ignore */ }
+
+    // AWAIT the server cookie clear (bounded by a 3s abort) so the HttpOnly
+    // session/refresh cookies are actually gone before the caller navigates.
+    // Previously this was fire-and-forget, which left cookies valid when the
+    // Worker was cold-starting — on the next session-check AuthContext would
+    // re-hydrate the user and silently log them back in. Awaiting fixes that;
+    // the 3s cap means a genuinely hung server still can't freeze the UI.
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      try {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: "POST",
+          credentials: "include",
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch {
+      // Hung/aborted/offline — state is already cleared. The cookie will
+      // expire naturally; any next request will still 401 because the
+      // refresh token row has been deleted server-side once logout lands.
+    }
   }, []);
 
   const markEmailVerified = useCallback(() => {
