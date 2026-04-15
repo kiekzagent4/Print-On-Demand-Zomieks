@@ -33,6 +33,7 @@ import {
   checkRateLimit,
   getRateLimitTier,
   isKnownBot,
+  isKnownBotWithKv,
   detectBotFingerprint,
   blockIp,
   logSecurityEvent,
@@ -159,7 +160,16 @@ app.use("*", async (context, next) => {
       !ct.includes("multipart/form-data") &&
       !ct.includes("application/x-www-form-urlencoded") &&
       !ct.includes("application/csp-report") &&
-      path !== "/csp-report"
+      path !== "/csp-report" &&
+      // Audit #54: /client-error is hit with sendBeacon (text/plain) during
+      // page unload — don't 415 legitimate error reports.
+      path !== "/client-error" &&
+      // /auth/logout is a bodyless POST whose only job is to clear cookies.
+      // Requiring application/json here was silently 415'ing sign-out
+      // requests from clients that didn't set the header (our own older
+      // bundles + third-party/webview clients), leaving refresh cookies
+      // alive and the user effectively still logged in.
+      path !== "/auth/logout"
     ) {
       return context.json({ error: "Content-Type must be application/json." }, 415);
     }
@@ -211,6 +221,63 @@ app.use("*", async (context, next) => {
   return next();
 });
 
+// ── CSRF defense (finding #7) ──────────────────────────────────────────────
+// The API is cookie-authenticated with SameSite=Lax/Strict. This adds a
+// second layer: mutating methods (POST/PUT/PATCH/DELETE) must carry an
+// Origin or Referer header whose origin is in the allow-list. Same-origin
+// fetches from the SPA always include these; cross-site form submissions
+// from a malicious page either omit Origin (older browsers) or send a
+// different one. Webhook + server-to-server routes that don't set Origin
+// are exempted by path prefix.
+const CSRF_ALLOWED_ORIGINS = new Set([
+  "http://localhost:5173", "http://localhost:4173",
+  "http://127.0.0.1:5173", "http://127.0.0.1:4173",
+  "https://zomieks.com", "https://www.zomieks.com",
+  "https://zomieks-pod.pages.dev",
+]);
+function isAllowedOrigin(origin: string | null): boolean {
+  if (!origin) return false;
+  if (CSRF_ALLOWED_ORIGINS.has(origin)) return true;
+  if (origin.endsWith(".app.github.dev") || origin.endsWith(".github.dev")) return true;
+  if (origin.endsWith(".gitpod.io")) return true;
+  if (origin.endsWith(".csb.app") || origin.endsWith(".codesandbox.io")) return true;
+  if (origin.endsWith(".zomieks-pod.pages.dev")) return true; // preview deploys
+  return false;
+}
+app.use("*", async (context, next) => {
+  const method = context.req.method;
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return next();
+
+  const path = context.req.path;
+  // Exempt server-to-server / webhook paths that legitimately omit Origin
+  const isExempt =
+    path.startsWith("/payments/webhook") ||
+    path.startsWith("/partners/webhook") ||
+    path.startsWith("/csp-report") ||
+    path === "/health";
+  if (isExempt) return next();
+
+  const origin = context.req.header("origin");
+  const referer = context.req.header("referer");
+  let refererOrigin: string | null = null;
+  if (referer) {
+    try { refererOrigin = new URL(referer).origin; } catch { refererOrigin = null; }
+  }
+
+  // Accept if Origin OR Referer matches. Both absent = block on mutating method.
+  if (!origin && !refererOrigin) {
+    return context.json({ error: "Origin required." }, 403);
+  }
+  if (origin && !isAllowedOrigin(origin)) {
+    return context.json({ error: "Cross-origin request blocked." }, 403);
+  }
+  if (!origin && refererOrigin && !isAllowedOrigin(refererOrigin)) {
+    return context.json({ error: "Cross-origin request blocked." }, 403);
+  }
+
+  return next();
+});
+
 // Edge cache for public GET routes (Cloudflare Workers Cache API)
 app.use("*", edgeCacheMiddleware());
 
@@ -251,8 +318,8 @@ app.use("*", async (context, next) => {
   // Local dev: skip bot protection (Vite proxy lacks browser fingerprint headers)
   if (ip === "unknown" || ip === "127.0.0.1") return next();
 
-  // 1. Block known AI/scraper user agents
-  if (isKnownBot(ua)) {
+  // 1. Block known AI/scraper user agents (static list + dynamic KV blocklist)
+  if (await isKnownBotWithKv(ua, context.env.CONFIG_CACHE)) {
     logSecurityEvent("bot_ua_blocked", ip, ua, path);
     return context.json({ error: "Forbidden" }, 403);
   }
