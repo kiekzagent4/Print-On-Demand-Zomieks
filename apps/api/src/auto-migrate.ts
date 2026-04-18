@@ -504,7 +504,7 @@ const seedInserts: string[] = [
 // invalidated and the next cold start re-runs the chain. v48 type-changes
 // every money column from REAL ZAR to INTEGER cents, multiplying existing
 // stored values by 100 during the rebuild.
-const MIGRATION_VERSION = "v48";
+const MIGRATION_VERSION = "v49";
 
 /**
  * Type-change money columns on a table from REAL (ZAR) to INTEGER (cents).
@@ -522,98 +522,90 @@ const MIGRATION_VERSION = "v48";
  *
  * Everything runs in a single D1 batch for atomicity.
  */
+/**
+ * Pure string transform: given the SQLite-stored `CREATE TABLE <name> (...)`
+ * statement, rewrite it so each named money column is INTEGER (was REAL) and
+ * any numeric DEFAULT on those columns is re-scaled × 100. The CREATE TABLE
+ * clause is renamed to `<name>_new` so the caller can create the twin table
+ * alongside the original.
+ *
+ * Extracted for unit testing — the live rebuild otherwise requires a D1
+ * database.
+ */
+export function transformCreateTableForCents(
+  originalSql: string,
+  tableName: string,
+  moneyColumns: string[],
+): string {
+  let sql = originalSql;
+  for (const col of moneyColumns) {
+    // With a DEFAULT <number>: rewrite type + scale default. Captured group
+    // (2) preserves whatever sat between REAL and DEFAULT — NOT NULL, UNIQUE,
+    // inline CHECK, etc.
+    sql = sql.replace(
+      new RegExp(
+        `(\\b${col}\\s+)REAL(\\b[^,)]*?)\\bDEFAULT\\s+(-?\\d+(?:\\.\\d+)?)`,
+        "i",
+      ),
+      (_m, pre: string, mid: string, val: string) =>
+        `${pre}INTEGER${mid}DEFAULT ${Math.round(parseFloat(val) * 100)}`,
+    );
+    // Plain REAL with no DEFAULT — just change the type.
+    sql = sql.replace(
+      new RegExp(`(\\b${col}\\s+)REAL\\b`, "i"),
+      (_m, pre: string) => `${pre}INTEGER`,
+    );
+  }
+  // Rename the CREATE TABLE target so callers can swap via rename.
+  return sql.replace(
+    new RegExp(`CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:"${tableName}"|${tableName})`, "i"),
+    `CREATE TABLE "${tableName}_new"`,
+  );
+}
+
 async function rebuildMoneyColumnsAsCents(
   db: D1Database,
   tableName: string,
   moneyColumns: string[],
 ): Promise<void> {
   try {
-    // Check the current table shape. If the first money column is already
-    // INTEGER, we assume this rebuild has already run and skip.
-    const info = await db.prepare(`PRAGMA table_info('${tableName}')`).all<{
-      cid: number;
-      name: string;
-      type: string;
-      notnull: number;
-      dflt_value: string | null;
-      pk: number;
-    }>();
-    const cols = (info.results || []) as Array<{
-      name: string;
-      type: string;
-      notnull: number;
-      dflt_value: string | null;
-      pk: number;
-    }>;
-    if (cols.length === 0) return;
-
-    // Remove the virtual *_cents companions added in an earlier migration —
-    // they were a transitional step and are redundant once the REAL column is
-    // replaced by an INTEGER cents column of the same name.
-    const realMoneyCols = moneyColumns.filter((mc) => {
-      const col = cols.find((c) => c.name === mc);
-      return col && /^REAL$/i.test(col.type);
-    });
-    if (realMoneyCols.length === 0) return; // already converted
-    // Exclude any virtual *_cents columns from the rebuild; SQLite can't
-    // emit the GENERATED clause into a twin table via this introspection and
-    // we no longer need those columns after this rebuild.
-    const relevantCols = cols.filter((c) => !c.name.endsWith("_cents") || !moneyColumns.some((mc) => c.name === `${mc}_cents`));
-
-    // Preserve CHECK constraints that live inline in the table's CREATE
-    // statement. The twin table we build below would otherwise silently drop
-    // them (partner_withdrawal_requests has `CHECK(amount > 0)`, for
-    // example). We only preserve constraints that don't mention a money
-    // column — those would need to be re-derived in cents, which we can't
-    // do automatically without risking incorrect semantics.
+    // Strategy: transform the table's own CREATE statement. This preserves
+    // every column-level nuance (UNIQUE, inline CHECK, per-column FOREIGN
+    // KEY, DEFAULT expressions, column order) that PRAGMA table_info + a
+    // hand-rolled reconstruction would silently drop.
     const tblMaster = await db
       .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1`)
       .bind(tableName)
       .first<{ sql: string }>();
-    const checkRegex = /\bCHECK\s*\(([^)]+(?:\([^)]*\)[^)]*)*)\)/gi;
-    const checkExprs: string[] = [];
-    if (tblMaster?.sql) {
-      let m: RegExpExecArray | null;
-      while ((m = checkRegex.exec(tblMaster.sql)) !== null) {
-        const expr = m[1].trim();
-        // Skip checks that reference any money column we just type-changed —
-        // the semantics (e.g. amount > 0 still holds in cents, but amount <
-        // 10000 does not).
-        const mentionsMoney = moneyColumns.some((mc) => new RegExp(`\\b${mc}\\b`).test(expr));
-        if (!mentionsMoney) checkExprs.push(`CHECK(${expr})`);
-      }
-    }
+    if (!tblMaster?.sql) return;
+    const originalSql = tblMaster.sql;
 
-    const colDefs = relevantCols.map((c) => {
-      const isMoney = moneyColumns.includes(c.name);
-      const colType = isMoney ? "INTEGER" : (c.type || "TEXT");
-      const parts = [`"${c.name}"`, colType];
-      if (c.pk) parts.push("PRIMARY KEY");
-      if (c.notnull) parts.push("NOT NULL");
-      if (c.dflt_value !== null && c.dflt_value !== undefined) {
-        // For money columns with a REAL default (e.g. `DEFAULT 0`), the
-        // default already works as an INTEGER. For `DEFAULT 999` (int) ditto.
-        // For `DEFAULT 0.00` we drop the decimal bit by parsing.
-        if (isMoney && /^\d+(?:\.\d+)?$/.test(c.dflt_value)) {
-          const numeric = Math.round(parseFloat(c.dflt_value) * 100);
-          parts.push(`DEFAULT ${numeric}`);
-        } else {
-          parts.push(`DEFAULT ${c.dflt_value}`);
-        }
-      }
-      return parts.join(" ");
-    }).concat(checkExprs).join(", ");
+    // Skip if already rebuilt — look for any money column still typed REAL.
+    const needsRebuild = moneyColumns.some((col) =>
+      new RegExp(`\\b${col}\\s+REAL\\b`, "i").test(originalSql),
+    );
+    if (!needsRebuild) return;
 
-    const selectExprs = relevantCols.map((c) => {
-      if (moneyColumns.includes(c.name)) {
-        // Convert REAL ZAR → INTEGER cents. COALESCE first to shield NULL.
-        return `CAST(ROUND(COALESCE("${c.name}", 0) * 100) AS INTEGER) AS "${c.name}"`;
-      }
-      return `"${c.name}"`;
-    }).join(", ");
+    const newTableSql = transformCreateTableForCents(originalSql, tableName, moneyColumns);
 
+    // Build the INSERT: for each column in the original table, either
+    // copy straight across or multiply by 100 and cast to INTEGER for the
+    // money columns.
+    const info = await db.prepare(`PRAGMA table_info('${tableName}')`).all<{
+      cid: number; name: string; type: string; notnull: number;
+      dflt_value: string | null; pk: number;
+    }>();
+    const cols = (info.results || []) as Array<{ name: string; type: string }>;
+    const relevantCols = cols.filter((c) => !c.name.endsWith("_cents") || !moneyColumns.some((mc) => c.name === `${mc}_cents`));
+    const selectExprs = relevantCols.map((c) =>
+      moneyColumns.includes(c.name)
+        ? `CAST(ROUND(COALESCE("${c.name}", 0) * 100) AS INTEGER) AS "${c.name}"`
+        : `"${c.name}"`,
+    ).join(", ");
     const colList = relevantCols.map((c) => `"${c.name}"`).join(", ");
 
+    // Indexes we created with CREATE INDEX — re-run them after the rename.
+    // Autoindexes (from UNIQUE or PRIMARY KEY) SQLite regenerates for us.
     const idxRows = await db
       .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = '${tableName}' AND sql IS NOT NULL`)
       .all<{ name: string; sql: string }>();
@@ -621,9 +613,12 @@ async function rebuildMoneyColumnsAsCents(
       .filter((r) => !r.name.startsWith("sqlite_autoindex_"))
       .map((r) => r.sql.replace(/^CREATE INDEX /i, "CREATE INDEX IF NOT EXISTS "));
 
+    const realMoneyCols = moneyColumns.filter((col) =>
+      new RegExp(`\\b${col}\\s+REAL\\b`, "i").test(originalSql),
+    );
     console.log(`[auto-migrate] Rebuilding ${tableName} with INTEGER cents columns (${realMoneyCols.join(", ")})...`);
     await db.batch([
-      db.prepare(`CREATE TABLE "${tableName}_new" (${colDefs})`),
+      db.prepare(newTableSql),
       db.prepare(`INSERT INTO "${tableName}_new" (${colList}) SELECT ${selectExprs} FROM "${tableName}"`),
       db.prepare(`DROP TABLE "${tableName}"`),
       db.prepare(`ALTER TABLE "${tableName}_new" RENAME TO "${tableName}"`),

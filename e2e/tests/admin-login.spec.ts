@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN } from "./helpers/credentials";
+import { ADMIN, API_BASE } from "./helpers/credentials";
 
 test.describe("Admin Login", () => {
   test.beforeEach(async ({ page }) => {
