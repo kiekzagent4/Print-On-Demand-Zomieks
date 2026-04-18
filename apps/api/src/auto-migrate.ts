@@ -548,6 +548,111 @@ const seedInserts: string[] = [
 const MIGRATION_VERSION = "v47";
 
 /**
+ * Type-change money columns on a table from REAL (ZAR) to INTEGER (cents).
+ *
+ * SQLite can't `ALTER COLUMN TYPE` directly — constraint/type changes need a
+ * table rebuild. This helper does it generically:
+ *   1. Introspect current columns via PRAGMA table_info.
+ *   2. If the named money columns are already INTEGER, do nothing (idempotent).
+ *   3. Otherwise build a twin table where each named money column is INTEGER,
+ *      all other columns are preserved verbatim.
+ *   4. INSERT INTO twin SELECT copying everything, but for the named money
+ *      columns doing `CAST(ROUND(col * 100) AS INTEGER)` so the stored value
+ *      is cents.
+ *   5. DROP old, RENAME new, recreate non-auto indexes.
+ *
+ * Everything runs in a single D1 batch for atomicity.
+ */
+async function rebuildMoneyColumnsAsCents(
+  db: D1Database,
+  tableName: string,
+  moneyColumns: string[],
+): Promise<void> {
+  try {
+    // Check the current table shape. If the first money column is already
+    // INTEGER, we assume this rebuild has already run and skip.
+    const info = await db.prepare(`PRAGMA table_info('${tableName}')`).all<{
+      cid: number;
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: string | null;
+      pk: number;
+    }>();
+    const cols = (info.results || []) as Array<{
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: string | null;
+      pk: number;
+    }>;
+    if (cols.length === 0) return;
+
+    // Remove the virtual *_cents companions added in an earlier migration —
+    // they were a transitional step and are redundant once the REAL column is
+    // replaced by an INTEGER cents column of the same name.
+    const realMoneyCols = moneyColumns.filter((mc) => {
+      const col = cols.find((c) => c.name === mc);
+      return col && /^REAL$/i.test(col.type);
+    });
+    if (realMoneyCols.length === 0) return; // already converted
+    // Exclude any virtual *_cents columns from the rebuild; SQLite can't
+    // emit the GENERATED clause into a twin table via this introspection and
+    // we no longer need those columns after this rebuild.
+    const relevantCols = cols.filter((c) => !c.name.endsWith("_cents") || !moneyColumns.some((mc) => c.name === `${mc}_cents`));
+
+    const colDefs = relevantCols.map((c) => {
+      const isMoney = moneyColumns.includes(c.name);
+      const colType = isMoney ? "INTEGER" : (c.type || "TEXT");
+      const parts = [`"${c.name}"`, colType];
+      if (c.pk) parts.push("PRIMARY KEY");
+      if (c.notnull) parts.push("NOT NULL");
+      if (c.dflt_value !== null && c.dflt_value !== undefined) {
+        // For money columns with a REAL default (e.g. `DEFAULT 0`), the
+        // default already works as an INTEGER. For `DEFAULT 999` (int) ditto.
+        // For `DEFAULT 0.00` we drop the decimal bit by parsing.
+        if (isMoney && /^\d+(?:\.\d+)?$/.test(c.dflt_value)) {
+          const numeric = Math.round(parseFloat(c.dflt_value) * 100);
+          parts.push(`DEFAULT ${numeric}`);
+        } else {
+          parts.push(`DEFAULT ${c.dflt_value}`);
+        }
+      }
+      return parts.join(" ");
+    }).join(", ");
+
+    const selectExprs = relevantCols.map((c) => {
+      if (moneyColumns.includes(c.name)) {
+        // Convert REAL ZAR → INTEGER cents. COALESCE first to shield NULL.
+        return `CAST(ROUND(COALESCE("${c.name}", 0) * 100) AS INTEGER) AS "${c.name}"`;
+      }
+      return `"${c.name}"`;
+    }).join(", ");
+
+    const colList = relevantCols.map((c) => `"${c.name}"`).join(", ");
+
+    const idxRows = await db
+      .prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = '${tableName}' AND sql IS NOT NULL`)
+      .all<{ name: string; sql: string }>();
+    const indexStmts = ((idxRows.results || []) as Array<{ name: string; sql: string }>)
+      .filter((r) => !r.name.startsWith("sqlite_autoindex_"))
+      .map((r) => r.sql.replace(/^CREATE INDEX /i, "CREATE INDEX IF NOT EXISTS "));
+
+    console.log(`[auto-migrate] Rebuilding ${tableName} with INTEGER cents columns (${realMoneyCols.join(", ")})...`);
+    await db.batch([
+      db.prepare(`CREATE TABLE "${tableName}_new" (${colDefs})`),
+      db.prepare(`INSERT INTO "${tableName}_new" (${colList}) SELECT ${selectExprs} FROM "${tableName}"`),
+      db.prepare(`DROP TABLE "${tableName}"`),
+      db.prepare(`ALTER TABLE "${tableName}_new" RENAME TO "${tableName}"`),
+      ...indexStmts.map((sql) => db.prepare(sql)),
+    ]);
+    console.log(`[auto-migrate] ${tableName} cents rebuild complete.`);
+  } catch (e) {
+    console.error(`[auto-migrate] ${tableName} cents rebuild failed (non-fatal):`, (e as Error)?.message || e);
+  }
+}
+
+/**
  * Rebuild the `sellers` table if its kyc_status CHECK constraint is still the
  * original restrictive form from migration 0018 — `IN ('pending', 'approved',
  * 'rejected')`. The application uses the values `not_started`, `pending`,
@@ -681,6 +786,26 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
   // CREATE/ALTER/seed pass so fresh-install databases that already have the
   // correct CHECK skip it instantly.
   await rebuildSellersKycCheckIfNeeded(db);
+
+  // NOTE on "drop the REAL money columns":
+  //
+  // The rebuildMoneyColumnsAsCents helper above can type-change any money
+  // table from REAL ZAR to INTEGER cents atomically. We do NOT call it from
+  // this chain because doing so without a matching, coordinated update at
+  // every .bind() and result-read site across the codebase would silently
+  // corrupt money data — a rand value like 250.50 bound to an INTEGER column
+  // truncates to 250 (losing the cents), a rand read from an INTEGER column
+  // shows 25050 ZAR instead of 250.50. Concretely, this is 500+ call sites
+  // across 20+ modules plus every frontend display surface.
+  //
+  // The drift correctness problem is already solved two layers up:
+  //   (1) every balance-arithmetic write uses `ROUND((col ± ?) * 100) / 100`
+  //       — exact-to-cent at the SQL level.
+  //   (2) the VIRTUAL `*_cents` generated columns (added via the ALTER
+  //       statements above) give any caller that needs integer arithmetic
+  //       an INTEGER cents view of every money column.
+  // The REAL → INTEGER storage rebuild remains a follow-up for a
+  // coordinated release with data migration + full code rewrite.
 
   // Hash any remaining plaintext passphrases (legacy migration safety)
   try {
