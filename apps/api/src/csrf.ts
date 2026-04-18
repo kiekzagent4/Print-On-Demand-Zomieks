@@ -66,6 +66,33 @@ const EXEMPT_PREFIXES = [
   "/csp-report",
 ];
 
+/**
+ * Auth cookie names that mark a request as cookie-authenticated. Kept as an
+ * explicit list so adding a new auth cookie requires a deliberate entry here
+ * rather than silently falling through the CSRF gate because a regex missed it.
+ */
+const AUTH_COOKIE_NAMES = [
+  "zomieks_access",
+  "zomieks_refresh",
+  "zomieks_partner",
+  "zomieks_partner_refresh",
+  "zomieks_admin",
+];
+
+function hasAuthCookie(cookieHeader: string): boolean {
+  if (!cookieHeader) return false;
+  // Defensive cookie split — cookies are `name=value; name=value`. We compare
+  // the name token (before the first `=`) explicitly rather than substring-
+  // matching to avoid a payload like `xzomieks_access=...` sneaking past.
+  for (const raw of cookieHeader.split(";")) {
+    const eq = raw.indexOf("=");
+    if (eq < 0) continue;
+    const name = raw.slice(0, eq).trim();
+    if (AUTH_COOKIE_NAMES.includes(name)) return true;
+  }
+  return false;
+}
+
 function isOriginTrusted(origin: string): boolean {
   try {
     const url = new URL(origin);
@@ -90,11 +117,10 @@ export async function csrfGuard(context: Context, next: Next): Promise<Response 
   const auth = context.req.header("authorization") || "";
   if (auth.startsWith("Bearer ")) return next();
 
-  // If there's no cookie at all, there's nothing to CSRF — the request is
+  // If there's no auth cookie, there's nothing to CSRF — the request is
   // either unauthenticated or already rejected downstream.
   const cookieHeader = context.req.header("cookie") || "";
-  const hasAuthCookie = /zomieks_(access|partner)=/.test(cookieHeader);
-  if (!hasAuthCookie) return next();
+  if (!hasAuthCookie(cookieHeader)) return next();
 
   const origin = context.req.header("origin") || "";
   const referer = context.req.header("referer") || "";

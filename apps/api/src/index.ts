@@ -416,7 +416,15 @@ app.onError((err, c) => {
   if (err instanceof Error && err.message === "request_body_too_large") {
     return c.json({ error: "Request body too large.", requestId }, 413);
   }
-  console.error(`[API Error] ${requestId}`, err.message, err.stack);
+  // In production, avoid logging stack traces (source paths, code structure).
+  // Dev keeps full traces for easier debugging.
+  const siteUrl = String((c.env as Record<string, unknown>).SITE_BASE_URL || "");
+  const isProduction = siteUrl.includes("zomieks.com");
+  if (isProduction) {
+    console.error(`[API Error] ${requestId}`, err.message);
+  } else {
+    console.error(`[API Error] ${requestId}`, err.message, err.stack);
+  }
   return c.json(
     { error: "An internal error occurred. Please try again later.", requestId },
     500,

@@ -195,6 +195,7 @@ export async function postPaymentRequest(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {
@@ -347,6 +348,7 @@ export async function getOzowAuthToken(apiKey: string): Promise<string | null> {
     const res = await fetch(`${OZOW_API_BASE_LIVE}/GetToken`, {
       method: "POST",
       headers: { ApiKey: apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
       console.error("[Ozow] GetToken failed:", res.status, await res.text().catch(() => ""));
@@ -428,6 +430,7 @@ export async function submitOzowRefund(
         Accept: "application/json",
       },
       body: body.toString(),
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {
@@ -511,6 +514,7 @@ export async function getOzowTransaction(
     const url = `${OZOW_API_BASE_LIVE}/GetTransaction?siteCode=${encodeURIComponent(siteCode)}&transactionId=${encodeURIComponent(transactionId)}`;
     const res = await fetch(url, {
       headers: { ApiKey: apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;
     return await res.json() as Record<string, unknown>;

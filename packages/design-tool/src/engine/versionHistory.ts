@@ -18,6 +18,13 @@ export interface VersionHistory {
   currentVersionId: string | null;
 }
 
+/**
+ * Cap on retained versions. Each version deep-clones the full design state —
+ * without a cap, long editing sessions accumulate unbounded memory (hundreds
+ * of MB for image-heavy designs). Oldest versions are dropped first.
+ */
+const MAX_VERSIONS = 50;
+
 /** Generate a unique version ID. */
 function versionId(): string {
   return `v_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -42,8 +49,16 @@ export function addVersion(
     thumbnail: null,
   };
 
+  // Ring-buffer semantics: trim oldest once we exceed MAX_VERSIONS. If the
+  // currentVersionId pointed at a dropped entry, leave it alone — restoreVersion
+  // handles a stale pointer by returning null.
+  const appended = [...history.versions, version];
+  const trimmed = appended.length > MAX_VERSIONS
+    ? appended.slice(appended.length - MAX_VERSIONS)
+    : appended;
+
   return {
-    versions: [...history.versions, version],
+    versions: trimmed,
     currentVersionId: version.id,
   };
 }

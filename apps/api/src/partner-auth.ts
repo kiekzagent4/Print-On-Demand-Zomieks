@@ -1235,7 +1235,9 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
   // Production: redirect to Ozow
   const transactionRef = `PSUB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const { buildOzowPaymentForm } = await import("./ozow");
-  const formHtml = buildOzowPaymentForm({
+  // buildOzowPaymentForm is async — earlier code omitted the await, which
+  // left the client with an unresolved Promise serialised as {}.
+  const formFields = await buildOzowPaymentForm({
     SiteCode: siteCode,
     CountryCode: "ZA",
     CurrencyCode: "ZAR",
@@ -1256,7 +1258,17 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
     IsTest: env.OZOW_IS_TEST === "true" ? "true" : "false",
   }, privateKey);
 
-  return c.json({ ok: true, formHtml, transactionRef });
+  // Return structured fields + action URL. The frontend builds the form
+  // programmatically (no innerHTML) to avoid any XSS risk on this path.
+  return c.json({
+    ok: true,
+    checkout: {
+      action: "https://pay.ozow.com/",
+      method: "POST",
+      fields: formFields,
+    },
+    transactionRef,
+  });
 });
 
 export { partnerAuthRouter };

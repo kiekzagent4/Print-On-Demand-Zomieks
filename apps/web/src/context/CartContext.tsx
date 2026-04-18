@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, type ReactNode } from "react";
 
 export interface CartItem {
   productId: string;
@@ -201,8 +201,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
+  // Memoised so consumers of useCart don't re-render on every parent render.
+  // The callbacks are already stable (useCallback with []), itemCount and
+  // subtotal are derived from `items`, so the effective deps are items +
+  // storeSlug + isOpen.
+  const value = useMemo<CartContextType>(
+    () => ({ items, itemCount, subtotal, storeSlug, addItem, removeItem, updateQuantity, clearCart, restoreItems, isOpen, setIsOpen }),
+    [items, itemCount, subtotal, storeSlug, addItem, removeItem, updateQuantity, clearCart, restoreItems, isOpen],
+  );
+
   return (
-    <CartContext.Provider value={{ items, itemCount, subtotal, storeSlug, addItem, removeItem, updateQuantity, clearCart, restoreItems, isOpen, setIsOpen }}>
+    <CartContext.Provider value={value}>
       {children}
     </CartContext.Provider>
   );

@@ -24,12 +24,23 @@ export interface OffscreenRenderResponse {
   error?: string;
 }
 
+export interface OffscreenRenderWorkerHandle {
+  worker: Worker | null;
+  supported: boolean;
+  /** Call when the worker is no longer needed — terminates it AND revokes the blob URL. */
+  dispose?: () => void;
+}
+
 /**
  * Create a Worker that accepts OffscreenCanvas transfers and renders scenes.
  * The Worker handles all heavy rendering without blocking main thread.
  * Falls back gracefully if OffscreenCanvas isn't supported.
+ *
+ * The returned `dispose()` revokes the underlying blob URL — callers MUST
+ * invoke it on unmount, otherwise the object URL leaks for the lifetime of
+ * the document.
  */
-export function createOffscreenRenderWorker(): { worker: Worker | null; supported: boolean } {
+export function createOffscreenRenderWorker(): OffscreenRenderWorkerHandle {
   try {
     if (typeof OffscreenCanvas === "undefined") return { worker: null, supported: false };
 
@@ -65,8 +76,16 @@ export function createOffscreenRenderWorker(): { worker: Worker | null; supporte
       };
     `;
     const blob = new Blob([workerCode], { type: "application/javascript" });
-    const worker = new Worker(URL.createObjectURL(blob));
-    return { worker, supported: true };
+    const url = URL.createObjectURL(blob);
+    const worker = new Worker(url);
+    let disposed = false;
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      try { worker.terminate(); } catch { /* already gone */ }
+      URL.revokeObjectURL(url);
+    };
+    return { worker, supported: true, dispose };
   } catch {
     return { worker: null, supported: false };
   }

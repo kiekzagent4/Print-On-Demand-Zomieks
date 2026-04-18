@@ -37,13 +37,24 @@ export default function PartnerSubscriptionPage() {
       const data = await res.json();
       if (data.devMode) {
         window.location.reload();
-      } else if (data.formHtml) {
-        // Redirect to Ozow payment
-        const div = document.createElement("div");
-        div.innerHTML = data.formHtml;
-        document.body.appendChild(div);
-        const form = div.querySelector("form");
-        if (form) form.submit();
+      } else if (data.checkout?.action && data.checkout?.fields) {
+        // Redirect to Ozow payment by building the form programmatically.
+        // We deliberately avoid innerHTML here — the fields come from our
+        // API but constructing via createElement keeps the control-flow
+        // trustworthy even if the backend shape ever drifts.
+        const form = document.createElement("form");
+        form.method = data.checkout.method || "POST";
+        form.action = data.checkout.action;
+        form.style.display = "none";
+        for (const [name, value] of Object.entries(data.checkout.fields as Record<string, string>)) {
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = name;
+          input.value = String(value);
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
       }
     } catch (err) {
       console.error("Subscription failed:", err);

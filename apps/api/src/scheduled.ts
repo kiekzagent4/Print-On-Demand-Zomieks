@@ -49,15 +49,34 @@ export async function handleScheduled(env: Env): Promise<void> {
   const backupData: Record<string, unknown[]> = {};
   let totalRows = 0;
 
+  const BACKUP_LIMIT = 5000;
+  const truncatedTables: string[] = [];
   for (const table of BACKUP_TABLES) {
     try {
-      const result = await db.prepare(`SELECT * FROM ${table} LIMIT 5000`).all();
-      backupData[table] = result.results || [];
+      // D1 Time Travel provides authoritative point-in-time recovery.
+      // This JSON export is a secondary safety net — a LIMIT keeps a single
+      // runaway table from exhausting the Worker budget. Surface truncation
+      // explicitly so we notice if the cap ever starts hiding rows.
+      const result = await db.prepare(`SELECT * FROM ${table} LIMIT ?1`).bind(BACKUP_LIMIT + 1).all();
+      const rows = result.results || [];
+      if (rows.length > BACKUP_LIMIT) {
+        truncatedTables.push(table);
+        backupData[table] = rows.slice(0, BACKUP_LIMIT);
+      } else {
+        backupData[table] = rows;
+      }
       totalRows += backupData[table].length;
     } catch (e) {
       console.log(`[Backup] Skipping table ${table}: ${(e as Error).message}`);
       backupData[table] = [];
     }
+  }
+  if (truncatedTables.length > 0) {
+    // Loud warning — the JSON backup is now incomplete for these tables and
+    // operators should either paginate this exporter or rely on D1 Time Travel.
+    console.error(
+      `[Backup] TRUNCATED — tables exceeded ${BACKUP_LIMIT} rows, JSON backup is incomplete for: ${truncatedTables.join(", ")}. D1 Time Travel remains authoritative.`,
+    );
   }
 
   const json = JSON.stringify(backupData);

@@ -408,6 +408,9 @@ export async function deliverPrintFilesToPartner(
         files: manifest.files,
         timestamp: new Date().toISOString(),
       }),
+      // Partner endpoints are third-party: bound the wait so a slow or hung
+      // receiver can't block the Worker indefinitely.
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {

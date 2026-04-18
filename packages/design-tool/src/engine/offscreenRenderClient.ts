@@ -162,6 +162,12 @@ class WorkerRenderer implements OffscreenRendererClient {
       // Reject every pending request — caller has to recover.
       for (const req of this.pending.values()) req.reject(new Error(this.lastError));
       this.pending.clear();
+      // Revoke the blob URL now — callers may never invoke terminate() on an
+      // errored renderer, which previously leaked the object URL indefinitely.
+      if (this.sourceUrl) {
+        URL.revokeObjectURL(this.sourceUrl);
+        this.sourceUrl = null;
+      }
     };
   }
 

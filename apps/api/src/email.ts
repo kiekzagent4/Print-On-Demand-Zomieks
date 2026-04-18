@@ -26,6 +26,7 @@ export async function sendEmail(
   // Strip control characters from subject to prevent header injection
   const safeSubject = payload.subject.replace(/[\r\n\0]/g, " ").slice(0, 200);
 
+  // Hard timeout so a hung Resend endpoint can't burn the Worker's 30s CPU budget.
   const doFetch = () =>
     fetch(RESEND_API_URL, {
       method: "POST",
@@ -39,6 +40,7 @@ export async function sendEmail(
         subject: safeSubject,
         html: payload.html,
       }),
+      signal: AbortSignal.timeout(10_000),
     });
 
   try {

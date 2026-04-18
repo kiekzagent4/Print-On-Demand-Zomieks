@@ -122,7 +122,7 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
           {theme.logoUrl ? <img src={theme.logoUrl} alt="Logo" style={{ height: 36, borderRadius: 6, objectFit: 'contain', background: 'rgba(255,255,255,0.9)', padding: '2px' }} /> : <span style={{ color: theme.menuStyle === 'minimal' ? '#1a1a1a' : (footerTextColor || "#fff"), fontWeight: 800, fontSize: '1.25rem', letterSpacing: '-0.5px' }}>{theme.storeName || "My Store"}</span>}
         </div>
         <div className="wb-preview__nav-links" style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
-          {menuLinks.map((link, i) => <span key={i} style={{ color: theme.menuStyle === 'minimal' ? '#374151' : (footerTextColor || "rgba(255,255,255,0.9)"), fontSize: "0.9rem", fontWeight: 500, cursor: 'pointer', transition: 'color 0.2s' }}>{link}</span>)}
+          {menuLinks.map((link) => <span key={link} style={{ color: theme.menuStyle === 'minimal' ? '#374151' : (footerTextColor || "rgba(255,255,255,0.9)"), fontSize: "0.9rem", fontWeight: 500, cursor: 'pointer', transition: 'color 0.2s' }}>{link}</span>)}
         </div>
       </nav>
 
@@ -235,7 +235,7 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
           <div style={{ width: '100%', maxWidth: '1200px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
             <div style={{ fontSize: "0.85rem", opacity: 0.8 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}</div>
             <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem' }}>
-              {menuLinks.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
+              {menuLinks.map((l) => <span key={l} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
             </div>
             {planCode !== "pro" && <div style={{ fontSize: "0.8rem", opacity: 0.5 }}>Powered by <span style={{ color: footerTextColor }}>Zomieks</span></div>}
           </div>
@@ -244,7 +244,7 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
             <div style={{ fontSize: "1.5rem", fontWeight: 800, marginBottom: '0.75rem' }}>{theme.storeName || "My Store"}</div>
             {theme.footerTagline && <p style={{ fontSize: '0.9rem', opacity: 0.8, marginBottom: '1.5rem' }}>{theme.footerTagline}</p>}
             <div style={{ display: 'flex', gap: '2rem', justifyContent: 'center', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-              {menuLinks.map((l, i) => <span key={i} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
+              {menuLinks.map((l) => <span key={l} style={{ cursor: 'pointer', opacity: 0.8 }}>{l}</span>)}
             </div>
             <div style={{ borderTop: '1px solid currentColor', opacity: 0.3, marginBottom: '1rem' }} />
             <div style={{ fontSize: "0.85rem", opacity: 0.6 }}>&copy; {new Date().getFullYear()} {theme.storeName || "My Store"}.{planCode !== "pro" && " Powered by Zomieks"}</div>
@@ -261,7 +261,7 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
                 <div>
                   <h4 style={{ color: footerTextColor, marginBottom: '1rem', fontWeight: 600 }}>Shop</h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.9rem' }}>
-                    {menuLinks.map((l, i) => <span key={i} style={{ cursor: 'pointer' }}>{l}</span>)}
+                    {menuLinks.map((l) => <span key={l} style={{ cursor: 'pointer' }}>{l}</span>)}
                   </div>
                 </div>
                 <div>

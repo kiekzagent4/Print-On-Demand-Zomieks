@@ -227,6 +227,13 @@ export class CanvasEngine {
   private scaffoldDirty = true;
   private userDirty = true;
   private animFrameId = 0;
+  /**
+   * True while the RAF loop is actively scheduled. When nothing is dirty we
+   * park the loop and set this false; markDirty/markAllDirty wake it back up.
+   * Previously the loop re-queued every frame even at idle, burning CPU for
+   * no benefit.
+   */
+  private _loopActive = false;
   private _disposed = false;
 
   /* ---- Scaffold cache (A4) --------------------------------------- */
@@ -435,7 +442,10 @@ export class CanvasEngine {
 
   private startRenderLoop(): void {
     const loop = () => {
-      if (this._disposed) return;
+      if (this._disposed) {
+        this._loopActive = false;
+        return;
+      }
       if (this.scaffoldDirty) {
         this.renderScaffold();
         this.scaffoldDirty = false;
@@ -444,19 +454,40 @@ export class CanvasEngine {
         this.renderUserLayer();
         this.userDirty = false;
       }
+      // Park the loop when nothing needs repainting. markDirty()/markAllDirty()
+      // will restart it. This keeps the main thread idle when the editor is
+      // sitting still, instead of firing at display refresh indefinitely.
+      if (!this.scaffoldDirty && !this.userDirty) {
+        this._loopActive = false;
+        return;
+      }
       this.animFrameId = requestAnimationFrame(loop);
     };
+    this._loopActive = true;
     this.animFrameId = requestAnimationFrame(loop);
+  }
+
+  /** Wake the render loop if it parked itself after the last idle frame. */
+  private wakeLoop(): void {
+    if (this._disposed || this._loopActive) return;
+    this._loopActive = true;
+    this.animFrameId = requestAnimationFrame(() => {
+      // Re-enter via the same loop function. Keep logic in one place.
+      this._loopActive = false; // startRenderLoop will flip it back
+      this.startRenderLoop();
+    });
   }
 
   /** Force full repaint on next frame. */
   public markDirty(): void {
     this.userDirty = true;
+    this.wakeLoop();
   }
 
   public markAllDirty(): void {
     this.scaffoldDirty = true;
     this.userDirty = true;
+    this.wakeLoop();
   }
 
   private getActiveSafezone() {
@@ -3948,6 +3979,7 @@ export class CanvasEngine {
 
   dispose(): void {
     this._disposed = true;
+    this._loopActive = false;
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
     if (this._snapAngleTimer) clearTimeout(this._snapAngleTimer);
     if (this._exportWorker) { this._exportWorker.terminate(); this._exportWorker = null; }
@@ -3960,6 +3992,22 @@ export class CanvasEngine {
     this._textMeasureCache.clear();
     this._objectHashes.clear();
     this._scaledBitmapCache.clear();
+    // Release the LRU bitmap cache — each entry holds an ImageBitmap backed by
+    // GPU memory. Without this, unmounting the editor kept GPU resources alive
+    // until GC ran the document — often never.
+    for (const entry of this._bitmapCache.values()) {
+      try { entry.bitmap.close(); } catch { /* already closed */ }
+    }
+    this._bitmapCache.clear();
+    // Release the per-object render cache (OffscreenCanvases). Each canvas
+    // retains its backing pixels until explicitly detached.
+    for (const entry of this._objectRenderCache.values()) {
+      try {
+        entry.canvas.width = 0;
+        entry.canvas.height = 0;
+      } catch { /* already detached */ }
+    }
+    this._objectRenderCache.clear();
     // Release mockup ImageBitmaps and maps
     for (const entry of this._loadedMockups.values()) {
       if ("close" in entry) try { (entry as ImageBitmap).close(); } catch { /* already closed */ }
