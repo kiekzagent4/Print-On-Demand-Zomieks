@@ -138,12 +138,25 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
   const printJobOrderIds: string[] = [];
   const isDesignMarketplace = norm.optional3 === "design_marketplace";
 
+  // Batch-fetch all orders in a single query instead of N+1 SELECTs per cart
+  // line. A cart with 5 items previously ran 5 sequential queries against D1
+  // inside the webhook hot path.
+  const orderIds = paymentRows.map((p) => String(p.order_id));
+  const orderPlaceholders = orderIds.map((_, i) => `?${i + 1}`).join(",");
+  const ordersResult = orderIds.length > 0
+    ? await database
+        .prepare(`SELECT id, seller_id, seller_amount, platform_fee, subtotal, order_ref FROM orders WHERE id IN (${orderPlaceholders})`)
+        .bind(...orderIds)
+        .all<Record<string, unknown>>()
+    : { results: [] as Record<string, unknown>[] };
+  const ordersById = new Map<string, Record<string, unknown>>();
+  for (const row of ordersResult.results || []) {
+    ordersById.set(String(row.id), row);
+  }
+
   for (const pRow of paymentRows) {
     const orderId = String(pRow.order_id);
-    const order = await database
-      .prepare("SELECT seller_id, seller_amount, platform_fee, subtotal, order_ref FROM orders WHERE id = ?1")
-      .bind(orderId)
-      .first<Record<string, unknown>>();
+    const order = ordersById.get(orderId);
     if (!order) continue;
 
     const fulfillmentId = crypto.randomUUID();

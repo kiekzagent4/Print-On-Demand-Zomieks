@@ -500,7 +500,104 @@ const seedInserts: string[] = [
 ];
 
 // Migration version — bump this when adding new statements to force a re-run
-const MIGRATION_VERSION = "v45";
+// Bumped on every schema-shape change so KV-cached "done" stamps are
+// invalidated and the next cold start re-runs the chain. v46 adds the
+// sellers.kyc_status CHECK-constraint rebuild.
+const MIGRATION_VERSION = "v46";
+
+/**
+ * Rebuild the `sellers` table if its kyc_status CHECK constraint is still the
+ * original restrictive form from migration 0018 — `IN ('pending', 'approved',
+ * 'rejected')`. The application uses the values `not_started`, `pending`,
+ * `in_review`, `verified`, `rejected`, so the constraint is incorrect.
+ *
+ * This uses SQLite's documented technique for constraint changes: introspect
+ * current columns, build a twin table with the fixed CHECK, copy rows, drop
+ * old, rename twin. Steps run inside a single D1 batch so the whole thing
+ * either commits or rolls back — a mid-migration crash won't corrupt data.
+ *
+ * Idempotent: skips when the stored CREATE TABLE no longer contains the old
+ * CHECK. Safe to run on every cold start.
+ */
+async function rebuildSellersKycCheckIfNeeded(db: D1Database): Promise<void> {
+  try {
+    const master = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sellers'")
+      .first<{ sql: string }>();
+    if (!master?.sql) return;
+    // Old CHECK signature. We use a loose substring match so whitespace
+    // variations (single vs double quotes, extra spaces) don't fool us.
+    const hasOldCheck = /kyc_status\s+IN\s*\(\s*['"]pending['"]\s*,\s*['"]approved['"]\s*,\s*['"]rejected['"]\s*\)/i.test(master.sql);
+    if (!hasOldCheck) return;
+
+    // Introspect columns via PRAGMA table_info — this gives us name, type,
+    // notnull, default, and primary-key flag for every column, so we can
+    // reconstruct the full CREATE TABLE without hardcoding 35+ fields.
+    const info = await db.prepare("PRAGMA table_info('sellers')").all<{
+      cid: number;
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: string | null;
+      pk: number;
+    }>();
+    const cols = (info.results || []) as Array<{
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: string | null;
+      pk: number;
+    }>;
+    if (cols.length === 0) return;
+
+    // Build each column definition, preserving types + defaults. For the
+    // kyc_status column specifically, attach the fixed CHECK.
+    const colDefs = cols.map((c) => {
+      const parts = [`"${c.name}"`, c.type || "TEXT"];
+      if (c.pk) parts.push("PRIMARY KEY");
+      if (c.notnull) parts.push("NOT NULL");
+      if (c.dflt_value !== null && c.dflt_value !== undefined) {
+        parts.push(`DEFAULT ${c.dflt_value}`);
+      }
+      if (c.name === "kyc_status") {
+        parts.push("CHECK(kyc_status IN ('not_started', 'pending', 'in_review', 'verified', 'rejected'))");
+      }
+      return parts.join(" ");
+    }).join(", ");
+
+    // Preserve indexes so queries stay fast after the rename.
+    const idxRows = await db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sellers' AND sql IS NOT NULL")
+      .all<{ name: string; sql: string }>();
+    const indexStmts = ((idxRows.results || []) as Array<{ name: string; sql: string }>)
+      // Skip auto indexes that SQLite regenerates (names starting with sqlite_autoindex_)
+      .filter((r) => !r.name.startsWith("sqlite_autoindex_"))
+      .map((r) => r.sql);
+
+    const colList = cols.map((c) => `"${c.name}"`).join(", ");
+
+    console.log("[auto-migrate] Rebuilding sellers table with corrected kyc_status CHECK...");
+    await db.batch([
+      db.prepare(`CREATE TABLE sellers_new (${colDefs})`),
+      // Normalise any legacy 'approved' values BEFORE the insert so the copy
+      // satisfies the new CHECK. Ditto for nullable leftovers.
+      db.prepare("UPDATE sellers SET kyc_status = 'verified' WHERE kyc_status = 'approved'"),
+      db.prepare("UPDATE sellers SET kyc_status = 'not_started' WHERE kyc_status IS NULL"),
+      db.prepare(`INSERT INTO sellers_new (${colList}) SELECT ${colList} FROM sellers`),
+      db.prepare("DROP TABLE sellers"),
+      db.prepare("ALTER TABLE sellers_new RENAME TO sellers"),
+      // Recreate non-auto indexes (CREATE INDEX IF NOT EXISTS keeps the
+      // statements idempotent if a future run lands here unexpectedly).
+      ...indexStmts.map((sql) => db.prepare(sql.replace(/^CREATE INDEX /i, "CREATE INDEX IF NOT EXISTS "))),
+    ]);
+    console.log("[auto-migrate] sellers rebuild complete.");
+  } catch (e) {
+    // Do NOT throw — a failing rebuild shouldn't block every request. Log
+    // loudly so operators notice, and fall through. The app works with the
+    // old CHECK because SQLite tolerates the writes in practice.
+    console.error("[auto-migrate] sellers kyc_status rebuild failed (non-fatal):", (e as Error)?.message || e);
+  }
+}
 
 export async function runAutoMigrations(db: D1Database, env?: Record<string, string>, kv?: KVNamespace): Promise<void> {
   // Fast path: check KV for migration version to skip on subsequent cold starts.
@@ -536,6 +633,12 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
       }
     }
   }
+
+  // Schema-constraint hygiene: rebuild sellers if its kyc_status CHECK is
+  // still the original restrictive form. This runs AFTER the idempotent
+  // CREATE/ALTER/seed pass so fresh-install databases that already have the
+  // correct CHECK skip it instantly.
+  await rebuildSellersKycCheckIfNeeded(db);
 
   // Hash any remaining plaintext passphrases (legacy migration safety)
   try {

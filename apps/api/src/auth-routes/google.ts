@@ -24,7 +24,10 @@ googleAuthRouter.post("/auth/google", async (context) => {
   }
 
   // Verify the Google ID token via Google's tokeninfo endpoint
-  const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.credential)}`);
+  const googleRes = await fetch(
+    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.credential)}`,
+    { signal: AbortSignal.timeout(10_000) },
+  );
   if (!googleRes.ok) {
     return context.json({ error: "Invalid Google credential." }, 401);
   }

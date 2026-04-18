@@ -65,6 +65,9 @@ export async function sendPush(
       // Note: Full Web Push encryption requires ECDH + HKDF which is complex.
       // For Cloudflare Workers, we send a simple fetch to the push endpoint.
       // In production, use a Web Push library or implement RFC 8291 encryption.
+      // Cap the push-service call — these are third-party endpoints (FCM,
+      // Mozilla autopush, etc.) and a slow one shouldn't stall the whole
+      // broadcast loop.
       const resp = await fetch(sub.endpoint, {
         method: "POST",
         headers: {
@@ -72,6 +75,7 @@ export async function sendPush(
           TTL: "86400",
         },
         body,
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (resp.status === 201 || resp.status === 200) {

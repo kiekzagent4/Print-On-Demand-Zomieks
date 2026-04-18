@@ -234,6 +234,7 @@ async function pushCloudflareSecret(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ name: secretName, text: secretValue, type: "secret_text" }),
+      signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
       const body = await res.text();

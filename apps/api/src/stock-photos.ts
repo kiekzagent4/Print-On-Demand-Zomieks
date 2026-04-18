@@ -52,6 +52,7 @@ stockPhotosRouter.get("/seller/stock-photos/search", async (context) => {
 
   const response = await fetch(url.toString(), {
     headers: { Authorization: apiKey },
+    signal: AbortSignal.timeout(10_000),
   });
 
   if (!response.ok) {
