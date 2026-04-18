@@ -5,6 +5,7 @@
  */
 
 import { hashPassword } from "./security";
+import { addCentsColumnSql } from "./money";
 
 const createStatements: string[] = [
   // 0001
@@ -267,6 +268,47 @@ const alterStatements: string[] = [
   "ALTER TABLE orders ADD COLUMN delivery_confirmed_at TEXT DEFAULT NULL",
   "ALTER TABLE partner_orders ADD COLUMN payout_status TEXT DEFAULT 'pending'",
   "ALTER TABLE partner_orders ADD COLUMN payout_at TEXT DEFAULT NULL",
+
+  // ─── INTEGER-cents companion columns ───────────────────────────────────
+  // Every REAL-ZAR money column gets a VIRTUAL generated `_cents` projection
+  // computed as CAST(ROUND(col * 100) AS INTEGER). These columns are not
+  // stored; SQLite computes them on read, which means:
+  //   - No data migration and no possibility of drift between the two columns.
+  //   - Callers that want integer-cents semantics read <col>_cents directly.
+  //   - Writes still target the REAL column (wrapped in the ROUND hardening
+  //     applied at each write site) — both views stay coherent.
+  // If a prior deploy already added the column, the "duplicate column" error
+  // is caught by the ALTER fallback loop in runAutoMigrations.
+  addCentsColumnSql("seller_balances", "available_amount"),
+  addCentsColumnSql("seller_balances", "pending_amount"),
+  addCentsColumnSql("seller_balances", "lifetime_earned"),
+  addCentsColumnSql("ledger_entries", "amount"),
+  addCentsColumnSql("ledger_entries", "balance_after"),
+  addCentsColumnSql("orders", "unit_price"),
+  addCentsColumnSql("orders", "subtotal"),
+  addCentsColumnSql("orders", "platform_fee"),
+  addCentsColumnSql("orders", "seller_amount"),
+  addCentsColumnSql("orders", "shipping_amount"),
+  addCentsColumnSql("orders", "vat_amount"),
+  addCentsColumnSql("orders", "partner_price_at_order"),
+  addCentsColumnSql("orders", "actual_shipping_cost"),
+  addCentsColumnSql("orders", "shipping_markup"),
+  addCentsColumnSql("payments", "amount"),
+  addCentsColumnSql("refunds", "amount"),
+  addCentsColumnSql("withdrawal_requests", "amount"),
+  addCentsColumnSql("partner_orders", "partner_price"),
+  addCentsColumnSql("partner_orders", "shipping_amount"),
+  addCentsColumnSql("seller_subscriptions", "amount_zar"),
+  addCentsColumnSql("partner_subscriptions", "amount_zar"),
+  addCentsColumnSql("products", "base_price"),
+  addCentsColumnSql("products", "markup"),
+  addCentsColumnSql("theme_catalog", "price_zar"),
+  addCentsColumnSql("competitions", "prize_1st"),
+  addCentsColumnSql("competitions", "prize_2nd"),
+  addCentsColumnSql("competitions", "prize_3rd"),
+  addCentsColumnSql("referral_events", "sale_amount"),
+  addCentsColumnSql("referral_events", "commission_amount"),
+  addCentsColumnSql("product_templates", "price_zar"),
 ];
 
 const indexStatements: string[] = [
@@ -501,9 +543,9 @@ const seedInserts: string[] = [
 
 // Migration version — bump this when adding new statements to force a re-run
 // Bumped on every schema-shape change so KV-cached "done" stamps are
-// invalidated and the next cold start re-runs the chain. v46 adds the
-// sellers.kyc_status CHECK-constraint rebuild.
-const MIGRATION_VERSION = "v46";
+// invalidated and the next cold start re-runs the chain. v47 adds
+// INTEGER-cents companion columns on every money table.
+const MIGRATION_VERSION = "v47";
 
 /**
  * Rebuild the `sellers` table if its kyc_status CHECK constraint is still the

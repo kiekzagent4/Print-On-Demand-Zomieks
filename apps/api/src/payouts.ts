@@ -313,20 +313,27 @@ payoutsRouter.get("/seller/balance", async (context) => {
 
   // Sandbox: return balance from unified blob
   const { getSandboxData: getSB } = await import("./sandbox-helpers");
+  const { zarToCents } = await import("./money");
   const sandbox = await getSB(database, user.id);
   if (sandbox) {
     return context.json({
       sellerId: user.id,
       availableAmount: sandbox.finances.availableBalance,
       pendingAmount: sandbox.finances.pendingBalance,
+      availableCents: zarToCents(sandbox.finances.availableBalance),
+      pendingCents: zarToCents(sandbox.finances.pendingBalance),
       updatedAt: new Date().toISOString(),
     });
   }
 
+  // Read both the REAL columns (for back-compat with older clients) and the
+  // integer-cents companions (new canonical form). Clients that want exact
+  // arithmetic operate on *_cents; the REAL amounts are kept so existing
+  // display code keeps working during the transition.
   const balance = await database
     .prepare(
       `
-      SELECT available_amount, pending_amount, updated_at
+      SELECT available_amount, pending_amount, available_amount_cents, pending_amount_cents, updated_at
       FROM seller_balances
       WHERE seller_id = ?1
       `
@@ -338,6 +345,8 @@ payoutsRouter.get("/seller/balance", async (context) => {
     sellerId: user.id,
     availableAmount: Number(balance?.available_amount || 0),
     pendingAmount: Number(balance?.pending_amount || 0),
+    availableCents: Number(balance?.available_amount_cents || 0),
+    pendingCents: Number(balance?.pending_amount_cents || 0),
     updatedAt: balance?.updated_at ? String(balance.updated_at) : null
   });
 });
@@ -685,16 +694,21 @@ payoutsRouter.post("/payout_requests", async (context) => {
     return context.json({ error: `Minimum withdrawal is R${minWithdrawal}.` }, 400);
   }
 
-  // 3. Check available balance
+  // 3. Check available balance. Compare in integer-cents to avoid any
+  // float-equality gotchas at the boundary (e.g. payload.amount 250.50 vs
+  // stored 250.5 — both are the same cents value but different floats).
+  const { zarToCents, centsToZarString } = await import("./money");
   const balance = await database
-    .prepare(`SELECT available_amount FROM seller_balances WHERE seller_id = ?1`)
+    .prepare(`SELECT available_amount, available_amount_cents FROM seller_balances WHERE seller_id = ?1`)
     .bind(user.id)
-    .first<{ available_amount: number }>();
+    .first<{ available_amount: number; available_amount_cents: number | null }>();
 
-  const available = Number(balance?.available_amount || 0);
-  if (payload.amount > available) {
-    return context.json({ error: `Insufficient balance. Available: R${available.toFixed(2)}` }, 400);
+  const availableCents = Number(balance?.available_amount_cents ?? zarToCents(balance?.available_amount ?? 0));
+  const requestedCents = zarToCents(payload.amount);
+  if (requestedCents > availableCents) {
+    return context.json({ error: `Insufficient balance. Available: R${centsToZarString(availableCents)}` }, 400);
   }
+  const available = Number(balance?.available_amount || 0);
 
   // 4. Mask bank details for record
   let bankDetails: Record<string, string> = {};

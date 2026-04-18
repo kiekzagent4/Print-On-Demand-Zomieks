@@ -154,7 +154,7 @@ sellerProfileRouter.get("/seller/transactions", async (context) => {
   const cursor = context.req.query("cursor");
   const typeFilter = context.req.query("type");
 
-  let query = `SELECT id, type, amount, balance_after, reference_type, reference_id, description, created_at
+  let query = `SELECT id, type, amount, amount_cents, balance_after, balance_after_cents, reference_type, reference_id, description, created_at
                FROM ledger_entries WHERE seller_id = ?1`;
   const binds: unknown[] = [user.id];
   let bindIdx = 2;
@@ -247,8 +247,10 @@ sellerProfileRouter.get("/seller/transactions/export", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
   const user = getUserContext(context);
 
+  // Include the *_cents projections so clients can work in integer units
+  // and avoid display-time float rounding errors.
   const result = await database.prepare(
-    `SELECT type, description, amount, balance_after, reference_type, reference_id, created_at
+    `SELECT type, description, amount, amount_cents, balance_after, balance_after_cents, reference_type, reference_id, created_at
      FROM ledger_entries WHERE seller_id = ?1
      ORDER BY created_at DESC`
   ).bind(user.id).all();
