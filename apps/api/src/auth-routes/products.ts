@@ -1,5 +1,6 @@
 import { getUserContext, requireRole } from "../auth";
 import { mapProduct, requireDatabase } from "../db";
+import { zarToCents } from "../money";
 import { createRouter } from "./types";
 
 export const productsRouter = createRouter();
@@ -149,7 +150,8 @@ productsRouter.post("/products", async (context) => {
     )
     .bind(
       id, user.id, payload.name, payload.description || "",
-      payload.basePrice, payload.markup,
+      // Seller UI sends rand; store integer cents.
+      zarToCents(payload.basePrice), zarToCents(payload.markup),
       payload.designText || "", payload.designImageUrl || null,
       payload.designImageUrlBack || null,
       payload.designJson || null, payload.designJsonBack || null,
@@ -314,8 +316,9 @@ productsRouter.patch("/products/:id", async (context) => {
     .bind(
       payload.name,
       payload.description || "",
-      payload.basePrice,
-      payload.markup,
+      // Seller UI sends rand; store integer cents.
+      zarToCents(payload.basePrice),
+      zarToCents(payload.markup),
       payload.designText || "",
       payload.designImageUrl || null,
       payload.designImageUrlBack || null,

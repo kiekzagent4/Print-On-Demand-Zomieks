@@ -81,9 +81,19 @@ adminOrdersRouter.get("/admin/orders", async (context) => {
   binds.push(limit + 1); // fetch one extra to determine if there's a next page
 
   const result = await database.prepare(query).bind(...binds).all();
-  const rows = result.results || [];
+  const rows = (result.results || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
-  const items = hasMore ? rows.slice(0, limit) : rows;
+  const itemsRaw = hasMore ? rows.slice(0, limit) : rows;
+  // Convert integer cents → rand for every money column in the response.
+  const items = itemsRaw.map((r) => ({
+    ...r,
+    subtotal: centsToZar(Number(r.subtotal || 0)),
+    platform_fee: centsToZar(Number(r.platform_fee || 0)),
+    seller_amount: centsToZar(Number(r.seller_amount || 0)),
+    subtotal_cents: Number(r.subtotal || 0),
+    platform_fee_cents: Number(r.platform_fee || 0),
+    seller_amount_cents: Number(r.seller_amount || 0),
+  }));
   const nextCursor = hasMore ? String((items[items.length - 1] as Record<string, unknown>).created_at) : null;
 
   return context.json({ orders: items, nextCursor });

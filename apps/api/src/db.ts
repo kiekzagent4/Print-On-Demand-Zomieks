@@ -35,12 +35,14 @@ export function requireDatabase(context: Context) {
 }
 
 export function mapProduct(row: Record<string, unknown>): ProductRecord {
+  // products.base_price + .markup are integer cents in D1 — convert here so
+  // every caller through mapProduct continues to see rand-denominated values.
   return {
     id: String(row.id),
     sellerId: String(row.seller_id),
     name: String(row.name),
-    basePrice: Number(row.base_price),
-    markup: Number(row.markup),
+    basePrice: Number(row.base_price) / 100,
+    markup: Number(row.markup) / 100,
     designText: String(row.design_text),
     designImageUrl: row.design_image_url ? String(row.design_image_url) : null,
     designImageUrlBack: row.design_image_url_back ? String(row.design_image_url_back) : null,

@@ -6,12 +6,14 @@ import { mapProduct } from "../db";
 
 describe("mapProduct", () => {
   it("should map a database row to a ProductRecord", () => {
+    // products.base_price + .markup are stored as integer cents in D1;
+    // mapProduct converts them to rand-denominated floats for the frontend.
     const row = {
       id: "prod-123",
       seller_id: "seller-456",
       name: "Test Shirt",
-      base_price: 150,
-      markup: 50,
+      base_price: 15000, // 150.00 ZAR in cents
+      markup: 5000,       // 50.00 ZAR in cents
       design_text: "Custom Text",
       design_image_url: "https://example.com/image.png",
       design_json: '{"objects":[]}',
@@ -92,12 +94,13 @@ describe("mapProduct", () => {
   });
 
   it("should convert numeric values correctly", () => {
+    // Storage is integer cents; display is rand.
     const row = {
       id: "prod-1",
       seller_id: "s-1",
       name: "Shirt",
-      base_price: "199.99",
-      markup: "49.99",
+      base_price: "19999", // 199.99 ZAR in cents, as string (D1 REAL cast may return string)
+      markup: "4999",       // 49.99 ZAR in cents
       design_text: "Test",
       design_image_url: null,
       design_json: null,

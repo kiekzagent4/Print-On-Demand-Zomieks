@@ -437,14 +437,20 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
 
   const products = productRows.map((row) => {
     const value = row as Record<string, unknown>;
-    const basePrice = Number(value.base_price);
-    const markup = Number(value.markup);
+    // products.base_price + .markup are integer cents.
+    const basePriceCents = Number(value.base_price);
+    const markupCents = Number(value.markup);
+    const basePrice = basePriceCents / 100;
+    const markup = markupCents / 100;
     return {
       id: String(value.id),
       name: String(value.name),
       basePrice,
       markup,
-      salePrice: basePrice + markup,
+      salePrice: (basePriceCents + markupCents) / 100,
+      basePriceCents,
+      markupCents,
+      salePriceCents: basePriceCents + markupCents,
       designImageUrl: value.design_image_url ? String(value.design_image_url) : null,
       designImageUrlBack: value.design_image_url_back ? String(value.design_image_url_back) : null,
       mockupImageUrlFront: value.mockup_image_url_front ? String(value.mockup_image_url_front) : null,

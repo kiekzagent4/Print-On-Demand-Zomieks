@@ -1457,8 +1457,19 @@ ordersRouter.get("/seller/sales", async (context) => {
 
   const rows = (result.results || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
-  const page = hasMore ? rows.slice(0, limit) : rows;
-  const nextCursor = hasMore ? String(page[page.length - 1].created_at) : null;
+  const pageRaw = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String(pageRaw[pageRaw.length - 1].created_at) : null;
+
+  // orders money columns are integer cents — convert for display.
+  const sales = pageRaw.map((r) => ({
+    ...r,
+    subtotal: centsToZar(Number(r.subtotal || 0)),
+    platform_fee: centsToZar(Number(r.platform_fee || 0)),
+    seller_amount: centsToZar(Number(r.seller_amount || 0)),
+    subtotal_cents: Number(r.subtotal || 0),
+    platform_fee_cents: Number(r.platform_fee || 0),
+    seller_amount_cents: Number(r.seller_amount || 0),
+  }));
 
   /* Lifetime stats — one extra round-trip, but the seller's mental
      model expects the totals at the top of the page. */
@@ -1477,12 +1488,14 @@ ordersRouter.get("/seller/sales", async (context) => {
     .first<Record<string, number>>();
 
   return context.json({
-    sales: page,
+    sales,
     nextCursor,
     totals: {
       totalOrders: Number(totalsRow?.total_orders || 0),
-      totalEarnings: Number(totalsRow?.total_earnings || 0),
-      grossSales: Number(totalsRow?.gross_sales || 0),
+      totalEarnings: centsToZar(Number(totalsRow?.total_earnings || 0)),
+      grossSales: centsToZar(Number(totalsRow?.gross_sales || 0)),
+      totalEarningsCents: Number(totalsRow?.total_earnings || 0),
+      grossSalesCents: Number(totalsRow?.gross_sales || 0),
     },
   });
 });
@@ -1510,7 +1523,15 @@ ordersRouter.get("/seller/sample-orders", async (context) => {
     .bind(user.id)
     .all();
 
-  return context.json({ orders: result.results || [] });
+  // Convert money cents → rand for display.
+  const orders = (result.results || []).map((r: Record<string, unknown>) => ({
+    ...r,
+    subtotal: centsToZar(Number(r.subtotal || 0)),
+    shipping_amount: centsToZar(Number(r.shipping_amount || 0)),
+    subtotal_cents: Number(r.subtotal || 0),
+    shipping_amount_cents: Number(r.shipping_amount || 0),
+  }));
+  return context.json({ orders });
 });
 
 /* ------------------------------------------------------------------ */

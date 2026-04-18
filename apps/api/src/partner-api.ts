@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requirePartner } from "./partner-auth";
 import { requireDatabase } from "./db";
+import { centsToZar } from "./money";
 
 interface PartnerProfileRow {
   id: string; name: string; email: string; phone: string | null;
@@ -208,9 +209,13 @@ partnerApiRouter.get("/partner/orders", async (c) => {
     tshirtColor: r.tshirt_color,
     tshirtSize: r.tshirt_size,
     quantity: r.quantity,
-    partnerPrice: r.partner_price,
-    shippingReimbursement: Number(r.shipping_amount) || 0,
-    totalEarning: (Number(r.partner_price) || 0) + (Number(r.shipping_amount) || 0),
+    // partner_orders.partner_price + .shipping_amount are integer cents.
+    partnerPrice: centsToZar(Number(r.partner_price) || 0),
+    shippingReimbursement: centsToZar(Number(r.shipping_amount) || 0),
+    totalEarning: centsToZar((Number(r.partner_price) || 0) + (Number(r.shipping_amount) || 0)),
+    partnerPriceCents: Number(r.partner_price) || 0,
+    shippingReimbursementCents: Number(r.shipping_amount) || 0,
+    totalEarningCents: (Number(r.partner_price) || 0) + (Number(r.shipping_amount) || 0),
     status: r.status,
     assignedAt: r.assigned_at,
     acceptedAt: r.accepted_at,
@@ -293,9 +298,12 @@ partnerApiRouter.get("/partner/orders/:id", async (c) => {
     tshirtColor: row.tshirt_color,
     tshirtSize: row.tshirt_size,
     quantity: row.quantity,
-    partnerPrice: row.partner_price,
-    shippingReimbursement: Number(row.shipping_amount) || 0,
-    totalEarning: (Number(row.partner_price) || 0) + (Number(row.shipping_amount) || 0),
+    partnerPrice: centsToZar(Number(row.partner_price) || 0),
+    shippingReimbursement: centsToZar(Number(row.shipping_amount) || 0),
+    totalEarning: centsToZar((Number(row.partner_price) || 0) + (Number(row.shipping_amount) || 0)),
+    partnerPriceCents: Number(row.partner_price) || 0,
+    shippingReimbursementCents: Number(row.shipping_amount) || 0,
+    totalEarningCents: (Number(row.partner_price) || 0) + (Number(row.shipping_amount) || 0),
     status: row.status,
     assignedAt: row.assigned_at,
     acceptedAt: row.accepted_at,
@@ -543,16 +551,24 @@ partnerApiRouter.get("/partner/balance", async (c) => {
     ).bind(partner.id).first<{ total: number }>(),
   ]);
 
-  const totalEarned = earned?.total || 0;
-  const totalPaid = paid?.total || 0;
-  const totalPending = pendingWithdrawals?.total || 0;
+  // All partner_* money columns are integer cents.
+  const totalEarnedCents = Number(earned?.total || 0);
+  const totalPaidCents = Number(paid?.total || 0);
+  const totalPendingCents = Number(pendingWithdrawals?.total || 0);
+  const balanceOwedCents = totalEarnedCents - totalPaidCents;
+  const availableCents = totalEarnedCents - totalPaidCents - totalPendingCents;
 
   return c.json({
-    totalEarned,
-    totalPaid,
-    pendingWithdrawals: totalPending,
-    balanceOwed: totalEarned - totalPaid,
-    availableForWithdrawal: totalEarned - totalPaid - totalPending,
+    totalEarned: centsToZar(totalEarnedCents),
+    totalPaid: centsToZar(totalPaidCents),
+    pendingWithdrawals: centsToZar(totalPendingCents),
+    balanceOwed: centsToZar(balanceOwedCents),
+    availableForWithdrawal: centsToZar(availableCents),
+    totalEarnedCents,
+    totalPaidCents,
+    pendingWithdrawalsCents: totalPendingCents,
+    balanceOwedCents,
+    availableForWithdrawalCents: availableCents,
   });
 });
 
@@ -576,7 +592,8 @@ partnerApiRouter.get("/partner/payments", async (c) => {
   return c.json({
     payments: (payments.results as unknown as PartnerPaymentRow[] || []).map((p) => ({
       id: p.id,
-      amount: p.amount,
+      amount: centsToZar(Number(p.amount) || 0),
+      amountCents: Number(p.amount) || 0,
       status: p.status,
       reference: p.reference,
       createdAt: p.created_at,
@@ -607,7 +624,10 @@ partnerApiRouter.post("/partner/withdrawals", async (c) => {
     return c.json({ error: "Maximum withdrawal amount is R500,000." }, 400);
   }
 
-  // Calculate available balance
+  // body.amount is rand; all storage is integer cents.
+  const requestedCents = Math.round(body.amount * 100);
+
+  // Calculate available balance (integer cents math)
   const [earned, paid, pendingWd] = await Promise.all([
     db.prepare(
       "SELECT COALESCE(SUM(partner_price), 0) AS total FROM partner_orders WHERE partner_id = ?1 AND status = 'completed'",
@@ -620,20 +640,20 @@ partnerApiRouter.post("/partner/withdrawals", async (c) => {
     ).bind(partner.id).first<{ total: number }>(),
   ]);
 
-  const available = (earned?.total || 0) - (paid?.total || 0) - (pendingWd?.total || 0);
+  const availableCents = Number(earned?.total || 0) - Number(paid?.total || 0) - Number(pendingWd?.total || 0);
 
-  if (body.amount > available) {
-    return c.json({ error: `Insufficient balance. Available: R${available.toFixed(2)}` }, 400);
+  if (requestedCents > availableCents) {
+    return c.json({ error: `Insufficient balance. Available: R${centsToZar(availableCents).toFixed(2)}` }, 400);
   }
 
-  // Dedup: reject if same partner+amount within 60s
+  // Dedup: reject if same partner+amount within 60s (compare in cents).
   const recent = await db
     .prepare(
       `SELECT id FROM partner_withdrawal_requests
        WHERE partner_id = ?1 AND amount = ?2 AND status = 'requested'
        AND created_at > datetime('now', '-60 seconds')`,
     )
-    .bind(partner.id, body.amount)
+    .bind(partner.id, requestedCents)
     .first<{ id: string }>();
 
   if (recent) {
@@ -672,7 +692,7 @@ partnerApiRouter.post("/partner/withdrawals", async (c) => {
       `INSERT INTO partner_withdrawal_requests (id, partner_id, amount, bank_name, account_number_masked, status)
        VALUES (?1, ?2, ?3, ?4, ?5, 'requested')`,
     )
-    .bind(id, partner.id, body.amount, bankName, accountMasked)
+    .bind(id, partner.id, requestedCents, bankName, accountMasked)
     .run();
 
   return c.json({ ok: true, id, status: "requested" }, 201);
@@ -698,7 +718,8 @@ partnerApiRouter.get("/partner/withdrawals", async (c) => {
   return c.json({
     withdrawals: (rows.results as unknown as PartnerWithdrawalRow[] || []).map((w) => ({
       id: w.id,
-      amount: w.amount,
+      amount: centsToZar(Number(w.amount) || 0),
+      amountCents: Number(w.amount) || 0,
       bankName: w.bank_name,
       accountNumberMasked: w.account_number_masked,
       status: w.status,
@@ -758,13 +779,15 @@ partnerApiRouter.get("/partner/analytics", async (c) => {
       completedOrders,
       pendingOrders: Number(s.pending_orders) || 0,
       activeOrders: Number(s.active_orders) || 0,
-      totalEarned: Number(s.total_earned) || 0,
+      totalEarned: centsToZar(Number(s.total_earned) || 0),
+      totalEarnedCents: Number(s.total_earned) || 0,
       avgFulfillmentHours: Number(s.avg_fulfillment_hours) || 0,
       completionRate: totalOrders > 0 ? (completedOrders / totalOrders) * 100 : 0,
     },
     monthlyEarnings: (monthlyRes.results as unknown as MonthlyEarningRow[] || []).map((r) => ({
       month: r.month,
-      totalEarned: Number(r.total_earned) || 0,
+      totalEarned: centsToZar(Number(r.total_earned) || 0),
+      totalEarnedCents: Number(r.total_earned) || 0,
       orderCount: Number(r.order_count) || 0,
     })),
   });

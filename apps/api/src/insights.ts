@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
+import { centsToZar } from "./money";
 
 type Variables = {
   user: {
@@ -46,5 +47,17 @@ insightsRouter.get("/seller/products/insights", async (context) => {
     .bind(user.id)
     .all();
 
-  return context.json({ products: result.results || [] });
+  // Every money column is integer cents — convert for frontend consumption.
+  const products = (result.results || []).map((r: Record<string, unknown>) => ({
+    ...r,
+    base_price: centsToZar(Number(r.base_price || 0)),
+    markup: centsToZar(Number(r.markup || 0)),
+    gross_sales: centsToZar(Number(r.gross_sales || 0)),
+    seller_earnings: centsToZar(Number(r.seller_earnings || 0)),
+    base_price_cents: Number(r.base_price || 0),
+    markup_cents: Number(r.markup || 0),
+    gross_sales_cents: Number(r.gross_sales || 0),
+    seller_earnings_cents: Number(r.seller_earnings || 0),
+  }));
+  return context.json({ products });
 });

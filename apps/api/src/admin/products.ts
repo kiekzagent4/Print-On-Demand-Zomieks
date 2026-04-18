@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { checkRateLimit, sanitizeText } from "../security";
+import { centsToZar, zarToCents } from "../money";
 
 type Variables = {
   user: {
@@ -54,9 +55,17 @@ productsRouter.get("/admin/products", async (context) => {
   }
 
   const result = await database.prepare(query).bind(...binds).all();
-  const rows = result.results || [];
+  const rows = (result.results || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
-  const products = hasMore ? rows.slice(0, limit) : rows;
+  const productsRaw = hasMore ? rows.slice(0, limit) : rows;
+  // products.base_price + .markup are integer cents — convert for display.
+  const products = productsRaw.map((r) => ({
+    ...r,
+    base_price: centsToZar(Number(r.base_price || 0)),
+    markup: centsToZar(Number(r.markup || 0)),
+    base_price_cents: Number(r.base_price || 0),
+    markup_cents: Number(r.markup || 0),
+  }));
   const nextCursor = hasMore ? String((products[products.length - 1] as Record<string, unknown>).updated_at) : null;
 
   return context.json({ products, nextCursor });
@@ -106,8 +115,14 @@ productsRouter.patch("/admin/products/:id/pricing", async (context) => {
     return context.json({ error: "Product not found." }, 404);
   }
 
-  const nextBase = payload.basePrice ?? Number(existing.base_price);
-  const nextMarkup = payload.markup ?? Number(existing.markup);
+  // payload.basePrice / payload.markup come from the admin UI as rand.
+  // products.base_price and .markup are integer cents.
+  const nextBaseCents = payload.basePrice !== undefined
+    ? zarToCents(payload.basePrice)
+    : Number(existing.base_price);
+  const nextMarkupCents = payload.markup !== undefined
+    ? zarToCents(payload.markup)
+    : Number(existing.markup);
 
   await database
     .prepare(
@@ -119,8 +134,15 @@ productsRouter.patch("/admin/products/:id/pricing", async (context) => {
       WHERE id = ?3
       `
     )
-    .bind(nextBase, nextMarkup, id)
+    .bind(nextBaseCents, nextMarkupCents, id)
     .run();
 
-  return context.json({ ok: true, id, basePrice: nextBase, markup: nextMarkup });
+  return context.json({
+    ok: true,
+    id,
+    basePrice: centsToZar(nextBaseCents),
+    markup: centsToZar(nextMarkupCents),
+    basePriceCents: nextBaseCents,
+    markupCents: nextMarkupCents,
+  });
 });
