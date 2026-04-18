@@ -35,18 +35,23 @@ type OzowConfig = {
   isTest: boolean;
 };
 
-/** Module-scoped cache; updated every time we reload from D1. */
+/**
+ * Module-scoped cache; updated every time we reload from D1. Only trusted
+ * when `isOzowConfigLoaded()` agrees — otherwise the TTL has expired and
+ * the value may be stale, so we fall through to the env bindings.
+ */
 let cached: OzowConfig | null = null;
 
 /**
  * Read the current Ozow config.
  *
- * Prefers the module cache (populated by `loadOzowConfig` middleware) and
- * falls back to the Worker `env` bindings so unit tests and code paths that
- * haven't gone through the middleware still work.
+ * Prefers the module cache when it's still within the TTL window (see
+ * ozow-config-cache.ts). Falls back to the Worker `env` bindings — which
+ * the middleware overwrites on every reload — so stale credentials can't
+ * survive a test↔live toggle beyond the configured TTL.
  */
 export function getOzowConfig(env: Record<string, unknown>): OzowConfig {
-  if (cached) return cached;
+  if (cached && isOzowConfigLoaded()) return cached;
   return {
     siteCode: String(env.OZOW_SITE_CODE || ""),
     privateKey: String(env.OZOW_PRIVATE_KEY || ""),
@@ -56,9 +61,10 @@ export function getOzowConfig(env: Record<string, unknown>): OzowConfig {
 }
 
 /**
- * Middleware: loads Ozow config from D1's `sys_settings` table once per
- * isolate (with TTL refresh in `ozow-config-cache.ts`) and writes the values
- * onto `context.env` for downstream consumers.
+ * Middleware: loads Ozow config from D1's `sys_settings` table, refreshing
+ * every TTL-window (see ozow-config-cache.ts) so admin toggles propagate to
+ * every isolate within bounded time. Writes the values onto `context.env`
+ * so existing handlers that read `env.OZOW_*` Just Work.
  */
 export async function loadOzowConfig(context: Context, next: Next): Promise<void> {
   if (isOzowConfigLoaded()) return next();
