@@ -6,6 +6,7 @@ import {
   checkRateLimit,
   sanitizeText,
 } from "../security";
+import { centsToZar } from "../money";
 import { createRouter } from "./types";
 
 export const sellerProfileRouter = createRouter();
@@ -174,9 +175,21 @@ sellerProfileRouter.get("/seller/transactions", async (context) => {
   binds.push(limit + 1);
 
   const result = await database.prepare(query).bind(...binds).all();
-  const rows = result.results || [];
+  const rows = (result.results || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
-  const transactions = hasMore ? rows.slice(0, limit) : rows;
+  const transactionsRaw = hasMore ? rows.slice(0, limit) : rows;
+  // ledger_entries are integer cents — convert for display but retain cents too.
+  const transactions = transactionsRaw.map((r) => ({
+    ...r,
+    amount: centsToZar(Number(r.amount || 0)),
+    balance_after: r.balance_after !== null && r.balance_after !== undefined
+      ? centsToZar(Number(r.balance_after))
+      : null,
+    amount_cents: Number(r.amount || 0),
+    balance_after_cents: r.balance_after !== null && r.balance_after !== undefined
+      ? Number(r.balance_after)
+      : null,
+  }));
   const nextCursor = hasMore ? String((transactions[transactions.length - 1] as Record<string, unknown>).created_at) : null;
 
   return context.json({ transactions, nextCursor });
@@ -228,13 +241,21 @@ sellerProfileRouter.get("/seller/financial-summary", async (context) => {
     ).bind(user.id).first<Record<string, number>>(),
   ]);
 
+  // orders SUMs are integer cents — convert for display.
+  const summary = (result.results || []).map((r: Record<string, unknown>) => ({
+    ...r,
+    total_revenue: centsToZar(Number(r.total_revenue || 0)),
+    total_fees: centsToZar(Number(r.total_fees || 0)),
+    total_earnings: centsToZar(Number(r.total_earnings || 0)),
+  }));
+
   return context.json({
-    summary: result.results || [],
+    summary,
     marketplace: {
       totalSales: Number(marketplaceResult?.total_sales || 0),
-      totalEarned: Number(marketplaceResult?.total_earned_cents || 0) / 100,
-      totalFees: Number(marketplaceResult?.total_fees_cents || 0) / 100,
-      totalRevenue: Number(marketplaceResult?.total_revenue_cents || 0) / 100,
+      totalEarned: centsToZar(Number(marketplaceResult?.total_earned_cents || 0)),
+      totalFees: centsToZar(Number(marketplaceResult?.total_fees_cents || 0)),
+      totalRevenue: centsToZar(Number(marketplaceResult?.total_revenue_cents || 0)),
     },
   });
 });

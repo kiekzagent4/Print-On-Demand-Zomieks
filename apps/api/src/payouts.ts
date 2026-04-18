@@ -4,6 +4,7 @@ import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { auditLog } from "./security";
 import { getSandboxData } from "./sandbox-helpers";
+import { centsToZar, centsToZarString, zarToCents } from "./money";
 
 type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
@@ -313,41 +314,42 @@ payoutsRouter.get("/seller/balance", async (context) => {
 
   // Sandbox: return balance from unified blob
   const { getSandboxData: getSB } = await import("./sandbox-helpers");
-  const { zarToCents } = await import("./money");
   const sandbox = await getSB(database, user.id);
   if (sandbox) {
+    // Sandbox fixture supplies rand figures; convert so the response shape
+    // matches real data (cents primary, rand as convenience).
+    const availableCents = zarToCents(sandbox.finances.availableBalance);
+    const pendingCents = zarToCents(sandbox.finances.pendingBalance);
     return context.json({
       sellerId: user.id,
-      availableAmount: sandbox.finances.availableBalance,
-      pendingAmount: sandbox.finances.pendingBalance,
-      availableCents: zarToCents(sandbox.finances.availableBalance),
-      pendingCents: zarToCents(sandbox.finances.pendingBalance),
+      availableCents,
+      pendingCents,
+      availableAmount: centsToZar(availableCents),
+      pendingAmount: centsToZar(pendingCents),
       updatedAt: new Date().toISOString(),
     });
   }
 
-  // Read both the REAL columns (for back-compat with older clients) and the
-  // integer-cents companions (new canonical form). Clients that want exact
-  // arithmetic operate on *_cents; the REAL amounts are kept so existing
-  // display code keeps working during the transition.
+  // seller_balances columns are integer cents. Return cents as the canonical
+  // field and a rand convenience field for existing frontend consumers.
   const balance = await database
     .prepare(
-      `
-      SELECT available_amount, pending_amount, available_amount_cents, pending_amount_cents, updated_at
-      FROM seller_balances
-      WHERE seller_id = ?1
-      `
+      `SELECT available_amount, pending_amount, updated_at
+       FROM seller_balances
+       WHERE seller_id = ?1`,
     )
     .bind(user.id)
     .first<Record<string, unknown>>();
 
+  const availableCents = Number(balance?.available_amount || 0);
+  const pendingCents = Number(balance?.pending_amount || 0);
   return context.json({
     sellerId: user.id,
-    availableAmount: Number(balance?.available_amount || 0),
-    pendingAmount: Number(balance?.pending_amount || 0),
-    availableCents: Number(balance?.available_amount_cents || 0),
-    pendingCents: Number(balance?.pending_amount_cents || 0),
-    updatedAt: balance?.updated_at ? String(balance.updated_at) : null
+    availableCents,
+    pendingCents,
+    availableAmount: centsToZar(availableCents),
+    pendingAmount: centsToZar(pendingCents),
+    updatedAt: balance?.updated_at ? String(balance.updated_at) : null,
   });
 });
 
@@ -424,11 +426,12 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
   if (recentAny) {
     return context.json({ error: "Please wait before submitting another withdrawal." }, 409);
   }
+  // All balance / ledger / withdrawal_requests storage is integer cents.
   const recentDup = await database
     .prepare(
       "SELECT id FROM withdrawal_requests WHERE seller_id = ?1 AND amount = ?2 AND status = 'requested' AND created_at > datetime('now', '-60 seconds')"
     )
-    .bind(user.id, payload.amount)
+    .bind(user.id, amountCents)
     .first();
   if (recentDup) {
     return context.json({ error: "A similar withdrawal was just submitted. Please wait before retrying." }, 409);
@@ -445,7 +448,7 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
       WHERE seller_id = ?2 AND available_amount >= ?1
       `
     )
-    .bind(payload.amount, user.id)
+    .bind(amountCents, user.id)
     .run();
 
   if (!debitResult.meta.changes) {
@@ -460,16 +463,16 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
       VALUES (?1, ?2, ?3, ?4, 'requested')
       `
     )
-    .bind(withdrawalId, user.id, payload.amount, payload.bankAccountMasked)
+    .bind(withdrawalId, user.id, amountCents, payload.bankAccountMasked)
     .run();
 
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "withdrawal",
-    amount: -payload.amount,
+    amount: -amountCents,
     referenceType: "withdrawal",
     referenceId: withdrawalId,
-    description: `Withdrawal request R${payload.amount.toFixed(2)}`,
+    description: `Withdrawal request R${centsToZarString(amountCents)}`,
   });
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
@@ -583,33 +586,36 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
      WHERE id = ?4`
   ).bind(payload.status, payload.notes || null, payload.paymentReference || null, id).run();
 
+  // withdrawal.amount is integer cents; balances and ledger are cents.
+  const withdrawalCents = Number(withdrawal.amount);
+
   if (payload.status === "paid") {
     await database.prepare(
-      `UPDATE seller_balances SET pending_amount = MAX(ROUND((pending_amount - ?1) * 100) / 100, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
-    ).bind(Number(withdrawal.amount), String(withdrawal.seller_id)).run();
+      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    ).bind(withdrawalCents, String(withdrawal.seller_id)).run();
 
     await addLedgerEntry(database, {
       sellerId: String(withdrawal.seller_id),
       type: "withdrawal_paid",
-      amount: -Number(withdrawal.amount),
+      amount: -withdrawalCents,
       referenceType: "withdrawal",
       referenceId: id,
-      description: `Withdrawal paid R${Number(withdrawal.amount).toFixed(2)}${payload.paymentReference ? ` (Ref: ${payload.paymentReference})` : ""}`,
+      description: `Withdrawal paid R${centsToZarString(withdrawalCents)}${payload.paymentReference ? ` (Ref: ${payload.paymentReference})` : ""}`,
     });
   }
 
   if (payload.status === "rejected") {
     await database.prepare(
-      `UPDATE seller_balances SET pending_amount = MAX(ROUND((pending_amount - ?1) * 100) / 100, 0), available_amount = ROUND((available_amount + ?1) * 100) / 100, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
-    ).bind(Number(withdrawal.amount), String(withdrawal.seller_id)).run();
+      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), available_amount = available_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+    ).bind(withdrawalCents, String(withdrawal.seller_id)).run();
 
     await addLedgerEntry(database, {
       sellerId: String(withdrawal.seller_id),
       type: "withdrawal_reversal",
-      amount: Number(withdrawal.amount),
+      amount: withdrawalCents,
       referenceType: "withdrawal",
       referenceId: id,
-      description: `Withdrawal reversed (rejected) R${Number(withdrawal.amount).toFixed(2)}`,
+      description: `Withdrawal reversed (rejected) R${centsToZarString(withdrawalCents)}`,
     });
   }
 
@@ -694,21 +700,18 @@ payoutsRouter.post("/payout_requests", async (context) => {
     return context.json({ error: `Minimum withdrawal is R${minWithdrawal}.` }, 400);
   }
 
-  // 3. Check available balance. Compare in integer-cents to avoid any
-  // float-equality gotchas at the boundary (e.g. payload.amount 250.50 vs
-  // stored 250.5 — both are the same cents value but different floats).
-  const { zarToCents, centsToZarString } = await import("./money");
+  // 3. Check available balance in cents. Storage, comparison, and
+  // bind-time values are all cents.
   const balance = await database
-    .prepare(`SELECT available_amount, available_amount_cents FROM seller_balances WHERE seller_id = ?1`)
+    .prepare(`SELECT available_amount FROM seller_balances WHERE seller_id = ?1`)
     .bind(user.id)
-    .first<{ available_amount: number; available_amount_cents: number | null }>();
+    .first<{ available_amount: number }>();
 
-  const availableCents = Number(balance?.available_amount_cents ?? zarToCents(balance?.available_amount ?? 0));
+  const availableCents = Number(balance?.available_amount ?? 0);
   const requestedCents = zarToCents(payload.amount);
   if (requestedCents > availableCents) {
     return context.json({ error: `Insufficient balance. Available: R${centsToZarString(availableCents)}` }, 400);
   }
-  const available = Number(balance?.available_amount || 0);
 
   // 4. Mask bank details for record
   let bankDetails: Record<string, string> = {};
@@ -720,9 +723,9 @@ payoutsRouter.post("/payout_requests", async (context) => {
     ? "****" + accountNum.slice(-4)
     : "****";
 
-  // 5. Insert withdrawal request + deduct balance atomically
+  // 5. Insert withdrawal request + deduct balance atomically (all cents).
   const withdrawalId = crypto.randomUUID();
-  const newAvailable = Math.round((available - payload.amount) * 100) / 100;
+  const newAvailableCents = availableCents - requestedCents;
 
   await database.batch([
     database
@@ -730,22 +733,22 @@ payoutsRouter.post("/payout_requests", async (context) => {
         `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
          VALUES (?1, ?2, ?3, ?4, 'requested')`,
       )
-      .bind(withdrawalId, user.id, payload.amount, maskedAccount),
+      .bind(withdrawalId, user.id, requestedCents, maskedAccount),
     database
       .prepare(
         `UPDATE seller_balances SET available_amount = ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`,
       )
-      .bind(newAvailable, user.id),
+      .bind(newAvailableCents, user.id),
   ]);
 
   // 6. Record ledger entry
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "withdrawal",
-    amount: -payload.amount,
+    amount: -requestedCents,
     referenceType: "withdrawal",
     referenceId: withdrawalId,
-    description: `Withdrawal request of R${payload.amount.toFixed(2)} to ${maskedAccount}`,
+    description: `Withdrawal request of R${centsToZarString(requestedCents)} to ${maskedAccount}`,
   });
 
   return context.json({ ok: true, message: "Payout requested successfully.", withdrawalId });
@@ -787,15 +790,15 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
   let totalAmount = 0;
 
   for (const order of rows) {
-    // Batch: move pending→available AND mark order released atomically
-    // Prevents double-credit if process crashes between the two updates
+    // Batch: move pending→available AND mark order released atomically.
+    // seller_amount is cents; balances are cents — pure integer math.
     try {
       await database.batch([
         database
           .prepare(`
             UPDATE seller_balances
-            SET available_amount = ROUND((available_amount + ?1) * 100) / 100,
-                pending_amount = MAX(ROUND((pending_amount - ?1) * 100) / 100, 0),
+            SET available_amount = available_amount + ?1,
+                pending_amount = MAX(pending_amount - ?1, 0),
                 updated_at = CURRENT_TIMESTAMP
             WHERE seller_id = ?2
           `)
@@ -812,19 +815,20 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
     await addLedgerEntry(database, {
       sellerId: order.seller_id,
       type: "balance_release",
-      amount: order.seller_amount,
+      amount: order.seller_amount, // cents
       referenceType: "order",
       referenceId: order.id,
-      description: `Balance released R${order.seller_amount.toFixed(2)}`,
+      description: `Balance released R${centsToZarString(order.seller_amount)}`,
     });
 
     releasedCount++;
-    totalAmount += order.seller_amount;
+    totalAmount += order.seller_amount; // cents; exact integer accumulation
   }
 
   return context.json({
     releasedOrders: releasedCount,
-    totalAmount: Math.round(totalAmount * 100) / 100,
+    totalAmount: centsToZar(totalAmount),
+    totalCents: totalAmount,
     holdPeriodDays,
   });
 });

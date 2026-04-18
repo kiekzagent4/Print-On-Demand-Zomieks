@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { zarToCents, centsToZar, centsToZarString, addCentsColumnSql } from "../money";
+import { zarToCents, centsToZar, centsToZarString } from "../money";
 
 describe("money", () => {
   describe("zarToCents", () => {
@@ -62,14 +62,4 @@ describe("money", () => {
     });
   });
 
-  describe("addCentsColumnSql", () => {
-    it("builds a VIRTUAL generated column ALTER statement", () => {
-      const sql = addCentsColumnSql("seller_balances", "available_amount");
-      expect(sql).toContain("ALTER TABLE seller_balances");
-      expect(sql).toContain("ADD COLUMN available_amount_cents INTEGER");
-      expect(sql).toContain("GENERATED ALWAYS AS");
-      expect(sql).toContain("VIRTUAL");
-      expect(sql).toContain("CAST(ROUND(COALESCE(available_amount, 0) * 100) AS INTEGER)");
-    });
-  });
 });

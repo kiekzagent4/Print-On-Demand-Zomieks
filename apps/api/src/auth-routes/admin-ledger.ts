@@ -1,5 +1,6 @@
 import { requireRole } from "../auth";
 import { requireDatabase } from "../db";
+import { centsToZar } from "../money";
 import { createRouter } from "./types";
 
 export const adminLedgerRouter = createRouter();
@@ -44,9 +45,21 @@ adminLedgerRouter.get("/admin/ledger", async (context) => {
   binds.push(limit + 1);
 
   const result = await database.prepare(query).bind(...binds).all();
-  const rows = result.results || [];
+  const rows = (result.results || []) as Record<string, unknown>[];
   const hasMore = rows.length > limit;
-  const entries = hasMore ? rows.slice(0, limit) : rows;
+  const entriesRaw = hasMore ? rows.slice(0, limit) : rows;
+  // ledger_entries.amount + .balance_after are integer cents — convert for display.
+  const entries = entriesRaw.map((r) => ({
+    ...r,
+    amount: centsToZar(Number(r.amount || 0)),
+    balance_after: r.balance_after !== null && r.balance_after !== undefined
+      ? centsToZar(Number(r.balance_after))
+      : null,
+    amount_cents: Number(r.amount || 0),
+    balance_after_cents: r.balance_after !== null && r.balance_after !== undefined
+      ? Number(r.balance_after)
+      : null,
+  }));
   const nextCursor = hasMore ? String((entries[entries.length - 1] as Record<string, unknown>).created_at) : null;
 
   return context.json({ entries, nextCursor });

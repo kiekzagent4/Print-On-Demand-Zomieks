@@ -335,7 +335,8 @@ partnerAuthRouter.get("/partner/my-prices", requirePartner, async (c) => {
     prices: (rows.results || []).map((r: Record<string, unknown>) => ({
       id: r.id,
       product_type: r.product_type,
-      price_zar: Number(r.price_zar),
+      price_zar: Number(r.price_zar) / 100, // stored in cents
+      price_cents: Number(r.price_zar),
       created_at: r.created_at,
     })),
   });
@@ -376,36 +377,40 @@ partnerAuthRouter.post("/partner/prices/update", requirePartner, async (c) => {
       return c.json({ error: `Invalid price for ${p.product_type || "unknown"}.` }, 400);
     }
 
-    // Get current price
+    // Inbound price from partner UI is rand; storage is integer cents.
+    const requestedCents = Math.round(p.price_zar * 100);
+
+    // Get current price (stored in cents)
     const current = await db
       .prepare("SELECT price_zar FROM partner_product_prices WHERE partner_id = ?1 AND product_type = ?2")
       .bind(partner.id, p.product_type)
       .first<{ price_zar: number }>();
 
     if (current) {
-      // Price can only decrease, never increase
-      if (p.price_zar > current.price_zar) {
+      // Price can only decrease, never increase. Compare in cents.
+      const currentCents = Number(current.price_zar);
+      if (requestedCents > currentCents) {
         return c.json({
-          error: `Cannot increase price for ${p.product_type}: current R${current.price_zar.toFixed(2)}, requested R${p.price_zar.toFixed(2)}. Prices can only decrease after contract signing.`,
+          error: `Cannot increase price for ${p.product_type}: current R${(currentCents / 100).toFixed(2)}, requested R${p.price_zar.toFixed(2)}. Prices can only decrease after contract signing.`,
         }, 400);
       }
 
-      // Update existing price
+      // Update existing price (store integer cents).
       await db
         .prepare("UPDATE partner_product_prices SET price_zar = ?1 WHERE partner_id = ?2 AND product_type = ?3")
-        .bind(Math.round(p.price_zar * 100) / 100, partner.id, p.product_type)
+        .bind(requestedCents, partner.id, p.product_type)
         .run();
 
-      results.push({ product_type: p.product_type, old_price: current.price_zar, new_price: p.price_zar });
+      results.push({ product_type: p.product_type, old_price: Number(current.price_zar) / 100, new_price: p.price_zar });
     } else {
-      // New product type — allow insertion
+      // New product type — allow insertion (store integer cents).
       const priceId = crypto.randomUUID();
       await db
         .prepare(
           `INSERT INTO partner_product_prices (id, partner_id, product_type, price_zar)
            VALUES (?1, ?2, ?3, ?4)`,
         )
-        .bind(priceId, partner.id, p.product_type, Math.round(p.price_zar * 100) / 100)
+        .bind(priceId, partner.id, p.product_type, requestedCents)
         .run();
 
       results.push({ product_type: p.product_type, old_price: 0, new_price: p.price_zar });
@@ -1172,12 +1177,15 @@ partnerAuthRouter.get("/partner/subscription", requirePartner, async (c) => {
     trialOrdersUsed = count?.cnt || 0;
   }
 
+  // partner_subscriptions.amount_zar is stored as integer cents post-rebuild.
+  const amountCentsStored = Number(sub.amount_zar);
   return c.json({
     subscription: {
       planCode,
       status,
       billingCycle: String(sub.billing_cycle),
-      amountZar: Number(sub.amount_zar),
+      amountZar: amountCentsStored / 100,
+      amountCents: amountCentsStored,
       currentPeriodEnd: sub.current_period_end ? String(sub.current_period_end) : null,
       trialEndsAt: sub.trial_ends_at ? String(sub.trial_ends_at) : null,
       daysLeft,
@@ -1194,7 +1202,9 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
   const partner = c.get("partner");
   const body = await c.req.json<{ billingCycle?: string }>();
   const billingCycle = body.billingCycle === "yearly" ? "yearly" : "monthly";
-  const amount = billingCycle === "yearly" ? 9990 : 999;
+  // Subscription amounts: R999/month or R9990/year. Store as integer cents.
+  const amountZar = billingCycle === "yearly" ? 9990 : 999;
+  const amountCents = amountZar * 100;
 
   // Rate limit: 1 subscription attempt per 60 seconds
   if (!(await checkRateLimit(`partner_sub:${partner.id}`, 1, 60_000))) {
@@ -1220,7 +1230,7 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
          VALUES (?1, 'basic', 'active', ?2, ?3, ?4, datetime('now'))
          ON CONFLICT(partner_id) DO UPDATE SET plan_code = 'basic', status = 'active', billing_cycle = ?2, amount_zar = ?3, current_period_end = ?4, updated_at = datetime('now')`
       )
-      .bind(partner.id, billingCycle, amount, periodEnd)
+      .bind(partner.id, billingCycle, amountCents, periodEnd)
       .run();
 
     // Re-activate templates
@@ -1241,7 +1251,7 @@ partnerAuthRouter.post("/partner/subscription/subscribe", requirePartner, async 
     SiteCode: siteCode,
     CountryCode: "ZA",
     CurrencyCode: "ZAR",
-    Amount: amount.toFixed(2),
+    Amount: amountZar.toFixed(2),
     TransactionReference: transactionRef,
     BankReference: `Zomieks Partner ${billingCycle}`,
     Optional1: partner.id,

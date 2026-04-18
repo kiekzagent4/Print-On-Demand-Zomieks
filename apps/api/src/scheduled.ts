@@ -6,6 +6,7 @@
  */
 
 import { sendEmail, subscriptionExpiringEmail, subscriptionExpiredEmail } from "./email";
+import { centsToZarString } from "./money";
 
 interface Env {
   DB?: D1Database;
@@ -326,10 +327,11 @@ async function clearSettledFunds(db: D1Database, resendKey?: string): Promise<vo
             /* sendEmail signature is (EmailPayload, resendApiKey) —
                the first three scheduled-cron sendEmail calls had the
                args reversed. Now correct. */
+            // partnerPrice, shippingAmount, partnerEarning are integer cents.
             await sendEmail({
               to: partner.email,
-              subject: `Order ${row.order_ref} — Ready to Print (R${partnerEarning.toFixed(0)} credited)`,
-              html: `<p>Hi ${partner.name},</p><p>Funds have cleared for order <strong>${row.order_ref}</strong>. You can now start printing.</p><p><strong>R${partnerEarning.toFixed(2)}</strong> has been credited to your balance (R${partnerPrice.toFixed(2)} product + R${shippingAmount.toFixed(2)} shipping).</p><p>Log in to your dashboard to accept and fulfill this order.</p>`,
+              subject: `Order ${row.order_ref} — Ready to Print (R${centsToZarString(partnerEarning)} credited)`,
+              html: `<p>Hi ${partner.name},</p><p>Funds have cleared for order <strong>${row.order_ref}</strong>. You can now start printing.</p><p><strong>R${centsToZarString(partnerEarning)}</strong> has been credited to your balance (R${centsToZarString(partnerPrice)} product + R${centsToZarString(shippingAmount)} shipping).</p><p>Log in to your dashboard to accept and fulfill this order.</p>`,
             }, resendKey);
           }
         } catch { /* email non-critical */ }

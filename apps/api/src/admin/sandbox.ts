@@ -3,6 +3,7 @@ import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { hashPassword, createJWT, createRefreshToken } from "../security";
 import { setAuthCookies } from "../cookies";
+import { zarToCents } from "../money";
 
 type SandboxEnv = {
   JWT_SECRET?: string;
@@ -264,7 +265,11 @@ sandboxRouter.put("/admin/sandbox/:sellerId", async (context) => {
             updated_at = CURRENT_TIMESTAMP
           WHERE seller_id = ?1`
         )
-        .bind(sellerId, f.availableBalance ?? null, f.pendingBalance ?? null)
+        .bind(
+          sellerId,
+          f.availableBalance !== undefined ? zarToCents(f.availableBalance) : null,
+          f.pendingBalance !== undefined ? zarToCents(f.pendingBalance) : null,
+        )
         .run();
     }
   }
@@ -513,13 +518,14 @@ sandboxRouter.post("/admin/sandbox/:sellerId/seed", async (context) => {
     for (let i = 0; i < s.count; i++) {
       const oid = crypto.randomUUID();
       const prodIdx = orderIdx % productIds.length;
-      const basePrice = 231;
-      const markup = productNames[prodIdx].markup;
+      // Sandbox money flows in cents to match the rebuilt schema.
+      const basePrice = zarToCents(231);
+      const markup = zarToCents(productNames[prodIdx].markup);
       const unitPrice = basePrice + markup;
       const qty = Math.random() > 0.7 ? 2 : 1;
       const subtotal = unitPrice * qty;
-      const platformFee = Math.round(markup * qty * 0.15 * 100) / 100;
-      const sellerAmount = Math.round((markup * qty - platformFee) * 100) / 100;
+      const platformFee = Math.round(markup * qty * 0.15);
+      const sellerAmount = markup * qty - platformFee;
       const daysAgo = Math.floor(Math.random() * 30);
       const d = new Date(now.getTime() - daysAgo * 86400000);
       const fName = firstNames[orderIdx % firstNames.length];
@@ -540,7 +546,8 @@ sandboxRouter.post("/admin/sandbox/:sellerId/seed", async (context) => {
           `${100 + orderIdx} ${lName} Street, ${city}, ${7000 + orderIdx}`,
           qty, unitPrice, subtotal, platformFee, sellerAmount,
           colors[orderIdx % colors.length], sizes[orderIdx % sizes.length],
-          Math.round(((subtotal + 100) * 15 / 115) * 100) / 100,
+          // VAT component of (subtotal + R1.00 shipping surcharge), all in cents.
+          Math.round(((subtotal + zarToCents(100)) * 15) / 115),
           s.status, s.fulfillment,
           s.status === "shipped" || s.status === "delivered" ? `TCG${Date.now().toString(36).toUpperCase().slice(-6)}${orderIdx}` : null,
           s.status === "shipped" || s.status === "delivered" ? "The Courier Guy" : null,

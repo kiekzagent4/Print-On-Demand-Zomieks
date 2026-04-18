@@ -3,6 +3,7 @@ import { attachUserContext, getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { sendEmail, competitionEntryEmail, competitionWonEmail } from "./email";
+import { centsToZar, zarToCents } from "./money";
 
 type Env = {
   DB?: D1Database;
@@ -49,8 +50,18 @@ competitionsRouter.get("/competitions/active", async (c) => {
     .bind(comp.id)
     .all();
 
+  // competitions.prize_* are stored as integer cents — convert for display.
+  const compOut = comp
+    ? {
+        ...comp,
+        prize_1st: centsToZar(Number(comp.prize_1st || 0)),
+        prize_2nd: centsToZar(Number(comp.prize_2nd || 0)),
+        prize_3rd: centsToZar(Number(comp.prize_3rd || 0)),
+      }
+    : null;
+
   return c.json({
-    competition: comp,
+    competition: compOut,
     entrantCount: countRow?.cnt || 0,
     recentEntrants: recentEntrants.results || [],
   });
@@ -444,6 +455,7 @@ competitionsRouter.post("/admin/competitions", attachUserContext, async (c) => {
   }
 
   const id = crypto.randomUUID();
+  // prize_* values come from admin UI (rands) — persist as integer cents.
   await db
     .prepare(
       `INSERT INTO competitions (id, title, description, prize_1st, prize_2nd, prize_3rd, start_date, end_date, status)
@@ -453,9 +465,9 @@ competitionsRouter.post("/admin/competitions", attachUserContext, async (c) => {
       id,
       body.title,
       body.description || "",
-      body.prize_1st,
-      body.prize_2nd || 0,
-      body.prize_3rd || 0,
+      zarToCents(body.prize_1st),
+      zarToCents(body.prize_2nd || 0),
+      zarToCents(body.prize_3rd || 0),
       body.start_date,
       body.end_date,
     )
@@ -499,9 +511,10 @@ competitionsRouter.put("/admin/competitions/:id", attachUserContext, async (c) =
 
   addField("title", body.title);
   addField("description", body.description);
-  addField("prize_1st", body.prize_1st);
-  addField("prize_2nd", body.prize_2nd);
-  addField("prize_3rd", body.prize_3rd);
+  // Admin sends prizes in rands — convert to integer cents before binding.
+  addField("prize_1st", body.prize_1st !== undefined ? zarToCents(body.prize_1st) : undefined);
+  addField("prize_2nd", body.prize_2nd !== undefined ? zarToCents(body.prize_2nd) : undefined);
+  addField("prize_3rd", body.prize_3rd !== undefined ? zarToCents(body.prize_3rd) : undefined);
   addField("start_date", body.start_date);
   addField("end_date", body.end_date);
   addField("status", body.status);
@@ -671,7 +684,8 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
       .bind(w.sellerId)
       .first<{ email: string }>();
     if (winnerRow?.email) {
-      const wonEmail = competitionWonEmail(w.name || "there", w.place, w.amount, String(comp.title));
+      // w.amount is cents; email template expects rands.
+      const wonEmail = competitionWonEmail(w.name || "there", w.place, centsToZar(w.amount), String(comp.title));
       wonEmail.to = winnerRow.email;
       c.executionCtx.waitUntil(
         sendEmail(wonEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:winner] email failed:", err?.message || err))
@@ -786,7 +800,8 @@ competitionsRouter.post("/admin/competitions/:id/select-winners", attachUserCont
       .run();
 
     if (w.email) {
-      const wonEmail = competitionWonEmail(w.name, w.place, w.amount, String(comp.title));
+      // w.amount is cents; email template expects rands.
+      const wonEmail = competitionWonEmail(w.name, w.place, centsToZar(w.amount), String(comp.title));
       wonEmail.to = w.email;
       c.executionCtx.waitUntil(
         sendEmail(wonEmail, c.env.RESEND_API_KEY).catch((err) => console.error("[competitions:winner] email failed:", err?.message || err))

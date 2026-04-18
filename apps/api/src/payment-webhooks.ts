@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
 import { addLedgerEntry, prepareLedgerEntry } from "./ledger";
+import { centsToZar, centsToZarString, zarToCents } from "./money";
 import {
   verifyPaymentWebhookHash,
   normaliseWebhookPayload,
@@ -177,12 +178,14 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     if (!isDesignMarketplace) {
       // Ensure seller_balances row exists (safety net if checkout didn't create it),
       // bump pending balance, AND write the ledger row — all in the same atomic batch.
+      // sellerAmount is integer cents (read from orders.seller_amount).
+      // seller_balances and ledger_entries are integer cents — plain math.
       allBatchOps.push(
         database
           .prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)")
           .bind(sellerId),
         database
-          .prepare("UPDATE seller_balances SET pending_amount = ROUND((pending_amount + ?1) * 100) / 100, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
           .bind(sellerAmount, sellerId),
         prepareLedgerEntry(database, {
           sellerId,
@@ -294,7 +297,7 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
                 await sendEmail({
                   to: partnerRow.email,
                   subject: `New order assigned: ${orderRow.order_ref}`,
-                  html: `<p>Hi ${partnerRow.name},</p><p>A new order <strong>${orderRow.order_ref}</strong> has been assigned to you. <strong>R${partnerPrice.toFixed(2)}</strong> will be credited once you mark it printed.</p><p>Log in to your partner dashboard to accept and fulfill this order.</p>`,
+                  html: `<p>Hi ${partnerRow.name},</p><p>A new order <strong>${orderRow.order_ref}</strong> has been assigned to you. <strong>R${centsToZarString(partnerPrice)}</strong> will be credited once you mark it printed.</p><p>Log in to your partner dashboard to accept and fulfill this order.</p>`,
                 }, resendKey);
               }
             }
@@ -314,11 +317,13 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     const templateId = norm.optional4;
     const buyerId = norm.optional5;
     const sellerId = norm.optional2;
-    const paidAmount = parseFloat(norm.amount) || 0;
+    // Ozow sends the amount as a rand decimal string ("250.50").
+    // completeDesignMarketplacePurchase expects cents.
+    const paidCents = zarToCents(norm.amount);
     const feePct = Number(context.env.PLATFORM_FEE_PERCENT || "15");
 
     try {
-      await completeDesignMarketplacePurchase(database, templateId, buyerId, sellerId, paidAmount, feePct);
+      await completeDesignMarketplacePurchase(database, templateId, buyerId, sellerId, paidCents, feePct);
     } catch (err) {
       console.error("[payment-webhooks] design marketplace purchase failed:", (err as Error)?.message || err);
     }
@@ -344,11 +349,12 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
         database.prepare("SELECT p.name FROM products p JOIN orders o ON o.product_id = p.id WHERE o.id = ?1").bind(oid).first<Record<string, unknown>>(),
       ]);
       if (sellerInfo && sellerSub && String(sellerSub.plan_code) === "pro") {
+        // order.seller_amount is cents; email template expects rands.
         const notifEmail = sellerNewOrderEmail(
           String(sellerInfo.name || ""),
           String(order.order_ref),
           String(productInfo?.name || "Product"),
-          Number(order.seller_amount || 0),
+          centsToZar(Number(order.seller_amount || 0)),
           String(order.buyer_name || ""),
         );
         notifEmail.to = String(sellerInfo.email);
@@ -433,6 +439,7 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
 
     if (refund) {
       const orderId = String(refund.order_id);
+      // refunds.amount is integer cents.
       const refundAmount = Number(refund.amount);
 
       // Read order BEFORE updating status — we need the pre-refund state to determine
@@ -454,9 +461,10 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
         const orderFulfillment = String(order.fulfillment_status || "");
         const orderStatus = String(order.status || "");
         const fundsInAvailable = orderStatus === "delivered" || orderFulfillment === "delivered" || orderFulfillment === "shipped";
+        // refundAmount is integer cents; balances are integer cents.
         const balanceReversalSql = fundsInAvailable
-          ? "UPDATE seller_balances SET available_amount = MAX(0, ROUND((available_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
-          : "UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+          ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+          : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
         await database
           .prepare(balanceReversalSql)
           .bind(refundAmount, String(order.seller_id))
@@ -468,7 +476,7 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
           amount: -refundAmount,
           referenceType: "order",
           referenceId: orderId,
-          description: `Refund for order ${String(order.order_ref)} — R${refundAmount.toFixed(2)} via Ozow`,
+          description: `Refund for order ${String(order.order_ref)} — R${centsToZarString(refundAmount)} via Ozow`,
         });
 
         // Send refund email to buyer
@@ -481,7 +489,7 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
           String(order.order_ref),
           String(product?.name || "your product"),
           String(order.buyer_name || ""),
-          refundAmount,
+          centsToZar(refundAmount),
           "Refund processed by Ozow",
         );
         refundEmail.to = String(order.buyer_email);
@@ -558,7 +566,7 @@ paymentWebhooksRouter.post("/payments/ozow/simulate-success", async (context) =>
           .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'simulated', ?3, 'submitted', '{}')")
           .bind(fulfillmentId, orderId, orderRef),
         database
-          .prepare("UPDATE seller_balances SET pending_amount = ROUND((pending_amount + ?1) * 100) / 100, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
           .bind(sellerAmount, sellerId),
         prepareLedgerEntry(database, {
           sellerId,
@@ -585,7 +593,9 @@ paymentWebhooksRouter.post("/payments/ozow/simulate-success", async (context) =>
         database.prepare("SELECT name FROM products WHERE id = ?1").bind(String(firstOrder.product_id)).first<Record<string, unknown>>(),
         database.prepare("SELECT name, primary_color, secondary_color FROM sellers WHERE id = ?1").bind(String(firstOrder.seller_id)).first<Record<string, unknown>>(),
       ]);
-      const total = Number(firstOrder.subtotal || 0) + Number(firstOrder.shipping_amount || 0);
+      // subtotal + shipping_amount are cents — email templates expect rands.
+      const totalCents = Number(firstOrder.subtotal || 0) + Number(firstOrder.shipping_amount || 0);
+      const total = centsToZar(totalCents);
       const sellerStoreName = sellerRow?.name ? String(sellerRow.name) : "Zomieks";
       const sellerPrimaryColor = sellerRow?.primary_color ? String(sellerRow.primary_color) : undefined;
       const sellerSecondaryColor = sellerRow?.secondary_color ? String(sellerRow.secondary_color) : undefined;

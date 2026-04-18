@@ -3,6 +3,7 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { checkRateLimit } from "./security";
 import { kvCacheGet } from "./kv-cache";
+import { centsToZar } from "./money";
 
 type Env = {
   DB?: D1Database;
@@ -94,8 +95,9 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     ).bind(user.id, timeMod).all(),
   ]);
 
-  const totalRevenue = Number(kpis?.totalRevenue || 0);
-  const totalEarnings = Number(kpis?.totalEarnings || 0);
+  // Order money columns are integer cents — convert for display.
+  const totalRevenue = centsToZar(Number(kpis?.totalRevenue || 0));
+  const totalEarnings = centsToZar(Number(kpis?.totalEarnings || 0));
   const totalOrders = Number(kpis?.totalOrders || 0);
   const totalProducts = Number(kpis?.totalProducts || 0);
   const totalViews = Number(kpis?.totalViews || 0);
@@ -123,6 +125,17 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     }
   } catch { /* design_marketplace table might not exist */ }
 
+  // topProducts and revenueOverTime have money columns stored as cents.
+  // Convert to rands for the frontend display layer.
+  const topProducts = (topProds.results || []).map((r: Record<string, unknown>) => ({
+    ...r,
+    revenue: centsToZar(Number(r.revenue || 0)),
+  }));
+  const revenueOverTime = (revTime.results || []).map((r: Record<string, unknown>) => ({
+    ...r,
+    revenue: centsToZar(Number(r.revenue || 0)),
+  }));
+
   const result = {
     totalRevenue,
     totalEarnings,
@@ -130,8 +143,8 @@ analyticsRouter.get("/seller/analytics", async (c) => {
     totalProducts,
     averageOrderValue,
     conversionRate,
-    topProducts: topProds.results || [],
-    revenueOverTime: revTime.results || [],
+    topProducts,
+    revenueOverTime,
     ordersByStatus: statusCounts.results || [],
     marketplace,
   };

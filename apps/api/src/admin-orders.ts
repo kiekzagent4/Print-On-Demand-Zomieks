@@ -4,6 +4,7 @@ import { requireDatabase } from "./db";
 import { sendEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
 import { addLedgerEntry } from "./ledger";
 import { sanitizeText } from "./security";
+import { centsToZar, centsToZarString, zarToCents } from "./money";
 import {
   getOzowAuthToken,
   submitOzowRefund,
@@ -237,10 +238,11 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
   // Reverse seller balance credit when order is cancelled
   const newStatus = body.status;
   if (newStatus && (newStatus === "cancelled" || newStatus === "payment_failed") && oldStatus === "paid") {
+    // orders.seller_amount is integer cents.
     const sellerAmount = Number(currentOrder.seller_amount || 0);
     if (sellerAmount > 0) {
       await database
-        .prepare("UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+        .prepare("UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
         .bind(sellerAmount, String(currentOrder.seller_id))
         .run();
       await addLedgerEntry(database, {
@@ -285,7 +287,7 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
     }
   }
 
-  // Auto seller payout on delivery
+  // Auto seller payout on delivery. sellerAmount is integer cents.
   if (newFulfillment === "delivered" && oldFulfillment !== "delivered") {
     const sellerAmount = Number(currentOrder.seller_amount);
     const sellerId = String(currentOrder.seller_id);
@@ -293,8 +295,8 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
       await database
         .prepare(
           `UPDATE seller_balances
-           SET available_amount = ROUND((available_amount + ?1) * 100) / 100,
-               pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100),
+           SET available_amount = available_amount + ?1,
+               pending_amount = MAX(0, pending_amount - ?1),
                updated_at = CURRENT_TIMESTAMP
            WHERE seller_id = ?2`
         )
@@ -457,10 +459,14 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
     return context.json({ error: "Payment gateway not configured for refunds." }, 503);
   }
 
-  // Attempt real Ozow refund if credentials & transaction ID are available
+  // Attempt real Ozow refund if credentials & transaction ID are available.
+  // body.amount is rand (admin UI input); order.seller_amount is cents. We
+  // normalise both to cents so every downstream site works in a single unit.
   const apiBaseUrl = context.env.API_BASE_URL || "https://api.zomieks.com";
   const refundId = crypto.randomUUID();
-  const refundAmount = Number(body.amount || order.seller_amount || 0);
+  const refundAmount = body.amount !== undefined
+    ? zarToCents(body.amount)
+    : Number(order.seller_amount || 0);
 
   let ozowRefundId: string | null = null;
   let ozowError: string | null = null;
@@ -469,10 +475,11 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
     try {
       const token = await getOzowAuthToken(ozowApiKey);
       if (token) {
+        // Ozow expects a rand decimal string.
         const refundResult = await submitOzowRefund(token, {
           Id: refundId,
           TransactionId: ozowTransactionId,
-          Amount: refundAmount.toFixed(2),
+          Amount: centsToZarString(refundAmount),
           NotifyUrl: `${apiBaseUrl}/payments/ozow/refund-webhook`,
           RefundReason: body.reason.trim(),
         }, ozowPrivateKey);
@@ -515,14 +522,12 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
 
   // If no Ozow (manual mode), immediately finalize the refund
   if (!ozowRefundId || !ozowApiKey) {
+    // sellerAmount is cents. orders are cents. balances are cents.
     const sellerAmount = Number(order.seller_amount);
-    // Deduct from the correct balance bucket based on order status:
-    // - "paid" (not yet delivered): funds are still in pending_amount
-    // - "delivered": funds have been moved to available_amount
     const orderStatus = String(order.status);
     const balanceUpdateSql = orderStatus === "delivered"
-      ? "UPDATE seller_balances SET available_amount = MAX(0, ROUND((available_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
-      : "UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+      ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+      : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
     await database.batch([
       database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(orderId),
       database.prepare(balanceUpdateSql).bind(sellerAmount, sellerId),
@@ -535,7 +540,7 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
       amount: -refundAmount,
       referenceType: "order",
       referenceId: orderId,
-      description: `Manual refund for order ${orderRef} — R${refundAmount.toFixed(2)}`,
+      description: `Manual refund for order ${orderRef} — R${centsToZarString(refundAmount)}`,
     });
 
     // Record in buyer refund history (anti-scam tracking)
@@ -544,7 +549,8 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
       .bind(crypto.randomUUID(), buyerEmail, orderId, body.reason.trim(), refundAmount)
       .run();
 
-    const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, refundAmount, body.reason.trim());
+    // Email template expects rands.
+    const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, centsToZar(refundAmount), body.reason.trim());
     refundEmail.to = buyerEmail;
     context.executionCtx.waitUntil(
       sendEmail(refundEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:manual-refund] email failed:", err?.message || err))
@@ -665,11 +671,11 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
     .bind(refundId, order.id, refundAmount, reason, user.id)
     .run();
 
-  // Update order + seller balance
+  // Update order + seller balance — sellerAmount is cents.
   const orderStatus = String(fullOrder.status);
   const balSql = orderStatus === "delivered"
-    ? "UPDATE seller_balances SET available_amount = MAX(0, ROUND((available_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
-    : "UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+    ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+    : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
 
   await database.batch([
     database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(order.id),
@@ -686,20 +692,20 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
     .bind(now, reqId)
     .run();
 
-  // Ledger entry
+  // Ledger entry — amount is cents; description shows ZAR.
   await addLedgerEntry(database, {
     sellerId,
     type: "refund",
     amount: -refundAmount,
     referenceType: "order",
     referenceId: order.id,
-    description: `Refund for order ${String(fullOrder.order_ref)} — R${refundAmount.toFixed(2)}`,
+    description: `Refund for order ${String(fullOrder.order_ref)} — R${centsToZarString(refundAmount)}`,
   });
 
-  // Send buyer email
+  // Send buyer email — template expects rands.
   const buyerEmail = String(fullOrder.buyer_email);
   const buyerName = String(fullOrder.buyer_name || "");
-  const refundEmail = orderRefundedEmail(String(fullOrder.order_ref), productName, buyerName, refundAmount, reason);
+  const refundEmail = orderRefundedEmail(String(fullOrder.order_ref), productName, buyerName, centsToZar(refundAmount), reason);
   refundEmail.to = buyerEmail;
   const resendKey = (context.env as Record<string, string>).RESEND_API_KEY;
   if (resendKey) {

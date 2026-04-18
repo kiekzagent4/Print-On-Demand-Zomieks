@@ -4,6 +4,7 @@ import { requireDatabase } from "./db";
 import { addLedgerEntry } from "./ledger";
 import { buildOzowPaymentForm, postPaymentRequest } from "./ozow";
 import { checkRateLimit } from "./security";
+import { centsToZar, centsToZarString } from "./money";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -483,13 +484,12 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
     return context.json({ error: "You already own this design." }, 400);
   }
 
-  const price = Number(listing.price);
+  // listing.price is integer cents; all downstream storage is also cents.
+  const priceCents = Number(listing.price);
   const sellerId = String(listing.seller_id);
 
   // PAID design → Ozow checkout
-  if (price > 0) {
-    const priceZar = price / 100; // price stored in cents
-
+  if (priceCents > 0) {
     // Get buyer email
     const buyerRow = await database.prepare(
       `SELECT email FROM sellers WHERE id = ?1`,
@@ -502,10 +502,10 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
     const providerReference = `OZOW-DH-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
     const platformFeePercent = Number(context.env.PLATFORM_FEE_PERCENT || "15");
-    const platformFee = priceZar * (platformFeePercent / 100);
-    const sellerAmount = priceZar - platformFee;
+    const platformFeeCents = Math.round(priceCents * platformFeePercent / 100);
+    const sellerAmountCents = priceCents - platformFeeCents;
 
-    // Create order + payment records
+    // Create order + payment records (cents everywhere).
     await database.batch([
       database.prepare(`INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')`).bind(sellerId, `${sellerId}@zomieks.local`),
       database.prepare(`INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)`).bind(sellerId),
@@ -515,10 +515,10 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, quantity, unit_price, subtotal,
           platform_fee, seller_amount, currency, shipping_amount, vat_amount, status, fulfillment_status
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?7, ?8, ?9, 'ZAR', 0, 0, 'pending_payment', 'awaiting_payment')`,
-      ).bind(orderId, orderRef, templateId, sellerId, buyerEmail, "", priceZar, platformFee, sellerAmount),
+      ).bind(orderId, orderRef, templateId, sellerId, buyerEmail, "", priceCents, platformFeeCents, sellerAmountCents),
       database.prepare(
         `INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`,
-      ).bind(paymentId, orderId, providerReference, priceZar),
+      ).bind(paymentId, orderId, providerReference, priceCents),
     ]);
 
     // Build Ozow payment
@@ -529,11 +529,13 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
     const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
     if (ozowSiteCode && ozowPrivateKey) {
+      // Ozow speaks rand decimal strings ("250.50") — convert from cents.
+      const amountZar = centsToZar(priceCents);
       const ozowFields = {
         SiteCode: ozowSiteCode,
         CountryCode: "ZA",
         CurrencyCode: "ZAR",
-        Amount: priceZar.toFixed(2),
+        Amount: centsToZarString(priceCents),
         TransactionReference: orderRef,
         BankReference: orderRef.slice(0, 20),
         Optional1: orderId,
@@ -560,7 +562,7 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
             checkout: {
               provider: "ozow", method: "redirect",
               redirectUrl: result.url,
-              amount: priceZar, currency: "ZAR",
+              amount: amountZar, currency: "ZAR",
             },
           });
         }
@@ -574,7 +576,7 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
           provider: "ozow", method: "form_post",
           action: "https://pay.ozow.com/",
           fields: formFields,
-          amount: priceZar, currency: "ZAR",
+          amount: amountZar, currency: "ZAR",
         },
       });
     }
@@ -646,7 +648,7 @@ export async function completeDesignMarketplacePurchase(
   templateId: string,
   buyerId: string,
   sellerId: string,
-  priceZar: number,
+  paidCents: number,
   platformFeePercent: number,
 ) {
   const listing = await database.prepare(
@@ -662,28 +664,28 @@ export async function completeDesignMarketplacePurchase(
   ).bind(buyerId, templateId).first();
   if (existing) return;
 
+  // All monetary values are integer cents. listing.price is already cents
+  // (design_marketplace.price was always stored as cents — see the /list
+  // endpoint which rounds the inbound price).
   const priceCents = Number(listing.price);
-  const platformFee = Math.round(priceCents * platformFeePercent / 100);
-  const sellerEarns = priceCents - platformFee;
-  const sellerEarnsZar = sellerEarns / 100;
-  const platformFeeZar = platformFee / 100;
+  const platformFeeCents = Math.round(priceCents * platformFeePercent / 100);
+  const sellerEarnsCents = priceCents - platformFeeCents;
 
-  // Credit seller balance — round to cents to prevent IEEE-754 drift on repeat purchases.
-  const sellerEarnsRounded = Math.round(sellerEarnsZar * 100) / 100;
+  // Credit seller balance — pure integer math, no drift possible.
   await database.prepare(
     `INSERT INTO seller_balances (seller_id, available_amount, pending_amount, lifetime_earned, updated_at)
      VALUES (?1, ?2, 0, ?2, datetime('now'))
      ON CONFLICT(seller_id) DO UPDATE SET
-       available_amount = ROUND((available_amount + ?2) * 100) / 100,
-       lifetime_earned = ROUND((lifetime_earned + ?2) * 100) / 100,
+       available_amount = available_amount + ?2,
+       lifetime_earned = lifetime_earned + ?2,
        updated_at = datetime('now')`,
-  ).bind(sellerId, sellerEarnsRounded).run();
+  ).bind(sellerId, sellerEarnsCents).run();
 
-  // Ledger entries
+  // Ledger entries — amounts in cents.
   await addLedgerEntry(database, {
     sellerId: buyerId,
     type: "design_purchase",
-    amount: -priceZar,
+    amount: -paidCents,
     referenceType: "design_marketplace",
     referenceId: templateId,
     description: `Purchased design "${String(listing.name)}" from Design Hub`,
@@ -692,10 +694,10 @@ export async function completeDesignMarketplacePurchase(
   await addLedgerEntry(database, {
     sellerId: sellerId,
     type: "design_sale",
-    amount: sellerEarnsZar,
+    amount: sellerEarnsCents,
     referenceType: "design_marketplace",
     referenceId: templateId,
-    description: `Sold design "${String(listing.name)}" on Design Hub (R${priceZar.toFixed(2)} - R${platformFeeZar.toFixed(2)} fee)`,
+    description: `Sold design "${String(listing.name)}" on Design Hub (R${centsToZarString(paidCents)} - R${centsToZarString(platformFeeCents)} fee)`,
   });
 
   // Import design into buyer's products
@@ -726,11 +728,11 @@ export async function completeDesignMarketplacePurchase(
     templateId,
   ).run();
 
-  // Record purchase
+  // Record purchase (design_marketplace_purchases already stores cents).
   await database.prepare(
     `INSERT INTO design_marketplace_purchases (id, buyer_id, template_id, product_id, price_paid, seller_earned, platform_fee)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
-  ).bind(crypto.randomUUID(), buyerId, templateId, productId, priceCents, sellerEarns, platformFee).run();
+  ).bind(crypto.randomUUID(), buyerId, templateId, productId, priceCents, sellerEarnsCents, platformFeeCents).run();
 
   // Increment sales count + revenue
   await database.prepare(

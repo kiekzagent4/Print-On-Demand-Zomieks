@@ -7,6 +7,7 @@ import {
   buildOzowPaymentForm,
   postPaymentRequest,
 } from "./ozow";
+import { centsToZar, centsToZarString, zarToCents } from "./money";
 
 type Env = {
   PLATFORM_FEE_PERCENT: string;
@@ -119,14 +120,16 @@ ordersRouter.post("/checkout", async (context) => {
 
   const productName = String(productResult.name);
   const sellerId = String(productResult.seller_id);
+  // products.markup + products.base_price are integer cents after rebuild.
+  // platform_settings are text-stored rand strings — convert on read.
   const markupPerUnit = Number(productResult.markup);
 
   // Partner-aware pricing: if product has a partner, use partner template pricing
   const productPartnerId = productResult.partner_id ? String(productResult.partner_id) : null;
   const productPartnerTemplateId = productResult.partner_template_id ? String(productResult.partner_template_id) : null;
   let partnerPriceAtOrder: number | null = null;
-  let shippingAmount: number;
-  let basePrice: number;
+  let shippingAmount: number; // cents
+  let basePrice: number;       // cents
   let feePercent: number;
 
   if (productPartnerId && productPartnerTemplateId) {
@@ -137,10 +140,13 @@ ordersRouter.post("/checkout", async (context) => {
       .first<Record<string, unknown>>();
 
     if (partnerTemplate) {
+      // partner_templates.*_zar are cents after rebuild. Default `80` fallback
+      // is rand → convert to cents.
       const partnerPrice = Number(partnerTemplate.partner_price_zar);
       partnerPriceAtOrder = partnerPrice;
-      // Partner handles shipping — no platform markup
-      shippingAmount = Number(partnerTemplate.shipping_price_zar || 80);
+      shippingAmount = partnerTemplate.shipping_price_zar !== null && partnerTemplate.shipping_price_zar !== undefined
+        ? Number(partnerTemplate.shipping_price_zar)
+        : zarToCents(80);
 
       // Fetch category pricing rules for hybrid model
       const category = String(partnerTemplate.category || "tshirt");
@@ -149,43 +155,44 @@ ordersRouter.post("/checkout", async (context) => {
         .bind(category)
         .first<Record<string, unknown>>();
 
-      const baseFeeZar = Number(pricingRule?.base_fee_zar ?? 15);
+      // base_fee_zar is cents after rebuild; commission/fee percents are rates.
+      const baseFeeCents = pricingRule?.base_fee_zar !== undefined && pricingRule?.base_fee_zar !== null
+        ? Number(pricingRule.base_fee_zar)
+        : zarToCents(15);
       const commissionPct = Number(pricingRule?.commission_percent ?? 3);
       feePercent = Number(pricingRule?.seller_fee_percent ?? 10);
 
       // Hybrid pricing: base_price = partner_price + fixed_fee + (partner_price * commission%)
-      const platformMarkup = baseFeeZar + (partnerPrice * commissionPct / 100);
-      basePrice = Math.round((partnerPrice + platformMarkup) * 100) / 100;
+      // All values in cents; integer math is exact.
+      const platformMarkupCents = baseFeeCents + Math.round(partnerPrice * commissionPct / 100);
+      basePrice = partnerPrice + platformMarkupCents;
     } else {
-      // Partner template not found or inactive — fall back to product base price
+      // Partner template not found or inactive — fall back to product base price.
       basePrice = Number(productResult.base_price);
-      const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
-      const shippingMarkup = Number(settings.shipping_markup_zar || "35");
-      shippingAmount = actualShippingCost + shippingMarkup;
+      shippingAmount = zarToCents(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65")
+        + zarToCents(settings.shipping_markup_zar || "35");
       feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
     }
   } else {
     // Legacy path: no partner — use original pricing model
     basePrice = Number(productResult.base_price);
-    const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
-    const shippingMarkup = Number(settings.shipping_markup_zar || "35");
-    shippingAmount = actualShippingCost + shippingMarkup;
+    shippingAmount = zarToCents(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65")
+      + zarToCents(settings.shipping_markup_zar || "35");
     feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
   }
 
-  const unitPrice = basePrice + markupPerUnit;
-  const subtotal = unitPrice * quantity;
-  const checkoutTotal = subtotal + shippingAmount;
+  const unitPrice = basePrice + markupPerUnit;            // cents
+  const subtotal = unitPrice * quantity;                  // cents
+  const checkoutTotal = subtotal + shippingAmount;        // cents
 
-  // Platform fee on seller's MARKUP only
-  const platformFee = Math.round((markupPerUnit * quantity) * (feePercent / 100) * 100) / 100;
-  const sellerAmount = Math.round(((markupPerUnit * quantity) - platformFee) * 100) / 100;
+  // Platform fee on seller's MARKUP only (cents × percentage → cents).
+  const markupTotal = markupPerUnit * quantity; // cents
+  const platformFee = Math.round(markupTotal * (feePercent / 100));
+  const sellerAmount = markupTotal - platformFee;
 
   // VAT: extract VAT-inclusive amount (SA uses VAT-inclusive pricing).
-  // Both product prices and shipping are VAT-inclusive in South Africa,
-  // so we extract VAT from the full checkout total (subtotal + shipping).
-  // Formula: total * (15/115) extracts the VAT portion from a 15% VAT-inclusive amount.
-  const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
+  // checkoutTotal is cents; result stays in cents.
+  const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent)));
 
   const orderId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
@@ -333,8 +340,8 @@ ordersRouter.post("/checkout", async (context) => {
     if (sellerRow?.secondary_color) sellerSecondaryColor = String(sellerRow.secondary_color);
   } catch { /* fallback to default */ }
 
-  // Send order confirmation email (fire and forget)
-  const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "", sellerStoreName, undefined, sellerPrimaryColor, sellerSecondaryColor);
+  // Send order confirmation email (fire and forget). Email template expects rands.
+  const confirmEmail = orderConfirmationEmail(orderRef, productName, centsToZar(checkoutTotal), payload.buyerName || "", sellerStoreName, undefined, sellerPrimaryColor, sellerSecondaryColor);
   confirmEmail.to = payload.buyerEmail.trim();
   context.executionCtx.waitUntil(
     sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:checkout] email failed:", err?.message || err))
@@ -357,7 +364,8 @@ ordersRouter.post("/checkout", async (context) => {
     : `${apiBaseUrl}/payments/ozow/webhook`;
 
   if (ozowSiteCode && ozowPrivateKey) {
-    const amountStr = checkoutTotal.toFixed(2);
+    // Ozow speaks rand decimal strings; convert from cents.
+    const amountStr = centsToZarString(checkoutTotal);
     const ozowFields = {
       SiteCode: ozowSiteCode,
       CountryCode: "ZA",
@@ -384,6 +392,9 @@ ordersRouter.post("/checkout", async (context) => {
       const bankId = payload.bank ? payload.bank.toLowerCase() : undefined;
       const result = await postPaymentRequest(ozowFields, ozowApiKey, ozowPrivateKey, bankId);
       if ("url" in result) {
+        // Response: return rands for frontend display compatibility. The
+        // corresponding *_cents fields are also included for any client
+        // that wants exact integer math.
         return context.json({
           orderId,
           orderRef,
@@ -392,10 +403,14 @@ ordersRouter.post("/checkout", async (context) => {
             provider: "ozow",
             method: "redirect",
             redirectUrl: result.url,
-            subtotal,
-            shippingAmount,
-            vatAmount,
-            amount: checkoutTotal,
+            subtotal: centsToZar(subtotal),
+            shippingAmount: centsToZar(shippingAmount),
+            vatAmount: centsToZar(vatAmount),
+            amount: centsToZar(checkoutTotal),
+            subtotalCents: subtotal,
+            shippingCents: shippingAmount,
+            vatCents: vatAmount,
+            amountCents: checkoutTotal,
             discountAmount: 0,
             currency: "ZAR",
             productName,
@@ -418,10 +433,14 @@ ordersRouter.post("/checkout", async (context) => {
         method: "form_post",
         action: "https://pay.ozow.com/",
         fields: formFields,
-        subtotal,
-        shippingAmount,
-        vatAmount,
-        amount: checkoutTotal,
+        subtotal: centsToZar(subtotal),
+        shippingAmount: centsToZar(shippingAmount),
+        vatAmount: centsToZar(vatAmount),
+        amount: centsToZar(checkoutTotal),
+        subtotalCents: subtotal,
+        shippingCents: shippingAmount,
+        vatCents: vatAmount,
+        amountCents: checkoutTotal,
         discountAmount: 0,
         currency: "ZAR",
         productName,
@@ -445,10 +464,14 @@ ordersRouter.post("/checkout", async (context) => {
       provider: "ozow",
       method: "simulated",
       redirectUrl: `/checkout/simulated?orderRef=${encodeURIComponent(orderRef)}`,
-      subtotal,
-      shippingAmount,
-      vatAmount,
-      amount: checkoutTotal,
+      subtotal: centsToZar(subtotal),
+      shippingAmount: centsToZar(shippingAmount),
+      vatAmount: centsToZar(vatAmount),
+      amount: centsToZar(checkoutTotal),
+      subtotalCents: subtotal,
+      shippingCents: shippingAmount,
+      vatCents: vatAmount,
+      amountCents: checkoutTotal,
       discountAmount: 0,
       currency: context.env.DEFAULT_CURRENCY || "ZAR",
       productName,
@@ -544,26 +567,27 @@ ordersRouter.post("/seller/sample-order", async (context) => {
     }
   }
 
-  const actualShippingCost = Number(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
-  const shippingMarkup = Number(settings.shipping_markup_zar || "35");
-  const shippingAmount = actualShippingCost + shippingMarkup;
+  // All platform_settings are rand strings — convert to cents on read.
+  const actualShippingCost = zarToCents(settings.actual_shipping_cost_zar || settings.shipping_flat_zar || "65");
+  const shippingMarkup = zarToCents(settings.shipping_markup_zar || "35");
+  const shippingAmount = actualShippingCost + shippingMarkup; // cents
   const vatRatePercent = Number(settings.vat_rate_percent || "15");
 
   const productName = String(productResult.name);
   const sellerId = String(productResult.seller_id);
-  const basePrice = Number(productResult.base_price);
+  const basePrice = Number(productResult.base_price); // cents (from products)
 
   // Rush delivery: +R50 for 1-2 business day delivery
-  const rushFee = payload.rush ? 50 : 0;
+  const rushFee = payload.rush ? zarToCents(50) : 0;
 
   // Sample pricing: base cost only — no markup, no platform fee, no seller payout
   const quantity = 1;
-  const unitPrice = basePrice;
-  const subtotal = unitPrice * quantity;
-  const checkoutTotal = subtotal + shippingAmount + rushFee;
+  const unitPrice = basePrice;                    // cents
+  const subtotal = unitPrice * quantity;          // cents
+  const checkoutTotal = subtotal + shippingAmount + rushFee; // cents
   const platformFee = 0;
   const sellerAmount = 0;
-  const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
+  const vatAmount = Math.round(checkoutTotal * (vatRatePercent / (100 + vatRatePercent))); // cents
 
   const orderId = crypto.randomUUID();
   const paymentId = crypto.randomUUID();
@@ -600,8 +624,8 @@ ordersRouter.post("/seller/sample-order", async (context) => {
 
   await database.batch(batchStatements);
 
-  // Send order confirmation email
-  const confirmEmail = orderConfirmationEmail(orderRef, productName, checkoutTotal, payload.buyerName || "", "Zomieks (Sample Order)");
+  // Send order confirmation email — template expects rands.
+  const confirmEmail = orderConfirmationEmail(orderRef, productName, centsToZar(checkoutTotal), payload.buyerName || "", "Zomieks (Sample Order)");
   confirmEmail.to = payload.buyerEmail.trim();
   context.executionCtx.waitUntil(
     sendEmail(confirmEmail, context.env.RESEND_API_KEY).catch((err) => console.error("[orders:sample] email failed:", err?.message || err))
@@ -621,7 +645,7 @@ ordersRouter.post("/seller/sample-order", async (context) => {
       SiteCode: ozowSiteCode,
       CountryCode: "ZA",
       CurrencyCode: "ZAR",
-      Amount: checkoutTotal.toFixed(2),
+      Amount: centsToZarString(checkoutTotal),
       TransactionReference: orderRef,
       BankReference: orderRef.slice(0, 20),
       Optional1: orderId,
@@ -650,10 +674,14 @@ ordersRouter.post("/seller/sample-order", async (context) => {
             provider: "ozow",
             method: "redirect",
             redirectUrl: result.url,
-            subtotal,
-            shippingAmount,
-            vatAmount,
-            amount: checkoutTotal,
+            subtotal: centsToZar(subtotal),
+            shippingAmount: centsToZar(shippingAmount),
+            vatAmount: centsToZar(vatAmount),
+            amount: centsToZar(checkoutTotal),
+            subtotalCents: subtotal,
+            shippingCents: shippingAmount,
+            vatCents: vatAmount,
+            amountCents: checkoutTotal,
             discountAmount: 0,
             currency: "ZAR",
             productName,
@@ -675,10 +703,14 @@ ordersRouter.post("/seller/sample-order", async (context) => {
         method: "form_post",
         action: "https://pay.ozow.com/",
         fields: formFields,
-        subtotal,
-        shippingAmount,
-        vatAmount,
-        amount: checkoutTotal,
+        subtotal: centsToZar(subtotal),
+        shippingAmount: centsToZar(shippingAmount),
+        vatAmount: centsToZar(vatAmount),
+        amount: centsToZar(checkoutTotal),
+        subtotalCents: subtotal,
+        shippingCents: shippingAmount,
+        vatCents: vatAmount,
+        amountCents: checkoutTotal,
         discountAmount: 0,
         currency: "ZAR",
         productName,
@@ -702,10 +734,14 @@ ordersRouter.post("/seller/sample-order", async (context) => {
       provider: "ozow",
       method: "simulated",
       redirectUrl: `/checkout/simulated?orderRef=${encodeURIComponent(orderRef)}`,
-      subtotal,
-      shippingAmount,
-      vatAmount,
-      amount: checkoutTotal,
+      subtotal: centsToZar(subtotal),
+      shippingAmount: centsToZar(shippingAmount),
+      vatAmount: centsToZar(vatAmount),
+      amount: centsToZar(checkoutTotal),
+      subtotalCents: subtotal,
+      shippingCents: shippingAmount,
+      vatCents: vatAmount,
+      amountCents: checkoutTotal,
       discountAmount: 0,
       currency: context.env.DEFAULT_CURRENCY || "ZAR",
       productName,
@@ -774,7 +810,8 @@ ordersRouter.post("/cart/checkout", async (context) => {
   for (const r of (settingsRows.results || []) as { key: string; value: string }[]) {
     settings[r.key] = r.value;
   }
-  const shippingAmount = Number(settings.shipping_flat_zar || "100");
+  // Convert rand settings to cents; shippingAmount stays in cents thereafter.
+  const shippingAmount = zarToCents(settings.shipping_flat_zar || "100");
   const vatRatePercent = Number(settings.vat_rate_percent || "15");
   const feePercent = Number(settings.platform_fee_percent || context.env.PLATFORM_FEE_PERCENT || "15");
 
@@ -787,7 +824,9 @@ ordersRouter.post("/cart/checkout", async (context) => {
   let cartSubtotal = 0;
   const batchStatements: D1PreparedStatement[] = [];
 
-  const perItemShipping = Math.round((shippingAmount / payload.items.length) * 100) / 100;
+  // Shipping is split in integer cents; remainder goes to the last item.
+  const perItemShipping = Math.floor(shippingAmount / payload.items.length);
+  const shippingRemainder = shippingAmount - perItemShipping * payload.items.length;
 
   for (let i = 0; i < payload.items.length; i++) {
     const item = payload.items[i];
@@ -798,18 +837,26 @@ ordersRouter.post("/cart/checkout", async (context) => {
       .first<Record<string, unknown>>();
     if (!product) return context.json({ error: `Product not found: ${item.productId}` }, 404);
 
+    // products money columns are cents.
     const basePrice = Number(product.base_price);
     const markupPerUnit = Number(product.markup);
-    const unitPrice = basePrice + markupPerUnit;
-    const subtotal = unitPrice * qty;
-    const platformFee = (markupPerUnit * qty) * (feePercent / 100);
-    const sellerAmount = (markupPerUnit * qty) - platformFee;
+    const unitPrice = basePrice + markupPerUnit;              // cents
+    const subtotal = unitPrice * qty;                          // cents
+    const markupTotal = markupPerUnit * qty;                   // cents
+    const platformFee = Math.round(markupTotal * (feePercent / 100));
+    const sellerAmount = markupTotal - platformFee;
     const orderId = crypto.randomUUID();
     const orderRef = `ZOM-${Date.now().toString(36).toUpperCase()}-${Array.from(crypto.getRandomValues(new Uint8Array(3)), b => b.toString(36)).join("").slice(0, 4).toUpperCase()}`;
     const tshirtSize = item.tshirtSize && VALID_SIZES.includes(item.tshirtSize) ? item.tshirtSize : "M";
 
     cartSubtotal += subtotal;
     createdOrders.push({ orderId, orderRef });
+
+    // Last item absorbs the shipping remainder to keep split exact.
+    const itemShipping = i === payload.items.length - 1
+      ? perItemShipping + shippingRemainder
+      : perItemShipping;
+    const itemVat = Math.round((subtotal + itemShipping) * (vatRatePercent / (100 + vatRatePercent)));
 
     batchStatements.push(
       database.prepare("INSERT OR IGNORE INTO sellers (id, email, role) VALUES (?1, ?2, 'seller')").bind(String(product.seller_id), `${String(product.seller_id)}@zomieks.local`),
@@ -828,23 +875,13 @@ ordersRouter.post("/cart/checkout", async (context) => {
           qty, unitPrice, subtotal, platformFee, sellerAmount,
           context.env.DEFAULT_CURRENCY || "ZAR",
           item.tshirtColor || "#FFFFFF", tshirtSize,
-          // Distribute shipping evenly; give remainder to last item to avoid rounding loss
-          i === payload.items.length - 1
-            ? Math.round((shippingAmount - perItemShipping * (payload.items.length - 1)) * 100) / 100
-            : perItemShipping,
-          // VAT: use actual item shipping (last item gets remainder, not perItemShipping)
-          (() => {
-            const itemShipping = i === payload.items.length - 1
-              ? Math.round((shippingAmount - perItemShipping * (payload.items.length - 1)) * 100) / 100
-              : perItemShipping;
-            return Math.round((subtotal + itemShipping) * (vatRatePercent / (100 + vatRatePercent)) * 100) / 100;
-          })(),
+          itemShipping, itemVat,
         ),
     );
   }
 
-  const cartTotal = cartSubtotal + shippingAmount;
-  const vatAmount = cartTotal * (vatRatePercent / (100 + vatRatePercent));
+  const cartTotal = cartSubtotal + shippingAmount;                                   // cents
+  const vatAmount = Math.round(cartTotal * (vatRatePercent / (100 + vatRatePercent))); // cents
 
   // One shared payment reference for the entire cart, unique payment ID per order
   const cartPaymentRef = `OZOW-CART-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
@@ -873,7 +910,7 @@ ordersRouter.post("/cart/checkout", async (context) => {
       SiteCode: ozowSiteCode,
       CountryCode: "ZA",
       CurrencyCode: "ZAR",
-      Amount: cartTotal.toFixed(2),
+      Amount: centsToZarString(cartTotal),
       TransactionReference: cartPaymentRef,
       BankReference: batchRef.slice(0, 20),
       Optional1: cartPaymentRef.slice(0, 50),
@@ -902,10 +939,14 @@ ordersRouter.post("/cart/checkout", async (context) => {
             provider: "ozow",
             method: "redirect",
             redirectUrl: result.url,
-            subtotal: cartSubtotal,
-            shippingAmount,
-            vatAmount,
-            amount: cartTotal,
+            subtotal: centsToZar(cartSubtotal),
+            shippingAmount: centsToZar(shippingAmount),
+            vatAmount: centsToZar(vatAmount),
+            amount: centsToZar(cartTotal),
+            subtotalCents: cartSubtotal,
+            shippingCents: shippingAmount,
+            vatCents: vatAmount,
+            amountCents: cartTotal,
             currency: "ZAR",
             itemCount: payload.items.length,
           },
@@ -923,10 +964,14 @@ ordersRouter.post("/cart/checkout", async (context) => {
         method: "form_post",
         action: "https://pay.ozow.com/",
         fields: formFields,
-        subtotal: cartSubtotal,
-        shippingAmount,
-        vatAmount,
-        amount: cartTotal,
+        subtotal: centsToZar(cartSubtotal),
+        shippingAmount: centsToZar(shippingAmount),
+        vatAmount: centsToZar(vatAmount),
+        amount: centsToZar(cartTotal),
+        subtotalCents: cartSubtotal,
+        shippingCents: shippingAmount,
+        vatCents: vatAmount,
+        amountCents: cartTotal,
         currency: "ZAR",
         itemCount: payload.items.length,
       },
@@ -947,10 +992,14 @@ ordersRouter.post("/cart/checkout", async (context) => {
       provider: "ozow",
       method: "simulated",
       redirectUrl: `/checkout/simulated?orderRef=${encodeURIComponent(createdOrders[0]?.orderRef || "")}`,
-      subtotal: cartSubtotal,
-      shippingAmount,
-      vatAmount,
-      amount: cartTotal,
+      subtotal: centsToZar(cartSubtotal),
+      shippingAmount: centsToZar(shippingAmount),
+      vatAmount: centsToZar(vatAmount),
+      amount: centsToZar(cartTotal),
+      subtotalCents: cartSubtotal,
+      shippingCents: shippingAmount,
+      vatCents: vatAmount,
+      amountCents: cartTotal,
       currency: context.env.DEFAULT_CURRENCY || "ZAR",
       itemCount: payload.items.length,
     },
@@ -1277,12 +1326,12 @@ ordersRouter.post("/seller/sample-order/batch", async (context) => {
     return context.json({ error: "Maximum 20 items per batch" }, 400);
   }
 
-  // Get shipping settings
-  const shippingBase = 100;
+  // Get shipping settings. sys_settings.value is a rand string — convert.
+  const shippingBase = zarToCents(100);
   const perExtraRow = await database.prepare("SELECT value FROM sys_settings WHERE key = 'shipping_per_extra_item'").first<{ value: string }>().catch(() => null);
-  const perExtra = Number(perExtraRow?.value) || 25;
-  const rushFee = payload.rush ? 50 : 0;
-  const shippingTotal = shippingBase + Math.max(0, payload.items.length - 1) * perExtra + rushFee;
+  const perExtra = perExtraRow?.value ? zarToCents(perExtraRow.value) : zarToCents(25);
+  const rushFee = payload.rush ? zarToCents(50) : 0;
+  const shippingTotal = shippingBase + Math.max(0, payload.items.length - 1) * perExtra + rushFee; // cents
 
   // Get seller email
   const seller = await database.prepare("SELECT email, name FROM sellers WHERE id = ?1").bind(user.id).first<{ email: string; name: string }>();
@@ -1324,17 +1373,21 @@ ordersRouter.post("/seller/sample-order/batch", async (context) => {
     orderIds.push(orderId);
   }
 
-  const checkoutTotal = totalBaseCost + shippingTotal;
+  const checkoutTotal = totalBaseCost + shippingTotal; // cents
 
   return context.json({
     ok: true,
     batchRef,
     orderIds,
     itemCount: orderIds.length,
-    subtotal: totalBaseCost,
-    shipping: shippingTotal,
-    rushFee,
-    total: checkoutTotal,
+    subtotal: centsToZar(totalBaseCost),
+    shipping: centsToZar(shippingTotal),
+    rushFee: centsToZar(rushFee),
+    total: centsToZar(checkoutTotal),
+    subtotalCents: totalBaseCost,
+    shippingCents: shippingTotal,
+    rushFeeCents: rushFee,
+    totalCents: checkoutTotal,
   });
 });
 

@@ -1,6 +1,9 @@
 /**
  * Centralized financial ledger for recording all financial events.
  *
+ * All amounts are INTEGER cents. Callers MUST pass cents — pass
+ * `zarToCents(randValue)` if your variable is rand-denominated.
+ *
  * Two categories of entries:
  * 1. Balance-affecting: order earnings, withdrawals, refunds, balance releases
  *    — these change seller_balances and get a balance_after snapshot
@@ -15,7 +18,8 @@ const DIRECT_PAYMENT_TYPES = new Set(["theme_purchase", "subscription_payment", 
 export interface LedgerEntry {
   sellerId: string;
   type: string;
-  amount: number; // positive = credit, negative = debit
+  /** Amount in integer cents. Positive = credit, negative = debit. */
+  amount: number;
   referenceType?: string; // 'order' | 'withdrawal' | 'theme_purchase' | 'subscription' | 'referral'
   referenceId?: string;
   description: string;
@@ -32,14 +36,15 @@ export function prepareLedgerEntry(
   entry: LedgerEntry,
 ): D1PreparedStatement {
   const isBalanceAffecting = !DIRECT_PAYMENT_TYPES.has(entry.type);
-  // Use subquery to compute balance_after atomically — avoids stale read
-  // under concurrent ledger writes (the SELECT + INSERT happens in one statement)
+  // balance_after captures `available_amount + amount` at insert time.
+  // All columns are INTEGER cents so this is exact integer arithmetic —
+  // no ROUND wrapping needed.
   return db
     .prepare(
       `INSERT INTO ledger_entries (id, seller_id, type, amount, balance_after, reference_type, reference_id, description)
        VALUES (?1, ?2, ?3, ?4, ${
          isBalanceAffecting
-           ? `ROUND((COALESCE((SELECT available_amount FROM seller_balances WHERE seller_id = ?2), 0) + ?4) * 100) / 100`
+           ? `COALESCE((SELECT available_amount FROM seller_balances WHERE seller_id = ?2), 0) + ?4`
            : "NULL"
        }, ?5, ?6, ?7)`,
     )

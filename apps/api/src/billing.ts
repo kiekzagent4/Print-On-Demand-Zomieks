@@ -5,6 +5,7 @@ import { addLedgerEntry } from "./ledger";
 import { sendEmail, subscriptionRenewedEmail } from "./email";
 import { buildOzowPaymentForm, postPaymentRequest, verifyPaymentWebhookHash } from "./ozow";
 import { checkRateLimit } from "./security";
+import { centsToZar, centsToZarString, zarToCents } from "./money";
 
 type BillingEnv = {
   RESEND_API_KEY?: string;
@@ -57,11 +58,14 @@ billingRouter.get("/seller/subscription", async (context) => {
     });
   }
 
+  // seller_subscriptions.amount_zar is integer cents post-rebuild.
+  const amountCents = Number(subscription.amount_zar);
   return context.json({
     planCode: String(subscription.plan_code),
     status: String(subscription.status),
     billingCycle: String(subscription.billing_cycle),
-    amountZar: Number(subscription.amount_zar),
+    amountZar: centsToZar(amountCents),
+    amountCents,
     listingLimit: Number(subscription.listing_limit),
     currentPeriodEnd: subscription.current_period_end ? String(subscription.current_period_end) : null
   });
@@ -92,12 +96,13 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
     return context.json({ error: "Unsupported plan." }, 400);
   }
 
-  // Read Pro plan pricing from admin settings (configurable)
+  // Read Pro plan pricing from admin settings (configurable rand string).
   const priceSetting = await database
     .prepare("SELECT value FROM sys_settings WHERE key = 'pro_plan_price_monthly'")
     .first<{ value: string }>().catch(() => null);
   const monthlyPrice = Number(priceSetting?.value) || 499;
   const amount = payload.billingCycle === "yearly" ? monthlyPrice * 10 : monthlyPrice;
+  const amountCents = zarToCents(amount);
   const periodEnd = payload.billingCycle === "yearly" ? "+1 year" : "+1 month";
 
   // Build real Ozow payment form if credentials are configured.
@@ -186,7 +191,7 @@ billingRouter.post("/seller/subscription/upgrade", async (context) => {
          COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
          CURRENT_TIMESTAMP)`
     )
-    .bind(user.id, payload.billingCycle, amount, periodEnd)
+    .bind(user.id, payload.billingCycle, amountCents, periodEnd)
     .run();
 
   // Restore products that were auto-drafted on previous downgrade
@@ -263,6 +268,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
     .first<{ value: string }>().catch(() => null);
   const renewMonthly = Number(renewPriceRow?.value) || 499;
   const amount = payload.billingCycle === "yearly" ? renewMonthly * 10 : renewMonthly;
+  const amountCentsRenew = zarToCents(amount);
 
   // Build real Ozow payment form if credentials are configured.
   // Renewal is activated ONLY after Ozow confirms payment via webhook.
@@ -350,7 +356,7 @@ billingRouter.post("/seller/subscription/renew", async (context) => {
            updated_at = CURRENT_TIMESTAMP
        WHERE seller_id = ?4`
     )
-    .bind(payload.billingCycle, amount, periodEnd, user.id)
+    .bind(payload.billingCycle, amountCentsRenew, periodEnd, user.id)
     .run();
 
   // Restore products that were auto-drafted on downgrade
@@ -606,9 +612,10 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
     .first<{ value: string }>().catch(() => null);
   const monthlyPriceWh = Number(priceRow?.value) || 499;
   const amount = billingCycle === "yearly" ? monthlyPriceWh * 10 : monthlyPriceWh;
+  const amountCentsWh = zarToCents(amount);
   const periodEnd = billingCycle === "yearly" ? "+1 year" : "+1 month";
 
-  // Activate subscription
+  // Activate subscription (amount stored as integer cents).
   await database
     .prepare(
       `INSERT OR REPLACE INTO seller_subscriptions
@@ -617,7 +624,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
          COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
          CURRENT_TIMESTAMP)`
     )
-    .bind(sellerId, billingCycle, amount, periodEnd)
+    .bind(sellerId, billingCycle, amountCentsWh, periodEnd)
     .run();
 
   // Restore products + theme + domain
@@ -672,31 +679,33 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
           const commSetting = await database
             .prepare("SELECT value FROM sys_settings WHERE key = 'affiliate_commission_flat'")
             .first<{ value: string }>();
+          // Rand setting → integer cents.
           const commAmount = Number(commSetting?.value) || 150;
+          const commAmountCents = zarToCents(commAmount);
 
-          // Record commission
+          // Record commission. referral_commissions.sale_amount & commission_amount are integer cents.
           await database
             .prepare(
               `INSERT INTO referral_commissions (id, referrer_seller_id, referred_seller_id, order_id, sale_amount, commission_amount, referral_code)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
             )
-            .bind(crypto.randomUUID(), referrerCode.seller_id, sellerId, transactionRef, amount, commAmount, seller.referred_by_code)
+            .bind(crypto.randomUUID(), referrerCode.seller_id, sellerId, transactionRef, amountCentsWh, commAmountCents, seller.referred_by_code)
             .run();
 
-          // Credit referrer balance
+          // Credit referrer balance (cents).
           await database
             .prepare(
               `INSERT INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, ?2, 0)
-               ON CONFLICT(seller_id) DO UPDATE SET available_amount = ROUND((available_amount + ?2) * 100) / 100, updated_at = CURRENT_TIMESTAMP`
+               ON CONFLICT(seller_id) DO UPDATE SET available_amount = available_amount + ?2, updated_at = CURRENT_TIMESTAMP`
             )
-            .bind(referrerCode.seller_id, commAmount)
+            .bind(referrerCode.seller_id, commAmountCents)
             .run();
 
-          // Ledger entry
+          // Ledger entry — amount in cents.
           await addLedgerEntry(database, {
             sellerId: referrerCode.seller_id,
             type: "affiliate_commission",
-            amount: commAmount,
+            amount: commAmountCents,
             referenceType: "referral",
             referenceId: sellerId,
             description: `Affiliate commission — ${seller.name || "seller"} renewed Pro (R${commAmount}/month)`,
@@ -738,6 +747,7 @@ billingRouter.post("/payments/ozow/simulate-subscription-success", async (contex
   const body = await context.req.json<{ billingCycle?: string }>().catch(() => ({} as { billingCycle?: string }));
   const billingCycle = body.billingCycle === "yearly" ? "yearly" : "monthly";
   const amount = billingCycle === "yearly" ? 2990 : 299;
+  const amountCents = zarToCents(amount);
   const periodEnd = billingCycle === "yearly" ? "+1 year" : "+1 month";
   const simRef = `SIM-${user.id.slice(0, 8).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
 
@@ -749,13 +759,13 @@ billingRouter.post("/payments/ozow/simulate-subscription-success", async (contex
          COALESCE((SELECT created_at FROM seller_subscriptions WHERE seller_id = ?1), CURRENT_TIMESTAMP),
          CURRENT_TIMESTAMP)`
     )
-    .bind(user.id, billingCycle, amount, periodEnd)
+    .bind(user.id, billingCycle, amountCents, periodEnd)
     .run();
 
   await addLedgerEntry(database, {
     sellerId: user.id,
     type: "subscription_payment",
-    amount: -amount,
+    amount: -amountCents,
     referenceType: "subscription",
     referenceId: simRef,
     description: `[DEV SIMULATE] Pro plan activated (${billingCycle}): R${amount}`,
