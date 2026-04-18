@@ -659,7 +659,7 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
         `INSERT INTO seller_balances (seller_id, available_amount, pending_amount)
          VALUES (?1, ?2, 0)
          ON CONFLICT(seller_id) DO UPDATE SET
-           available_amount = available_amount + ?2,
+           available_amount = ROUND((available_amount + ?2) * 100) / 100,
            updated_at = CURRENT_TIMESTAMP`,
       )
       .bind(w.sellerId, w.amount)
@@ -779,7 +779,7 @@ competitionsRouter.post("/admin/competitions/:id/select-winners", attachUserCont
         `INSERT INTO seller_balances (seller_id, available_amount, pending_amount)
          VALUES (?1, ?2, 0)
          ON CONFLICT(seller_id) DO UPDATE SET
-           available_amount = available_amount + ?2,
+           available_amount = ROUND((available_amount + ?2) * 100) / 100,
            updated_at = CURRENT_TIMESTAMP`
       )
       .bind(w.sellerId, w.amount)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Product, ProductInsight, StorefrontSettings, StorefrontTemplate } from "../types";
 import { readJson, readJsonIfOk } from "../lib/apiClient";
 import type { AnalyticsSummary, ReferralSummary, SessionUser } from "./dashboardViewModel.types";
@@ -38,6 +38,13 @@ type UseDashboardDataArgs = {
   onStorefrontLoaded: (settings: StorefrontSettings) => void;
 };
 
+/**
+ * Cookie-based auth puts credentials on every fetch — so there's no header
+ * payload to thread through. Export a single frozen empty object so every
+ * call site shares the same identity (no effect re-runs, no wasted renders).
+ */
+const EMPTY_SESSION_HEADERS: SessionHeaders = Object.freeze({}) as SessionHeaders;
+
 export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoaded }: UseDashboardDataArgs) {
   const [session, setSession] = useState<SessionUser>(DEFAULT_SESSION_USER);
   const [products, setProducts] = useState<Product[]>([]);
@@ -68,12 +75,10 @@ export function useDashboardData({ apiBaseUrl, initialProducts, onStorefrontLoad
     }
   };
 
-  // Auth is now cookie-based (credentials: "include") — no Authorization header needed.
-  // Kept for backward compatibility with any callers expecting this shape.
-  const sessionHeaders = useMemo<SessionHeaders>(
-    (): SessionHeaders => ({}),
-    [session.id, session.role]
-  );
+  // Auth is cookie-based (credentials: "include") — no Authorization header.
+  // Use the shared frozen constant so effect deps that include this identity
+  // don't re-fire on every render.
+  const sessionHeaders = EMPTY_SESSION_HEADERS;
 
   const refreshProducts = async () => {
     setLoadingProducts(true);

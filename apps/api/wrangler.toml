@@ -1,6 +1,6 @@
 name = "zomieks-api"
 main = "src/index.ts"
-compatibility_date = "2026-03-01"
+compatibility_date = "2026-04-18"
 account_id = "1842cd01813277b018d4172a14a00f17"
 
 [vars]

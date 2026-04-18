@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { sendEmail, orderConfirmationEmail, orderRefundedEmail, sellerNewOrderEmail } from "./email";
-import { addLedgerEntry } from "./ledger";
+import { addLedgerEntry, prepareLedgerEntry } from "./ledger";
 import {
   verifyPaymentWebhookHash,
   normaliseWebhookPayload,
@@ -129,10 +129,12 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     return context.json({ ok: true, status: "payment_failed" });
   }
 
-  // Process all paid orders in this transaction (batched for atomicity)
-  // Collect ALL batch operations across all orders, then execute a single database.batch()
+  // Process all paid orders in this transaction (batched for atomicity).
+  // Collect ALL batch operations — including ledger inserts — so the whole
+  // webhook commits or rolls back as a unit. Previously ledger writes ran
+  // AFTER the batch, which meant a crash between batch-commit and ledger-write
+  // would leave seller_balances bumped with no audit row.
   const allBatchOps: D1PreparedStatement[] = [];
-  const ledgerEntries: Array<{ sellerId: string; orderRef: string; amount: number; orderId: string }> = [];
   const printJobOrderIds: string[] = [];
   const isDesignMarketplace = norm.optional3 === "design_marketplace";
 
@@ -160,18 +162,24 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
 
     // Only credit seller pending balance for physical product orders (not design marketplace)
     if (!isDesignMarketplace) {
-      // Ensure seller_balances row exists (safety net if checkout didn't create it)
+      // Ensure seller_balances row exists (safety net if checkout didn't create it),
+      // bump pending balance, AND write the ledger row — all in the same atomic batch.
       allBatchOps.push(
         database
           .prepare("INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, 0, 0)")
           .bind(sellerId),
         database
-          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .prepare("UPDATE seller_balances SET pending_amount = ROUND((pending_amount + ?1) * 100) / 100, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
           .bind(sellerAmount, sellerId),
+        prepareLedgerEntry(database, {
+          sellerId,
+          type: "order_earning",
+          amount: sellerAmount,
+          referenceType: "order",
+          referenceId: orderId,
+          description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
+        }),
       );
-
-      // Collect ledger entries + print job IDs to process after the atomic batch
-      ledgerEntries.push({ sellerId, orderRef: String(order.order_ref), amount: sellerAmount, orderId });
       printJobOrderIds.push(orderId);
     }
   }
@@ -183,22 +191,6 @@ paymentWebhooksRouter.post("/payments/ozow/webhook", async (context) => {
     } catch (err) {
       console.error("[payment-webhooks] atomic batch failed:", (err as Error)?.message || err);
       return context.json({ error: "Processing failed" }, 500);
-    }
-  }
-
-  // Record ledger entries after the atomic batch succeeds
-  for (const entry of ledgerEntries) {
-    try {
-      await addLedgerEntry(database, {
-        sellerId: entry.sellerId,
-        type: "order_earning",
-        amount: entry.amount,
-        referenceType: "order",
-        referenceId: entry.orderId,
-        description: `Order ${entry.orderRef} — earning (held pending delivery)`,
-      });
-    } catch (err) {
-      console.error("[payment-webhooks] ledger entry failed for order", entry.orderId, ":", (err as Error)?.message || err);
     }
   }
 
@@ -450,8 +442,8 @@ paymentWebhooksRouter.post("/payments/ozow/refund-webhook", async (context) => {
         const orderStatus = String(order.status || "");
         const fundsInAvailable = orderStatus === "delivered" || orderFulfillment === "delivered" || orderFulfillment === "shipped";
         const balanceReversalSql = fundsInAvailable
-          ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
-          : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+          ? "UPDATE seller_balances SET available_amount = MAX(0, ROUND((available_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+          : "UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
         await database
           .prepare(balanceReversalSql)
           .bind(refundAmount, String(order.seller_id))
@@ -553,18 +545,17 @@ paymentWebhooksRouter.post("/payments/ozow/simulate-success", async (context) =>
           .prepare("INSERT INTO fulfillment_events (id, order_id, provider, provider_reference, event_type, payload_json) VALUES (?1, ?2, 'simulated', ?3, 'submitted', '{}')")
           .bind(fulfillmentId, orderId, orderRef),
         database
-          .prepare("UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+          .prepare("UPDATE seller_balances SET pending_amount = ROUND((pending_amount + ?1) * 100) / 100, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
           .bind(sellerAmount, sellerId),
+        prepareLedgerEntry(database, {
+          sellerId,
+          type: "order_earning",
+          amount: sellerAmount,
+          referenceType: "order",
+          referenceId: orderId,
+          description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
+        }),
       ]);
-
-      await addLedgerEntry(database, {
-        sellerId,
-        type: "order_earning",
-        amount: sellerAmount,
-        referenceType: "order",
-        referenceId: orderId,
-        description: `Order ${String(order.order_ref)} — earning (held pending delivery)`,
-      });
     } catch (err) {
       console.error("[simulate-success] batch failed for order", orderId, ":", (err as Error)?.message || err);
     }

@@ -464,11 +464,23 @@ app.use("*", async (context, next) => {
 });
 
 // Auto-migration: runs once on first request if tables are missing.
-// Uses a promise lock to prevent concurrent requests from running migrations
-// twice, AND a bounded-retries circuit breaker so a permanently failing
-// migration doesn't hammer D1 on every request forever.
+//
+// State model:
+//   - `autoMigrationDone` is an in-isolate cache. Cloudflare spawns many
+//     isolates; each one cold-starts with this at `false`. That's OK because
+//     runAutoMigrations is idempotent (CREATE TABLE IF NOT EXISTS, ALTER
+//     guarded by schema probes).
+//   - To avoid every new isolate paying the same migration cost on cold
+//     start, we also stamp a short-lived "done" flag in KV. Any isolate that
+//     sees the KV flag skips the D1 round-trips entirely.
+//   - In-isolate `autoMigrationPromise` serialises concurrent requests in the
+//     same isolate so the work runs at most once per isolate.
+//   - `autoMigrationBroken` + backoff give a circuit breaker so a permanently
+//     failing migration doesn't hammer D1 on every request.
 const AUTO_MIGRATE_MAX_ATTEMPTS = 5;
 const AUTO_MIGRATE_BACKOFF_MS = [1_000, 5_000, 15_000, 60_000, 300_000]; // 1s, 5s, 15s, 1m, 5m
+const AUTO_MIGRATE_KV_KEY = "auto_migrate:done";
+const AUTO_MIGRATE_KV_TTL_SECONDS = 24 * 60 * 60; // 24h; KV evicts naturally
 let autoMigrationPromise: Promise<void> | null = null;
 let autoMigrationDone = false;
 let autoMigrationAttempts = 0;
@@ -483,6 +495,21 @@ app.use("*", async (context, next) => {
   // Still in backoff window — don't start a new attempt yet.
   if (Date.now() < autoMigrationNextRetryAt) return next();
 
+  // Cross-isolate short-circuit via KV. A single network probe is far cheaper
+  // than re-running every CREATE TABLE IF NOT EXISTS.
+  const kv = context.env.CONFIG_CACHE as KVNamespace | undefined;
+  if (kv) {
+    try {
+      const stamp = await kv.get(AUTO_MIGRATE_KV_KEY);
+      if (stamp) {
+        autoMigrationDone = true;
+        return next();
+      }
+    } catch {
+      // KV fault — fall through to the per-isolate path below.
+    }
+  }
+
   if (!autoMigrationPromise) {
     autoMigrationPromise = (async () => {
       const database = context.env.DB as D1Database | undefined;
@@ -494,6 +521,11 @@ app.use("*", async (context, next) => {
         await runAutoMigrations(database, context.env as unknown as Record<string, string>, context.env.CONFIG_CACHE);
         console.log("[auto-migrate] Done.");
         autoMigrationDone = true;
+        // Best-effort KV stamp so other isolates skip on their cold start.
+        if (kv) {
+          kv.put(AUTO_MIGRATE_KV_KEY, new Date().toISOString(), { expirationTtl: AUTO_MIGRATE_KV_TTL_SECONDS })
+            .catch((err) => console.warn("[auto-migrate] KV stamp failed (non-fatal):", (err as Error)?.message));
+        }
       } catch (e) {
         console.error(`[auto-migrate] attempt ${attempt} failed:`, (e as Error)?.message || e);
         if (attempt >= AUTO_MIGRATE_MAX_ATTEMPTS) {

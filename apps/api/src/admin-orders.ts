@@ -240,7 +240,7 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
     const sellerAmount = Number(currentOrder.seller_amount || 0);
     if (sellerAmount > 0) {
       await database
-        .prepare("UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
+        .prepare("UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2")
         .bind(sellerAmount, String(currentOrder.seller_id))
         .run();
       await addLedgerEntry(database, {
@@ -293,8 +293,8 @@ adminOrdersRouter.put("/admin/orders/:orderId/status", async (context) => {
       await database
         .prepare(
           `UPDATE seller_balances
-           SET available_amount = available_amount + ?1,
-               pending_amount = pending_amount - ?1,
+           SET available_amount = ROUND((available_amount + ?1) * 100) / 100,
+               pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100),
                updated_at = CURRENT_TIMESTAMP
            WHERE seller_id = ?2`
         )
@@ -521,8 +521,8 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
     // - "delivered": funds have been moved to available_amount
     const orderStatus = String(order.status);
     const balanceUpdateSql = orderStatus === "delivered"
-      ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
-      : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+      ? "UPDATE seller_balances SET available_amount = MAX(0, ROUND((available_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+      : "UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
     await database.batch([
       database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(orderId),
       database.prepare(balanceUpdateSql).bind(sellerAmount, sellerId),
@@ -668,8 +668,8 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
   // Update order + seller balance
   const orderStatus = String(fullOrder.status);
   const balSql = orderStatus === "delivered"
-    ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
-    : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+    ? "UPDATE seller_balances SET available_amount = MAX(0, ROUND((available_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
+    : "UPDATE seller_balances SET pending_amount = MAX(0, ROUND((pending_amount - ?1) * 100) / 100), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
 
   await database.batch([
     database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(order.id),

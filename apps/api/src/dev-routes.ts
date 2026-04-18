@@ -310,11 +310,11 @@ devRoutesRouter.post("/dev/seed-sales", async (context) => {
       // Update seller balance for completed/delivered orders
       if (od.status === "delivered" || od.status === "completed") {
         await database.prepare(
-          "UPDATE seller_balances SET available_amount = available_amount + ?1, updated_at = ?2 WHERE seller_id = ?3"
+          "UPDATE seller_balances SET available_amount = ROUND((available_amount + ?1) * 100) / 100, updated_at = ?2 WHERE seller_id = ?3"
         ).bind(sellerAmount, now, sellerId).run();
       } else if (od.status === "paid" || od.status === "shipped") {
         await database.prepare(
-          "UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = ?2 WHERE seller_id = ?3"
+          "UPDATE seller_balances SET pending_amount = ROUND((pending_amount + ?1) * 100) / 100, updated_at = ?2 WHERE seller_id = ?3"
         ).bind(sellerAmount, now, sellerId).run();
       }
 

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { SELLER } from "./helpers/credentials";
+import { SELLER, API_BASE } from "./helpers/credentials";
 
 test.describe("Seller Login", () => {
   test.beforeEach(async ({ page }) => {

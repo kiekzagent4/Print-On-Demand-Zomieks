@@ -668,15 +668,16 @@ export async function completeDesignMarketplacePurchase(
   const sellerEarnsZar = sellerEarns / 100;
   const platformFeeZar = platformFee / 100;
 
-  // Credit seller balance
+  // Credit seller balance — round to cents to prevent IEEE-754 drift on repeat purchases.
+  const sellerEarnsRounded = Math.round(sellerEarnsZar * 100) / 100;
   await database.prepare(
     `INSERT INTO seller_balances (seller_id, available_amount, pending_amount, lifetime_earned, updated_at)
      VALUES (?1, ?2, 0, ?2, datetime('now'))
      ON CONFLICT(seller_id) DO UPDATE SET
-       available_amount = available_amount + ?2,
-       lifetime_earned = lifetime_earned + ?2,
+       available_amount = ROUND((available_amount + ?2) * 100) / 100,
+       lifetime_earned = ROUND((lifetime_earned + ?2) * 100) / 100,
        updated_at = datetime('now')`,
-  ).bind(sellerId, sellerEarnsZar).run();
+  ).bind(sellerId, sellerEarnsRounded).run();
 
   // Ledger entries
   await addLedgerEntry(database, {

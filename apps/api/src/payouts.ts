@@ -576,7 +576,7 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
 
   if (payload.status === "paid") {
     await database.prepare(
-      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+      `UPDATE seller_balances SET pending_amount = MAX(ROUND((pending_amount - ?1) * 100) / 100, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
     ).bind(Number(withdrawal.amount), String(withdrawal.seller_id)).run();
 
     await addLedgerEntry(database, {
@@ -591,7 +591,7 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
 
   if (payload.status === "rejected") {
     await database.prepare(
-      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), available_amount = available_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+      `UPDATE seller_balances SET pending_amount = MAX(ROUND((pending_amount - ?1) * 100) / 100, 0), available_amount = ROUND((available_amount + ?1) * 100) / 100, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
     ).bind(Number(withdrawal.amount), String(withdrawal.seller_id)).run();
 
     await addLedgerEntry(database, {
@@ -780,8 +780,8 @@ payoutsRouter.post("/admin/release-pending", async (context) => {
         database
           .prepare(`
             UPDATE seller_balances
-            SET available_amount = available_amount + ?1,
-                pending_amount = MAX(pending_amount - ?1, 0),
+            SET available_amount = ROUND((available_amount + ?1) * 100) / 100,
+                pending_amount = MAX(ROUND((pending_amount - ?1) * 100) / 100, 0),
                 updated_at = CURRENT_TIMESTAMP
             WHERE seller_id = ?2
           `)

@@ -446,9 +446,14 @@ export async function checkRateLimit(
       return false; // rate limited
     }
 
-    // Non-blocking increment
-    kv.put(kvKey, String(count + 1), { expirationTtl: ttlSeconds })
-      .catch((err) => console.error("[rate-limit:kv] put failed:", err?.message || err));
+    // Await the increment — fire-and-forget here is unsafe on Workers because
+    // the Worker may be torn down as soon as the response is sent, cancelling
+    // in-flight KV writes and under-counting the rate-limit bucket.
+    try {
+      await kv.put(kvKey, String(count + 1), { expirationTtl: ttlSeconds });
+    } catch (err) {
+      console.error("[rate-limit:kv] put failed:", (err as Error)?.message || err);
+    }
     return true;
   }
 
@@ -694,6 +699,30 @@ export function isKnownBot(userAgent: string | null | undefined): boolean {
   if (!userAgent) return true;
   const ua = userAgent.toLowerCase();
   return BLOCKED_BOT_PATTERNS.some((p) => ua.includes(p));
+}
+
+/**
+ * KV-aware variant of isKnownBot. In addition to the static BLOCKED_BOT_PATTERNS
+ * list, consults a KV-stored JSON array under `bot_patterns:extra` so admins
+ * can add new bot UA substrings without a deploy.
+ *
+ * The KV read is wrapped in try/catch so a KV outage can never cause a hot
+ * request path to 500 — we fall back to the static list.
+ */
+export async function isKnownBotWithKv(
+  userAgent: string | null | undefined,
+  kv?: KVNamespace,
+): Promise<boolean> {
+  if (isKnownBot(userAgent)) return true;
+  if (!kv || !userAgent) return false;
+  try {
+    const extra = await kv.get("bot_patterns:extra", { type: "json" });
+    if (!Array.isArray(extra)) return false;
+    const ua = userAgent.toLowerCase();
+    return extra.some((p) => typeof p === "string" && p.length > 0 && ua.includes(p.toLowerCase()));
+  } catch {
+    return false;
+  }
 }
 
 /* ------------------------------------------------------------------ */

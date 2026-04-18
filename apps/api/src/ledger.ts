@@ -21,15 +21,20 @@ export interface LedgerEntry {
   description: string;
 }
 
-export async function addLedgerEntry(
+/**
+ * Build a prepared INSERT statement for a ledger entry. Use this when the
+ * caller wants to include the ledger write in the same D1 batch as its
+ * balance update — that way either both commit or neither does, closing the
+ * window where seller_balances moves but ledger_entries has no matching row.
+ */
+export function prepareLedgerEntry(
   db: D1Database,
   entry: LedgerEntry,
-): Promise<void> {
+): D1PreparedStatement {
   const isBalanceAffecting = !DIRECT_PAYMENT_TYPES.has(entry.type);
-
   // Use subquery to compute balance_after atomically — avoids stale read
   // under concurrent ledger writes (the SELECT + INSERT happens in one statement)
-  await db
+  return db
     .prepare(
       `INSERT INTO ledger_entries (id, seller_id, type, amount, balance_after, reference_type, reference_id, description)
        VALUES (?1, ?2, ?3, ?4, ${
@@ -46,6 +51,12 @@ export async function addLedgerEntry(
       entry.referenceType || null,
       entry.referenceId || null,
       entry.description,
-    )
-    .run();
+    );
+}
+
+export async function addLedgerEntry(
+  db: D1Database,
+  entry: LedgerEntry,
+): Promise<void> {
+  await prepareLedgerEntry(db, entry).run();
 }

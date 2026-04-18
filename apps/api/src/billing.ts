@@ -687,7 +687,7 @@ billingRouter.post("/payments/ozow/subscription-webhook", async (context) => {
           await database
             .prepare(
               `INSERT INTO seller_balances (seller_id, available_amount, pending_amount) VALUES (?1, ?2, 0)
-               ON CONFLICT(seller_id) DO UPDATE SET available_amount = available_amount + ?2, updated_at = CURRENT_TIMESTAMP`
+               ON CONFLICT(seller_id) DO UPDATE SET available_amount = ROUND((available_amount + ?2) * 100) / 100, updated_at = CURRENT_TIMESTAMP`
             )
             .bind(referrerCode.seller_id, commAmount)
             .run();
