@@ -162,18 +162,20 @@ devRoutesRouter.post("/dev/seed", async (context) => {
   const seedStatements = [
     `INSERT OR IGNORE INTO sellers (id, email, role, store_slug, name, created_at) VALUES ('seed-seller-001', 'demo@zomieks.com', 'seller', 'demo-store', 'Demo Store', '2026-01-01T08:00:00Z')`,
     `UPDATE sellers SET primary_color = '#7b2cbf', secondary_color = '#5a189a', font_family = 'Inter', template_id = 'starter', gradient_enabled = 1, hero_subtitle = 'Premium Black & White tees, made to order in South Africa.', hero_cta_text = 'Shop Now', products_title = 'Our Collection' WHERE id = 'seed-seller-001'`,
-    `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES ('seed-seller-001', 1250.00, 350.00)`,
+    // Money columns are stored as integer cents — every literal below is the
+    // cent value (rand × 100). A seller balance of R1250.00 is 125000 cents.
+    `INSERT OR IGNORE INTO seller_balances (seller_id, available_amount, pending_amount) VALUES ('seed-seller-001', 125000, 35000)`,
     `INSERT OR IGNORE INTO kyc_profiles (seller_id, status) VALUES ('seed-seller-001', 'verified')`,
     `INSERT OR IGNORE INTO storefront_settings (seller_id, menu_json, banner_json, products_json, footer_json, template_id, primary_color, secondary_color, font_family) VALUES ('seed-seller-001', '{"title":"The Monochrome Collective","links":["Home","Products","Track Order"]}', '{"heading":"Bold prints. Two colours. Endless style.","imageUrl":null}', '{"layout":"grid","showReviews":false}', '{"trackOrderEnabled":true,"socialLinks":[],"layoutBgColor":"#111827","layoutTextColor":"#ffffff"}', 'starter', '#7b2cbf', '#5a189a', 'Inter')`,
-    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-01', 'seed-seller-001', 'Classic White Logo Tee', 120.00, 80.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-10T09:00:00Z', '2026-01-10T09:00:00Z')`,
-    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-01', 'seed-seller-001', 'Minimal Black Chest Tee', 120.00, 90.00, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-11T10:00:00Z', '2026-01-11T10:00:00Z')`,
-    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-02', 'seed-seller-001', 'White Statement Tee', 120.00, 100.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-15T11:00:00Z', '2026-01-15T11:00:00Z')`,
-    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-02', 'seed-seller-001', 'Black Oversized Drop Tee', 130.00, 95.00, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-20T12:00:00Z', '2026-01-20T12:00:00Z')`,
-    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-draft', 'seed-seller-001', 'Untitled White Design', 120.00, 60.00, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'draft', '2026-02-01T08:00:00Z', '2026-02-01T08:00:00Z')`,
-    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-001', 'ZPD-000001', 'prod-seed-white-01', 'seed-seller-001', 'customer1@example.com', 1, 200.00, 200.00, 30.00, 170.00, 'ZAR', 'paid', 'fulfilled', '2026-02-05T09:30:00Z', '2026-02-05T09:30:00Z')`,
-    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-002', 'ZPD-000002', 'prod-seed-black-01', 'seed-seller-001', 'customer2@example.com', 2, 210.00, 420.00, 63.00, 357.00, 'ZAR', 'paid', 'in_production', '2026-02-10T14:00:00Z', '2026-02-10T14:00:00Z')`,
-    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-003', 'ZPD-000003', 'prod-seed-white-02', 'seed-seller-001', 'customer3@example.com', 1, 220.00, 220.00, 33.00, 187.00, 'ZAR', 'paid', 'shipped', '2026-02-18T10:15:00Z', '2026-02-18T10:15:00Z')`,
-    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-004', 'ZPD-000004', 'prod-seed-black-02', 'seed-seller-001', 'customer4@example.com', 1, 225.00, 225.00, 33.75, 191.25, 'ZAR', 'pending_payment', 'awaiting_payment', '2026-02-28T16:45:00Z', '2026-02-28T16:45:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-01', 'seed-seller-001', 'Classic White Logo Tee', 12000, 8000, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-10T09:00:00Z', '2026-01-10T09:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-01', 'seed-seller-001', 'Minimal Black Chest Tee', 12000, 9000, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-11T10:00:00Z', '2026-01-11T10:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-02', 'seed-seller-001', 'White Statement Tee', 12000, 10000, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'published', '2026-01-15T11:00:00Z', '2026-01-15T11:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-black-02', 'seed-seller-001', 'Black Oversized Drop Tee', 13000, 9500, '{"canvasJson":"{}","tshirtColor":"#1A1A1A"}', NULL, 'Black', 'published', '2026-01-20T12:00:00Z', '2026-01-20T12:00:00Z')`,
+    `INSERT OR IGNORE INTO products (id, seller_id, name, base_price, markup, design_text, design_image_url, tshirt_color, status, created_at, updated_at) VALUES ('prod-seed-white-draft', 'seed-seller-001', 'Untitled White Design', 12000, 6000, '{"canvasJson":"{}","tshirtColor":"#FFFFFF"}', NULL, 'White', 'draft', '2026-02-01T08:00:00Z', '2026-02-01T08:00:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-001', 'ZPD-000001', 'prod-seed-white-01', 'seed-seller-001', 'customer1@example.com', 1, 20000, 20000, 3000, 17000, 'ZAR', 'paid', 'fulfilled', '2026-02-05T09:30:00Z', '2026-02-05T09:30:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-002', 'ZPD-000002', 'prod-seed-black-01', 'seed-seller-001', 'customer2@example.com', 2, 21000, 42000, 6300, 35700, 'ZAR', 'paid', 'in_production', '2026-02-10T14:00:00Z', '2026-02-10T14:00:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-003', 'ZPD-000003', 'prod-seed-white-02', 'seed-seller-001', 'customer3@example.com', 1, 22000, 22000, 3300, 18700, 'ZAR', 'paid', 'shipped', '2026-02-18T10:15:00Z', '2026-02-18T10:15:00Z')`,
+    `INSERT OR IGNORE INTO orders (id, order_ref, product_id, seller_id, buyer_email, quantity, unit_price, subtotal, platform_fee, seller_amount, currency, status, fulfillment_status, created_at, updated_at) VALUES ('order-seed-004', 'ZPD-000004', 'prod-seed-black-02', 'seed-seller-001', 'customer4@example.com', 1, 22500, 22500, 3375, 19125, 'ZAR', 'pending_payment', 'awaiting_payment', '2026-02-28T16:45:00Z', '2026-02-28T16:45:00Z')`,
     `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('hold_period_days', '14')`,
     `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_percent', '15')`,
     `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('withdrawal_min_zar', '100')`,
@@ -249,11 +251,11 @@ devRoutesRouter.post("/dev/seed-sales", async (context) => {
     const seller = await database.prepare("SELECT id FROM sellers LIMIT 1").first<{id: string}>();
     const sellerId = seller?.id || "seed-seller-001";
 
-    // Ensure product exists
+    // Ensure product exists. products.base_price + .markup are integer cents.
     const product = await database.prepare("SELECT id, base_price, markup FROM products WHERE status = 'published' LIMIT 1").first<{id: string; base_price: number; markup: number}>();
     let productId = product?.id;
-    const basePrice = product?.base_price || 231;
-    const markup = product?.markup || 69;
+    const basePrice = product?.base_price ?? 23100; // R231.00 in cents
+    const markup = product?.markup ?? 6900;         // R69.00 in cents
 
     if (!productId) {
       productId = crypto.randomUUID();
@@ -281,13 +283,15 @@ devRoutesRouter.post("/dev/seed-sales", async (context) => {
 
     for (const od of orderData) {
       const orderId = crypto.randomUUID();
+      // All money is cents. basePrice/markup already cents from products.
       const unitPrice = basePrice + markup;
       const subtotal = unitPrice * od.qty;
-      const platformFee = Math.round(markup * od.qty * 0.15 * 100) / 100;
-      const sellerAmount = Math.round((markup * od.qty - platformFee) * 100) / 100;
-      const shippingAmount = 100;
-      const actualShipping = 65;
-      const shippingMarkup = 35;
+      const platformFee = Math.round(markup * od.qty * 0.15);
+      const sellerAmount = markup * od.qty - platformFee;
+      const shippingAmount = 10000;   // R100.00 in cents
+      const actualShipping = 6500;    // R65.00 in cents
+      const shippingMarkup = 3500;    // R35.00 in cents
+      const vatAmount = Math.round((subtotal + shippingAmount) * 15 / 115);
       const d = new Date();
       d.setDate(d.getDate() - od.daysAgo);
 
@@ -300,21 +304,22 @@ devRoutesRouter.post("/dev/seed-sales", async (context) => {
         `${123 + od.daysAgo} Test Street, Cape Town, 8001`,
         od.qty, unitPrice, subtotal, platformFee, sellerAmount,
         od.color, od.size, shippingAmount, actualShipping, shippingMarkup,
-        Math.round(((subtotal + shippingAmount) * 15 / 115) * 100) / 100,
+        vatAmount,
         od.status, od.fulfillment,
         od.status === "shipped" || od.status === "delivered" ? `TCG${Date.now().toString(36).toUpperCase().slice(-6)}` : null,
         od.status === "shipped" || od.status === "delivered" ? "The Courier Guy" : null,
         d.toISOString(), now,
       ).run();
 
-      // Update seller balance for completed/delivered orders
+      // Update seller balance for completed/delivered orders. Balances are
+      // integer cents — no ROUND()/100 wrapping needed.
       if (od.status === "delivered" || od.status === "completed") {
         await database.prepare(
-          "UPDATE seller_balances SET available_amount = ROUND((available_amount + ?1) * 100) / 100, updated_at = ?2 WHERE seller_id = ?3"
+          "UPDATE seller_balances SET available_amount = available_amount + ?1, updated_at = ?2 WHERE seller_id = ?3"
         ).bind(sellerAmount, now, sellerId).run();
       } else if (od.status === "paid" || od.status === "shipped") {
         await database.prepare(
-          "UPDATE seller_balances SET pending_amount = ROUND((pending_amount + ?1) * 100) / 100, updated_at = ?2 WHERE seller_id = ?3"
+          "UPDATE seller_balances SET pending_amount = pending_amount + ?1, updated_at = ?2 WHERE seller_id = ?3"
         ).bind(sellerAmount, now, sellerId).run();
       }
 

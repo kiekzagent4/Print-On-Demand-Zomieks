@@ -145,13 +145,17 @@ async function cancelStaleOrders(db: D1Database): Promise<void> {
 
 async function checkSubscriptionExpiry(db: D1Database, resendApiKey?: string): Promise<void> {
   try {
+    // Cap the row count so a runaway pro-subscription table can't blow the
+    // cron Worker's CPU budget. 10k is well above the expected ceiling;
+    // when we get near it, paginate or move to a queue.
     const subs = await db
       .prepare(
         `SELECT ss.seller_id, ss.plan_code, ss.current_period_end, ss.billing_cycle,
                 s.name, s.email
          FROM seller_subscriptions ss
          JOIN sellers s ON s.id = ss.seller_id
-         WHERE ss.plan_code = 'pro' AND ss.status = 'active' AND ss.current_period_end IS NOT NULL`,
+         WHERE ss.plan_code = 'pro' AND ss.status = 'active' AND ss.current_period_end IS NOT NULL
+         LIMIT 10000`,
       )
       .all();
 

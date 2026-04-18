@@ -560,6 +560,30 @@ async function rebuildMoneyColumnsAsCents(
     // we no longer need those columns after this rebuild.
     const relevantCols = cols.filter((c) => !c.name.endsWith("_cents") || !moneyColumns.some((mc) => c.name === `${mc}_cents`));
 
+    // Preserve CHECK constraints that live inline in the table's CREATE
+    // statement. The twin table we build below would otherwise silently drop
+    // them (partner_withdrawal_requests has `CHECK(amount > 0)`, for
+    // example). We only preserve constraints that don't mention a money
+    // column — those would need to be re-derived in cents, which we can't
+    // do automatically without risking incorrect semantics.
+    const tblMaster = await db
+      .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1`)
+      .bind(tableName)
+      .first<{ sql: string }>();
+    const checkRegex = /\bCHECK\s*\(([^)]+(?:\([^)]*\)[^)]*)*)\)/gi;
+    const checkExprs: string[] = [];
+    if (tblMaster?.sql) {
+      let m: RegExpExecArray | null;
+      while ((m = checkRegex.exec(tblMaster.sql)) !== null) {
+        const expr = m[1].trim();
+        // Skip checks that reference any money column we just type-changed —
+        // the semantics (e.g. amount > 0 still holds in cents, but amount <
+        // 10000 does not).
+        const mentionsMoney = moneyColumns.some((mc) => new RegExp(`\\b${mc}\\b`).test(expr));
+        if (!mentionsMoney) checkExprs.push(`CHECK(${expr})`);
+      }
+    }
+
     const colDefs = relevantCols.map((c) => {
       const isMoney = moneyColumns.includes(c.name);
       const colType = isMoney ? "INTEGER" : (c.type || "TEXT");
@@ -578,7 +602,7 @@ async function rebuildMoneyColumnsAsCents(
         }
       }
       return parts.join(" ");
-    }).join(", ");
+    }).concat(checkExprs).join(", ");
 
     const selectExprs = relevantCols.map((c) => {
       if (moneyColumns.includes(c.name)) {

@@ -181,7 +181,7 @@ partnerAuthRouter.post("/partner/login", async (c) => {
     try {
       const upgraded = await hashPassword(body.password);
       await db
-        .prepare("UPDATE partners SET password_hash = ?1 WHERE id = ?2")
+        .prepare("UPDATE printing_partners SET password_hash = ?1 WHERE id = ?2")
         .bind(upgraded, partner.id)
         .run();
     } catch (err) {

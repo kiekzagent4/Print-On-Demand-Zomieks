@@ -155,7 +155,7 @@ sellerProfileRouter.get("/seller/transactions", async (context) => {
   const cursor = context.req.query("cursor");
   const typeFilter = context.req.query("type");
 
-  let query = `SELECT id, type, amount, amount_cents, balance_after, balance_after_cents, reference_type, reference_id, description, created_at
+  let query = `SELECT id, type, amount, balance_after, reference_type, reference_id, description, created_at
                FROM ledger_entries WHERE seller_id = ?1`;
   const binds: unknown[] = [user.id];
   let bindIdx = 2;
@@ -268,10 +268,8 @@ sellerProfileRouter.get("/seller/transactions/export", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
   const user = getUserContext(context);
 
-  // Include the *_cents projections so clients can work in integer units
-  // and avoid display-time float rounding errors.
   const result = await database.prepare(
-    `SELECT type, description, amount, amount_cents, balance_after, balance_after_cents, reference_type, reference_id, created_at
+    `SELECT type, description, amount, balance_after, reference_type, reference_id, created_at
      FROM ledger_entries WHERE seller_id = ?1
      ORDER BY created_at DESC`
   ).bind(user.id).all();
@@ -286,9 +284,17 @@ sellerProfileRouter.get("/seller/transactions/export", async (context) => {
     }
     return s;
   };
-  let csv = "Date,Type,Description,Amount,Balance After,Reference Type,Reference ID\n";
+  // amount + balance_after are integer cents — render as rand with 2dp so the
+  // CSV is human-readable.
+  let csv = "Date,Type,Description,Amount (ZAR),Balance After (ZAR),Reference Type,Reference ID\n";
   for (const r of rows as Record<string, unknown>[]) {
-    csv += [r.created_at, r.type, r.description, r.amount, r.balance_after || "", r.reference_type || "", r.reference_id || ""].map(csvEscape).join(",") + "\n";
+    const amountZar = r.amount !== null && r.amount !== undefined
+      ? centsToZar(Number(r.amount)).toFixed(2)
+      : "";
+    const balanceZar = r.balance_after !== null && r.balance_after !== undefined
+      ? centsToZar(Number(r.balance_after)).toFixed(2)
+      : "";
+    csv += [r.created_at, r.type, r.description, amountZar, balanceZar, r.reference_type || "", r.reference_id || ""].map(csvEscape).join(",") + "\n";
   }
 
   return new Response(csv, {

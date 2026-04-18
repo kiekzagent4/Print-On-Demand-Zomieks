@@ -3,6 +3,7 @@ import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { hashPassword } from "./security";
 import { sendEmail, partnerOrderAssignedEmail } from "./email";
+import { zarToCents } from "./money";
 
 interface PartnerListRow {
   id: string; name: string; email: string; phone: string | null;
@@ -463,12 +464,13 @@ partnerAdminRouter.post("/admin/partner-payments", async (c) => {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
+  // body.amount is rand from admin UI; partner_payments.amount is cents.
   await db
     .prepare(
       `INSERT INTO partner_payments (id, partner_id, amount, status, reference, created_at, paid_at)
        VALUES (?1, ?2, ?3, 'paid', ?4, ?5, ?6)`,
     )
-    .bind(id, body.partner_id, body.amount, body.reference || null, now, now)
+    .bind(id, body.partner_id, zarToCents(body.amount), body.reference || null, now, now)
     .run();
 
   return c.json({ ok: true, paymentId: id }, 201);
