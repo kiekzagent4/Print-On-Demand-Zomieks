@@ -264,7 +264,13 @@ export function useSave(
     }
   }, [theme, sections, paidThemeConfig, previewingPaidTheme]);
 
-  // Auto-save
+  // Keep a ref to the latest `save` so the auto-save effect can call it
+  // without taking save as a dep (which would restart the timer on every
+  // paidThemeConfig change and never actually fire).
+  const saveRef = useRef(save);
+  useEffect(() => { saveRef.current = save; }, [save]);
+
+  // Auto-save: pure timing concern — only the state snapshot triggers it.
   useEffect(() => {
     if (loading || previewingPaidTheme) return;
     const currentState = JSON.stringify({ theme, sections });
@@ -276,7 +282,8 @@ export function useSave(
       const latestState = JSON.stringify({ theme, sections });
       if (latestState === lastSavedRef.current) return;
       setAutoSaveStatus("saving");
-      const ok = await save();
+      // Always read the latest save (captures current paidThemeConfig).
+      const ok = await saveRef.current();
       setAutoSaveStatus(ok ? "saved" : "error");
       setTimeout(() => setAutoSaveStatus(""), 3000);
     }, 30000);
@@ -284,8 +291,7 @@ export function useSave(
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, sections, loading]);
+  }, [theme, sections, loading, previewingPaidTheme]);
 
   return { saving, saveMessage, setSaveMessage, autoSaveStatus, save };
 }

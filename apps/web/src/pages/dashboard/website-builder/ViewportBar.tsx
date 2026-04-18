@@ -50,8 +50,8 @@ export function ViewportBar({
       <div className="wb-viewport-bar" style={{ display: 'flex', gap: '8px', background: 'var(--color-surface)', padding: '8px 12px', borderRadius: '12px', boxShadow: 'var(--shadow-sm)', flexWrap: 'wrap', alignItems: 'center' }}>
         {/* Undo/Redo */}
         <div style={{ display: 'flex', gap: '4px', borderRight: '1px solid var(--color-border)', paddingRight: '8px', marginRight: '4px' }}>
-          <button type="button" onClick={undo} disabled={historyIndex <= 0} style={{ background: 'transparent', border: 'none', cursor: historyIndex <= 0 ? 'not-allowed' : 'pointer', opacity: historyIndex <= 0 ? 0.3 : 1, fontSize: '1rem', padding: '4px 6px', borderRadius: '6px' }} title="Undo (Ctrl+Z)">{"\u21A9\uFE0F"}</button>
-          <button type="button" onClick={redo} disabled={historyIndex >= historyLength - 1} style={{ background: 'transparent', border: 'none', cursor: historyIndex >= historyLength - 1 ? 'not-allowed' : 'pointer', opacity: historyIndex >= historyLength - 1 ? 0.3 : 1, fontSize: '1rem', padding: '4px 6px', borderRadius: '6px' }} title="Redo (Ctrl+Y)">{"\u21AA\uFE0F"}</button>
+          <button type="button" onClick={undo} disabled={historyIndex <= 0} style={{ background: 'transparent', border: 'none', cursor: historyIndex <= 0 ? 'not-allowed' : 'pointer', opacity: historyIndex <= 0 ? 0.3 : 1, fontSize: '1rem', padding: '4px 6px', borderRadius: '6px' }} title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)">{"\u21A9\uFE0F"}</button>
+          <button type="button" onClick={redo} disabled={historyIndex >= historyLength - 1} style={{ background: 'transparent', border: 'none', cursor: historyIndex >= historyLength - 1 ? 'not-allowed' : 'pointer', opacity: historyIndex >= historyLength - 1 ? 0.3 : 1, fontSize: '1rem', padding: '4px 6px', borderRadius: '6px' }} title="Redo (Ctrl+Y)" aria-label="Redo (Ctrl+Y)">{"\u21AA\uFE0F"}</button>
         </div>
 
         {(["desktop", "tablet", "mobile"] as ViewportSize[]).map((v) => (

@@ -235,8 +235,14 @@ export async function exportAsPDF(
   // ICC profile binary — embedded only when the chosen profile is sRGB
   // (the only profile whose binary we ship). All other choices declare
   // intent by name and use Device color spaces for the image.
-  const embedIccBinary = profile.embedded;
-  const iccBinary = embedIccBinary ? getSrgbProfile() : new Uint8Array(0);
+  const iccBinary = profile.embedded ? getSrgbProfile() : new Uint8Array(0);
+  // If the caller asked to embed but the profile builder returned nothing,
+  // drop to the non-embedded branch instead of writing an invalid PDF that
+  // points at a zero-byte stream — print vendors reject those as untagged.
+  const embedIccBinary = profile.embedded && iccBinary.length > 0;
+  if (profile.embedded && !embedIccBinary) {
+    console.warn("[exportPDF] sRGB ICC profile is empty — falling back to PDF without embedded profile.");
+  }
   const { data: compressedIcc, compressed: iccCompressed } = embedIccBinary
     ? await deflateCompress(iccBinary)
     : { data: new Uint8Array(0), compressed: false };

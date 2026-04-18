@@ -2,7 +2,7 @@
  *  useAutoSave — localStorage auto-save and restore hook               *
  * ------------------------------------------------------------------ */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const AUTOSAVE_KEY = "zomieks-design-autosave";
 
@@ -48,17 +48,29 @@ export function useAutoSave(
     } catch { /* ignore */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-save every 30 seconds
+  // Keep the latest getCanvasJSON + deps in refs so the timer doesn't
+  // restart on every render. The timer fires every `intervalMs` regardless
+  // of prop-identity churn (new array/object references on each render
+  // of the parent), and always reads the latest values at tick time.
+  const getCanvasJSONRef = useRef(getCanvasJSON);
+  useEffect(() => { getCanvasJSONRef.current = getCanvasJSON; }, [getCanvasJSON]);
+  const depsRef = useRef(deps);
+  useEffect(() => { depsRef.current = deps; }, [deps.tshirtColor, deps.markup, deps.previewColor, deps.sellableColors]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-save every `intervalMs` ms. Only restarts when intervalMs itself
+  // changes (e.g. user toggles autosave cadence) — otherwise stable across
+  // re-renders.
   useEffect(() => {
     const interval = setInterval(() => {
-      const canvasJson = getCanvasJSON();
+      const canvasJson = getCanvasJSONRef.current();
       if (!canvasJson) return;
+      const d = depsRef.current;
       const data: AutoSaveData = {
         canvasJson,
-        tshirtColor: deps.tshirtColor,
-        markup: deps.markup,
-        sellableColors: deps.sellableColors,
-        previewColor: deps.previewColor,
+        tshirtColor: d.tshirtColor,
+        markup: d.markup,
+        sellableColors: d.sellableColors,
+        previewColor: d.previewColor,
       };
       try {
         localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data));
@@ -67,7 +79,7 @@ export function useAutoSave(
       saveToIDB(data).catch(() => {});
     }, intervalMs);
     return () => clearInterval(interval);
-  }, [getCanvasJSON, deps.tshirtColor, deps.markup, deps.sellableColors, deps.previewColor, intervalMs]);
+  }, [intervalMs]);
 
   const restoreAutosave = useCallback((): AutoSaveData | null => {
     try {

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { requireRole, getUserContext } from "./auth";
+import { centsToZar } from "./money";
 
 type Env = {
   API_BASE_URL?: string;
@@ -141,18 +142,26 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
   const apiBase = (c.env as Env).API_BASE_URL || "";
 
   const partners = (rows.results || []).map((r: Record<string, unknown>) => {
-    const partnerPrice = Number(r.partner_price_zar);
-    const platformMarkup = baseFee + (partnerPrice * commissionPct / 100);
-    const basePrice = Math.round((partnerPrice + platformMarkup) * 100) / 100;
+    // partner_price_zar + shipping_price_zar are integer cents post cents-migration.
+    // baseFee is rand (from platform_settings text value). Do the math in cents
+    // to stay drift-free, then expose rand for the frontend UI.
+    const partnerPriceCents = Number(r.partner_price_zar);
+    const shippingPriceCents = Number(r.shipping_price_zar);
+    const baseFeeCents = Math.round(baseFee * 100);
+    const platformMarkupCents = baseFeeCents + Math.round(partnerPriceCents * commissionPct / 100);
+    const basePriceCents = partnerPriceCents + platformMarkupCents;
 
     return {
       partnerTemplateId: String(r.partner_template_id),
       partnerId: String(r.partner_id),
       templateName: String(r.template_name),
       templateDescription: r.template_description ? String(r.template_description) : null,
-      partnerPrice,
-      shippingPrice: Number(r.shipping_price_zar),
-      basePrice,
+      partnerPrice: centsToZar(partnerPriceCents),
+      shippingPrice: centsToZar(shippingPriceCents),
+      basePrice: centsToZar(basePriceCents),
+      partnerPriceCents,
+      shippingPriceCents,
+      basePriceCents,
       estimatedDays: Number(r.estimated_days),
       category: String(r.category),
       qualityNotes: r.quality_notes ? String(r.quality_notes) : null,
@@ -254,12 +263,15 @@ marketplaceRouter.get("/seller/marketplace/partner-template/:id", async (c) => {
 
   const apiBase = (c.env as Env).API_BASE_URL || "";
 
-  const partnerPrice = Number(pt.partner_price_zar);
-  const baseFee = Number(pricingRule?.base_fee_zar ?? 15);
+  // Money column-level values are integer cents; expose rand for the UI
+  // plus *_cents for exact math.
+  const partnerPriceCents = Number(pt.partner_price_zar);
+  const shippingPriceCents = Number(pt.shipping_price_zar);
+  const baseFeeCents = Number(pricingRule?.base_fee_zar ?? 1500); // category_pricing_rules is now cents
   const commissionPct = Number(pricingRule?.commission_percent ?? 3);
   const sellerFeePct = Number(pricingRule?.seller_fee_percent ?? 10);
-  const platformMarkup = baseFee + (partnerPrice * commissionPct / 100);
-  const basePrice = Math.round((partnerPrice + platformMarkup) * 100) / 100;
+  const platformMarkupCents = baseFeeCents + Math.round(partnerPriceCents * commissionPct / 100);
+  const basePriceCents = partnerPriceCents + platformMarkupCents;
 
   return c.json({
     partnerTemplate: {
@@ -269,9 +281,12 @@ marketplaceRouter.get("/seller/marketplace/partner-template/:id", async (c) => {
       name: String(pt.name),
       description: pt.description ? String(pt.description) : null,
       category: String(pt.category),
-      partnerPrice,
-      shippingPrice: Number(pt.shipping_price_zar),
-      basePrice,
+      partnerPrice: centsToZar(partnerPriceCents),
+      shippingPrice: centsToZar(shippingPriceCents),
+      basePrice: centsToZar(basePriceCents),
+      partnerPriceCents,
+      shippingPriceCents,
+      basePriceCents,
       estimatedDays: Number(pt.estimated_days),
       qualityNotes: pt.quality_notes ? String(pt.quality_notes) : null,
       canvasWidth: Number(pt.canvas_width || 500),
@@ -303,16 +318,21 @@ marketplaceRouter.get("/seller/marketplace/partner-template/:id", async (c) => {
       id: String(s.id),
       sizeCode: String(s.size_code),
       displayName: String(s.display_name),
-      priceAdjustment: Number(s.price_adjustment_zar || 0),
+      priceAdjustment: centsToZar(Number(s.price_adjustment_zar || 0)),
+      priceAdjustmentCents: Number(s.price_adjustment_zar || 0),
       sortOrder: Number(s.sort_order || 0),
     })),
     pricing: {
-      partnerPrice,
-      basePrice,
-      baseFee,
+      partnerPrice: centsToZar(partnerPriceCents),
+      basePrice: centsToZar(basePriceCents),
+      baseFee: centsToZar(baseFeeCents),
       commissionPct,
       sellerFeePct,
-      shippingPrice: Number(pt.shipping_price_zar),
+      shippingPrice: centsToZar(shippingPriceCents),
+      partnerPriceCents,
+      basePriceCents,
+      baseFeeCents,
+      shippingPriceCents,
     },
   });
 });

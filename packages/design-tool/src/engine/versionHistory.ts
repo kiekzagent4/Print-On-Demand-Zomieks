@@ -49,9 +49,7 @@ export function addVersion(
     thumbnail: null,
   };
 
-  // Ring-buffer semantics: trim oldest once we exceed MAX_VERSIONS. If the
-  // currentVersionId pointed at a dropped entry, leave it alone — restoreVersion
-  // handles a stale pointer by returning null.
+  // Ring-buffer semantics: trim oldest once we exceed MAX_VERSIONS.
   const appended = [...history.versions, version];
   const trimmed = appended.length > MAX_VERSIONS
     ? appended.slice(appended.length - MAX_VERSIONS)
@@ -59,7 +57,29 @@ export function addVersion(
 
   return {
     versions: trimmed,
+    // New version is always the head — so the pointer is never orphaned by
+    // trimming. (Without this explicit override the pointer could still be
+    // valid, but an `addVersion` after a restore-to-older-then-edit would
+    // leave the pointer at whatever restoreVersion set it to, which may
+    // have just been trimmed.)
     currentVersionId: version.id,
+  };
+}
+
+/**
+ * Reconcile a version history so `currentVersionId` points at an entry that
+ * still exists. Use after any external mutation (imports, deserialize, crash
+ * recovery) that might have left the pointer dangling.
+ */
+export function compactVersionHistory(history: VersionHistory): VersionHistory {
+  if (!history.currentVersionId) return history;
+  const stillExists = history.versions.some((v) => v.id === history.currentVersionId);
+  if (stillExists) return history;
+  return {
+    ...history,
+    currentVersionId: history.versions.length > 0
+      ? history.versions[history.versions.length - 1].id
+      : null,
   };
 }
 
@@ -124,13 +144,16 @@ export function serializeVersionHistory(history: VersionHistory): string {
 export function deserializeVersionHistory(json: string): VersionHistory {
   try {
     const data = JSON.parse(json);
-    return {
+    const history: VersionHistory = {
       versions: (data.versions ?? []).map((v: DesignVersion) => ({
         ...v,
         thumbnail: null,
       })),
       currentVersionId: data.currentVersionId ?? null,
     };
+    // Fix a dangling pointer left over from a previous serialize where the
+    // version buffer was trimmed or a version id changed.
+    return compactVersionHistory(history);
   } catch {
     return createVersionHistory();
   }
