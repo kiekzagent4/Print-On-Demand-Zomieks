@@ -104,6 +104,16 @@ const createStatements: string[] = [
   // 0060 - Order-gate, partner subscriptions, refund protection
   `CREATE TABLE IF NOT EXISTS partner_subscriptions (partner_id TEXT PRIMARY KEY REFERENCES printing_partners(id) ON DELETE CASCADE, plan_code TEXT NOT NULL DEFAULT 'trial', status TEXT NOT NULL DEFAULT 'active', billing_cycle TEXT NOT NULL DEFAULT 'monthly', amount_zar REAL NOT NULL DEFAULT 999, current_period_end TEXT, trial_ends_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE TABLE IF NOT EXISTS buyer_refund_history (id TEXT PRIMARY KEY, buyer_email TEXT NOT NULL, order_id TEXT NOT NULL, reason TEXT, amount REAL NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // 0045 - Partner withdrawal requests
+  `CREATE TABLE IF NOT EXISTS partner_withdrawal_requests (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL REFERENCES printing_partners(id), amount REAL NOT NULL CHECK(amount > 0), bank_name TEXT, account_number_masked TEXT, status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','approved','paid','rejected')), admin_notes TEXT, requested_at TEXT NOT NULL DEFAULT (datetime('now')), reviewed_at TEXT, paid_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // Seller blog posts
+  `CREATE TABLE IF NOT EXISTS blog_posts (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, title TEXT NOT NULL, slug TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', excerpt TEXT DEFAULT '', cover_image_url TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), published_at TEXT, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, slug))`,
+  // Seller email subscribers
+  `CREATE TABLE IF NOT EXISTS email_subscribers (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT DEFAULT '', subscribed_at TEXT NOT NULL DEFAULT (datetime('now')), unsubscribed_at TEXT, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, email))`,
+  // Buyer referral tracking
+  `CREATE TABLE IF NOT EXISTS buyer_referrals (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), referrer_email TEXT NOT NULL, referred_email TEXT NOT NULL, store_slug TEXT NOT NULL, discount_code TEXT NOT NULL UNIQUE, discount_amount REAL NOT NULL DEFAULT 20, referrer_used INTEGER DEFAULT 0, referred_used INTEGER DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // Buyer wishlist
+  `CREATE TABLE IF NOT EXISTS wishlist_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), buyer_email TEXT NOT NULL, product_id TEXT NOT NULL, store_slug TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(buyer_email, product_id), FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE)`,
   // 0061 - Web Push subscriptions
   `CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, user_type TEXT NOT NULL DEFAULT 'seller', endpoint TEXT NOT NULL UNIQUE, auth_key TEXT NOT NULL, p256dh_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   // Product collections (required by products.ts collection assignment)
@@ -485,14 +495,9 @@ const seedInserts: string[] = [
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-mug', 'mug', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-cap', 'cap', 10, 3, 10)",
   "INSERT OR IGNORE INTO category_pricing_rules (id, category, base_fee_zar, commission_percent, seller_fee_percent) VALUES ('cpr-tote', 'tote', 12, 3, 10)",
-  // Blog posts for seller stores
-  `CREATE TABLE IF NOT EXISTS blog_posts (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, title TEXT NOT NULL, slug TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', excerpt TEXT DEFAULT '', cover_image_url TEXT, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), published_at TEXT, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, slug))`,
-  // Email subscribers for seller newsletters
-  `CREATE TABLE IF NOT EXISTS email_subscribers (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), seller_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT DEFAULT '', subscribed_at TEXT NOT NULL DEFAULT (datetime('now')), unsubscribed_at TEXT, FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE, UNIQUE(seller_id, email))`,
-  // Buyer referral discounts
-  `CREATE TABLE IF NOT EXISTS buyer_referrals (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), referrer_email TEXT NOT NULL, referred_email TEXT NOT NULL, store_slug TEXT NOT NULL, discount_code TEXT NOT NULL UNIQUE, discount_amount REAL NOT NULL DEFAULT 20, referrer_used INTEGER DEFAULT 0, referred_used INTEGER DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-  // Wishlist items
-  `CREATE TABLE IF NOT EXISTS wishlist_items (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), buyer_email TEXT NOT NULL, product_id TEXT NOT NULL, store_slug TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(buyer_email, product_id), FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE)`,
+  // blog_posts / email_subscribers / buyer_referrals / wishlist_items /
+  // partner_withdrawal_requests are created in `createStatements` up top
+  // so that `indexStatements` and the cents rebuild find them.
   // Affiliate program settings
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('affiliate_commission_flat', '150')",
   "INSERT OR IGNORE INTO sys_settings (key, value) VALUES ('shipping_per_extra_item', '25')",

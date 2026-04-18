@@ -19,7 +19,9 @@ test.describe("Admin Login", () => {
     await page.fill("#admin-passphrase", ADMIN.passphrase);
     await page.getByRole("button", { name: /sign in as admin/i }).click();
 
-    await page.waitForURL("**/admin**", { timeout: 15_000 });
+    // Wait for a URL that is /admin or /admin/dashboard — but NOT /admin/login
+    // (the glob below excludes any URL containing "login").
+    await page.waitForURL((url) => url.pathname.startsWith("/admin") && !url.pathname.includes("login"), { timeout: 15_000 });
     await expect(page).toHaveURL(/\/admin/);
   });
 
@@ -47,7 +49,9 @@ test.describe("Admin Login", () => {
     await page.fill("#admin-passphrase", ADMIN.passphrase);
     await page.getByRole("button", { name: /sign in as admin/i }).click();
 
-    await page.waitForURL("**/admin**", { timeout: 15_000 });
+    // Wait for a URL that is /admin or /admin/dashboard — but NOT /admin/login
+    // (the glob below excludes any URL containing "login").
+    await page.waitForURL((url) => url.pathname.startsWith("/admin") && !url.pathname.includes("login"), { timeout: 15_000 });
 
     // Verify auth works via authenticated API call (cookies are HttpOnly)
     const res = await page.request.get(`${API_BASE}/auth/me`);
@@ -62,7 +66,9 @@ test.describe("Admin Login", () => {
     await page.fill("#admin-email", ADMIN.email);
     await page.fill("#admin-passphrase", ADMIN.passphrase);
     await page.getByRole("button", { name: /sign in as admin/i }).click();
-    await page.waitForURL("**/admin**", { timeout: 15_000 });
+    // Wait for a URL that is /admin or /admin/dashboard — but NOT /admin/login
+    // (the glob below excludes any URL containing "login").
+    await page.waitForURL((url) => url.pathname.startsWith("/admin") && !url.pathname.includes("login"), { timeout: 15_000 });
 
     // Try accessing seller dashboard — admin has seller|admin role so this
     // should work (or redirect to /admin). Either way, should not 404.
