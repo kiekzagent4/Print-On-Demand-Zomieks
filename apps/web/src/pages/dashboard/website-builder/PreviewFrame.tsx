@@ -9,6 +9,9 @@ import {
   SeasonalParticles,
   ConversionBar,
   ScrollAnimationWrapper,
+  ParallaxHero,
+  FeaturedSpotlight,
+  SocialProofToast,
 } from "../../../components/premium-elements";
 
 function previewHasFeature(templateId: string, feature: string): boolean {
@@ -105,6 +108,16 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
         <SeasonalParticles type={config.particleType as "snow" | "confetti" | "leaves"} density={config.particleDensity} />
       )}
 
+      {/* Premium: Social Proof Toast — mirrors the live storefront render */}
+      {previewHasFeature(theme.templateId, "social-toast") && (
+        <SocialProofToast
+          enabled={config.socialProofEnabled !== false}
+          interval={config.socialProofInterval || 8000}
+          primaryColor={theme.primaryColor}
+          productNames={(sellerProducts || []).map((p) => p.name)}
+        />
+      )}
+
       {/* Nav */}
       <nav className="wb-preview__nav" style={{
         background: theme.menuStyle === 'transparent' ? 'rgba(0,0,0,0.2)' : theme.menuStyle === 'minimal' ? 'transparent' : (footerBgColor || theme.primaryColor),
@@ -127,6 +140,14 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
       </nav>
 
       {/* Hero */}
+      {previewHasFeature(theme.templateId, "parallax") && banner.imageUrl && (
+        // Mirrors the live storefront ParallaxHero — a fixed-position
+        // background that shifts with scroll. Rendered behind the hero
+        // content card so the hero copy stays legible.
+        <ParallaxHero imageUrl={banner.imageUrl} speed={0.4}>
+          <div style={{ height: 0 }} />
+        </ParallaxHero>
+      )}
       <div className="wb-preview__hero" style={{
           background: (banner.heroType === 'video' && banner.videoUrl) ? theme.primaryColor : heroBg,
           padding: viewport === 'mobile' ? '3rem 1rem' : '5rem 2rem',

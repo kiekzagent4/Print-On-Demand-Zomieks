@@ -414,6 +414,20 @@ export class CanvasEngine {
     return null;
   }
 
+  /** Warn in the console once per threshold-crossing, so the engine surfaces
+   * the memory ceiling to the developer even if no UI consumer is subscribed.
+   * Called from `markDirty` / `markAllDirty` at the zoom/resize edges where
+   * the effective buffer size can change — those are the only inputs to the
+   * warning's result. */
+  private _lastMemoryWarning: string | null = null;
+  private maybeEmitMemoryWarning(): void {
+    const current = this.getCanvasMemoryWarning();
+    if (current !== this._lastMemoryWarning) {
+      this._lastMemoryWarning = current;
+      if (current) console.warn("[CanvasEngine]", current);
+    }
+  }
+
   /* ---- Canvas sizing (HiDPI) ------------------------------------- */
 
   private resizeCanvases(): void {
@@ -2665,6 +2679,10 @@ export class CanvasEngine {
     } else {
       this.clampPan();
     }
+    // Surface a console warning when the new zoom crosses the GPU memory
+    // ceiling (67 MP / 8192 px) so developers see the "may crash on
+    // low-end devices" hint without having to wire up a UI consumer.
+    this.maybeEmitMemoryWarning();
     this.markAllDirty();
   }
 
