@@ -890,11 +890,15 @@ export function DesignTool({
         }
         if (exportCancelledRef.current) throw new Error("cancelled");
 
-        // Export front print area and mockup in parallel
+        // Export front print area and mockup in parallel.
+        // Use exportRealisticMockup (displacement + fabric warp via
+        // generateHDWrinkleMap fallback) instead of the flat exportFullMockup
+        // so the saved mockup reads as real fabric, not a sticker on a
+        // vector t-shirt. Plan item #1+#2 — starter-bundle chunk 1.
         setExportPercent(20);
         const [frontPrintArea, frontMockup] = await Promise.all([
           canvasHandle.current.exportPrintArea(exportDpi),
-          canvasHandle.current.exportFullMockup(),
+          canvasHandle.current.exportRealisticMockup(),
         ]);
         setExportPercent(50);
         if (exportCancelledRef.current) throw new Error("cancelled");
@@ -911,9 +915,11 @@ export function DesignTool({
           if (exportCancelledRef.current) throw new Error("cancelled");
 
           setExportPercent(65);
+          // Same realistic path for the back side — otherwise front/back would
+          // have mismatched fabric fidelity, which is worse than both being flat.
           [backPrintArea, backMockup] = await Promise.all([
             canvasHandle.current.exportPrintArea(exportDpi),
-            canvasHandle.current.exportFullMockup(),
+            canvasHandle.current.exportRealisticMockup(),
           ]);
           setExportPercent(85);
 
@@ -1701,7 +1707,13 @@ export function DesignTool({
               <span style={{ fontSize: "0.8rem" }}>&#9998;</span>
               Draw
             </button>
-            {/* #20: Help / Shortcuts button */}
+            {/* #20: Guided tour — 5-step overlay introducing the editor.
+                 Separate from the Shortcuts button so first-time users get
+                 product guidance instead of a keyboard cheat sheet. */}
+            <TourHelpButton onClick={() => setShowTour(true)} />
+            {/* #20: Keyboard shortcuts cheat sheet. Previously labelled
+                 "Help" which shadowed the tour button; renamed to
+                 "Shortcuts" so the two are distinguishable. */}
             <button
               type="button"
               className="btn-ghost"
@@ -1709,7 +1721,7 @@ export function DesignTool({
               title="Keyboard shortcuts (?)"
               style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 10px", borderRadius: 8, border: "none", background: "rgba(0,0,0,0.04)", cursor: "pointer", fontSize: "0.72rem", color: "#64748b", fontWeight: 600 }}
             >
-              ? Help
+              ⌘ Shortcuts
             </button>
           </div>
         )}

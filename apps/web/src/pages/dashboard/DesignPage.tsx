@@ -888,11 +888,103 @@ export function DesignPage() {
               </div>
             )}
 
-            {/* Profit calculator — shared ProfitDisplay keeps the
-                listing dialog's breakdown identical to the design tool
-                and onboarding wizard. Margin % stays as a small extra
-                line below since it's specific to this publish flow. */}
+            {/* Markup editor — sellers pick how much to add on top of the
+                base print cost. ProfitDisplay below recalculates live as
+                they change this. Quick-pick chips cover the most common
+                price points; the input allows any positive amount. */}
             <div style={{ marginBottom: "0.75rem" }}>
+              <div style={{
+                display: "flex", justifyContent: "space-between", alignItems: "baseline",
+                marginBottom: 8,
+              }}>
+                <span style={{
+                  fontSize: "0.8rem", fontWeight: 700, color: "#475569",
+                  textTransform: "uppercase", letterSpacing: "0.04em",
+                }}>
+                  Your Markup
+                </span>
+                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>
+                  This is your profit per sale, before platform fee.
+                </span>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "stretch", gap: 8, marginBottom: 10 }}>
+                <button
+                  type="button"
+                  aria-label="Decrease markup"
+                  onClick={() => setDesignMarkup((m) => Math.max(0, m - 10))}
+                  style={{
+                    width: 40, borderRadius: 10,
+                    border: "2px solid #e2e8f0", background: "#fff",
+                    color: "#475569", fontSize: "1.1rem", fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >–</button>
+                <div style={{
+                  flex: 1, position: "relative",
+                  display: "flex", alignItems: "center",
+                }}>
+                  <span style={{
+                    position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)",
+                    color: "#64748b", fontWeight: 600, fontSize: "1rem", pointerEvents: "none",
+                  }}>R</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={10}
+                    value={designMarkup}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setDesignMarkup(Number.isFinite(n) && n >= 0 ? n : 0);
+                    }}
+                    style={{
+                      width: "100%", padding: "12px 14px 12px 32px",
+                      borderRadius: 10, border: "2px solid #e2e8f0",
+                      fontSize: "1rem", fontWeight: 700, color: "#1e293b",
+                      outline: "none", background: "#fff",
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Increase markup"
+                  onClick={() => setDesignMarkup((m) => m + 10)}
+                  style={{
+                    width: 40, borderRadius: 10,
+                    border: "2px solid #e2e8f0", background: "#fff",
+                    color: "#475569", fontSize: "1.1rem", fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >+</button>
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+                {[40, 60, 80, 100, 150, 200].map((v) => {
+                  const selected = designMarkup === v;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setDesignMarkup(v)}
+                      style={{
+                        padding: "5px 11px", borderRadius: 16, fontSize: "0.78rem", fontWeight: 600,
+                        cursor: "pointer", transition: "all 0.15s",
+                        border: selected ? "2px solid #7b2cbf" : "2px solid #e2e8f0",
+                        background: selected ? "rgba(123,44,191,0.08)" : "#fff",
+                        color: selected ? "#7b2cbf" : "#64748b",
+                      }}
+                    >
+                      R{v}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Profit calculator — shared ProfitDisplay keeps the
+                  listing dialog's breakdown identical to the design tool
+                  and onboarding wizard. Margin % stays as a small extra
+                  line below since it's specific to this publish flow. */}
               <ProfitDisplay
                 basePrice={activeBasePrice}
                 markup={designMarkup}

@@ -33,7 +33,6 @@ import {
   checkRateLimit,
   getRateLimitTier,
   isKnownBot,
-  isKnownBotWithKv,
   detectBotFingerprint,
   blockIp,
   logSecurityEvent,
@@ -249,11 +248,14 @@ app.use("*", async (context, next) => {
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return next();
 
   const path = context.req.path;
-  // Exempt server-to-server / webhook paths that legitimately omit Origin
+  // Exempt server-to-server / webhook paths that legitimately omit Origin,
+  // plus telemetry endpoints whose bodies are diagnostic-only and can't be
+  // used to abuse auth state.
   const isExempt =
     path.startsWith("/payments/webhook") ||
     path.startsWith("/partners/webhook") ||
     path.startsWith("/csp-report") ||
+    path === "/client-error" ||
     path === "/health";
   if (isExempt) return next();
 
@@ -318,8 +320,8 @@ app.use("*", async (context, next) => {
   // Local dev: skip bot protection (Vite proxy lacks browser fingerprint headers)
   if (ip === "unknown" || ip === "127.0.0.1") return next();
 
-  // 1. Block known AI/scraper user agents (static list + dynamic KV blocklist)
-  if (await isKnownBotWithKv(ua, context.env.CONFIG_CACHE)) {
+  // 1. Block known AI/scraper user agents (static list)
+  if (isKnownBot(ua)) {
     logSecurityEvent("bot_ua_blocked", ip, ua, path);
     return context.json({ error: "Forbidden" }, 403);
   }
@@ -342,6 +344,20 @@ app.post("/csp-report", async (context) => {
     console.log("[CSP Report]", JSON.stringify(report));
   } catch {
     console.log("[CSP Report] Could not parse report body");
+  }
+  return new Response(null, { status: 204 });
+});
+
+// Client-side error beacons — the SPA uses navigator.sendBeacon (text/plain)
+// during page unload to report uncaught errors. Exempted from the content-type
+// gate above; here we just log and ack so the browser doesn't surface 404s.
+app.post("/client-error", async (context) => {
+  try {
+    const body = await context.req.text();
+    // Truncate to avoid log bloat; real observability should use a proper sink.
+    console.log("[Client Error]", body.slice(0, 2000));
+  } catch {
+    // sendBeacon bodies can be weird (Blob, FormData); don't throw.
   }
   return new Response(null, { status: 204 });
 });
