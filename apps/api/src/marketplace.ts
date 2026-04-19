@@ -2,9 +2,38 @@ import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { requireRole, getUserContext } from "./auth";
 import { centsToZar } from "./money";
+import { kvCacheGet } from "./kv-cache";
+
+/**
+ * category_pricing_rules is effectively static config — base_fee_zar,
+ * commission_percent, seller_fee_percent change only when an admin updates
+ * them via the settings UI. Cache for 10 minutes to spare every marketplace
+ * request (which authed sellers hit, bypassing edge cache) the D1 round-trip.
+ * The 10m TTL keeps stale windows short without requiring manual invalidation
+ * after admin edits.
+ */
+type PricingRule = Record<string, unknown> | null;
+
+async function loadPricingRule(
+  kv: KVNamespace | undefined,
+  db: D1Database,
+  category: string,
+): Promise<PricingRule> {
+  return kvCacheGet<PricingRule>(
+    kv,
+    `pricing-rule:${category}`,
+    600,
+    async () =>
+      (await db
+        .prepare("SELECT base_fee_zar, commission_percent, seller_fee_percent FROM category_pricing_rules WHERE category = ?1")
+        .bind(category)
+        .first<Record<string, unknown>>()) as PricingRule,
+  );
+}
 
 type Env = {
   API_BASE_URL?: string;
+  CONFIG_CACHE?: KVNamespace;
 };
 
 type Variables = {
@@ -129,11 +158,9 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
     .bind(...binds)
     .all();
 
-  // Fetch pricing rules for this category
-  const pricingRule = await db
-    .prepare("SELECT base_fee_zar, commission_percent, seller_fee_percent FROM category_pricing_rules WHERE category = ?1")
-    .bind(category)
-    .first<Record<string, unknown>>();
+  // Pricing rule is cached per-category in KV; admin writes invalidate on
+  // short TTL rather than explicit eviction.
+  const pricingRule = await loadPricingRule((c.env as Env).CONFIG_CACHE, db, category);
 
   // base_fee_zar is rebuilt to INTEGER cents by auto-migrate; the `?? 1500`
   // fallback (R15 in cents) matches the seeded defaults so the math stays
@@ -223,12 +250,12 @@ marketplaceRouter.get("/seller/marketplace/partner-template/:id", async (c) => {
     return c.json({ error: "Partner template not found." }, 404);
   }
 
-  // Fetch views, colors, sizes in parallel
+  // Fetch views, colors, sizes in parallel; pricing rule comes from KV cache.
   const [viewsResult, colorsResult, sizesResult, pricingRule] = await Promise.all([
     db.prepare("SELECT * FROM partner_template_views WHERE partner_template_id = ?1 ORDER BY sort_order").bind(ptId).all(),
     db.prepare("SELECT * FROM partner_template_colors WHERE partner_template_id = ?1 AND in_stock = 1 ORDER BY created_at").bind(ptId).all(),
     db.prepare("SELECT * FROM partner_template_sizes WHERE partner_template_id = ?1 AND in_stock = 1 ORDER BY sort_order").bind(ptId).all(),
-    db.prepare("SELECT * FROM category_pricing_rules WHERE category = ?1").bind(String(pt.category)).first<Record<string, unknown>>(),
+    loadPricingRule((c.env as Env).CONFIG_CACHE, db, String(pt.category)),
   ]);
 
   // If this wraps an admin template and has no partner-specific views/colors/sizes, fall back to admin template data
@@ -372,13 +399,10 @@ marketplaceRouter.get("/seller/marketplace/compare", async (c) => {
     .bind(...ids)
     .all();
 
-  // Fetch pricing rule for the category of the first result
+  // Fetch pricing rule (cached) for the category of the first result
   const firstRow = (rows.results || [])[0] as Record<string, unknown> | undefined;
   const category = firstRow ? String(firstRow.category) : "tshirt";
-  const pricingRule = await db
-    .prepare("SELECT * FROM category_pricing_rules WHERE category = ?1")
-    .bind(category)
-    .first<Record<string, unknown>>();
+  const pricingRule = await loadPricingRule((c.env as Env).CONFIG_CACHE, db, category);
 
   // base_fee_zar is INTEGER cents post-migration; fallback matches seed (R15).
   const baseFeeCents = Number(pricingRule?.base_fee_zar ?? 1500);
