@@ -35,6 +35,14 @@ export type PdpGalleryProps = {
   accent: string;
   viewSide: "front" | "back";
   onViewSideChange: (side: "front" | "back") => void;
+  /** Optional highest-resolution source URL for the front view's zoom
+   *  modal (plan #21). When provided, click-to-zoom uses this instead of
+   *  the hero mockup URL — typically the seller's 3000×3600 full mockup,
+   *  which gives proper 3-4× sharpness vs. CSS-scaling the lossy hero. */
+  zoomFrontUrl?: string | null;
+  /** Same for the back view. Null when the seller didn't upload a back
+   *  design or before the publish flow started storing the full mockup. */
+  zoomBackUrl?: string | null;
   /** Fired with the best-available source URL when the user clicks
    *  the hero to zoom. The parent wires this into its ImageZoomModal. */
   onRequestZoom: (url: string) => void;
@@ -57,6 +65,8 @@ export function PdpGallery({
   accent,
   viewSide,
   onViewSideChange,
+  zoomFrontUrl,
+  zoomBackUrl,
   onRequestZoom,
 }: PdpGalleryProps) {
   /* ---- Build the list of views that actually exist. Falls back to
@@ -131,11 +141,15 @@ export function PdpGallery({
     if (nextIdx !== idx) onViewSideChange(views[nextIdx].id);
   }, [hasMultipleViews, views, viewSide, onViewSideChange]);
 
-  /* ---- Zoom click handler (uses best-available image URL) ---------- */
+  /* ---- Zoom click handler. Prefers the HD override (seller's full
+     3000×3600 mockup) so the ImageZoomModal can legitimately do 3-4×
+     without going soft. Falls back to the per-color template mockup
+     (correct colour, lower res) and finally to the design-only PNG. */
   const handleHeroClick = useCallback(() => {
-    const src = activeView.mockupUrl || activeView.designUrl;
+    const hdOverride = activeView.id === "front" ? zoomFrontUrl : zoomBackUrl;
+    const src = hdOverride || activeView.mockupUrl || activeView.designUrl;
     if (src) onRequestZoom(src);
-  }, [activeView, onRequestZoom]);
+  }, [activeView, zoomFrontUrl, zoomBackUrl, onRequestZoom]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

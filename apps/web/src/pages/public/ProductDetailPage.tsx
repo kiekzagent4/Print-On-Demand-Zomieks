@@ -536,6 +536,14 @@ export function ProductDetailPage() {
               accent={primary}
               viewSide={viewSide}
               onViewSideChange={setViewSide}
+              /* HD zoom: route click-to-zoom at the seller's full 3000×3600
+                 mockup instead of the 400-800px hero variant. Colour may
+                 not match the currently-selected chip (the full mockup is
+                 baked in the seller's original colour), but the modal is
+                 explicitly for design-detail inspection — users expect
+                 sharpness, not re-colour. */
+              zoomFrontUrl={resolveAssetUrl(product.mockupImageUrlFront)}
+              zoomBackUrl={resolveAssetUrl(product.mockupImageUrlBack)}
               onRequestZoom={setZoomImageUrl}
             />
           </motion.div>
