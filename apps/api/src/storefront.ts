@@ -5,6 +5,8 @@ import { addLedgerEntry } from "./ledger";
 import { parsePaginationParams, decodeCursor, encodeCursor } from "./pagination";
 import { kvCacheGet } from "./kv-cache";
 import { buildOzowPaymentForm, verifyPaymentWebhookHash } from "./ozow";
+import { checkRateLimit } from "./security";
+import { issueReviewToken, verifyReviewToken, isVerifiedPurchase } from "./reviews";
 
 type Env = {
   DB?: D1Database;
@@ -342,8 +344,9 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       const fetchLimit = paginationParams.limit + 1;
 
       // Feature 9: Include order_count for social proof badges
-      const selectCols = `p.id, p.name, p.base_price, p.markup, p.design_image_url, p.design_image_url_back, p.mockup_image_url_front, p.mockup_image_url_back, p.mockup_card_url_front, p.mockup_hero_url_front, p.og_image_url, p.thumbhash, p.tshirt_color, p.sellable_colors, p.preview_color, p.template_id, p.updated_at, COALESCE(oc.order_count, 0) as order_count`;
-      const orderCountJoin = `LEFT JOIN (SELECT product_id, COUNT(*) as order_count FROM orders WHERE status IN ('paid','processing','shipped','delivered') GROUP BY product_id) oc ON oc.product_id = p.id`;
+      const selectCols = `p.id, p.name, p.base_price, p.markup, p.design_image_url, p.design_image_url_back, p.mockup_image_url_front, p.mockup_image_url_back, p.mockup_card_url_front, p.mockup_hero_url_front, p.og_image_url, p.thumbhash, p.tshirt_color, p.sellable_colors, p.preview_color, p.template_id, p.updated_at, COALESCE(oc.order_count, 0) as order_count, COALESCE(rv.avg_rating, 0) as avg_rating, COALESCE(rv.review_count, 0) as review_count`;
+      const orderCountJoin = `LEFT JOIN (SELECT product_id, COUNT(*) as order_count FROM orders WHERE status IN ('paid','processing','shipped','delivered') GROUP BY product_id) oc ON oc.product_id = p.id
+        LEFT JOIN (SELECT product_id, ROUND(AVG(rating) * 10) / 10 as avg_rating, COUNT(*) as review_count FROM product_reviews WHERE status = 'published' GROUP BY product_id) rv ON rv.product_id = p.id`;
 
       // Feature 1: Price filter conditions
       let priceFilter = "";
@@ -1246,37 +1249,236 @@ storefrontRouter.get("/products/:id/reviews", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
   const productId = context.req.param("id");
 
+  // Only published reviews are public — hidden/flagged are filtered server-
+  // side so admin moderation actually changes what shoppers see. Includes
+  // verified_purchase + photo_url + helpful_count for the new PDP polish.
   const rows = await database
-    .prepare("SELECT id, rating, comment, buyer_name, created_at FROM product_reviews WHERE product_id = ?1 ORDER BY created_at DESC LIMIT 50")
+    .prepare(
+      `SELECT id, rating, comment, buyer_name, created_at, verified_purchase, photo_url, helpful_count
+       FROM product_reviews
+       WHERE product_id = ?1 AND status = 'published'
+       ORDER BY created_at DESC LIMIT 50`,
+    )
     .bind(productId).all();
 
+  // Average + count also restricted to published rows so a single hidden
+  // 1-star review doesn't drag the public average down.
   const avg = await database
-    .prepare("SELECT AVG(rating) as avg, COUNT(*) as cnt FROM product_reviews WHERE product_id = ?1")
+    .prepare("SELECT AVG(rating) as avg, COUNT(*) as cnt FROM product_reviews WHERE product_id = ?1 AND status = 'published'")
     .bind(productId).first<{ avg: number | null; cnt: number }>();
 
   return context.json({ reviews: rows.results || [], averageRating: avg?.avg ? Math.round(avg.avg * 10) / 10 : 0, totalReviews: avg?.cnt ?? 0 });
+});
+
+/**
+ * GET /reviews/token/:token — magic-link prefill.
+ *
+ * Used by the buyer-facing /review/:token page to render the product card
+ * and prefilled buyer name without exposing the full email back to the
+ * client. Returns 404 on any mismatch (no oracle).
+ */
+storefrontRouter.get("/reviews/token/:token", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const token = context.req.param("token");
+  const env = context.env as Record<string, string>;
+  const secret = env.REVIEW_TOKEN_SECRET || env.JWT_SECRET || "";
+  if (!secret) return context.json({ error: "Server misconfiguration." }, 500);
+
+  const payload = await verifyReviewToken(token, database, secret);
+  if (!payload) return context.json({ error: "Invalid or expired review link." }, 404);
+
+  const product = await database
+    .prepare(
+      `SELECT p.id, p.name, p.mockup_hero_url_front, p.mockup_image_url_front, s.store_slug
+       FROM products p JOIN sellers s ON s.id = p.seller_id WHERE p.id = ?1`,
+    )
+    .bind(payload.productId)
+    .first<Record<string, unknown>>();
+  if (!product) return context.json({ error: "Product not found." }, 404);
+
+  // Buyer name from the existing review row (if any) or empty.
+  const existing = await database
+    .prepare("SELECT buyer_name, rating, comment, status FROM product_reviews WHERE review_token = ?1")
+    .bind(token)
+    .first<{ buyer_name: string | null; rating: number | null; comment: string | null; status: string | null }>();
+
+  return context.json({
+    product: {
+      id: String(product.id),
+      name: String(product.name),
+      mockupUrl: String(product.mockup_hero_url_front || product.mockup_image_url_front || ""),
+      storeSlug: String(product.store_slug || ""),
+    },
+    prefilled: existing ? { buyerName: existing.buyer_name || "", rating: existing.rating || 0, comment: existing.comment || "" } : null,
+    alreadySubmitted: existing?.status === "published",
+  });
 });
 
 storefrontRouter.post("/products/:id/reviews", async (context) => {
   const database = requireDatabase(context);
   if (!database) return context.json({ error: "DB not configured" }, 503);
   const productId = context.req.param("id");
-  const body = await context.req.json<{ rating: number; comment?: string; buyerName?: string; buyerEmail?: string; orderId?: string }>();
+
+  // Per-IP rate limit so a single attacker can't flood reviews on one
+  // product. KV-backed when available.
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const env = context.env as Record<string, unknown>;
+  const kv = env.CONFIG_CACHE as KVNamespace | undefined;
+  if (!(await checkRateLimit(`review-post:${ip}`, 5, 3600_000, kv))) {
+    return context.json({ error: "Too many review submissions. Please try again later." }, 429);
+  }
+
+  const body = await context.req.json<{
+    rating: number;
+    comment?: string;
+    buyerName?: string;
+    buyerEmail?: string;
+    orderId?: string;
+    /**
+     * Optional magic-link token. When present, we resolve it against the
+     * stored row and trust the orderId/buyerEmail it encodes — the client
+     * never gets to set those independently. Tokens elevate the review to
+     * verified_purchase = 1.
+     */
+    token?: string;
+    photoUrl?: string;
+  }>();
 
   if (!body.rating || body.rating < 1 || body.rating > 5) return context.json({ error: "Rating must be 1-5" }, 400);
+  if (body.comment && body.comment.length > 2000) return context.json({ error: "Comment is too long (max 2000 characters)." }, 400);
+  if (body.buyerName && body.buyerName.length > 100) return context.json({ error: "Name is too long (max 100 characters)." }, 400);
+  if (body.photoUrl && body.photoUrl.length > 500) return context.json({ error: "Photo URL is too long." }, 400);
 
-  if (body.buyerEmail) {
-    const existing = await database.prepare("SELECT id FROM product_reviews WHERE product_id = ?1 AND buyer_email = ?2").bind(productId, body.buyerEmail).first();
-    if (existing) return context.json({ error: "You already reviewed this product" }, 409);
+  // Token path — resolves to the canonical (orderId, buyerEmail) so the
+  // client can't lie about who they are.
+  let resolvedOrderId = body.orderId || null;
+  let resolvedEmail = (body.buyerEmail || "").trim().toLowerCase();
+  let verifiedPurchase = 0;
+  let reviewToken: string | null = null;
+
+  if (body.token) {
+    const secretEnv = env as Record<string, string>;
+    const secret = secretEnv.REVIEW_TOKEN_SECRET || secretEnv.JWT_SECRET || "";
+    if (!secret) return context.json({ error: "Server misconfiguration." }, 500);
+    const payload = await verifyReviewToken(body.token, database, secret);
+    if (!payload) return context.json({ error: "Invalid review link." }, 401);
+    if (payload.productId !== productId) return context.json({ error: "Token does not match this product." }, 400);
+    resolvedOrderId = payload.orderId;
+    resolvedEmail = payload.buyerEmail.toLowerCase();
+    verifiedPurchase = 1;
+    reviewToken = body.token;
+  } else if (resolvedEmail && resolvedOrderId) {
+    // Untokened path — still try to flag verified_purchase if the (order,
+    // product, email) tuple matches a finalised order.
+    if (await isVerifiedPurchase(database, resolvedOrderId, productId, resolvedEmail)) {
+      verifiedPurchase = 1;
+    }
+  }
+
+  if (resolvedEmail) {
+    const existing = await database
+      .prepare("SELECT id FROM product_reviews WHERE product_id = ?1 AND LOWER(buyer_email) = ?2")
+      .bind(productId, resolvedEmail)
+      .first();
+    if (existing) return context.json({ error: "You already reviewed this product." }, 409);
+  }
+
+  // If we have a verified order but no token yet (e.g. seller seeding via
+  // dashboard), mint one so a future moderator can re-verify the row.
+  if (!reviewToken && verifiedPurchase && resolvedOrderId && resolvedEmail) {
+    const secretEnv = env as Record<string, string>;
+    const secret = secretEnv.REVIEW_TOKEN_SECRET || secretEnv.JWT_SECRET || "";
+    if (secret) reviewToken = await issueReviewToken(resolvedOrderId, resolvedEmail, secret);
   }
 
   const id = crypto.randomUUID();
   await database
-    .prepare("INSERT INTO product_reviews (id, product_id, order_id, rating, comment, buyer_name, buyer_email) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-    .bind(id, productId, body.orderId || null, body.rating, (body.comment || "").slice(0, 500), (body.buyerName || "").slice(0, 100), body.buyerEmail || "")
+    .prepare(
+      `INSERT INTO product_reviews (id, product_id, order_id, rating, comment, buyer_name, buyer_email, verified_purchase, photo_url, review_token, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'published')`,
+    )
+    .bind(
+      id, productId, resolvedOrderId, body.rating,
+      (body.comment || "").slice(0, 2000),
+      (body.buyerName || "").slice(0, 100),
+      resolvedEmail,
+      verifiedPurchase,
+      body.photoUrl || null,
+      reviewToken,
+    )
     .run();
 
-  return context.json({ ok: true, reviewId: id }, 201);
+  return context.json({ ok: true, reviewId: id, verifiedPurchase: !!verifiedPurchase }, 201);
+});
+
+/* ================================================================== */
+/*  REVIEWS — admin moderation (plan1.md M8)                           */
+/* ================================================================== */
+
+/**
+ * GET /admin/reviews — paginated, filterable list for the moderation UI.
+ * Filter by status (published | hidden | flagged | all). Newest first so
+ * fresh spam shows up at the top.
+ */
+storefrontRouter.get("/admin/reviews", async (context) => {
+  const roleErr = requireRole(context, ["admin"]);
+  if (roleErr) return roleErr;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const url = new URL(context.req.url);
+  const statusFilter = url.searchParams.get("status") || "all";
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 200);
+
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  let idx = 1;
+  if (statusFilter !== "all") {
+    if (!["published", "hidden", "flagged"].includes(statusFilter)) {
+      return context.json({ error: "Invalid status filter." }, 400);
+    }
+    where.push(`r.status = ?${idx}`);
+    binds.push(statusFilter);
+    idx++;
+  }
+  binds.push(limit);
+
+  const sql = `
+    SELECT r.id, r.product_id, p.name AS product_name, r.rating, r.comment, r.buyer_name,
+           r.buyer_email, r.verified_purchase, r.photo_url, r.helpful_count, r.status, r.created_at
+    FROM product_reviews r LEFT JOIN products p ON p.id = r.product_id
+    ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+    ORDER BY r.created_at DESC LIMIT ?${idx}`;
+
+  const rows = await database.prepare(sql).bind(...binds).all();
+  return context.json({ reviews: rows.results || [] });
+});
+
+/**
+ * PATCH /admin/reviews/:id — flip a review to published / hidden / flagged.
+ * Single endpoint covers all three transitions; the client just sets the
+ * target status.
+ */
+storefrontRouter.patch("/admin/reviews/:id", async (context) => {
+  const roleErr = requireRole(context, ["admin"]);
+  if (roleErr) return roleErr;
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+
+  const reviewId = context.req.param("id");
+  const body = await context.req.json<{ status?: string }>();
+  if (!body.status || !["published", "hidden", "flagged"].includes(body.status)) {
+    return context.json({ error: "status must be one of 'published', 'hidden', 'flagged'." }, 400);
+  }
+
+  const result = await database
+    .prepare("UPDATE product_reviews SET status = ?1 WHERE id = ?2")
+    .bind(body.status, reviewId)
+    .run();
+  if (!result.meta.changes) return context.json({ error: "Review not found." }, 404);
+
+  return context.json({ ok: true, status: body.status });
 });
 
 /* ================================================================== */
