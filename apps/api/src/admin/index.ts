@@ -8,6 +8,7 @@ import { bundlesRouter } from "./bundles";
 import { colorPropagationRouter } from "./color-propagation";
 import { bundleGenRouter } from "./bundle-generation";
 import { printRoutes } from "./print-routes";
+import { aiMockupsRouter } from "./ai-mockups";
 
 export const adminRouter = new Hono();
 adminRouter.route("/", productsRouter);
@@ -19,3 +20,4 @@ adminRouter.route("/", bundlesRouter);
 adminRouter.route("/", colorPropagationRouter);
 adminRouter.route("/", bundleGenRouter);
 adminRouter.route("/", printRoutes);
+adminRouter.route("/", aiMockupsRouter);
