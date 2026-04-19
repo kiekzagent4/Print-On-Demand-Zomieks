@@ -568,12 +568,12 @@ const seedInserts: string[] = [
 // every money column from REAL ZAR to INTEGER cents, multiplying existing
 // stored values by 100 during the rebuild.
 // Bump this on every change to `alterStatements`, `aiMockupWizardStatements`
-// or any other idempotent SQL set below — the KV short-circuit keys off it,
-// so without a bump new statements skip on every isolate that holds the
-// previous stamp.
+// or any other idempotent SQL set below. Both the middleware KV short-circuit
+// in index.ts AND the inner version check here key off this value — a bump
+// invalidates both stamps on the next request so new statements actually run.
 //   v50 — 0063 thumbhash, 0064 preset mockup variants, 0065 og_image_url,
 //         0066 garment_generation_{jobs,tiles} + platform_settings seeds
-const MIGRATION_VERSION = "v50";
+export const MIGRATION_VERSION = "v50";
 
 /**
  * Type-change money columns on a table from REAL (ZAR) to INTEGER (cents).

@@ -17,7 +17,7 @@ import { fulfillmentRouter } from "./fulfillment";
 import { themesRouter } from "./themes";
 import { notificationsRouter } from "./notifications";
 import { handleScheduled } from "./scheduled";
-import { runAutoMigrations } from "./auto-migrate";
+import { runAutoMigrations, MIGRATION_VERSION } from "./auto-migrate";
 import { partnerAuthRouter } from "./partner-auth";
 import { partnerAdminRouter } from "./partner-admin";
 import { partnerApiRouter } from "./partner-api";
@@ -499,14 +499,12 @@ app.use("*", async (context, next) => {
 //     failing migration doesn't hammer D1 on every request.
 const AUTO_MIGRATE_MAX_ATTEMPTS = 5;
 const AUTO_MIGRATE_BACKOFF_MS = [1_000, 5_000, 15_000, 60_000, 300_000]; // 1s, 5s, 15s, 1m, 5m
-// TODO(auto-migrate-invalidation): This stamp is version-UNAWARE. When
-// MIGRATION_VERSION in auto-migrate.ts bumps, warm isolates skip via the
-// in-memory autoMigrationDone flag and fresh isolates skip via this stamp,
-// so the new migrations never run — they have to be applied manually via
-// the D1 MCP tool (seen for 0063/0064/0065/0066 during session 2026-04-19).
-// Fix: write MIGRATION_VERSION as this key's VALUE and compare instead of
-// checking truthy, OR key the stamp as `auto_migrate:${MIGRATION_VERSION}`
-// so new versions get new keys naturally. Separate small commit, ~30min.
+// The stamp VALUE is MIGRATION_VERSION. On bump, the comparison below fails
+// and fresh isolates fall through to runAutoMigrations which picks up new
+// statements. Prior incarnation stored a timestamp and short-circuited any
+// time a non-empty value was present — meant MIGRATION_VERSION bumps silently
+// did nothing (0063/0064/0065/0066 all had to be applied via D1 MCP as a
+// workaround during session 2026-04-19 until this fix landed).
 const AUTO_MIGRATE_KV_KEY = "auto_migrate:done";
 const AUTO_MIGRATE_KV_TTL_SECONDS = 24 * 60 * 60; // 24h; KV evicts naturally
 let autoMigrationPromise: Promise<void> | null = null;
@@ -523,16 +521,19 @@ app.use("*", async (context, next) => {
   // Still in backoff window — don't start a new attempt yet.
   if (Date.now() < autoMigrationNextRetryAt) return next();
 
-  // Cross-isolate short-circuit via KV. A single network probe is far cheaper
-  // than re-running every CREATE TABLE IF NOT EXISTS.
+  // Cross-isolate short-circuit via KV. Short-circuit ONLY when the stamp
+  // matches the current MIGRATION_VERSION — a bump there causes every
+  // isolate to fall through and re-run the migrations automatically.
   const kv = context.env.CONFIG_CACHE as KVNamespace | undefined;
   if (kv) {
     try {
       const stamp = await kv.get(AUTO_MIGRATE_KV_KEY);
-      if (stamp) {
+      if (stamp === MIGRATION_VERSION) {
         autoMigrationDone = true;
         return next();
       }
+      // Stamp present but stale — fall through; runAutoMigrations will
+      // rewrite it after the new batch completes.
     } catch {
       // KV fault — fall through to the per-isolate path below.
     }
@@ -551,7 +552,7 @@ app.use("*", async (context, next) => {
         autoMigrationDone = true;
         // Best-effort KV stamp so other isolates skip on their cold start.
         if (kv) {
-          kv.put(AUTO_MIGRATE_KV_KEY, new Date().toISOString(), { expirationTtl: AUTO_MIGRATE_KV_TTL_SECONDS })
+          kv.put(AUTO_MIGRATE_KV_KEY, MIGRATION_VERSION, { expirationTtl: AUTO_MIGRATE_KV_TTL_SECONDS })
             .catch((err) => console.warn("[auto-migrate] KV stamp failed (non-fatal):", (err as Error)?.message));
         }
       } catch (e) {

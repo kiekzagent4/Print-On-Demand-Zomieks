@@ -180,6 +180,12 @@ export function AdminAiMockupWizardPage() {
   // Which tiles the admin has explicitly accepted (for publish).
   const [acceptedTileIds, setAcceptedTileIds] = useState<Set<string>>(new Set());
 
+  // Publish state.
+  const [publishing, setPublishing] = useState(false);
+  const [publishResult, setPublishResult] = useState<
+    { promoted: number; skippedUnsupportedView: number; createdPalettes: number } | null
+  >(null);
+
   // Per-image cost snapshot — server authoritative if a job exists.
   const costPerTileUsd = useMemo(() => {
     if (job && job.total_tiles > 0 && job.total_cost_usd > 0) {
@@ -292,6 +298,39 @@ export function AdminAiMockupWizardPage() {
       return next;
     });
   }, []);
+
+  /* ---- Action: publish accepted tiles ---------------------------- */
+  const publishAccepted = useCallback(async () => {
+    if (!jobId || acceptedTileIds.size === 0) return;
+    setPublishing(true);
+    setErrorMsg("");
+    try {
+      const res = await authFetch(`${API}/admin/ai-mockups/jobs/${jobId}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tileIds: [...acceptedTileIds] }),
+      });
+      const data = await res.json() as {
+        promoted?: number;
+        skippedUnsupportedView?: number;
+        createdPalettes?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        setErrorMsg(data.error || "Publish failed.");
+        return;
+      }
+      setPublishResult({
+        promoted: data.promoted ?? 0,
+        skippedUnsupportedView: data.skippedUnsupportedView ?? 0,
+        createdPalettes: data.createdPalettes ?? 0,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Network error publishing.");
+    } finally {
+      setPublishing(false);
+    }
+  }, [jobId, acceptedTileIds]);
 
   /* ---- Action: delete the current job (cancel flow) ------------- */
   const cancelJob = useCallback(async () => {
@@ -699,36 +738,79 @@ export function AdminAiMockupWizardPage() {
         </div>
       )}
 
-      {/* -------- Step 5: Publish (stub — reuse BundleVersionManager in follow-up) -------- */}
+      {/* -------- Step 5: Publish -------- */}
       {step === 5 && (
         <div style={cardStyle}>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 700, marginTop: 0 }}>6. Publish</h2>
           <p style={{ color: "#64748b", fontSize: "0.85rem" }}>
-            The publish step lands in a follow-up commit — it will bump the
-            template's <code>current_version</code>, write a
-            <code> template_versions</code> snapshot, and promote the accepted
-            tiles into <code>template_mockups</code> keyed by
-            <code> (template_id, view, color_hex)</code>. Today the tiles are
-            already on R2 at the URLs shown in step 5; admins can wire them
-            into a template via the existing Bundle Manager's upload flow.
+            Publish promotes the accepted tiles into this template's
+            <code> template_mockups</code> (keyed by view × colour). Missing
+            colour entries in <code>fabric_palettes</code> are auto-created so
+            sellers see the new variants the moment they open a product built
+            on this template.
+            <br />
+            Front / back views land directly in the PDP colour-mockup surface.
+            Non-print views (flatlay / sleeve / detail / model) stay on R2 for
+            future gallery variants but aren't promoted today — the storefront
+            doesn't have a slot for them yet.
           </p>
-          <div style={{ background: "#f1f5f9", padding: 14, borderRadius: 10, marginBottom: 18 }}>
-            <strong>Summary:</strong>
-            <div style={{ fontSize: "0.85rem", color: "#334155", marginTop: 6 }}>
-              {acceptedTileIds.size} tiles kept · ${job?.total_cost_usd.toFixed(2) ?? "0"} USD spent · Template {state.templateId}
+
+          {publishResult ? (
+            <div style={{ background: "rgba(22,163,74,0.08)", borderLeft: "3px solid #16a34a", padding: 14, borderRadius: 10, marginBottom: 18 }}>
+              <strong style={{ color: "#166534" }}>Published ✓</strong>
+              <ul style={{ fontSize: "0.85rem", color: "#334155", marginTop: 6, marginBottom: 0 }}>
+                <li><strong>{publishResult.promoted}</strong> mockup row{publishResult.promoted === 1 ? "" : "s"} written to template_mockups</li>
+                <li><strong>{publishResult.createdPalettes}</strong> new fabric_palette{publishResult.createdPalettes === 1 ? " entry" : " entries"} created</li>
+                {publishResult.skippedUnsupportedView > 0 && (
+                  <li style={{ color: "#92400e" }}>
+                    <strong>{publishResult.skippedUnsupportedView}</strong> non-print tiles (flatlay/sleeve/detail/model) left on R2 for future gallery use
+                  </li>
+                )}
+              </ul>
             </div>
-          </div>
+          ) : (
+            <div style={{ background: "#f1f5f9", padding: 14, borderRadius: 10, marginBottom: 18 }}>
+              <strong>About to publish:</strong>
+              <ul style={{ fontSize: "0.85rem", color: "#334155", marginTop: 6, marginBottom: 0 }}>
+                <li>{acceptedTileIds.size} tiles kept</li>
+                <li>${job?.total_cost_usd.toFixed(2) ?? "0"} USD generation spend</li>
+                <li>Template <code>{state.templateId}</code></li>
+              </ul>
+            </div>
+          )}
+
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <button type="button" onClick={() => setStep(4)} style={{ padding: "10px 20px", borderRadius: 10, border: "2px solid #e2e8f0", background: "#fff", color: "#475569", fontWeight: 600, cursor: "pointer" }}>
-              ← Back
-            </button>
             <button
               type="button"
-              onClick={() => navigate(`/admin/templates`)}
-              style={{ padding: "10px 22px", borderRadius: 10, border: "none", background: "#16a34a", color: "#fff", fontWeight: 700, cursor: "pointer" }}
+              onClick={() => setStep(4)}
+              disabled={publishing}
+              style={{ padding: "10px 20px", borderRadius: 10, border: "2px solid #e2e8f0", background: "#fff", color: "#475569", fontWeight: 600, cursor: publishing ? "not-allowed" : "pointer" }}
             >
-              Done — back to templates
+              ← Back
             </button>
+            {publishResult ? (
+              <button
+                type="button"
+                onClick={() => navigate("/admin/templates")}
+                style={{ padding: "10px 22px", borderRadius: 10, border: "none", background: "#16a34a", color: "#fff", fontWeight: 700, cursor: "pointer" }}
+              >
+                Done — back to templates
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={publishing || acceptedTileIds.size === 0}
+                onClick={publishAccepted}
+                style={{
+                  padding: "10px 22px", borderRadius: 10, border: "none",
+                  background: publishing || acceptedTileIds.size === 0 ? "#94a3b8" : BRAND,
+                  color: "#fff", fontWeight: 700,
+                  cursor: publishing || acceptedTileIds.size === 0 ? "not-allowed" : "pointer",
+                }}
+              >
+                {publishing ? "Publishing…" : `Publish ${acceptedTileIds.size} tile${acceptedTileIds.size === 1 ? "" : "s"}`}
+              </button>
+            )}
           </div>
         </div>
       )}

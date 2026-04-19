@@ -293,6 +293,131 @@ aiMockupsRouter.get("/admin/ai-mockups/jobs/:id", async (context) => {
 });
 
 /**
+ * POST /admin/ai-mockups/jobs/:id/publish
+ * Body: { tileIds: string[] } — explicit list of tile IDs to promote.
+ * Returns: { promoted, skippedUnsupportedView, createdPalettes }
+ *
+ * Promotion flow for each accepted tile:
+ *   1. Ensure a fabric_palette row exists for (template_id, color_hex).
+ *      If missing, insert one with color_name defaulted to the hex. Admins
+ *      can rename it later from the existing palette CRUD.
+ *   2. If the tile's view is "front" or "back" (the only views the
+ *      template_mockups schema models today), upsert template_mockups
+ *      at (template_id, view_name, color_id) with the tile's R2 URL.
+ *   3. Mark the tile status = 'accepted' so it's visible in the audit
+ *      log but excluded from future retry suggestions.
+ *
+ * Tiles with unsupported views (flatlay / sleeve / detail / model) are
+ * still marked 'accepted' in the tile row — the generated R2 asset stays
+ * available for future gallery variants — but they don't land in
+ * template_mockups because there's no slot for them yet.
+ */
+aiMockupsRouter.post("/admin/ai-mockups/jobs/:id/publish", async (context) => {
+  const authError = requireRole(context, ["admin"]);
+  if (authError) return authError;
+  const db = requireDatabase(context);
+  if (!db) return context.json({ error: "DB not configured." }, 503);
+
+  const jobId = context.req.param("id");
+  const body = await context.req.json().catch(() => null) as { tileIds?: unknown } | null;
+  const tileIds = Array.isArray(body?.tileIds)
+    ? (body!.tileIds as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 200)
+    : [];
+  if (tileIds.length === 0) return context.json({ error: "tileIds[] required." }, 400);
+
+  // Resolve the template from the job row — we don't trust the client to pick one.
+  const job = await db
+    .prepare("SELECT id, template_id FROM garment_generation_jobs WHERE id = ?1")
+    .bind(jobId)
+    .first<{ id: string; template_id: string }>();
+  if (!job) return context.json({ error: "Job not found." }, 404);
+
+  // Load only the tiles the admin actually asked to promote AND that completed
+  // successfully. Anything else (pending / running / failed / already accepted)
+  // is silently skipped so the endpoint is idempotent.
+  const placeholders = tileIds.map((_, i) => `?${i + 2}`).join(",");
+  const tilesRes = await db
+    .prepare(`SELECT id, color_hex, view, image_url
+              FROM garment_generation_tiles
+              WHERE job_id = ?1 AND id IN (${placeholders}) AND status = 'completed' AND image_url IS NOT NULL`)
+    .bind(jobId, ...tileIds)
+    .all();
+  const tiles = (tilesRes.results ?? []) as Array<{ id: string; color_hex: string; view: string; image_url: string }>;
+  if (tiles.length === 0) {
+    return context.json({ error: "No publishable tiles in this selection." }, 400);
+  }
+
+  // Load existing palette entries so we can dedupe lookups without one SELECT
+  // per tile. fabric_palettes is usually <20 rows per template so this is cheap.
+  const paletteRes = await db
+    .prepare("SELECT id, hex_code FROM fabric_palettes WHERE template_id = ?1")
+    .bind(job.template_id)
+    .all();
+  const paletteByHex = new Map<string, string>();
+  for (const row of (paletteRes.results ?? []) as Array<{ id: string; hex_code: string }>) {
+    paletteByHex.set(row.hex_code.toUpperCase(), row.id);
+  }
+
+  // Insert any missing palette entries first so the subsequent mockup upserts
+  // can reference them. Uses a batch so a single FK violation doesn't leave
+  // partial rows.
+  const paletteInserts: D1PreparedStatement[] = [];
+  const hexesNeeded = new Set(tiles.map((t) => t.color_hex.toUpperCase()));
+  let createdPalettes = 0;
+  for (const hex of hexesNeeded) {
+    if (paletteByHex.has(hex)) continue;
+    const id = crypto.randomUUID();
+    paletteByHex.set(hex, id);
+    paletteInserts.push(
+      db.prepare(
+        "INSERT INTO fabric_palettes (id, template_id, color_name, hex_code) VALUES (?1, ?2, ?3, ?4)",
+      ).bind(id, job.template_id, hex, hex),
+    );
+    createdPalettes++;
+  }
+  if (paletteInserts.length > 0) await db.batch(paletteInserts);
+
+  // Now the main promotion batch: per-tile, per-view. Upsert template_mockups
+  // for the front/back view; update the tile's own status regardless.
+  const supportedViews = new Set(["front", "back"]);
+  const promoteStmts: D1PreparedStatement[] = [];
+  let promoted = 0;
+  let skippedUnsupportedView = 0;
+  for (const tile of tiles) {
+    promoteStmts.push(
+      db.prepare(
+        "UPDATE garment_generation_tiles SET status = 'accepted' WHERE id = ?1",
+      ).bind(tile.id),
+    );
+    if (!supportedViews.has(tile.view)) {
+      skippedUnsupportedView++;
+      continue;
+    }
+    const hex = tile.color_hex.toUpperCase();
+    const colorId = paletteByHex.get(hex);
+    if (!colorId) continue; // shouldn't happen — we just inserted
+    const mockupId = crypto.randomUUID();
+    promoteStmts.push(
+      db.prepare(
+        `INSERT INTO template_mockups (id, template_id, view_name, color_id, mockup_url)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(template_id, view_name, color_id)
+         DO UPDATE SET mockup_url = excluded.mockup_url, id = excluded.id`,
+      ).bind(mockupId, job.template_id, tile.view, colorId, tile.image_url),
+    );
+    promoted++;
+  }
+  if (promoteStmts.length > 0) await db.batch(promoteStmts);
+
+  return context.json({
+    promoted,
+    skippedUnsupportedView,
+    createdPalettes,
+    templateId: job.template_id,
+  });
+});
+
+/**
  * POST /admin/ai-mockups/jobs/:id/tiles/:tileId/retry
  * Regenerate a failed or rejected tile with a tweaked prompt.
  * Body: { notes? } — admin can layer additional constraints on the retry.
