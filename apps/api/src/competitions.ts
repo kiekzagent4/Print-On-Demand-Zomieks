@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { attachUserContext, getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
-import { addLedgerEntry } from "./ledger";
+import { prepareLedgerEntry } from "./ledger";
 import { sendEmail, competitionEntryEmail, competitionWonEmail } from "./email";
 import { centsToZar, zarToCents } from "./money";
 
@@ -655,28 +655,27 @@ competitionsRouter.post("/admin/competitions/:id/draw", attachUserContext, async
     )
     .run();
 
-  // Payout through ledger + update balances + notify winners
+  // Payout through ledger + update balances + notify winners. Per-winner
+  // batch so a failure on one winner doesn't leave half of them with a
+  // ledger entry but no balance credit (or vice versa).
   for (const w of winners) {
-    await addLedgerEntry(db, {
-      sellerId: w.sellerId,
-      type: "competition_prize",
-      amount: w.amount,
-      referenceType: "competition",
-      referenceId: compId,
-      description: `Competition prize (${w.place}) - ${comp.title}`,
-    });
-
-    // Update seller balance
-    await db
-      .prepare(
+    await db.batch([
+      db.prepare(
         `INSERT INTO seller_balances (seller_id, available_amount, pending_amount)
          VALUES (?1, ?2, 0)
          ON CONFLICT(seller_id) DO UPDATE SET
-           available_amount = ROUND((available_amount + ?2) * 100) / 100,
+           available_amount = available_amount + ?2,
            updated_at = CURRENT_TIMESTAMP`,
-      )
-      .bind(w.sellerId, w.amount)
-      .run();
+      ).bind(w.sellerId, w.amount),
+      prepareLedgerEntry(db, {
+        sellerId: w.sellerId,
+        type: "competition_prize",
+        amount: w.amount,
+        referenceType: "competition",
+        referenceId: compId,
+        description: `Competition prize (${w.place}) - ${comp.title}`,
+      }),
+    ]);
 
     // Send winner notification email (fire & forget)
     const winnerRow = await db
@@ -777,27 +776,27 @@ competitionsRouter.post("/admin/competitions/:id/select-winners", attachUserCont
     .bind(pick1, pick2, pick3, compId)
     .run();
 
-  // Payout through ledger + update balances + notify winners
+  // Payout through ledger + update balances + notify winners. Per-winner
+  // batch so a partial crash can't leave one of balance/ledger written
+  // without the other.
   for (const w of winners) {
-    await addLedgerEntry(db, {
-      sellerId: w.sellerId,
-      type: "competition_prize",
-      amount: w.amount,
-      referenceType: "competition",
-      referenceId: compId,
-      description: `Competition prize (${w.place}) - ${comp.title}`,
-    });
-
-    await db
-      .prepare(
+    await db.batch([
+      db.prepare(
         `INSERT INTO seller_balances (seller_id, available_amount, pending_amount)
          VALUES (?1, ?2, 0)
          ON CONFLICT(seller_id) DO UPDATE SET
-           available_amount = ROUND((available_amount + ?2) * 100) / 100,
+           available_amount = available_amount + ?2,
            updated_at = CURRENT_TIMESTAMP`
-      )
-      .bind(w.sellerId, w.amount)
-      .run();
+      ).bind(w.sellerId, w.amount),
+      prepareLedgerEntry(db, {
+        sellerId: w.sellerId,
+        type: "competition_prize",
+        amount: w.amount,
+        referenceType: "competition",
+        referenceId: compId,
+        description: `Competition prize (${w.place}) - ${comp.title}`,
+      }),
+    ]);
 
     if (w.email) {
       // w.amount is cents; email template expects rands.

@@ -458,22 +458,43 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
 
   // Balance was already debited above (conditional UPDATE) — commit the
   // matching withdrawal row + ledger entry together so we never end up with
-  // a debited balance but no audit trail for it.
+  // a debited balance but no audit trail for it. If the batch fails between
+  // the debit and the INSERT, run a compensating re-credit so the seller's
+  // balance doesn't get stranded in the `pending` bucket with no request.
   const withdrawalId = crypto.randomUUID();
-  await database.batch([
-    database.prepare(
-      `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
-       VALUES (?1, ?2, ?3, ?4, 'requested')`
-    ).bind(withdrawalId, user.id, amountCents, payload.bankAccountMasked),
-    prepareLedgerEntry(database, {
-      sellerId: user.id,
-      type: "withdrawal",
-      amount: -amountCents,
-      referenceType: "withdrawal",
-      referenceId: withdrawalId,
-      description: `Withdrawal request R${centsToZarString(amountCents)}`,
-    }),
-  ]);
+  try {
+    await database.batch([
+      database.prepare(
+        `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
+         VALUES (?1, ?2, ?3, ?4, 'requested')`
+      ).bind(withdrawalId, user.id, amountCents, payload.bankAccountMasked),
+      prepareLedgerEntry(database, {
+        sellerId: user.id,
+        type: "withdrawal",
+        amount: -amountCents,
+        referenceType: "withdrawal",
+        referenceId: withdrawalId,
+        description: `Withdrawal request R${centsToZarString(amountCents)}`,
+      }),
+    ]);
+  } catch (err) {
+    // Compensate: restore available / subtract pending. If this also
+    // fails we log loudly — the seller's balance will need manual fix.
+    try {
+      await database.prepare(
+        `UPDATE seller_balances
+         SET available_amount = available_amount + ?1,
+             pending_amount = MAX(pending_amount - ?1, 0),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE seller_id = ?2`
+      ).bind(amountCents, user.id).run();
+    } catch (compensateErr) {
+      log("error", "payouts", "withdrawal compensation failed — balance stranded in pending", {
+        sellerId: user.id, amountCents, original: String(err), compensate: String(compensateErr),
+      });
+    }
+    throw err;
+  }
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
   const ua = context.req.header("user-agent") || "";

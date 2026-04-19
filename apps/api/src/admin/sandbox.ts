@@ -196,11 +196,14 @@ sandboxRouter.get("/admin/sandbox/:sellerId", async (context) => {
 
   const sellerId = context.req.param("sellerId");
 
+  // Gate on is_sandbox so this endpoint never surfaces real-seller data
+  // (and sandbox_overrides) just because an admin hit the route. The PUT
+  // sibling already enforces this; keep them symmetric.
   const seller = await database
-    .prepare("SELECT id, name, email, store_slug, is_sandbox FROM sellers WHERE id = ?1")
+    .prepare("SELECT id, name, email, store_slug, is_sandbox FROM sellers WHERE id = ?1 AND is_sandbox = 1")
     .bind(sellerId)
     .first();
-  if (!seller) return context.json({ error: "Seller not found." }, 404);
+  if (!seller) return context.json({ error: "Sandbox seller not found." }, 404);
 
   const overrides = await database
     .prepare("SELECT analytics_json, finances_json FROM sandbox_overrides WHERE seller_id = ?1")

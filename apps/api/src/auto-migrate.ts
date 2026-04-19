@@ -285,6 +285,10 @@ const alterStatements: string[] = [
   "ALTER TABLE products ADD COLUMN mockup_hero_url_front TEXT DEFAULT NULL",
   // 0065 - Dedicated 1200×630 OG/social-share image per product (plan #8).
   "ALTER TABLE products ADD COLUMN og_image_url TEXT DEFAULT NULL",
+  // Checkout idempotency — client-supplied key stored on the order row so a
+  // double-submitted /checkout returns the same order instead of creating a
+  // duplicate. Paired with a UNIQUE index below.
+  "ALTER TABLE orders ADD COLUMN idempotency_key TEXT DEFAULT NULL",
 ];
 
 // 0066 - AI Mockup Wizard (admin-only garment template generation).
@@ -409,6 +413,9 @@ const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_refunds_ozow ON refunds(ozow_refund_id)",
   // Performance indexes for frequently queried columns
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_sellers_email ON sellers(email)",
+  // Checkout idempotency: one order per (buyer, idempotency_key). Partial
+  // index skips rows without a key so legacy orders don't collide.
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idem ON orders(buyer_email, idempotency_key) WHERE idempotency_key IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email)",
   "CREATE INDEX IF NOT EXISTS idx_orders_ozow_txn ON orders(ozow_transaction_id)",
   "CREATE INDEX IF NOT EXISTS idx_payments_provider_ref ON payments(provider_reference)",
