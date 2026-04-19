@@ -9,6 +9,11 @@ interface PlatformSettings {
   withdrawal_min_zar: number;
   shipping_flat_zar: number;
   vat_rate_percent: number;
+  // AI Mockup Wizard spend knobs (seeded by migration 0066). Editable from
+  // the Admin Settings page so raising the daily cap or adjusting for OpenAI
+  // pricing changes doesn't require a D1 query.
+  ai_mockup_daily_cap_usd: number;
+  openai_image_cost_usd: number;
   pro_plan_price_monthly: number;
   affiliate_commission_flat: number;
 }
@@ -41,6 +46,8 @@ export function AdminSettingsPage() {
     withdrawal_min_zar: 100,
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
+    ai_mockup_daily_cap_usd: 20,
+    openai_image_cost_usd: 0.19,
     pro_plan_price_monthly: 499,
     affiliate_commission_flat: 150,
   });
@@ -188,6 +195,24 @@ export function AdminSettingsPage() {
       min: 0, max: 10000,
       value: settings.withdrawal_min_zar,
       onChange: (v: number) => setSettings({ ...settings, withdrawal_min_zar: v }),
+    },
+    {
+      icon: "✨",
+      label: "AI Mockup Daily Cap (USD)",
+      description: "Hard daily spend limit on the admin AI Mockup Wizard. Summed across all admins; jobs exceeding the cap are rejected until midnight UTC. 0 disables AI generation entirely.",
+      type: "number" as const,
+      min: 0, max: 500, step: 5,
+      value: settings.ai_mockup_daily_cap_usd,
+      onChange: (v: number) => setSettings({ ...settings, ai_mockup_daily_cap_usd: v }),
+    },
+    {
+      icon: "🧮",
+      label: "OpenAI Image Cost (USD per tile)",
+      description: "Cost per gpt-image-1 \"high\" 1024×1536 generation. Used for the wizard's pre-submit cost preview and the daily-cap math. Adjust when OpenAI pricing changes — no code change needed.",
+      type: "number" as const,
+      min: 0, max: 2, step: 0.01,
+      value: settings.openai_image_cost_usd,
+      onChange: (v: number) => setSettings({ ...settings, openai_image_cost_usd: v }),
     },
     {
       icon: "👑",

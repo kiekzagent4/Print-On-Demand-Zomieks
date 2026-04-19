@@ -32,7 +32,7 @@ settingsRouter.get("/admin/settings", async (context) => {
   if (!database) return context.json({ error: "DB not configured" }, 503);
 
   const [platformRows, sysRows] = await Promise.all([
-    database.prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'shipping_flat_zar', 'vat_rate_percent')`).all(),
+    database.prepare(`SELECT key, value FROM platform_settings WHERE key IN ('hold_period_days', 'platform_fee_percent', 'withdrawal_min_zar', 'shipping_flat_zar', 'vat_rate_percent', 'ai_mockup_daily_cap_usd', 'openai_image_cost_usd')`).all(),
     database.prepare(`SELECT key, value FROM sys_settings WHERE key IN ('pro_plan_price_monthly', 'affiliate_commission_flat')`).all().catch(() => ({ results: [] })),
   ]);
 
@@ -42,6 +42,11 @@ settingsRouter.get("/admin/settings", async (context) => {
     withdrawal_min_zar: 100,
     shipping_flat_zar: 100,
     vat_rate_percent: 15,
+    // AI Mockup Wizard spend controls (seeded by migration 0066). Defaults
+    // mirror the wizard's per-job cap math — $20/day at $0.19/image lets an
+    // admin burn through roughly 100 generations before hitting the gate.
+    ai_mockup_daily_cap_usd: 20,
+    openai_image_cost_usd: 0.19,
     pro_plan_price_monthly: 499,
     affiliate_commission_flat: 20,
   };
@@ -76,6 +81,8 @@ settingsRouter.put("/admin/settings", async (context) => {
     withdrawal_min_zar?: number;
     shipping_flat_zar?: number;
     vat_rate_percent?: number;
+    ai_mockup_daily_cap_usd?: number;
+    openai_image_cost_usd?: number;
     pro_plan_price_monthly?: number;
     affiliate_commission_flat?: number;
   }>();
@@ -106,6 +113,21 @@ settingsRouter.put("/admin/settings", async (context) => {
       return context.json({ error: `vat_rate_percent must be between 0 and ${MAX_VAT_PERCENT}.` }, 400);
     }
   }
+  if (body.ai_mockup_daily_cap_usd !== undefined) {
+    // $500/day is the hard upper bound — above that a misclick can cost real
+    // money before the admin notices. Zero is allowed (disables AI generation).
+    if (!Number.isFinite(body.ai_mockup_daily_cap_usd) || body.ai_mockup_daily_cap_usd < 0 || body.ai_mockup_daily_cap_usd > 500) {
+      return context.json({ error: "ai_mockup_daily_cap_usd must be between 0 and 500 USD." }, 400);
+    }
+  }
+  if (body.openai_image_cost_usd !== undefined) {
+    // gpt-image-1 "high" is $0.19/image; bound is 10x that to tolerate future
+    // pricing without a code change. Negative is nonsensical; zero is allowed
+    // (lets admins pin the estimate to 0 if they want to suppress cost UI).
+    if (!Number.isFinite(body.openai_image_cost_usd) || body.openai_image_cost_usd < 0 || body.openai_image_cost_usd > 2) {
+      return context.json({ error: "openai_image_cost_usd must be between 0 and 2 USD." }, 400);
+    }
+  }
 
   const updates: { key: string; value: string }[] = [];
   if (body.hold_period_days !== undefined) updates.push({ key: "hold_period_days", value: String(body.hold_period_days) });
@@ -113,6 +135,8 @@ settingsRouter.put("/admin/settings", async (context) => {
   if (body.withdrawal_min_zar !== undefined) updates.push({ key: "withdrawal_min_zar", value: String(body.withdrawal_min_zar) });
   if (body.shipping_flat_zar !== undefined) updates.push({ key: "shipping_flat_zar", value: String(body.shipping_flat_zar) });
   if (body.vat_rate_percent !== undefined) updates.push({ key: "vat_rate_percent", value: String(body.vat_rate_percent) });
+  if (body.ai_mockup_daily_cap_usd !== undefined) updates.push({ key: "ai_mockup_daily_cap_usd", value: String(body.ai_mockup_daily_cap_usd) });
+  if (body.openai_image_cost_usd !== undefined) updates.push({ key: "openai_image_cost_usd", value: String(body.openai_image_cost_usd) });
 
   // Affiliate/subscription settings go to sys_settings table
   const sysUpdates: { key: string; value: string }[] = [];
