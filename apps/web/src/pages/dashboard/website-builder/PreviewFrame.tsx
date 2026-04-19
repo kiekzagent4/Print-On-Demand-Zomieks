@@ -73,14 +73,25 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
     [viewport],
   );
 
+  // Extra per-template feature flags for the outer frame (mirror the live
+  // storefront's treatment of animated-bg themes).
+  const hasAnimatedBg = previewHasFeature(theme.templateId, "animated-bg");
+  const hasDropCaps = previewHasFeature(theme.templateId, "drop-caps");
+
   return (
     <motion.div
       className="wb-preview__frame"
       style={{
         maxWidth: viewportWidth,
         fontFamily: theme.fontFamily,
-        backgroundImage: patternCss !== "none" ? patternCss : undefined,
-        backgroundSize: theme.backgroundPattern === "dots" ? "12px 12px" : theme.backgroundPattern === "grid" ? "20px 20px" : undefined,
+        // animated-bg themes use a drifting gradient as the overall backdrop.
+        backgroundImage: hasAnimatedBg
+          ? `linear-gradient(135deg, ${theme.primaryColor}20, ${theme.secondaryColor}20, ${theme.primaryColor}20)`
+          : patternCss !== "none" ? patternCss : undefined,
+        backgroundSize: hasAnimatedBg
+          ? "300% 300%"
+          : theme.backgroundPattern === "dots" ? "12px 12px" : theme.backgroundPattern === "grid" ? "20px 20px" : undefined,
+        animation: hasAnimatedBg ? "wb-preview-bg-shift 15s ease infinite" : undefined,
         minHeight: '80vh',
         boxShadow: 'var(--shadow-lg)',
         border: '1px solid var(--color-border)',
@@ -171,7 +182,12 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
         {theme.bannerOverlay > 0 && <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${theme.bannerOverlay})`, zIndex: 0 }} />}
         <div className="wb-preview__hero-content" style={{ position: 'relative', zIndex: 1, maxWidth: '800px' }}>
           {(banner.showHeading !== false) && (
-            <motion.h2 initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }} style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}>
+            <motion.h2
+              initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}
+              // drop-caps themes enlarge the first glyph, Editorial-style.
+              className={hasDropCaps ? "wb-preview__hero-heading wb-preview__drop-caps" : "wb-preview__hero-heading"}
+              style={{ color: "#fff", textShadow: "0 4px 12px rgba(0,0,0,0.15)", fontSize: viewport === 'mobile' ? '2rem' : '3.5rem', margin: 0, fontWeight: 800, lineHeight: 1.1 }}
+            >
               {banner.heading || "Welcome!"}
             </motion.h2>
           )}
@@ -232,6 +248,13 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
             : [1, 2, 3, 4] as const
           ).map((item, i) => {
             const useAnim = previewHasFeature(theme.templateId, "scroll-animations");
+            // Feature flags threaded to the card so preview matches the live
+            // storefront — glass cards, hover-invert, hover-zoom, magazine
+            // first-card grid-span.
+            const glass = previewHasFeature(theme.templateId, "glass-cards");
+            const hoverInvert = previewHasFeature(theme.templateId, "hover-invert");
+            const hoverZoom = previewHasFeature(theme.templateId, "hover-zoom");
+            const magazineFirst = previewHasFeature(theme.templateId, "magazine-layout") && i === 0;
             const isReal = typeof item === "object";
             const card = isReal ? (
               <PreviewProductCard
@@ -239,9 +262,10 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
                 n={i + 1} i={i}
                 cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor}
                 realProduct={item as PreviewProduct}
+                glass={glass} hoverInvert={hoverInvert} hoverZoom={hoverZoom} magazineFirst={magazineFirst}
               />
             ) : (
-              <PreviewProductCard key={item as number} n={item as number} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} />
+              <PreviewProductCard key={item as number} n={item as number} i={i} cardStyle={theme.cardStyle} cardShadow={theme.cardShadow} primaryColor={theme.primaryColor} glass={glass} hoverInvert={hoverInvert} hoverZoom={hoverZoom} magazineFirst={magazineFirst} />
             );
             return useAnim ? (
               <ScrollAnimationWrapper key={isReal ? (item as PreviewProduct).id : (item as number)} animation={(config.animationStyle || "fadeUp") as "fadeUp" | "scaleIn" | "slideIn"} delay={i * 0.1}>{card}</ScrollAnimationWrapper>
@@ -303,6 +327,23 @@ export function PreviewFrame({ theme, sections, viewport, planCode, paidThemeCon
           </>
         )}
       </div>
+      {/* Per-template CSS — mirrors the keyframe + drop-caps that the live
+          storefront emits via inline <style> tags, so the builder preview
+          actually shows the effect the seller is about to publish. */}
+      <style>{`
+        @keyframes wb-preview-bg-shift {
+          0% { background-position: 0% 50%; }
+          50% { background-position: 100% 50%; }
+          100% { background-position: 0% 50%; }
+        }
+        .wb-preview__drop-caps::first-letter {
+          float: left;
+          font-size: 3em;
+          line-height: 1;
+          padding: 4px 10px 0 0;
+          font-weight: 900;
+        }
+      `}</style>
     </motion.div>
   );
 }

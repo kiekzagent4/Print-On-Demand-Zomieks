@@ -5,9 +5,16 @@ import type { PreviewProduct } from "./PreviewFrame";
 
 export const PreviewProductCard = memo(function PreviewProductCard({
   n, i, cardStyle, cardShadow, primaryColor, realProduct,
+  glass = false, hoverInvert = false, hoverZoom = false, magazineFirst = false,
 }: {
   n: number; i: number; cardStyle: string; cardShadow: string; primaryColor: string;
   realProduct?: PreviewProduct;
+  /** templateId feature flags — mirror the live storefront so the preview
+   * actually looks like what a seller will publish. */
+  glass?: boolean;
+  hoverInvert?: boolean;
+  hoverZoom?: boolean;
+  magazineFirst?: boolean;
 }) {
   const radius = getCardRadius(cardStyle);
   const shadow = getCardShadowCSS(cardShadow);
@@ -24,23 +31,42 @@ export const PreviewProductCard = memo(function PreviewProductCard({
       viewport={{ once: true }}
       transition={{ delay: i * 0.1 }}
       style={{
-        background: cardStyle === "minimal" ? "transparent" : "#fff",
+        background: glass
+          ? "rgba(255,255,255,0.15)"
+          : cardStyle === "minimal" ? "transparent" : "#fff",
+        backdropFilter: glass ? "blur(12px)" : undefined,
         borderRadius: radius,
         overflow: "hidden",
         boxShadow: cardStyle === "minimal" ? "none" : shadow,
-        border: cardStyle === "minimal" ? "1px solid var(--color-border)" : "1px solid rgba(0,0,0,0.05)",
-        transition: "transform 0.2s, box-shadow 0.2s",
+        border: glass
+          ? "1px solid rgba(255,255,255,0.2)"
+          : cardStyle === "minimal" ? "1px solid var(--color-border)" : "1px solid rgba(0,0,0,0.05)",
+        transition: "transform 0.2s, box-shadow 0.2s, filter 0.2s",
         cursor: "pointer",
+        // magazine-layout: first card spans 2 cols x 2 rows (mirrors live).
+        ...(magazineFirst ? { gridColumn: "span 2", gridRow: "span 2" } : {}),
       }}
-      onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; }}
-      onMouseLeave={(e) => { e.currentTarget.style.transform = "none"; }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.transform = hoverInvert ? "scale(1.02)" : "translateY(-4px)";
+        if (hoverInvert) e.currentTarget.style.filter = "invert(1)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.transform = "none";
+        if (hoverInvert) e.currentTarget.style.filter = "";
+      }}
     >
       <div style={{
         width: "100%", aspectRatio: "1",
         background: hasImage ? `url(${hasImage}) center/cover no-repeat` : "linear-gradient(135deg, #f1f5f9 0%, #e9ecef 100%)",
         display: "flex", alignItems: "center", justifyContent: "center",
         fontSize: "4rem", position: "relative",
-      }}>
+        // hover-zoom: gentle image scale (applied via CSS var so the outer
+        // card transform doesn't fight it).
+        transition: "transform 0.4s ease",
+      }}
+        onMouseEnter={hoverZoom ? (e) => { (e.currentTarget as HTMLElement).style.transform = "scale(1.08)"; } : undefined}
+        onMouseLeave={hoverZoom ? (e) => { (e.currentTarget as HTMLElement).style.transform = ""; } : undefined}
+      >
         {!hasImage && (n % 2 === 0 ? "\uD83D\uDC55" : "\uD83D\uDC5A")}
         {isNew && (
           <div style={{ position: "absolute", top: "12px", left: "12px", background: "#10b981", color: "#fff", padding: "4px 10px", borderRadius: "20px", fontSize: "0.7rem", fontWeight: 700 }}>
