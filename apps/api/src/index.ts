@@ -499,6 +499,14 @@ app.use("*", async (context, next) => {
 //     failing migration doesn't hammer D1 on every request.
 const AUTO_MIGRATE_MAX_ATTEMPTS = 5;
 const AUTO_MIGRATE_BACKOFF_MS = [1_000, 5_000, 15_000, 60_000, 300_000]; // 1s, 5s, 15s, 1m, 5m
+// TODO(auto-migrate-invalidation): This stamp is version-UNAWARE. When
+// MIGRATION_VERSION in auto-migrate.ts bumps, warm isolates skip via the
+// in-memory autoMigrationDone flag and fresh isolates skip via this stamp,
+// so the new migrations never run — they have to be applied manually via
+// the D1 MCP tool (seen for 0063/0064/0065/0066 during session 2026-04-19).
+// Fix: write MIGRATION_VERSION as this key's VALUE and compare instead of
+// checking truthy, OR key the stamp as `auto_migrate:${MIGRATION_VERSION}`
+// so new versions get new keys naturally. Separate small commit, ~30min.
 const AUTO_MIGRATE_KV_KEY = "auto_migrate:done";
 const AUTO_MIGRATE_KV_TTL_SECONDS = 24 * 60 * 60; // 24h; KV evicts naturally
 let autoMigrationPromise: Promise<void> | null = null;
