@@ -98,18 +98,30 @@ export function buildPrompt(input: PromptInput): string {
 
   // 3) Lighting + background (consistent across batch for visual continuity).
   parts.push(
-    "Lighting: studio strobe, 45° key light, soft-box fill, crisp but not harsh shadows. " +
+    "Lighting: studio strobe, 45 degree key light, soft-box fill, crisp but not harsh shadows. " +
     "Background: solid off-white #f8fafc, no gradient, no texture, no drop shadow bleeding into fabric. " +
     "Garment fills approximately 70% of the frame, centred.",
   );
 
   // 4) The A4 print-area constraint (print-carrying views only).
+  //
+  // Prompt-tuning note (2026-04-19): gpt-image-1 interprets bare "A4 portrait
+  // (210x297mm)" wording as roughly square. Switching to spatial-first
+  // language ("VERTICAL RECTANGLE", "noticeably TALLER than it is wide",
+  // explicit 1.4x width ratio, grounded in the "printer paper oriented
+  // portrait-side-up" analogy) produces a clear vertical rectangle in the
+  // same single-call budget. Verified with side-by-side test at
+  // C:\Users\ceega\AppData\Local\Temp\openai-tuned.png vs. openai-smoke.png.
+  // ASCII-only punctuation — the API rejected em-dashes / degree signs in
+  // the raw JSON body with a unicode decode error during the tuning pass.
   if (PRINT_CARRYING_VIEWS.has(input.view)) {
     parts.push(
-      `Critical constraint: leave a SMOOTH, FLAT, UNOBSTRUCTED AREA in the proportions of ` +
-      `A4 portrait (210×297mm, roughly 1:1.41 height:width ratio) ${a4PlacementClause(input.view)}. ` +
-      "Inside that area: no folds, no wrinkles, no seams, no labels, no existing graphics, no creases, " +
-      "no lighting hotspots. The area must be large enough to cover approximately half the garment width.",
+      `Critical constraint: leave a SMOOTH, FLAT, UNOBSTRUCTED VERTICAL RECTANGLE ${a4PlacementClause(input.view)}. ` +
+      "The area must be noticeably TALLER than it is wide -- its height should be about 1.4 times its width, " +
+      "like a standard piece of A4 printer paper oriented portrait-side-up. " +
+      "The area spans roughly half the garment width; its height extends from just below the collar area " +
+      "down to the midriff. Inside that area: no folds, no wrinkles, no seams, no labels, no existing graphics, " +
+      "no creases, no lighting hotspots.",
     );
   }
 
