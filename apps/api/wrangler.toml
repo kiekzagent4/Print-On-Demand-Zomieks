@@ -28,6 +28,7 @@ API_BASE_URL = "https://api.zomieks.com"
 #   wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile CAPTCHA
 #   wrangler secret put CF_API_TOKEN          # Cloudflare API token (for admin R2/KV ops)
 #   wrangler secret put CF_ACCOUNT_ID         # Cloudflare account ID (for admin API calls)
+#   wrangler secret put OPENAI_API_KEY        # OpenAI API key (admin AI Mockup Wizard — gpt-image-1)
 #
 # For LOCAL development, create apps/api/.dev.vars (git-ignored) with:
 #   JWT_SECRET=dev-only-change-in-production-32chars!

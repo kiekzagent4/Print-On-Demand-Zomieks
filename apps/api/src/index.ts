@@ -60,6 +60,10 @@ type Env = {
   TURNSTILE_SECRET_KEY?: string;
   CF_API_TOKEN?: string;
   CF_ACCOUNT_ID?: string;
+  /** OpenAI API key for the admin AI Mockup Wizard (gpt-image-1).
+   *  Set via `wrangler secret put OPENAI_API_KEY` in prod, or a line in
+   *  apps/api/.dev.vars for local. Endpoints 503 cleanly when unset. */
+  OPENAI_API_KEY?: string;
   DB?: D1Database;
   ASSETS?: R2Bucket;
   CONFIG_CACHE?: KVNamespace;
