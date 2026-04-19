@@ -631,6 +631,61 @@ export function orderRefundedEmail(orderRef: string, productName: string, buyerN
   };
 }
 
+/**
+ * Post-purchase review request — sent ~5 days after delivery confirmation
+ * by the scheduled worker. Each star is a one-click link to the magic-link
+ * submission page (`/review/:token?rating=N`) so the buyer can leave a
+ * one-tap review without typing anything.
+ *
+ * Intentionally short and low-pressure — the goal is review volume from
+ * happy customers, not pressure to write long copy.
+ */
+export function reviewRequestEmail(
+  buyerName: string,
+  productName: string,
+  productImageUrl: string | null,
+  reviewUrl: string,
+): EmailPayload {
+  // One row of five clickable stars, each preselects a rating in the URL.
+  // Inline-style ulinks keep this rendering correctly in Gmail / Outlook.
+  const starsRow = [1, 2, 3, 4, 5]
+    .map((n) => `
+      <a href="${reviewUrl}?rating=${n}" style="display:inline-block;text-decoration:none;color:#fbbf24;font-size:36px;line-height:1;padding:0 4px;">★</a>
+    `)
+    .join("");
+
+  return {
+    to: "",
+    subject: `How's your ${productName}? Leave a quick review ⭐`,
+    html: baseTemplate(`
+      <div style="text-align:center;margin-bottom:32px;">
+        <div style="font-size:52px;line-height:1;margin-bottom:16px;">⭐</div>
+        <h1 style="margin:0 0 10px;font-size:26px;font-weight:800;color:#0e1318;letter-spacing:-0.5px;">How was it?</h1>
+        <p style="margin:0;font-size:15px;color:#6b7581;">A 30-second review helps the maker — and other shoppers.</p>
+      </div>
+
+      <p style="color:#3b434c;font-size:15px;line-height:1.7;margin:0 0 20px;">Hey <strong style="color:#0e1318;">${buyerName || "there"}</strong>! Your <strong>${productName}</strong> should have arrived a few days ago. We'd love to hear how it's holding up.</p>
+
+      ${productImageUrl ? `
+        <div style="text-align:center;margin:24px 0;">
+          <img src="${productImageUrl}" alt="${productName}" width="240" height="288" style="max-width:240px;width:100%;height:auto;border-radius:12px;border:1px solid #e9d5ff;" />
+        </div>
+      ` : ""}
+
+      <div style="text-align:center;margin:24px 0;">
+        <p style="margin:0 0 8px;font-size:12px;font-weight:700;color:#6b7581;text-transform:uppercase;letter-spacing:0.5px;">Tap a star to start</p>
+        <div>${starsRow}</div>
+      </div>
+
+      ${ctaButton("Write a full review", reviewUrl, "linear-gradient(135deg,#7b2cbf,#5b1d99)")}
+
+      ${infoCard(`
+        <p style="margin:0;font-size:13px;color:#475569;line-height:1.6;">Your review will appear with a <strong>verified purchase</strong> badge so other shoppers know it's the real deal.</p>
+      `, "#f8fafc", "#cbd5e1")}
+    `),
+  };
+}
+
 export function withdrawalProcessedEmail(name: string, amount: number): EmailPayload {
   return {
     to: "",

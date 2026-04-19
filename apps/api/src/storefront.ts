@@ -1481,6 +1481,61 @@ storefrontRouter.patch("/admin/reviews/:id", async (context) => {
   return context.json({ ok: true, status: body.status });
 });
 
+/**
+ * POST /products/:productId/reviews/:reviewId/helpful (plan1.md M9).
+ *
+ * Increments helpful_count once per (review, IP) per 24h. Dedupe via KV
+ * with a 24h expirationTtl so the key auto-cleans. No "un-vote" — once a
+ * helpful click is committed it sticks, matching how every other review
+ * site behaves and keeping the schema simple.
+ *
+ * Public: no auth required. Rate-limit + dedupe carry the abuse-prevention
+ * load. Bots without cookie/IP variety hit the dedupe key on every retry.
+ */
+storefrontRouter.post("/products/:productId/reviews/:reviewId/helpful", async (context) => {
+  const database = requireDatabase(context);
+  if (!database) return context.json({ error: "DB not configured" }, 503);
+  const productId = context.req.param("productId");
+  const reviewId = context.req.param("reviewId");
+
+  const ip = context.req.header("cf-connecting-ip") || "unknown";
+  const env = context.env as Record<string, unknown>;
+  const kv = env.CONFIG_CACHE as KVNamespace | undefined;
+
+  // Per-IP global rate limit on the endpoint as a coarse first defence
+  // before we even touch KV / D1.
+  if (!(await checkRateLimit(`review-helpful:${ip}`, 30, 3600_000, kv))) {
+    return context.json({ error: "Too many votes. Please slow down." }, 429);
+  }
+
+  // Per-(review, ip) dedupe — this is the "once per IP" semantics. KV
+  // stores the marker for 24h; if KV isn't configured we degrade to the
+  // rate limit alone (acceptable for local dev).
+  if (kv) {
+    const dedupeKey = `helpful:${reviewId}:${ip}`;
+    const existing = await kv.get(dedupeKey);
+    if (existing) {
+      return context.json({ alreadyVoted: true }, 200);
+    }
+    await kv.put(dedupeKey, "1", { expirationTtl: 86400 }).catch((err) => {
+      console.warn("[reviews:helpful] kv.put failed:", err?.message || err);
+    });
+  }
+
+  // Scope by productId so a forged reviewId from a different product
+  // can't spike a counter on a row the URL doesn't claim to be about.
+  const result = await database
+    .prepare(
+      `UPDATE product_reviews SET helpful_count = helpful_count + 1
+       WHERE id = ?1 AND product_id = ?2 AND status = 'published'`,
+    )
+    .bind(reviewId, productId)
+    .run();
+  if (!result.meta.changes) return context.json({ error: "Review not found." }, 404);
+
+  return context.json({ ok: true });
+});
+
 /* ================================================================== */
 /*  WISHLIST                                                           */
 /* ================================================================== */

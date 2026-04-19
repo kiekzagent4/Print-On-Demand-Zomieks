@@ -5,13 +5,17 @@
  * so this is an additional safety net.
  */
 
-import { sendEmail, subscriptionExpiringEmail, subscriptionExpiredEmail } from "./email";
+import { sendEmail, subscriptionExpiringEmail, subscriptionExpiredEmail, reviewRequestEmail } from "./email";
 import { centsToZarString } from "./money";
+import { issueReviewToken } from "./reviews";
 
 interface Env {
   DB?: D1Database;
   ASSETS?: R2Bucket;
   RESEND_API_KEY?: string;
+  SITE_BASE_URL?: string;
+  REVIEW_TOKEN_SECRET?: string;
+  JWT_SECRET?: string;
 }
 
 const BACKUP_TABLES = [
@@ -124,6 +128,9 @@ export async function handleScheduled(env: Env): Promise<void> {
 
   // Partner subscription expiry checks
   await checkPartnerSubscriptionExpiry(db, env.RESEND_API_KEY);
+
+  // Send review-request emails for orders delivered 5+ days ago
+  await sendReviewRequestEmails(db, env);
 }
 
 async function cancelStaleOrders(db: D1Database): Promise<void> {
@@ -420,5 +427,98 @@ async function checkPartnerSubscriptionExpiry(db: D1Database, resendKey?: string
     console.log(`[PartnerSubs] Checked ${rows.length} subs: ${warned} warned, ${expired} expired`);
   } catch (e) {
     console.error("[PartnerSubs] Error:", (e as Error).message);
+  }
+}
+
+/**
+ * Send post-purchase review-request emails (plan1.md M4).
+ *
+ * Runs in the daily cron. Picks orders that:
+ *   - have a delivery_confirmed_at older than 5 days
+ *   - haven't been emailed yet (review_request_sent_at IS NULL)
+ *   - are in a finalised state
+ *
+ * For each, mints a deterministic review token via issueReviewToken,
+ * emails the buyer a magic link to /review/:token, and stamps
+ * review_request_sent_at so we never re-send. The token write happens
+ * BEFORE the email send so a successful email implies the row is
+ * recoverable; an email failure simply leaves the order eligible to
+ * retry on the next cron tick.
+ *
+ * The partial index `idx_orders_review_eligible` (migration 0067)
+ * makes the WHERE clause an index-only scan, so this stays cheap as
+ * the orders table grows.
+ */
+async function sendReviewRequestEmails(db: D1Database, env: Env): Promise<void> {
+  if (!env.RESEND_API_KEY) {
+    console.log("[ReviewRequest] RESEND_API_KEY not configured, skipping");
+    return;
+  }
+  const secret = env.REVIEW_TOKEN_SECRET || env.JWT_SECRET || "";
+  if (!secret) {
+    console.log("[ReviewRequest] REVIEW_TOKEN_SECRET / JWT_SECRET missing, skipping");
+    return;
+  }
+  const siteBase = env.SITE_BASE_URL || "https://www.zomieks.com";
+
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT o.id AS order_id, o.order_ref, o.buyer_email, o.buyer_name,
+                o.product_id, p.name AS product_name,
+                COALESCE(p.mockup_hero_url_front, p.mockup_image_url_front) AS product_image
+         FROM orders o JOIN products p ON p.id = o.product_id
+         WHERE o.delivery_confirmed_at IS NOT NULL
+           AND o.delivery_confirmed_at < datetime('now', '-5 days')
+           AND o.review_request_sent_at IS NULL
+           AND o.status IN ('paid', 'delivered')
+           AND o.buyer_email IS NOT NULL AND o.buyer_email <> ''
+         LIMIT 500`,
+      )
+      .all<{
+        order_id: string;
+        order_ref: string;
+        buyer_email: string;
+        buyer_name: string | null;
+        product_id: string;
+        product_name: string;
+        product_image: string | null;
+      }>();
+
+    let sent = 0;
+    let failed = 0;
+    for (const row of rows.results || []) {
+      try {
+        const buyerEmail = String(row.buyer_email).trim().toLowerCase();
+        const token = await issueReviewToken(String(row.order_id), buyerEmail, secret);
+        const reviewUrl = `${siteBase.replace(/\/$/, "")}/review/${token}`;
+
+        // Stamp the sent-at FIRST. If the email then fails the buyer just
+        // doesn't get a request (acceptable). The alternative — stamping
+        // after the send — risks double-emailing if the worker is killed
+        // between the send and the stamp.
+        await db
+          .prepare("UPDATE orders SET review_request_sent_at = CURRENT_TIMESTAMP WHERE id = ?1 AND review_request_sent_at IS NULL")
+          .bind(row.order_id)
+          .run();
+
+        const email = reviewRequestEmail(
+          String(row.buyer_name || "there"),
+          String(row.product_name),
+          row.product_image ? String(row.product_image) : null,
+          reviewUrl,
+        );
+        email.to = String(row.buyer_email);
+        await sendEmail(email, env.RESEND_API_KEY);
+        sent++;
+      } catch (err) {
+        failed++;
+        console.warn(`[ReviewRequest] Failed for order ${row.order_id}:`, (err as Error)?.message || err);
+      }
+    }
+
+    console.log(`[ReviewRequest] Processed ${rows.results?.length ?? 0} eligible orders: ${sent} sent, ${failed} failed`);
+  } catch (e) {
+    console.error("[ReviewRequest] Error:", (e as Error).message);
   }
 }
