@@ -86,6 +86,8 @@ export function mapProductToSavePayload(product: Product) {
     // Preset-variant URLs — optional; API treats null as "keep existing".
     mockupCardUrlFront: product.mockupCardUrlFront ?? null,
     mockupHeroUrlFront: product.mockupHeroUrlFront ?? null,
+    // OG share card; same null-is-keep-existing semantics.
+    ogImageUrl: product.ogImageUrl ?? null,
     // Thumbhash is optional — omitted for products saved before the column
     // landed. The API treats null as "keep existing".
     thumbhash: product.thumbhash ?? null,

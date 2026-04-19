@@ -19,6 +19,9 @@ export type ProductRecord = {
   mockupCardUrlFront: string | null;
   /** 800×960 webp PDP-hero variant of the front mockup. Null = fall back. */
   mockupHeroUrlFront: string | null;
+  /** 1200×630 jpeg OG / social-share image (branded background + product
+   *  name). Null = fall back to the hero or full mockup on social previews. */
+  ogImageUrl: string | null;
   /** Thumbhash blur placeholder (base64url, ~20 bytes). Null for products
    *  published before this column shipped; the client falls back to the
    *  generic shimmer gradient in that case. */
@@ -61,6 +64,7 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     mockupImageUrlBack: row.mockup_image_url_back ? String(row.mockup_image_url_back) : null,
     mockupCardUrlFront: row.mockup_card_url_front ? String(row.mockup_card_url_front) : null,
     mockupHeroUrlFront: row.mockup_hero_url_front ? String(row.mockup_hero_url_front) : null,
+    ogImageUrl: row.og_image_url ? String(row.og_image_url) : null,
     thumbhash: row.thumbhash ? String(row.thumbhash) : null,
     tshirtColor: String(row.tshirt_color || "White"),
     sellableColors: (() => { try { const raw = String(row.sellable_colors || '["#FFFFFF","#1A1A1A"]'); if (raw.length > 10240) return ["#FFFFFF", "#1A1A1A"]; const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : ["#FFFFFF", "#1A1A1A"]; } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),

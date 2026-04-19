@@ -7,6 +7,7 @@ import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { computeThumbhashFromBlob } from "../../lib/thumbhash";
 import { generateMockupPresetVariants } from "../../lib/presetVariants";
+import { generateProductOgImage } from "../../lib/ogImage";
 import SupplierPicker from "../../components/SupplierPicker";
 
 // Dev-mode HUD over the design tool — enabled in dev, on ?diag=1, or via
@@ -410,10 +411,14 @@ export function DesignPage() {
           if (!productId) return;
         }
 
+        // Product name for the OG share card — falls back to the same
+        // placeholder we use in saveProduct below so the card isn't blank.
+        const ogProductName = productName.trim() || "Custom T-Shirt";
+
         // Phase 1: upload the print-ready + full mockup blobs, compute
-        // Thumbhash, AND generate the preset variant blobs (card + hero) —
-        // all in parallel. Variant rendering is local CPU work; uploads are
-        // network work; they don't conflict.
+        // Thumbhash, generate preset variant blobs (card + hero), AND render
+        // the branded OG share card — all in parallel. All of this is either
+        // local CPU or network, and they don't conflict.
         const [
           designImageUrl,
           designImageUrlBack,
@@ -421,6 +426,7 @@ export function DesignPage() {
           mockupImageUrlBack,
           thumbhash,
           presetVariants,
+          ogBlob,
         ] = await Promise.all([
           vm.uploadDesignAsset(payload.frontPrintArea),
           payload.backPrintArea ? vm.uploadDesignAsset(payload.backPrintArea) : Promise.resolve(null),
@@ -428,18 +434,20 @@ export function DesignPage() {
           payload.backMockup ? vm.uploadDesignAsset(payload.backMockup) : Promise.resolve(null),
           computeThumbhashFromBlob(payload.frontMockup),
           generateMockupPresetVariants(payload.frontMockup),
+          generateProductOgImage(payload.frontMockup, ogProductName),
         ]);
 
         if (!designImageUrl || !mockupImageUrlFront) {
           return; // Upload failed
         }
 
-        // Phase 2: upload the preset variants (both optional — fall through
-        // to null if either render or upload failed; the storefront reads
-        // through to mockupImageUrlFront when these are null).
-        const [mockupCardUrlFront, mockupHeroUrlFront] = await Promise.all([
+        // Phase 2: upload the preset variants + OG card (all optional —
+        // storefront / PDP / social fall through to mockupImageUrlFront when
+        // any of these are null).
+        const [mockupCardUrlFront, mockupHeroUrlFront, ogImageUrl] = await Promise.all([
           presetVariants.card ? vm.uploadDesignAsset(presetVariants.card) : Promise.resolve(null),
           presetVariants.hero ? vm.uploadDesignAsset(presetVariants.hero) : Promise.resolve(null),
+          ogBlob ? vm.uploadDesignAsset(ogBlob) : Promise.resolve(null),
         ]);
 
         await vm.saveProduct({
@@ -457,6 +465,7 @@ export function DesignPage() {
           mockupImageUrlBack: mockupImageUrlBack ?? null,
           mockupCardUrlFront,
           mockupHeroUrlFront,
+          ogImageUrl,
           thumbhash,
           tshirtColor,
           sellableColors,

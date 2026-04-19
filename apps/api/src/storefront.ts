@@ -342,7 +342,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       const fetchLimit = paginationParams.limit + 1;
 
       // Feature 9: Include order_count for social proof badges
-      const selectCols = `p.id, p.name, p.base_price, p.markup, p.design_image_url, p.design_image_url_back, p.mockup_image_url_front, p.mockup_image_url_back, p.mockup_card_url_front, p.mockup_hero_url_front, p.thumbhash, p.tshirt_color, p.sellable_colors, p.preview_color, p.template_id, p.updated_at, COALESCE(oc.order_count, 0) as order_count`;
+      const selectCols = `p.id, p.name, p.base_price, p.markup, p.design_image_url, p.design_image_url_back, p.mockup_image_url_front, p.mockup_image_url_back, p.mockup_card_url_front, p.mockup_hero_url_front, p.og_image_url, p.thumbhash, p.tshirt_color, p.sellable_colors, p.preview_color, p.template_id, p.updated_at, COALESCE(oc.order_count, 0) as order_count`;
       const orderCountJoin = `LEFT JOIN (SELECT product_id, COUNT(*) as order_count FROM orders WHERE status IN ('paid','processing','shipped','delivered') GROUP BY product_id) oc ON oc.product_id = p.id`;
 
       // Feature 1: Price filter conditions
@@ -457,6 +457,7 @@ storefrontRouter.get("/stores/:sellerId", async (context) => {
       mockupImageUrlBack: value.mockup_image_url_back ? String(value.mockup_image_url_back) : null,
       mockupCardUrlFront: value.mockup_card_url_front ? String(value.mockup_card_url_front) : null,
       mockupHeroUrlFront: value.mockup_hero_url_front ? String(value.mockup_hero_url_front) : null,
+      ogImageUrl: value.og_image_url ? String(value.og_image_url) : null,
       thumbhash: value.thumbhash ? String(value.thumbhash) : null,
       tshirtColor: String(value.tshirt_color || "#1A1A1A"),
       sellableColors: (() => { try { return JSON.parse(String(value.sellable_colors || '["#FFFFFF","#1A1A1A"]')); } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),

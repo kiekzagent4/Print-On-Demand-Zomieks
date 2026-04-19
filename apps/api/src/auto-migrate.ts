@@ -283,6 +283,8 @@ const alterStatements: string[] = [
   // PDP hero now load right-sized images instead of 3000×3600 full mockups.
   "ALTER TABLE products ADD COLUMN mockup_card_url_front TEXT DEFAULT NULL",
   "ALTER TABLE products ADD COLUMN mockup_hero_url_front TEXT DEFAULT NULL",
+  // 0065 - Dedicated 1200×630 OG/social-share image per product (plan #8).
+  "ALTER TABLE products ADD COLUMN og_image_url TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [

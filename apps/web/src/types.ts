@@ -16,6 +16,8 @@ export type Product = {
   mockupCardUrlFront?: string | null;
   /** 800×960 webp PDP-hero variant of the front mockup. Null = fall back. */
   mockupHeroUrlFront?: string | null;
+  /** 1200×630 branded OG / social-share card. Preferred for og:image when set. */
+  ogImageUrl?: string | null;
   /** Base64url-encoded Thumbhash (~20 bytes) for instant-load blur placeholders.
    *  Null for products published before the column landed. */
   thumbhash?: string | null;
@@ -72,6 +74,8 @@ export type PublicStorefront = {
     mockupCardUrlFront?: string | null;
     /** 800×960 webp PDP hero (preferred over mockupImageUrlFront on the PDP). */
     mockupHeroUrlFront?: string | null;
+    /** 1200×630 branded OG / social-share card. */
+    ogImageUrl?: string | null;
     /** Optional Thumbhash for instant-load blur placeholder on storefront tiles. */
     thumbhash?: string | null;
     tshirtColor: string;

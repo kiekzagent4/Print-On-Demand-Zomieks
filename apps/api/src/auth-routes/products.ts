@@ -17,7 +17,7 @@ productsRouter.get("/products", async (context) => {
   const user = getUserContext(context);
   const sourceFilter = context.req.query("source");
   let sql = `
-    SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, mockup_card_url_front, mockup_hero_url_front, thumbhash, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at, source, source_template_id
+    SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, mockup_card_url_front, mockup_hero_url_front, og_image_url, thumbhash, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at, source, source_template_id
     FROM products
     WHERE seller_id = ?1`;
   const params: (string)[] = [user.id];
@@ -61,6 +61,8 @@ productsRouter.post("/products", async (context) => {
     // Preset-variant URLs (plan #3/#4/#29) — smaller renders for buyer surfaces.
     mockupCardUrlFront?: string | null;
     mockupHeroUrlFront?: string | null;
+    // 1200×630 social-share card (plan #8).
+    ogImageUrl?: string | null;
     thumbhash?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
@@ -157,8 +159,8 @@ productsRouter.post("/products", async (context) => {
 
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags, partner_id, partner_template_id, thumbhash, mockup_card_url_front, mockup_hero_url_front)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)`
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags, partner_id, partner_template_id, thumbhash, mockup_card_url_front, mockup_hero_url_front, og_image_url)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)`
     )
     .bind(
       id, user.id, payload.name, payload.description || "",
@@ -178,7 +180,8 @@ productsRouter.post("/products", async (context) => {
       payload.partnerTemplateId || null,
       safeThumbhash,
       payload.mockupCardUrlFront || null,
-      payload.mockupHeroUrlFront || null
+      payload.mockupHeroUrlFront || null,
+      payload.ogImageUrl || null
     )
     .run();
 
@@ -226,6 +229,7 @@ productsRouter.patch("/products/:id", async (context) => {
     mockupImageUrlBack?: string | null;
     mockupCardUrlFront?: string | null;
     mockupHeroUrlFront?: string | null;
+    ogImageUrl?: string | null;
     thumbhash?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
@@ -336,8 +340,9 @@ productsRouter.patch("/products/:id", async (context) => {
           thumbhash = COALESCE(?21, thumbhash),
           mockup_card_url_front = COALESCE(?22, mockup_card_url_front),
           mockup_hero_url_front = COALESCE(?23, mockup_hero_url_front),
+          og_image_url = COALESCE(?24, og_image_url),
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?24 AND seller_id = ?25
+      WHERE id = ?25 AND seller_id = ?26
       `
     )
     .bind(
@@ -365,6 +370,7 @@ productsRouter.patch("/products/:id", async (context) => {
       safeThumbhash,
       payload.mockupCardUrlFront || null,
       payload.mockupHeroUrlFront || null,
+      payload.ogImageUrl || null,
       id,
       user.id
     )

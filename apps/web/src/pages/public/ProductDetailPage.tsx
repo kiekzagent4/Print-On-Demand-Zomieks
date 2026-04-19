@@ -160,8 +160,11 @@ type StoreProduct = {
    *  but carried here so related/recent tiles can pass it into OptimizedImage. */
   mockupCardUrlFront?: string | null;
   /** 800×960 preset PDP-hero variant. Preferred over mockupImageUrlFront on
-   *  the hero + social-image when present. */
+   *  the hero + as fallback for og:image when ogImageUrl is missing. */
   mockupHeroUrlFront?: string | null;
+  /** 1200×630 branded OG share card. Preferred for og:image, Twitter card,
+   *  WhatsApp preview, and JSON-LD image array when present. */
+  ogImageUrl?: string | null;
   thumbhash?: string | null;
   tshirtColor: string;
   sellableColors: string[];
@@ -458,10 +461,16 @@ export function ProductDetailPage() {
   const currentMockupBack = resolveAssetUrl(colorMockupEntry?.back || null);
 
   // Preferred front-mockup URL for surfaces that show the seller's uploaded
-  // image directly (SEO og:image, preload hints, cart thumbnail, etc.). Prefer
-  // the 800×960 preset hero — way smaller than the full 3000×3600 PNG —
-  // and fall back to the full mockup for products published before 0064.
+  // image directly (preload hints, cart thumbnail, etc.). Prefer the 800×960
+  // preset hero — way smaller than the full 3000×3600 PNG — and fall back
+  // to the full mockup for products published before 0064.
   const preferredFrontMockup = product.mockupHeroUrlFront || product.mockupImageUrlFront;
+
+  // Social-share image priority: the dedicated 1200×630 branded OG card
+  // (plan #8) wins when present; otherwise the hero variant at correct
+  // social-crop aspect is next-best; otherwise the full mockup. The design
+  // URL is the final fallback — truly old products that never had a mockup.
+  const socialImage = product.ogImageUrl || preferredFrontMockup || product.designImageUrl;
 
   return (
     <StorefrontShell
@@ -475,8 +484,8 @@ export function ProductDetailPage() {
       <SEOHead
         title={product.name}
         description={product.description || `${product.name} — R${product.salePrice.toFixed(2)} at ${store.storeName}. Premium print-on-demand t-shirt.`}
-        image={preferredFrontMockup || product.designImageUrl}
-        images={[preferredFrontMockup, product.mockupImageUrlBack, product.designImageUrl].filter((u): u is string => !!u)}
+        image={socialImage}
+        images={[socialImage, preferredFrontMockup, product.mockupImageUrlBack, product.designImageUrl].filter((u): u is string => !!u)}
         url={typeof window !== "undefined" ? window.location.href : undefined}
         canonicalUrl={typeof window !== "undefined" ? `${window.location.origin}/store/${storeSlug}/product/${product.id}` : undefined}
         type="product"
