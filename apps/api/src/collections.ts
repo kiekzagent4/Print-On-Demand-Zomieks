@@ -62,6 +62,12 @@ collectionsRouter.post("/seller/collections", async (c) => {
   if (!body.name?.trim()) {
     return c.json({ error: "Collection name is required" }, 400);
   }
+  if (body.name.length > 120) {
+    return c.json({ error: "Collection name is too long (max 120 characters)." }, 400);
+  }
+  if (body.description && body.description.length > 500) {
+    return c.json({ error: "Description is too long (max 500 characters)." }, 400);
+  }
 
   const id = crypto.randomUUID();
   let slug = slugify(body.name);
@@ -106,6 +112,12 @@ collectionsRouter.put("/seller/collections/:id", async (c) => {
 
   const collectionId = c.req.param("id");
   const body = await c.req.json() as { name?: string; description?: string; sort_order?: number };
+  if (body.name !== undefined && body.name.length > 120) {
+    return c.json({ error: "Collection name is too long (max 120 characters)." }, 400);
+  }
+  if (body.description !== undefined && body.description.length > 500) {
+    return c.json({ error: "Description is too long (max 500 characters)." }, 400);
+  }
 
   // Verify ownership
   const collection = await db

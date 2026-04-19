@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useDeferredValue } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDashboard } from "../../context/DashboardContext";
@@ -163,6 +163,11 @@ export function ProductsPage() {
     });
   }, []);
 
+  // Defer the search filter derivation so keystrokes don't block rendering
+  // the input itself. For a large catalog this keeps the textbox feeling
+  // responsive even while the filter is still updating in the background.
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   // Filter-aware product list with search and sort
   const filteredProducts = useMemo(() => {
     let result = vm.products.filter((p: Record<string, unknown>) => {
@@ -170,9 +175,9 @@ export function ProductsPage() {
       if (sourceFilter === "original") return (p.source || "original") === "original";
       return p.source === "marketplace";
     });
-    // Search filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    // Search filter (uses the deferred value)
+    if (deferredSearchQuery.trim()) {
+      const q = deferredSearchQuery.toLowerCase();
       result = result.filter((p) => p.name.toLowerCase().includes(q) || p.designText?.toLowerCase().includes(q));
     }
     // Sort (default order from API = newest first)
@@ -181,7 +186,7 @@ export function ProductsPage() {
     else if (sortBy === "price-high") result = [...result].sort((a, b) => (b.basePrice + b.markup) - (a.basePrice + a.markup));
     else if (sortBy === "price-low") result = [...result].sort((a, b) => (a.basePrice + a.markup) - (b.basePrice + b.markup));
     return result;
-  }, [vm.products, sourceFilter, searchQuery, sortBy]);
+  }, [vm.products, sourceFilter, deferredSearchQuery, sortBy]);
 
   const selectAll = useCallback(() => {
     if (selected.size === filteredProducts.length) {

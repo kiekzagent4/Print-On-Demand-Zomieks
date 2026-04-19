@@ -289,6 +289,16 @@ const alterStatements: string[] = [
   // double-submitted /checkout returns the same order instead of creating a
   // duplicate. Paired with a UNIQUE index below.
   "ALTER TABLE orders ADD COLUMN idempotency_key TEXT DEFAULT NULL",
+  // 0067 - Reviews feature completion (plan1.md M1). Additive columns so
+  // the half-built reviews flow can support verified-purchase badges,
+  // admin moderation, photo thumbs, helpful-votes, and magic-link
+  // submission.
+  "ALTER TABLE product_reviews ADD COLUMN verified_purchase INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE product_reviews ADD COLUMN photo_url TEXT DEFAULT NULL",
+  "ALTER TABLE product_reviews ADD COLUMN helpful_count INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE product_reviews ADD COLUMN status TEXT NOT NULL DEFAULT 'published'",
+  "ALTER TABLE product_reviews ADD COLUMN review_token TEXT",
+  "ALTER TABLE orders ADD COLUMN review_request_sent_at TEXT DEFAULT NULL",
 ];
 
 // 0066 - AI Mockup Wizard (admin-only garment template generation).
@@ -416,6 +426,13 @@ const indexStatements: string[] = [
   // Checkout idempotency: one order per (buyer, idempotency_key). Partial
   // index skips rows without a key so legacy orders don't collide.
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idem ON orders(buyer_email, idempotency_key) WHERE idempotency_key IS NOT NULL",
+  // 0067 - Reviews indexes. Magic-link lookup uses a partial unique index
+  // so only tokenised rows are indexed (keeps the index tiny). PDP list
+  // query reads by (product_id, status). Scheduled worker finds review-
+  // eligible orders via (delivery_confirmed_at, review_request_sent_at).
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_pr_token ON product_reviews(review_token) WHERE review_token IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_pr_product_status ON product_reviews(product_id, status, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_orders_review_eligible ON orders(delivery_confirmed_at, review_request_sent_at) WHERE delivery_confirmed_at IS NOT NULL AND review_request_sent_at IS NULL",
   "CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email)",
   "CREATE INDEX IF NOT EXISTS idx_orders_ozow_txn ON orders(ozow_transaction_id)",
   "CREATE INDEX IF NOT EXISTS idx_payments_provider_ref ON payments(provider_reference)",
@@ -580,7 +597,9 @@ const seedInserts: string[] = [
 // invalidates both stamps on the next request so new statements actually run.
 //   v50 — 0063 thumbhash, 0064 preset mockup variants, 0065 og_image_url,
 //         0066 garment_generation_{jobs,tiles} + platform_settings seeds
-export const MIGRATION_VERSION = "v50";
+//   v51 — orders.idempotency_key + 0067 reviews (verified_purchase,
+//         photo_url, helpful_count, status, review_token, review_request_sent_at)
+export const MIGRATION_VERSION = "v51";
 
 /**
  * Type-change money columns on a table from REAL (ZAR) to INTEGER (cents).
