@@ -83,6 +83,9 @@ export function mapProductToSavePayload(product: Product) {
     designJsonBack: product.designJsonBack,
     mockupImageUrlFront: product.mockupImageUrlFront,
     mockupImageUrlBack: product.mockupImageUrlBack,
+    // Preset-variant URLs — optional; API treats null as "keep existing".
+    mockupCardUrlFront: product.mockupCardUrlFront ?? null,
+    mockupHeroUrlFront: product.mockupHeroUrlFront ?? null,
     // Thumbhash is optional — omitted for products saved before the column
     // landed. The API treats null as "keep existing".
     thumbhash: product.thumbhash ?? null,

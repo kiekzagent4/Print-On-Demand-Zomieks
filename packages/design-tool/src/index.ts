@@ -569,3 +569,9 @@ export {
 } from "./engine/websiteQuality";
 export type { PublishStep, PublishProgress } from "./engine/websiteQuality";
 
+// Preview preset generation (plan #3/#4/#29) — consumed by the seller save
+// path to produce right-sized storefront-card + PDP-hero variants alongside
+// the full mockup, so buyers don't download a 3000×3600 PNG for a 280px tile.
+export { PREVIEW_PRESETS, renderPreset, renderAllPresets } from "./engine/previewPresets";
+export type { PresetConfig } from "./engine/previewPresets";
+

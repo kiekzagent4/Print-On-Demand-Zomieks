@@ -156,6 +156,13 @@ type StoreProduct = {
   designImageUrlBack: string | null;
   mockupImageUrlFront: string | null;
   mockupImageUrlBack: string | null;
+  /** 400×400 preset storefront-card variant. Not used on the PDP directly
+   *  but carried here so related/recent tiles can pass it into OptimizedImage. */
+  mockupCardUrlFront?: string | null;
+  /** 800×960 preset PDP-hero variant. Preferred over mockupImageUrlFront on
+   *  the hero + social-image when present. */
+  mockupHeroUrlFront?: string | null;
+  thumbhash?: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -450,6 +457,12 @@ export function ProductDetailPage() {
   const currentMockupFront = resolveAssetUrl(colorMockupEntry?.front || null);
   const currentMockupBack = resolveAssetUrl(colorMockupEntry?.back || null);
 
+  // Preferred front-mockup URL for surfaces that show the seller's uploaded
+  // image directly (SEO og:image, preload hints, cart thumbnail, etc.). Prefer
+  // the 800×960 preset hero — way smaller than the full 3000×3600 PNG —
+  // and fall back to the full mockup for products published before 0064.
+  const preferredFrontMockup = product.mockupHeroUrlFront || product.mockupImageUrlFront;
+
   return (
     <StorefrontShell
       storeName={store.storeName}
@@ -462,8 +475,8 @@ export function ProductDetailPage() {
       <SEOHead
         title={product.name}
         description={product.description || `${product.name} — R${product.salePrice.toFixed(2)} at ${store.storeName}. Premium print-on-demand t-shirt.`}
-        image={product.mockupImageUrlFront || product.designImageUrl}
-        images={[product.mockupImageUrlFront, product.mockupImageUrlBack, product.designImageUrl].filter((u): u is string => !!u)}
+        image={preferredFrontMockup || product.designImageUrl}
+        images={[preferredFrontMockup, product.mockupImageUrlBack, product.designImageUrl].filter((u): u is string => !!u)}
         url={typeof window !== "undefined" ? window.location.href : undefined}
         canonicalUrl={typeof window !== "undefined" ? `${window.location.origin}/store/${storeSlug}/product/${product.id}` : undefined}
         type="product"

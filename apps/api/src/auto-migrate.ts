@@ -279,6 +279,10 @@ const alterStatements: string[] = [
   "ALTER TABLE partner_orders ADD COLUMN payout_at TEXT DEFAULT NULL",
   // 0063 - Thumbhash blur placeholder for instant-load product cards
   "ALTER TABLE products ADD COLUMN thumbhash TEXT DEFAULT NULL",
+  // 0064 - Preset mockup variants (plan #3 + #4 + #29). Storefront tiles and
+  // PDP hero now load right-sized images instead of 3000×3600 full mockups.
+  "ALTER TABLE products ADD COLUMN mockup_card_url_front TEXT DEFAULT NULL",
+  "ALTER TABLE products ADD COLUMN mockup_hero_url_front TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [

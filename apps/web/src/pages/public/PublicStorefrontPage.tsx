@@ -88,6 +88,11 @@ type StoreProduct = {
   designImageUrlBack: string | null;
   mockupImageUrlFront: string | null;
   mockupImageUrlBack: string | null;
+  /** 400×400 webp storefront-card variant; preferred over mockupImageUrlFront
+   *  on the tile when present. Null for legacy products. */
+  mockupCardUrlFront?: string | null;
+  /** 800×960 webp PDP hero variant; preferred on the PDP when present. */
+  mockupHeroUrlFront?: string | null;
   /** Thumbhash for instant blur placeholder (nullable for legacy products). */
   thumbhash?: string | null;
   tshirtColor: string;
@@ -105,6 +110,9 @@ type StoreProduct = {
 // resolveAssetUrl is now imported from lib/api.ts
 
 function getBestMockupUrl(p: StoreProduct): string | null {
+  // 0. Preset storefront-card variant (~20× smaller than the full mockup)
+  //    — plan #3/#4/#29. Only set on products published after 0064 landed.
+  if (p.mockupCardUrlFront) return resolveAssetUrl(p.mockupCardUrlFront);
   // 1. Direct mockup URL (seller's exported HD mockup)
   if (p.mockupImageUrlFront) return resolveAssetUrl(p.mockupImageUrlFront);
   // 2. Template color mockup for the product's preview/tshirt color

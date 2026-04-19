@@ -11,6 +11,11 @@ export type Product = {
   designJsonBack: string | null;
   mockupImageUrlFront: string | null;
   mockupImageUrlBack: string | null;
+  /** 400×400 webp storefront-card variant of the front mockup. Null = fall
+   *  back to mockupImageUrlFront on the storefront grid. */
+  mockupCardUrlFront?: string | null;
+  /** 800×960 webp PDP-hero variant of the front mockup. Null = fall back. */
+  mockupHeroUrlFront?: string | null;
   /** Base64url-encoded Thumbhash (~20 bytes) for instant-load blur placeholders.
    *  Null for products published before the column landed. */
   thumbhash?: string | null;
@@ -63,6 +68,10 @@ export type PublicStorefront = {
     designImageUrlBack: string | null;
     mockupImageUrlFront: string | null;
     mockupImageUrlBack: string | null;
+    /** 400×400 webp storefront card (preferred over mockupImageUrlFront on the tile). */
+    mockupCardUrlFront?: string | null;
+    /** 800×960 webp PDP hero (preferred over mockupImageUrlFront on the PDP). */
+    mockupHeroUrlFront?: string | null;
     /** Optional Thumbhash for instant-load blur placeholder on storefront tiles. */
     thumbhash?: string | null;
     tshirtColor: string;

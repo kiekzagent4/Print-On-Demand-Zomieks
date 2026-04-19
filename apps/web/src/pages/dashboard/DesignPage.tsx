@@ -6,6 +6,7 @@ import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
 import { computeThumbhashFromBlob } from "../../lib/thumbhash";
+import { generateMockupPresetVariants } from "../../lib/presetVariants";
 import SupplierPicker from "../../components/SupplierPicker";
 
 // Dev-mode HUD over the design tool — enabled in dev, on ?diag=1, or via
@@ -409,28 +410,37 @@ export function DesignPage() {
           if (!productId) return;
         }
 
-        // Upload all blobs + compute Thumbhash blur placeholder in parallel.
-        // Thumbhash is computed from the front mockup only (the storefront tile
-        // and PDP hero both key off the front). Compute runs alongside the
-        // uploads so it never bottlenecks publish; if it fails it resolves to
-        // null and the client falls back to the shimmer gradient.
+        // Phase 1: upload the print-ready + full mockup blobs, compute
+        // Thumbhash, AND generate the preset variant blobs (card + hero) —
+        // all in parallel. Variant rendering is local CPU work; uploads are
+        // network work; they don't conflict.
         const [
           designImageUrl,
           designImageUrlBack,
           mockupImageUrlFront,
           mockupImageUrlBack,
           thumbhash,
+          presetVariants,
         ] = await Promise.all([
           vm.uploadDesignAsset(payload.frontPrintArea),
           payload.backPrintArea ? vm.uploadDesignAsset(payload.backPrintArea) : Promise.resolve(null),
           vm.uploadDesignAsset(payload.frontMockup),
           payload.backMockup ? vm.uploadDesignAsset(payload.backMockup) : Promise.resolve(null),
           computeThumbhashFromBlob(payload.frontMockup),
+          generateMockupPresetVariants(payload.frontMockup),
         ]);
 
         if (!designImageUrl || !mockupImageUrlFront) {
           return; // Upload failed
         }
+
+        // Phase 2: upload the preset variants (both optional — fall through
+        // to null if either render or upload failed; the storefront reads
+        // through to mockupImageUrlFront when these are null).
+        const [mockupCardUrlFront, mockupHeroUrlFront] = await Promise.all([
+          presetVariants.card ? vm.uploadDesignAsset(presetVariants.card) : Promise.resolve(null),
+          presetVariants.hero ? vm.uploadDesignAsset(presetVariants.hero) : Promise.resolve(null),
+        ]);
 
         await vm.saveProduct({
           id: productId,
@@ -445,6 +455,8 @@ export function DesignPage() {
           designJsonBack,
           mockupImageUrlFront,
           mockupImageUrlBack: mockupImageUrlBack ?? null,
+          mockupCardUrlFront,
+          mockupHeroUrlFront,
           thumbhash,
           tshirtColor,
           sellableColors,
