@@ -39,6 +39,13 @@ describe("mapProduct", () => {
       designJsonBack: null,
       mockupImageUrlFront: null,
       mockupImageUrlBack: null,
+      // Plan-added buyer-surface URL variants — all null for a row that
+      // predates the preset-variant rollout. 0064 → mockup_card/hero,
+      // 0065 → og_image, 0063 → thumbhash.
+      mockupCardUrlFront: null,
+      mockupHeroUrlFront: null,
+      ogImageUrl: null,
+      thumbhash: null,
       tshirtColor: "Black",
       sellableColors: ["#FFFFFF", "#1A1A1A"],
       previewColor: "#1A1A1A",
