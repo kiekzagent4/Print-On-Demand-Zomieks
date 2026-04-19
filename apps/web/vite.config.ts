@@ -86,6 +86,11 @@ export default defineConfig({
           "vendor-react": ["react", "react-dom", "react-router-dom"],
           "vendor-charts": ["recharts"],
           "vendor-motion": ["framer-motion"],
+          // Heavy export libs — only used on Finances (jspdf) / product tiles
+          // with a thumbhash. Split them out so landing/auth/checkout don't
+          // pay for them on first load.
+          "vendor-pdf": ["jspdf"],
+          "vendor-thumbhash": ["thumbhash"],
         }
       }
     }

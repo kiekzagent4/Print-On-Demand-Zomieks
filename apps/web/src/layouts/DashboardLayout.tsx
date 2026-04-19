@@ -8,6 +8,7 @@ import { SubscriptionBanner } from "../components/SubscriptionBanner";
 import { EmailVerifyBanner } from "../components/EmailVerifyBanner";
 import { MobileBottomSheet } from "../components/MobileBottomSheet";
 import { FloatingActionButton } from "../components/FloatingActionButton";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { MobileBottomNav } from "../components/MobileBottomNav";
 import { initTheme } from "../lib/theme";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
@@ -1215,7 +1216,12 @@ export function DashboardLayout() {
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               style={{ width: "100%", height: "100%" }}
             >
-              <Outlet />
+              {/* Per-page error boundary — keyed by pathname so a crash on
+                  one route doesn't persist after the user navigates away,
+                  and leaves the dashboard shell (sidebar, nav) intact. */}
+              <ErrorBoundary key={location.pathname}>
+                <Outlet />
+              </ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </div>

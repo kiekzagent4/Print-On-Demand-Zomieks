@@ -35,11 +35,14 @@ function ProductReviews({ productId }: { productId: string }) {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/products/${productId}/reviews`)
+    const controller = new AbortController();
+    fetch(`${API_BASE}/products/${productId}/reviews`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
-        if (data) { setReviews(data.reviews || []); setAvg(data.averageRating || 0); setTotal(data.totalReviews || 0); }
+        if (controller.signal.aborted || !data) return;
+        setReviews(data.reviews || []); setAvg(data.averageRating || 0); setTotal(data.totalReviews || 0);
       }).catch(() => {});
+    return () => controller.abort();
   }, [productId]);
 
   const handleSubmit = async () => {

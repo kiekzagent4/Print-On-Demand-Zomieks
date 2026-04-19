@@ -135,7 +135,10 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
     .bind(category)
     .first<Record<string, unknown>>();
 
-  const baseFee = Number(pricingRule?.base_fee_zar ?? 15);
+  // base_fee_zar is rebuilt to INTEGER cents by auto-migrate; the `?? 1500`
+  // fallback (R15 in cents) matches the seeded defaults so the math stays
+  // correct even if a category row is missing.
+  const baseFeeCents = Number(pricingRule?.base_fee_zar ?? 1500);
   const commissionPct = Number(pricingRule?.commission_percent ?? 3);
   const sellerFeePct = Number(pricingRule?.seller_fee_percent ?? 10);
 
@@ -143,11 +146,8 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
 
   const partners = (rows.results || []).map((r: Record<string, unknown>) => {
     // partner_price_zar + shipping_price_zar are integer cents post cents-migration.
-    // baseFee is rand (from platform_settings text value). Do the math in cents
-    // to stay drift-free, then expose rand for the frontend UI.
     const partnerPriceCents = Number(r.partner_price_zar);
     const shippingPriceCents = Number(r.shipping_price_zar);
-    const baseFeeCents = Math.round(baseFee * 100);
     const platformMarkupCents = baseFeeCents + Math.round(partnerPriceCents * commissionPct / 100);
     const basePriceCents = partnerPriceCents + platformMarkupCents;
 
@@ -182,14 +182,14 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
       colorCount: Number(r.color_count),
       sizeCount: Number(r.size_count),
       pricing: {
-        baseFee,
+        baseFee: centsToZar(baseFeeCents),
         commissionPct,
         sellerFeePct,
       },
     };
   });
 
-  return c.json({ partners, pricingRules: { baseFee, commissionPct, sellerFeePct } });
+  return c.json({ partners, pricingRules: { baseFee: centsToZar(baseFeeCents), commissionPct, sellerFeePct } });
 });
 
 /* ------------------------------------------------------------------ */
@@ -380,24 +380,27 @@ marketplaceRouter.get("/seller/marketplace/compare", async (c) => {
     .bind(category)
     .first<Record<string, unknown>>();
 
-  const baseFee = Number(pricingRule?.base_fee_zar ?? 15);
+  // base_fee_zar is INTEGER cents post-migration; fallback matches seed (R15).
+  const baseFeeCents = Number(pricingRule?.base_fee_zar ?? 1500);
   const commissionPct = Number(pricingRule?.commission_percent ?? 3);
 
   const apiBase = (c.env as Env).API_BASE_URL || "";
 
   const comparisons = (rows.results || []).map((r: Record<string, unknown>) => {
-    const partnerPrice = Number(r.partner_price_zar);
-    const platformMarkup = baseFee + (partnerPrice * commissionPct / 100);
-    const basePrice = Math.round((partnerPrice + platformMarkup) * 100) / 100;
+    const partnerPriceCents = Number(r.partner_price_zar);
+    const shippingPriceCents = Number(r.shipping_price_zar);
+    const platformMarkupCents = baseFeeCents + Math.round(partnerPriceCents * commissionPct / 100);
+    const basePriceCents = partnerPriceCents + platformMarkupCents;
+    const totalCostCents = basePriceCents + shippingPriceCents;
 
     return {
       partnerTemplateId: String(r.id),
       partnerId: String(r.partner_id),
       templateName: String(r.name),
-      partnerPrice,
-      shippingPrice: Number(r.shipping_price_zar),
-      basePrice,
-      totalCost: Math.round((basePrice + Number(r.shipping_price_zar)) * 100) / 100,
+      partnerPrice: centsToZar(partnerPriceCents),
+      shippingPrice: centsToZar(shippingPriceCents),
+      basePrice: centsToZar(basePriceCents),
+      totalCost: centsToZar(totalCostCents),
       estimatedDays: Number(r.estimated_days),
       qualityNotes: r.quality_notes ? String(r.quality_notes) : null,
       partner: {

@@ -66,14 +66,17 @@ export function ProductsPage() {
   const [sandboxTopProducts, setSandboxTopProducts] = useState<Array<{ name: string; sales: number; revenue: number }>>([]);
   useEffect(() => {
     if (!isSandbox) return;
-    authFetch(`${API}/seller/analytics`)
+    const controller = new AbortController();
+    authFetch(`${API}/seller/analytics`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data?.topProducts && Array.isArray(data.topProducts)) {
           setSandboxTopProducts(data.topProducts);
         }
       })
-      .catch(() => { /* ignore */ });
+      .catch(() => { /* aborted or network error */ });
+    return () => controller.abort();
   }, [isSandbox]);
 
   const sandboxStatsMap = useMemo(() => {
@@ -88,9 +91,16 @@ export function ProductsPage() {
   // Sample orders tracking
   const [sampleOrders, setSampleOrders] = useState<Array<Record<string, unknown>>>([]);
   useEffect(() => {
-    if (sourceFilter === "samples") {
-      authFetch(`${API}/seller/sample-orders`).then((r) => r.ok ? r.json() : { orders: [] }).then((d) => setSampleOrders((d as { orders: Array<Record<string, unknown>> }).orders || [])).catch(() => {});
-    }
+    if (sourceFilter !== "samples") return;
+    const controller = new AbortController();
+    authFetch(`${API}/seller/sample-orders`, { signal: controller.signal })
+      .then((r) => r.ok ? r.json() : { orders: [] })
+      .then((d) => {
+        if (controller.signal.aborted) return;
+        setSampleOrders((d as { orders: Array<Record<string, unknown>> }).orders || []);
+      })
+      .catch(() => {});
+    return () => controller.abort();
   }, [sourceFilter]);
 
   // Search, sort, view mode
@@ -128,14 +138,20 @@ export function ProductsPage() {
   );
 
   useEffect(() => {
-    fetch(`${API}/pricing-settings`)
+    const controller = new AbortController();
+    fetch(`${API}/pricing-settings`, { signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data?.platformFeePercent !== undefined) setPlatformFeePercent(Number(data.platformFeePercent) || 15);
         if (data?.shippingFlat !== undefined) setShippingFlat(Number(data.shippingFlat) || 100);
         if (data?.vatRatePercent !== undefined) setVatRatePercent(Number(data.vatRatePercent) || 15);
       })
-      .catch((err) => { console.warn("Failed to load pricing settings", err); });
+      .catch((err) => {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        console.warn("Failed to load pricing settings", err);
+      });
+    return () => controller.abort();
   }, []);
 
   const toggleSelect = useCallback((id: string) => {
@@ -524,9 +540,9 @@ export function ProductsPage() {
                   onClick={() => navigate(`/dashboard/products/design?edit=${product.id}`)}>
                   <div style={{ width: "100%", aspectRatio: "1", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
                     {product.mockupImageUrlFront ? (
-                      <img src={product.mockupImageUrlFront} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" />
+                      <img src={product.mockupImageUrlFront} alt={product.name} width={400} height={400} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : product.designImageUrl ? (
-                      <img src={product.designImageUrl} alt={product.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" />
+                      <img src={product.designImageUrl} alt={product.name} width={400} height={400} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : (
                       <span style={{ fontSize: "2.5rem", color: "#cbd5e1" }}>&#128085;</span>
                     )}
@@ -602,9 +618,9 @@ export function ProductsPage() {
                   {/* Thumbnail */}
                   <div style={{ width: 48, height: 48, flexShrink: 0, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--color-surface-hover)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {product.mockupImageUrlFront ? (
-                      <img src={product.mockupImageUrlFront} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
+                      <img src={product.mockupImageUrlFront} alt="" width={48} height={48} style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : product.designImageUrl ? (
-                      <img src={product.designImageUrl} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
+                      <img src={product.designImageUrl} alt="" width={48} height={48} style={{ width: 48, height: 48, objectFit: "contain" }} loading="lazy" decoding="async" />
                     ) : (
                       <span style={{ fontSize: "1.5rem", color: "#cbd5e1" }}>👕</span>
                     )}
@@ -695,9 +711,9 @@ export function ProductsPage() {
                         {/* Product image */}
                         <div style={{ width: "min(180px, 40%)", flexShrink: 0, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "0.5rem" }}>
                           {product.mockupImageUrlFront ? (
-                            <img src={product.mockupImageUrlFront} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
+                            <img src={product.mockupImageUrlFront} alt={product.name} width={180} height={180} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
                           ) : product.designImageUrl ? (
-                            <img src={product.designImageUrl} alt={product.name} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
+                            <img src={product.designImageUrl} alt={product.name} width={180} height={180} style={{ maxWidth: 180, width: "100%", height: "auto", objectFit: "contain", borderRadius: "var(--radius-md)" }} loading="lazy" decoding="async" />
                           ) : (
                             <div style={{ width: 180, height: 180, display: "flex", alignItems: "center", justifyContent: "center", background: "#edeff1", borderRadius: "var(--radius-md)" }}>
                               <span style={{ fontSize: "3rem", color: "#cbd5e1" }}>👕</span>

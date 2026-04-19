@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
 import { sendEmail, orderPrintingEmail, orderShippedEmail, orderDeliveredEmail, orderRefundedEmail } from "./email";
-import { addLedgerEntry } from "./ledger";
+import { addLedgerEntry, prepareLedgerEntry } from "./ledger";
 import { sanitizeText } from "./security";
 import { centsToZar, centsToZarString, zarToCents } from "./money";
 import {
@@ -506,24 +506,19 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
     }
   }
 
-  // Record refund in DB (pending until Ozow webhook confirms)
-  // If no Ozow credentials or immediate failure, still record it and handle manually
-  await database
-    .prepare(
+  // Record refund row + audit trail together. Prevents a refund INSERT from
+  // landing without its matching order_notes / order_events audit rows.
+  await database.batch([
+    database.prepare(
       "INSERT INTO refunds (id, order_id, ozow_refund_id, ozow_transaction_id, amount, reason, status, notify_url, initiated_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"
-    )
-    .bind(
+    ).bind(
       refundId, orderId, ozowRefundId,
       ozowTransactionId || null,
       refundAmount, body.reason.trim(),
       ozowRefundId ? "processing" : (ozowError ? "failed" : "pending"),
       `${apiBaseUrl}/payments/ozow/refund-webhook`,
       user.id,
-    )
-    .run();
-
-  // Log audit trail
-  await database.batch([
+    ),
     database.prepare("INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1,?2,?3,?4)")
       .bind(crypto.randomUUID(), orderId, user.id, `Refund initiated: ${body.reason.trim()}${ozowRefundId ? ` (Ozow: ${ozowRefundId})` : ""}${ozowError ? ` [Error: ${ozowError}]` : ""}`),
     database.prepare("INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1,?2,'refund_initiated',?3,'refunding',?4)")
@@ -538,26 +533,24 @@ adminOrdersRouter.post("/admin/orders/:orderId/refund", async (context) => {
     const balanceUpdateSql = orderStatus === "delivered"
       ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
       : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
+    // Atomic finalize: order status, seller balance, refund status, ledger
+    // entry, and buyer history all commit together. Prevents the classic
+    // "balance moved but ledger missing the matching row" bug.
     await database.batch([
       database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(orderId),
       database.prepare(balanceUpdateSql).bind(sellerAmount, sellerId),
       database.prepare("UPDATE refunds SET status = 'completed', updated_at = CURRENT_TIMESTAMP WHERE id = ?1").bind(refundId),
+      prepareLedgerEntry(database, {
+        sellerId,
+        type: "refund",
+        amount: -refundAmount,
+        referenceType: "order",
+        referenceId: orderId,
+        description: `Manual refund for order ${orderRef} — R${centsToZarString(refundAmount)}`,
+      }),
+      database.prepare("INSERT INTO buyer_refund_history (id, buyer_email, order_id, reason, amount) VALUES (?1, ?2, ?3, ?4, ?5)")
+        .bind(crypto.randomUUID(), buyerEmail, orderId, body.reason.trim(), refundAmount),
     ]);
-
-    await addLedgerEntry(database, {
-      sellerId,
-      type: "refund",
-      amount: -refundAmount,
-      referenceType: "order",
-      referenceId: orderId,
-      description: `Manual refund for order ${orderRef} — R${centsToZarString(refundAmount)}`,
-    });
-
-    // Record in buyer refund history (anti-scam tracking)
-    await database
-      .prepare("INSERT INTO buyer_refund_history (id, buyer_email, order_id, reason, amount) VALUES (?1, ?2, ?3, ?4, ?5)")
-      .bind(crypto.randomUUID(), buyerEmail, orderId, body.reason.trim(), refundAmount)
-      .run();
 
     // Email template expects rands.
     const refundEmail = orderRefundedEmail(orderRef, productName, buyerName, centsToZar(refundAmount), body.reason.trim());
@@ -642,18 +635,9 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
     return context.json({ ok: true, status: "refunded", message: "Order was already refunded." });
   }
 
-  // Mark request as approved first
-  await database
-    .prepare("UPDATE refund_requests SET status = 'approved', admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
-    .bind(body.notes || "Approved", now, reqId)
-    .run();
-
-  // Now trigger the actual refund via the existing refund endpoint logic
-  // We'll call the internal refund flow directly
   const user = getUserContext(context);
   const reason = String(request.reason || "Buyer refund request approved");
 
-  const refundRes = await context.env;
   // Fetch full order for refund
   const fullOrder = await database
     .prepare("SELECT id, order_ref, status, buyer_email, buyer_name, seller_id, seller_amount, subtotal, ozow_transaction_id FROM orders WHERE id = ?1")
@@ -661,6 +645,12 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
     .first<Record<string, unknown>>();
 
   if (!fullOrder || (String(fullOrder.status) !== "paid" && String(fullOrder.status) !== "delivered")) {
+    // Order can't be auto-refunded — record the approval intent standalone
+    // and bail out. No balance/ledger movement happens on this path.
+    await database
+      .prepare("UPDATE refund_requests SET status = 'approved', admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
+      .bind(body.notes || "Approved", now, reqId)
+      .run();
     return context.json({ ok: true, status: "approved", message: `Request approved but order status '${fullOrder?.status || "unknown"}' cannot be refunded automatically. Process manually.` });
   }
 
@@ -675,42 +665,34 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
     .first<Record<string, unknown>>();
   const productName = productRow ? String(productRow.name) : "your product";
 
-  // Record refund
-  await database
-    .prepare("INSERT INTO refunds (id, order_id, amount, reason, status, initiated_by) VALUES (?1,?2,?3,?4,'completed',?5)")
-    .bind(refundId, order.id, refundAmount, reason, user.id)
-    .run();
-
-  // Update order + seller balance — sellerAmount is cents.
+  // Atomic: refund row + order status + balance + audit + refund_requests +
+  // ledger all commit together, or none do. Prevents the "order marked
+  // refunded but balance/ledger not updated" half-applied state.
   const orderStatus = String(fullOrder.status);
   const balSql = orderStatus === "delivered"
     ? "UPDATE seller_balances SET available_amount = MAX(0, available_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2"
     : "UPDATE seller_balances SET pending_amount = MAX(0, pending_amount - ?1), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2";
 
   await database.batch([
+    database.prepare("INSERT INTO refunds (id, order_id, amount, reason, status, initiated_by) VALUES (?1,?2,?3,?4,'completed',?5)")
+      .bind(refundId, order.id, refundAmount, reason, user.id),
     database.prepare("UPDATE orders SET status = 'refunded', fulfillment_status = 'cancelled', updated_at = datetime('now') WHERE id = ?1").bind(order.id),
     database.prepare(balSql).bind(sellerAmount, sellerId),
     database.prepare("INSERT INTO order_notes (id, order_id, admin_id, note) VALUES (?1,?2,?3,?4)")
       .bind(crypto.randomUUID(), order.id, user.id, `Refund approved from buyer request: ${reason}`),
     database.prepare("INSERT INTO order_events (id, order_id, event_type, old_value, new_value, actor_id) VALUES (?1,?2,'refund_initiated',?3,'refunded',?4)")
       .bind(crypto.randomUUID(), order.id, orderStatus, user.id),
+    database.prepare("UPDATE refund_requests SET status = 'refunded', admin_notes = ?1, updated_at = ?2 WHERE id = ?3")
+      .bind(body.notes || "Approved", now, reqId),
+    prepareLedgerEntry(database, {
+      sellerId,
+      type: "refund",
+      amount: -refundAmount,
+      referenceType: "order",
+      referenceId: order.id,
+      description: `Refund for order ${String(fullOrder.order_ref)} — R${centsToZarString(refundAmount)}`,
+    }),
   ]);
-
-  // Update refund request to refunded
-  await database
-    .prepare("UPDATE refund_requests SET status = 'refunded', updated_at = ?1 WHERE id = ?2")
-    .bind(now, reqId)
-    .run();
-
-  // Ledger entry — amount is cents; description shows ZAR.
-  await addLedgerEntry(database, {
-    sellerId,
-    type: "refund",
-    amount: -refundAmount,
-    referenceType: "order",
-    referenceId: order.id,
-    description: `Refund for order ${String(fullOrder.order_ref)} — R${centsToZarString(refundAmount)}`,
-  });
 
   // Send buyer email — template expects rands.
   const buyerEmail = String(fullOrder.buyer_email);
@@ -720,7 +702,7 @@ adminOrdersRouter.post("/admin/refund-requests/:id/process", async (context) => 
   const resendKey = (context.env as Record<string, string>).RESEND_API_KEY;
   if (resendKey) {
     context.executionCtx.waitUntil(
-      sendEmail(refundEmail, resendKey).catch(() => {})
+      sendEmail(refundEmail, resendKey).catch((err) => console.error("[orders:refund-approve] email failed:", err?.message || err))
     );
   }
 
