@@ -1,4 +1,5 @@
 import { memo, useMemo, useState, type CSSProperties } from "react";
+import { thumbhashToDataUrl } from "../lib/thumbhash";
 
 interface OptimizedImageProps {
   src: string;
@@ -9,6 +10,9 @@ interface OptimizedImageProps {
   className?: string;
   sizes?: string;
   priority?: boolean;
+  /** Base64url-encoded Thumbhash. Renders a tiny blur immediately while the
+   *  real image streams in. Falls back to the shimmer gradient when absent. */
+  thumbhash?: string | null;
 }
 
 /**
@@ -27,9 +31,13 @@ export const OptimizedImage = memo(function OptimizedImage({
   className,
   sizes = "(max-width: 640px) 400px, (max-width: 1024px) 800px, (max-width: 1440px) 1600px, 2400px",
   priority = false,
+  thumbhash,
 }: OptimizedImageProps) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  // Thumbhash decode is pure — memoize so switching tabs / re-renders don't
+  // re-decode the same hash. null result falls back to the shimmer.
+  const thumbhashDataUrl = useMemo(() => thumbhashToDataUrl(thumbhash), [thumbhash]);
 
   // Cloudflare Image Resizing is a paid feature (Pro+ plan). Only emit
   // /cdn-cgi/image/ srcSet URLs when explicitly enabled via build flag,
@@ -92,17 +100,39 @@ export const OptimizedImage = memo(function OptimizedImage({
       }}
       className={className}
     >
-      {/* Blur placeholder */}
+      {/* Placeholder while the real image loads.
+          1) Thumbhash-derived blur if the product has a hash on record — looks
+             like an out-of-focus version of the actual image, so the page
+             stops feeling like empty shimmers before the hero paints.
+          2) Otherwise the original shimmer gradient (legacy products). */}
       {!loaded && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            background: "linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%)",
-            backgroundSize: "200% 100%",
-            animation: "shimmer 1.5s ease-in-out infinite",
-          }}
-        />
+        thumbhashDataUrl ? (
+          <img
+            src={thumbhashDataUrl}
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              // A mild blur hides the 32×32 upscaling edges the decoder emits.
+              filter: "blur(12px)",
+              transform: "scale(1.05)",
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%)",
+              backgroundSize: "200% 100%",
+              animation: "shimmer 1.5s ease-in-out infinite",
+            }}
+          />
+        )
       )}
       <img
         src={src}

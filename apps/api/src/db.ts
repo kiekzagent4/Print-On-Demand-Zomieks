@@ -14,6 +14,10 @@ export type ProductRecord = {
   designJsonBack: string | null;
   mockupImageUrlFront: string | null;
   mockupImageUrlBack: string | null;
+  /** Thumbhash blur placeholder (base64url, ~20 bytes). Null for products
+   *  published before this column shipped; the client falls back to the
+   *  generic shimmer gradient in that case. */
+  thumbhash: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -50,6 +54,7 @@ export function mapProduct(row: Record<string, unknown>): ProductRecord {
     designJsonBack: row.design_json_back ? String(row.design_json_back) : null,
     mockupImageUrlFront: row.mockup_image_url_front ? String(row.mockup_image_url_front) : null,
     mockupImageUrlBack: row.mockup_image_url_back ? String(row.mockup_image_url_back) : null,
+    thumbhash: row.thumbhash ? String(row.thumbhash) : null,
     tshirtColor: String(row.tshirt_color || "White"),
     sellableColors: (() => { try { const raw = String(row.sellable_colors || '["#FFFFFF","#1A1A1A"]'); if (raw.length > 10240) return ["#FFFFFF", "#1A1A1A"]; const parsed = JSON.parse(raw); return Array.isArray(parsed) ? parsed : ["#FFFFFF", "#1A1A1A"]; } catch { return ["#FFFFFF", "#1A1A1A"]; } })(),
     previewColor: String(row.preview_color || "#1A1A1A"),

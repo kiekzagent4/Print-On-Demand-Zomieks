@@ -5,6 +5,7 @@ import { ProfitDisplay } from "@zomieks/design-tool";
 import { useDashboard } from "../../context/DashboardContext";
 import { useAuth, refreshAccessToken } from "../../context/AuthContext";
 import { API_BASE as API, authFetch } from "../../lib/api";
+import { computeThumbhashFromBlob } from "../../lib/thumbhash";
 import SupplierPicker from "../../components/SupplierPicker";
 
 // Dev-mode HUD over the design tool — enabled in dev, on ?diag=1, or via
@@ -408,14 +409,24 @@ export function DesignPage() {
           if (!productId) return;
         }
 
-        // Upload all blobs in parallel
-        const [designImageUrl, designImageUrlBack, mockupImageUrlFront, mockupImageUrlBack] =
-          await Promise.all([
-            vm.uploadDesignAsset(payload.frontPrintArea),
-            payload.backPrintArea ? vm.uploadDesignAsset(payload.backPrintArea) : Promise.resolve(null),
-            vm.uploadDesignAsset(payload.frontMockup),
-            payload.backMockup ? vm.uploadDesignAsset(payload.backMockup) : Promise.resolve(null),
-          ]);
+        // Upload all blobs + compute Thumbhash blur placeholder in parallel.
+        // Thumbhash is computed from the front mockup only (the storefront tile
+        // and PDP hero both key off the front). Compute runs alongside the
+        // uploads so it never bottlenecks publish; if it fails it resolves to
+        // null and the client falls back to the shimmer gradient.
+        const [
+          designImageUrl,
+          designImageUrlBack,
+          mockupImageUrlFront,
+          mockupImageUrlBack,
+          thumbhash,
+        ] = await Promise.all([
+          vm.uploadDesignAsset(payload.frontPrintArea),
+          payload.backPrintArea ? vm.uploadDesignAsset(payload.backPrintArea) : Promise.resolve(null),
+          vm.uploadDesignAsset(payload.frontMockup),
+          payload.backMockup ? vm.uploadDesignAsset(payload.backMockup) : Promise.resolve(null),
+          computeThumbhashFromBlob(payload.frontMockup),
+        ]);
 
         if (!designImageUrl || !mockupImageUrlFront) {
           return; // Upload failed
@@ -434,6 +445,7 @@ export function DesignPage() {
           designJsonBack,
           mockupImageUrlFront,
           mockupImageUrlBack: mockupImageUrlBack ?? null,
+          thumbhash,
           tshirtColor,
           sellableColors,
           previewColor,

@@ -277,6 +277,8 @@ const alterStatements: string[] = [
   "ALTER TABLE orders ADD COLUMN delivery_confirmed_at TEXT DEFAULT NULL",
   "ALTER TABLE partner_orders ADD COLUMN payout_status TEXT DEFAULT 'pending'",
   "ALTER TABLE partner_orders ADD COLUMN payout_at TEXT DEFAULT NULL",
+  // 0063 - Thumbhash blur placeholder for instant-load product cards
+  "ALTER TABLE products ADD COLUMN thumbhash TEXT DEFAULT NULL",
 ];
 
 const indexStatements: string[] = [

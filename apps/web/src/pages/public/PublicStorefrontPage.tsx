@@ -88,6 +88,8 @@ type StoreProduct = {
   designImageUrlBack: string | null;
   mockupImageUrlFront: string | null;
   mockupImageUrlBack: string | null;
+  /** Thumbhash for instant blur placeholder (nullable for legacy products). */
+  thumbhash?: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -922,7 +924,7 @@ export function PublicStorefrontPage() {
                       {(() => {
                         const bestMockup = getBestMockupUrl(p);
                         if (bestMockup) {
-                          return <OptimizedImage src={bestMockup} alt={p.name} sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 280px" style={{ width: "100%", height: "100%", pointerEvents: "none", userSelect: "none", padding: "8px" }} />;
+                          return <OptimizedImage src={bestMockup} alt={p.name} sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 280px" thumbhash={p.thumbhash ?? null} style={{ width: "100%", height: "100%", pointerEvents: "none", userSelect: "none", padding: "8px" }} />;
                         }
                         if (p.designImageUrl) {
                           return <MockupPreview designImageUrl={p.designImageUrl} tshirtColor={p.previewColor || p.tshirtColor || "#FFFFFF"} safezone={p.safezones?.front ?? null} width={300} />;
@@ -1194,7 +1196,7 @@ export function PublicStorefrontPage() {
                   })();
                   const resolvedMockup = qvMockup ? resolveAssetUrl(qvMockup) : null;
                   if (resolvedMockup) {
-                    return <OptimizedImage src={resolvedMockup} alt={quickViewProduct.name} sizes="(max-width: 640px) 90vw, 500px" style={{ width: "100%", height: "100%" }} priority />;
+                    return <OptimizedImage src={resolvedMockup} alt={quickViewProduct.name} sizes="(max-width: 640px) 90vw, 500px" thumbhash={quickViewProduct.thumbhash ?? null} style={{ width: "100%", height: "100%" }} priority />;
                   }
                   const designUrl = quickViewSide === "back" ? quickViewProduct.designImageUrlBack : quickViewProduct.designImageUrl;
                   if (designUrl) {

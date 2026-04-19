@@ -819,6 +819,7 @@ export function ProductDetailPage() {
                       {rp.mockupImageUrlFront ? (
                         <OptimizedImage src={rp.mockupImageUrlFront} alt={rp.name}
                           sizes="(max-width: 640px) 200px, 280px"
+                          thumbhash={(rp as { thumbhash?: string | null }).thumbhash ?? null}
                           style={{ width: "100%", height: "100%", pointerEvents: "none" }} />
                       ) : rp.designImageUrl ? (
                         <MockupPreview designImageUrl={rp.designImageUrl} tshirtColor={rp.tshirtColor || "#FFFFFF"} width={200} />
@@ -856,6 +857,7 @@ export function ProductDetailPage() {
                     {rp.mockupImageUrlFront ? (
                       <OptimizedImage src={rp.mockupImageUrlFront} alt={rp.name}
                         sizes="140px"
+                        thumbhash={(rp as { thumbhash?: string | null }).thumbhash ?? null}
                         style={{ width: "100%", height: "100%" }} />
                     ) : <span style={{ fontSize: "2rem" }}>👕</span>}
                   </div>

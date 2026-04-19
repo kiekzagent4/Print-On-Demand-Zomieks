@@ -11,6 +11,9 @@ export type Product = {
   designJsonBack: string | null;
   mockupImageUrlFront: string | null;
   mockupImageUrlBack: string | null;
+  /** Base64url-encoded Thumbhash (~20 bytes) for instant-load blur placeholders.
+   *  Null for products published before the column landed. */
+  thumbhash?: string | null;
   tshirtColor: string;
   sellableColors: string[];
   previewColor: string;
@@ -60,6 +63,8 @@ export type PublicStorefront = {
     designImageUrlBack: string | null;
     mockupImageUrlFront: string | null;
     mockupImageUrlBack: string | null;
+    /** Optional Thumbhash for instant-load blur placeholder on storefront tiles. */
+    thumbhash?: string | null;
     tshirtColor: string;
     sellableColors: string[];
     previewColor: string;

@@ -17,7 +17,7 @@ productsRouter.get("/products", async (context) => {
   const user = getUserContext(context);
   const sourceFilter = context.req.query("source");
   let sql = `
-    SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at, source, source_template_id
+    SELECT id, seller_id, name, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, thumbhash, tshirt_color, sellable_colors, preview_color, status, created_at, updated_at, source, source_template_id
     FROM products
     WHERE seller_id = ?1`;
   const params: (string)[] = [user.id];
@@ -58,6 +58,7 @@ productsRouter.post("/products", async (context) => {
     designJsonBack?: string | null;
     mockupImageUrlFront?: string | null;
     mockupImageUrlBack?: string | null;
+    thumbhash?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -143,10 +144,18 @@ productsRouter.post("/products", async (context) => {
     ? JSON.stringify(payload.tags.map((t) => String(t).trim().toLowerCase().slice(0, 50)).filter(Boolean).slice(0, 20))
     : "[]";
 
+  // Thumbhash: a ~20-byte base64 blur hash for instant-load placeholders on
+  // storefront tiles and PDP. Computed client-side from the front mockup.
+  // Null is acceptable (pre-#26 products and non-JS save paths).
+  const safeThumbhash =
+    typeof payload.thumbhash === "string" && payload.thumbhash.length > 0 && payload.thumbhash.length <= 64
+      ? payload.thumbhash
+      : null;
+
   await database
     .prepare(
-      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags, partner_id, partner_template_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)`
+      `INSERT INTO products (id, seller_id, name, description, base_price, markup, design_text, design_image_url, design_image_url_back, design_json, design_json_back, mockup_image_url_front, mockup_image_url_back, tshirt_color, sellable_colors, preview_color, available_sizes, template_id, status, tags, partner_id, partner_template_id, thumbhash)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)`
     )
     .bind(
       id, user.id, payload.name, payload.description || "",
@@ -163,7 +172,8 @@ productsRouter.post("/products", async (context) => {
       payload.status || "draft",
       sanitizedTags,
       payload.partnerId || null,
-      payload.partnerTemplateId || null
+      payload.partnerTemplateId || null,
+      safeThumbhash
     )
     .run();
 
@@ -209,6 +219,7 @@ productsRouter.patch("/products/:id", async (context) => {
     designJsonBack?: string | null;
     mockupImageUrlFront?: string | null;
     mockupImageUrlBack?: string | null;
+    thumbhash?: string | null;
     tshirtColor?: string;
     sellableColors?: string;
     previewColor?: string;
@@ -283,6 +294,12 @@ productsRouter.patch("/products/:id", async (context) => {
     ? JSON.stringify(payload.tags.map((t) => String(t).trim().toLowerCase().slice(0, 50)).filter(Boolean).slice(0, 20))
     : "[]";
 
+  // Same thumbhash validation as POST — base64url, bounded length.
+  const safeThumbhash =
+    typeof payload.thumbhash === "string" && payload.thumbhash.length > 0 && payload.thumbhash.length <= 64
+      ? payload.thumbhash
+      : null;
+
   let result;
   try {
   result = await database
@@ -309,8 +326,9 @@ productsRouter.patch("/products/:id", async (context) => {
           tags = ?18,
           partner_id = ?19,
           partner_template_id = ?20,
+          thumbhash = COALESCE(?21, thumbhash),
           updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?21 AND seller_id = ?22
+      WHERE id = ?22 AND seller_id = ?23
       `
     )
     .bind(
@@ -335,6 +353,7 @@ productsRouter.patch("/products/:id", async (context) => {
       sanitizedTags,
       payload.partnerId || null,
       payload.partnerTemplateId || null,
+      safeThumbhash,
       id,
       user.id
     )

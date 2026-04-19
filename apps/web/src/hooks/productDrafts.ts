@@ -83,6 +83,9 @@ export function mapProductToSavePayload(product: Product) {
     designJsonBack: product.designJsonBack,
     mockupImageUrlFront: product.mockupImageUrlFront,
     mockupImageUrlBack: product.mockupImageUrlBack,
+    // Thumbhash is optional — omitted for products saved before the column
+    // landed. The API treats null as "keep existing".
+    thumbhash: product.thumbhash ?? null,
     tshirtColor: product.tshirtColor,
     sellableColors: JSON.stringify(product.sellableColors),
     previewColor: product.previewColor,
