@@ -57,8 +57,10 @@ export async function generateOpenAIImage(
         n: 1,
         size: req.size,
         quality: req.quality,
-        // gpt-image-1 returns base64 by default; making it explicit documents intent.
-        response_format: "b64_json",
+        // gpt-image-1 ALWAYS returns b64_json and rejects the response_format
+        // parameter with a 400 (that parameter is DALL-E 2/3 only). Do NOT
+        // re-add it — a smoke test against the real model 400'd before this
+        // note landed.
       }),
       signal: controller.signal,
     });
