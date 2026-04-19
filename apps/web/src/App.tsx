@@ -107,6 +107,7 @@ const AdminEmailSettingsPage = lazyRetry(() => import("./pages/admin/AdminEmailS
 const AdminOzowSettingsPage = lazyRetry(() => import("./pages/admin/AdminOzowSettingsPage").then(m => ({ default: m.AdminOzowSettingsPage })));
 const AdminPoliciesPage = lazyRetry(() => import("./pages/admin/AdminPoliciesPage").then(m => ({ default: m.AdminPoliciesPage })));
 const AdminProductTemplatesPage = lazyRetry(() => import("./pages/admin/AdminProductTemplatesPage").then(m => ({ default: m.AdminProductTemplatesPage })));
+const AdminAiMockupWizardPage = lazyRetry(() => import("./pages/admin/AdminAiMockupWizardPage").then(m => ({ default: m.AdminAiMockupWizardPage })));
 const AdminThemesPage = lazyRetry(() => import("./pages/admin/AdminThemesPage").then(m => ({ default: m.AdminThemesPage })));
 const AdminAffiliatePage = lazyRetry(() => import("./pages/admin/AdminAffiliatePage").then(m => ({ default: m.AdminAffiliatePage })));
 const AdminUsersPage = lazyRetry(() => import("./pages/admin/AdminUsersPage").then(m => ({ default: m.AdminUsersPage })));
@@ -273,6 +274,7 @@ export function App() {
               <Route path="/admin/settings/email" element={<AdminEmailSettingsPage />} />
               <Route path="/admin/settings/ozow" element={<AdminOzowSettingsPage />} />
               <Route path="/admin/templates" element={<AdminProductTemplatesPage />} />
+              <Route path="/admin/ai-mockup-wizard" element={<AdminAiMockupWizardPage />} />
               <Route path="/admin/themes" element={<AdminThemesPage />} />
               <Route path="/admin/affiliate" element={<AdminAffiliatePage />} />
               <Route path="/admin/users" element={<AdminUsersPage />} />

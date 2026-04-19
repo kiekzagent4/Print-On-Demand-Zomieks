@@ -84,6 +84,20 @@ export function BundleManager({ templateId, colors }: Props) {
             v{currentVersion}
           </span>
         )}
+        {/* Pre-populated link into the AI mockup wizard. Opens in the same tab
+            and seeds ?template=<id> so the wizard skips the "which template?"
+            prompt. Safe to ignore if admins prefer manual uploads. */}
+        <a
+          href={`/admin/ai-mockup-wizard?template=${encodeURIComponent(templateId)}`}
+          style={{
+            marginLeft: "auto", padding: "6px 12px", borderRadius: 10,
+            background: "linear-gradient(135deg, #7b2cbf, #a855f7)",
+            color: "#fff", fontSize: "0.78rem", fontWeight: 700,
+            textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6,
+          }}
+        >
+          ✨ Generate with AI
+        </a>
       </div>
 
       {/* Tab bar */}
