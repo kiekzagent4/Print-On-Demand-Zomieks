@@ -287,6 +287,56 @@ const alterStatements: string[] = [
   "ALTER TABLE products ADD COLUMN og_image_url TEXT DEFAULT NULL",
 ];
 
+// 0066 - AI Mockup Wizard (admin-only garment template generation).
+// These are additive CREATE TABLE IF NOT EXISTS statements that belong in
+// the same idempotent path as `createStatements` above, but they depend on
+// admin_users + product_templates so we append them here separately.
+const aiMockupWizardStatements: string[] = [
+  `CREATE TABLE IF NOT EXISTS garment_generation_jobs (
+    id TEXT PRIMARY KEY,
+    template_id TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    config_json TEXT NOT NULL,
+    total_tiles INTEGER NOT NULL DEFAULT 0,
+    completed_tiles INTEGER NOT NULL DEFAULT 0,
+    failed_tiles INTEGER NOT NULL DEFAULT 0,
+    total_cost_usd REAL NOT NULL DEFAULT 0,
+    error_message TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    completed_at TEXT,
+    FOREIGN KEY (template_id) REFERENCES product_templates(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by) REFERENCES admin_users(id) ON DELETE CASCADE
+  )`,
+  `CREATE TABLE IF NOT EXISTS garment_generation_tiles (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    color_hex TEXT NOT NULL,
+    view TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'openai-gpt-image-1',
+    prompt TEXT NOT NULL,
+    image_url TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    cost_usd REAL NOT NULL DEFAULT 0,
+    error_message TEXT,
+    retry_of TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    completed_at TEXT,
+    FOREIGN KEY (job_id) REFERENCES garment_generation_jobs(id) ON DELETE CASCADE,
+    FOREIGN KEY (retry_of) REFERENCES garment_generation_tiles(id) ON DELETE SET NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ggj_template ON garment_generation_jobs (template_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_ggj_status ON garment_generation_jobs (status)`,
+  `CREATE INDEX IF NOT EXISTS idx_ggj_created_at ON garment_generation_jobs (created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ggt_job ON garment_generation_tiles (job_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_ggt_status ON garment_generation_tiles (status)`,
+];
+
+const aiMockupWizardSettingsSeeds: string[] = [
+  `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('ai_mockup_daily_cap_usd', '20')`,
+  `INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('openai_image_cost_usd', '0.19')`,
+];
+
 const indexStatements: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_products_seller_id ON products (seller_id)",
   "CREATE INDEX IF NOT EXISTS idx_orders_ref ON orders(order_ref)",
@@ -517,7 +567,13 @@ const seedInserts: string[] = [
 // invalidated and the next cold start re-runs the chain. v48 type-changes
 // every money column from REAL ZAR to INTEGER cents, multiplying existing
 // stored values by 100 during the rebuild.
-const MIGRATION_VERSION = "v49";
+// Bump this on every change to `alterStatements`, `aiMockupWizardStatements`
+// or any other idempotent SQL set below — the KV short-circuit keys off it,
+// so without a bump new statements skip on every isolate that holds the
+// previous stamp.
+//   v50 — 0063 thumbhash, 0064 preset mockup variants, 0065 og_image_url,
+//         0066 garment_generation_{jobs,tiles} + platform_settings seeds
+const MIGRATION_VERSION = "v50";
 
 /**
  * Type-change money columns on a table from REAL (ZAR) to INTEGER (cents).
@@ -757,6 +813,8 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
     ...alterStatements,
     ...indexStatements,
     ...seedInserts,
+    ...aiMockupWizardStatements,
+    ...aiMockupWizardSettingsSeeds,
   ];
   try {
     await db.batch(allStatements.map((sql) => db.prepare(sql)));
