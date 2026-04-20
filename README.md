@@ -12,7 +12,7 @@ Built on **Cloudflare Workers + D1 + R2 + KV**, React 18, and a custom Canvas 2D
 
 ```bash
 # 1. Install
-git clone https://github.com/YOUR-USERNAME/ZomieksPOD.git
+git clone https://github.com/zomieks/ZomieksPOD.git
 cd ZomieksPOD
 npm install
 
@@ -25,14 +25,16 @@ npm run dev:api    # http://127.0.0.1:8787
 npm run dev:web    # http://127.0.0.1:5173  (separate terminal)
 ```
 
-Default seeded credentials for local dev (see `e2e/tests/helpers/credentials.ts`):
+### Demo accounts (local dev only)
 
-| Role   | Email                  | Password               |
-|--------|------------------------|------------------------|
-| Seller | `demo@zomieks.com`     | `seller123`            |
-| Admin  | `admin@zomieks.com`    | `zomieks-admin-2026`   |
+After `npm run db:seed` the database is pre-populated with these accounts for testing. **Do not use these in production** — they're plaintext-seeded and well-known.
 
-Both are plaintext dev seeds auto-migrated to Argon2id hashes on first login.
+| Role   | URL                                | Email                | Password              |
+|--------|------------------------------------|----------------------|-----------------------|
+| Seller | http://127.0.0.1:5173/login        | `demo@zomieks.com`   | `seller123`           |
+| Admin  | http://127.0.0.1:5173/admin/login  | `admin@zomieks.com`  | `zomieks-admin-2026`  |
+
+Both are auto-migrated to Argon2id hashes on first login, so subsequent logins go through the hashed path. The seed also creates a demo store, sample products, and a batch of fake orders so the dashboards have something to render.
 
 ---
 
@@ -203,7 +205,7 @@ See [`SECURITY.md`](SECURITY.md) for vulnerability reporting.
 
 ## Contributing
 
-Contributions welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch strategy, PR rules, and code style. First-time contributors: the [`good first issue`](https://github.com/YOUR-USERNAME/ZomieksPOD/labels/good%20first%20issue) label is the best place to start.
+Contributions welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch strategy, PR rules, and code style. First-time contributors: the [`good first issue`](../../labels/good%20first%20issue) label is the best place to start.
 
 ---
 

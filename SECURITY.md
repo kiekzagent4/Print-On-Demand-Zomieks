@@ -37,7 +37,7 @@ Out of scope:
 
 ## Non-security bugs
 
-Regular bugs belong in [GitHub Issues](https://github.com/YOUR-USERNAME/ZomieksPOD/issues).
+Regular bugs belong in [GitHub Issues](../../issues).
 
 ## Safe harbor
 

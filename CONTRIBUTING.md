@@ -50,7 +50,7 @@ For UI-level changes, prefer adding a Playwright test under `e2e/tests/`; for pu
 - Add a missing Vitest case for an uncovered branch.
 - Tighten a TypeScript type currently stuck on `unknown` / `any`.
 - Port a `console.log` to `src/logger.ts`.
-- Look for issues tagged [`good first issue`](https://github.com/YOUR-USERNAME/ZomieksPOD/labels/good%20first%20issue).
+- Look for issues tagged [`good first issue`](../../labels/good%20first%20issue).
 
 ## What's out of scope
 
