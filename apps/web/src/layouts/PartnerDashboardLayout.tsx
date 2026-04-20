@@ -1,6 +1,7 @@
 import { useState, type ReactNode, type SVGProps } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { usePartnerAuth } from "../context/PartnerAuthContext";
+import { AgplSourceLink } from "../components/AgplSourceLink";
 
 type NavIconProps = SVGProps<SVGSVGElement>;
 
@@ -138,6 +139,9 @@ export function PartnerDashboardLayout() {
         <main style={{ flex: 1, padding: "24px", maxWidth: 1200, width: "100%", margin: "0 auto" }}>
           <Outlet />
         </main>
+        <div style={{ padding: "8px 24px 12px", textAlign: "right" }}>
+          <AgplSourceLink style={{ fontSize: "0.7rem", opacity: 0.7 }} />
+        </div>
       </div>
 
       {/* Responsive CSS */}

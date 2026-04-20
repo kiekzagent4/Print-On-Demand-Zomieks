@@ -13,6 +13,7 @@ import { MobileBottomNav } from "../components/MobileBottomNav";
 import { initTheme } from "../lib/theme";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { KeyboardShortcutsModal } from "../components/KeyboardShortcutsModal";
+import { AgplSourceLink } from "../components/AgplSourceLink";
 
 type NavIconProps = SVGProps<SVGSVGElement>;
 type NavItem = {
@@ -1224,6 +1225,11 @@ export function DashboardLayout() {
             </motion.div>
           </AnimatePresence>
         </div>
+        {!isFullBleedPage && (
+          <div style={{ padding: "8px 16px 12px", textAlign: "right" }}>
+            <AgplSourceLink style={{ fontSize: "0.7rem", opacity: 0.7 }} />
+          </div>
+        )}
       </div>
       <KeyboardShortcutsModal
         isOpen={showShortcuts}
