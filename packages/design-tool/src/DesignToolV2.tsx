@@ -1012,9 +1012,13 @@ export function DesignTool({
       }
       setExportPercent(15);
 
+      // Use exportRealisticMockup so the ZIP's visible-preview PNG reads as
+      // real fabric — matches the save-flow choice at line 901. exportPrintArea
+      // and exportTransparentMockup are the print-ready outputs and stay flat
+      // (printers need the unwarped design, not a displacement-warped one).
       const [frontPrintArea, frontMockup, transparentFront] = await Promise.all([
         canvasHandle.current.exportPrintArea(exportDpi),
-        canvasHandle.current.exportFullMockup(),
+        canvasHandle.current.exportRealisticMockup(),
         engine.exportTransparentMockup(6),
       ]);
       setExportPercent(35);
@@ -1062,9 +1066,11 @@ export function DesignTool({
         engine.setSideView("back");
         await canvasHandle.current.loadFromJSON(backJson);
 
+        // Back-side mockup uses the same realistic path as front — see the
+        // comment at line 1015 for the rationale.
         [backPrintArea, backMockup, transparentBack] = await Promise.all([
           canvasHandle.current.exportPrintArea(exportDpi),
-          canvasHandle.current.exportFullMockup(),
+          canvasHandle.current.exportRealisticMockup(),
           engine.exportTransparentMockup(6),
         ]);
 

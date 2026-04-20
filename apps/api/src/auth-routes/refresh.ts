@@ -40,13 +40,37 @@ refreshRouter.post("/auth/refresh", async (context) => {
     .first<Record<string, unknown>>();
 
   if (storedToken?.revoked_at) {
-    // Token was revoked — possible replay attack; revoke ALL tokens for this user
-    await database
-      .prepare("UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ?1 AND revoked_at IS NULL")
-      .bind(payload.sub)
-      .run();
-    console.warn("[auth:refresh] Revoked token reuse detected — revoking all tokens for user");
-    return context.json({ error: "Session has been revoked. Please log in again." }, 401);
+    // Distinguish benign rotation races from actual token reuse attacks.
+    //
+    // When the SPA has several requests in flight (e.g. the AI Mockup Wizard
+    // polls /admin/ai-mockups/jobs/:id every 2s AND the admin clicks a button),
+    // all those requests can hit 403 when the access token expires. authFetch
+    // dedupes CONCURRENT refresh calls via _refreshPromise, but any request
+    // that fires *just after* the rotation completes still carries the
+    // pre-rotation cookie. Treating that as a replay attack logs the admin
+    // out (by nuking every refresh token they own) for a perfectly normal
+    // interaction pattern.
+    //
+    // Grace: if the token was revoked within the last 30 seconds, treat as
+    // a rotation race — return 401 so the SPA stops retrying, but leave the
+    // other (currently-valid) tokens alone so the admin's live session
+    // survives.
+    const revokedAtMs = Date.parse(`${String(storedToken.revoked_at)}Z`);
+    const raceWindowMs = 30_000;
+    const isBenignRace = Number.isFinite(revokedAtMs) && (Date.now() - revokedAtMs) < raceWindowMs;
+
+    if (!isBenignRace) {
+      // Token was revoked long enough ago that this is likely reuse — nuke all.
+      await database
+        .prepare("UPDATE refresh_tokens SET revoked_at = datetime('now') WHERE user_id = ?1 AND revoked_at IS NULL")
+        .bind(payload.sub)
+        .run();
+      console.warn("[auth:refresh] Revoked token reuse detected — revoking all tokens for user");
+      return context.json({ error: "Session has been revoked. Please log in again." }, 401);
+    }
+
+    console.warn("[auth:refresh] Pre-rotation token seen within grace window — benign race, not revoking all tokens");
+    return context.json({ error: "Token just rotated — retry with the new cookie." }, 401);
   }
 
   if (!storedToken) {
