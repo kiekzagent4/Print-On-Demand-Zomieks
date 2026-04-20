@@ -12,13 +12,14 @@ ZomieksPOD is a South African print-on-demand (POD) e-commerce platform. Sellers
 zomieks-pod/                    # npm workspaces monorepo
 ├── apps/
 │   ├── api/                    # Cloudflare Workers API (Hono framework)
-│   │   ├── src/                # 49 root route/utility files + admin/, auth-routes/, types/, __tests__/ subdirs
+│   │   ├── src/                # 46 root route/utility files + admin/, auth-routes/, types/, __tests__/ subdirs
 │   │   │   ├── index.ts        # App entry, middleware chain & route registration
 │   │   │   ├── auth.ts         # JWT middleware (HS256) + cookie-based auth
 │   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP, bot protection
 │   │   │   ├── csrf.ts         # CSRF token issuance + verification
 │   │   │   ├── cookies.ts      # HttpOnly cookie auth (setAuthCookies, clearAuthCookies)
 │   │   │   ├── db.ts           # D1 database helpers
+│   │   │   ├── money.ts        # Integer-cents canonical form + rand ↔ cents conversions (boundary helpers)
 │   │   │   ├── cache.ts        # Edge cache middleware (Cloudflare Workers Cache API)
 │   │   │   ├── kv-cache.ts     # KV-backed caching layer
 │   │   │   ├── orders.ts       # Checkout, order management, refund requests
@@ -59,7 +60,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   ├── auto-migrate.ts # Self-healing DB schema (all tables + ALTER + indexes)
 │   │   │   ├── dev-routes.ts   # Dev-only routes (migrate, seed, seed-sales)
 │   │   │   ├── types/          # Shared API type definitions (mockup-bundle, etc.)
-│   │   │   ├── admin/          # 12 admin sub-route files
+│   │   │   ├── admin/          # 15 admin sub-route files
 │   │   │   │   ├── index.ts    # Admin router aggregator
 │   │   │   │   ├── sandbox.ts  # Sandbox demo system (create, seed, reset, stories)
 │   │   │   │   ├── print-routes.ts # Print file management
@@ -71,7 +72,10 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │   │   ├── products.ts # Admin product management
 │   │   │   │   ├── settings.ts # Platform settings
 │   │   │   │   ├── kyc.ts      # KYC document review
-│   │   │   │   └── color-propagation.ts # Color variant propagation
+│   │   │   │   ├── color-propagation.ts # Color variant propagation
+│   │   │   │   ├── ai-mockups.ts    # Admin AI Mockup Wizard API (garment_generation_jobs/tiles)
+│   │   │   │   ├── openai-image.ts  # Minimal OpenAI Images API client (gpt-image-1 only)
+│   │   │   │   └── garment-prompts.ts # Prompt library for admin garment-template generation
 │   │   │   └── auth-routes/    # 14 auth-scoped route files
 │   │   │       ├── index.ts    # Auth router aggregator
 │   │   │       ├── login.ts    # Email/password login
@@ -87,7 +91,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │   │   │       ├── products.ts # Authenticated product endpoints
 │   │   │       ├── admin-ledger.ts # Admin ledger access
 │   │   │       └── types.ts    # Shared auth route types
-│   │   ├── migrations/         # 62 D1 SQL migration files (0001–0062, incl. 0049a). Latest: 0062_drop_ai_tables.sql
+│   │   ├── migrations/         # 67 D1 SQL migration files (0001–0066, incl. 0049a). Latest: 0066_ai_mockup_wizard.sql (0063 thumbhash, 0064 preset mockups, 0065 og image, 0066 AI mockup wizard tables)
 │   │   └── wrangler.toml       # Cloudflare bindings (D1, R2, KV, vars, cron)
 │   │
 │   └── web/                    # React SPA (Vite)
@@ -113,7 +117,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   ├── styles/          # Shared stylesheets
 │       │   ├── pages/           # ~115 page components
 │       │   │   ├── (11 root pages)     # Landing, Login, Register, Error/NotFound, ForgotPassword, ResetPassword, AdminLogin, PartnerLogin, PartnerRegister, VerifyEmail, VerifyEmailRequired
-│       │   │   ├── admin/       # 23 admin panel pages
+│       │   │   ├── admin/       # 24 admin panel pages (incl. AdminAiMockupWizardPage for the AI garment-template wizard)
 │       │   │   ├── dashboard/   # 17 root seller dashboard pages + 3 sub-dirs (Overview, Products, Sales, Finances, Analytics, Collections, Competitions, DesignHub, DesignHubDetail, Design, Kyc, Marketplace, MyPlans, Settings, WebsiteBuilder, Affiliate, ProductRowActions)
 │       │   │   │   ├── competitions/       # 11 sub-components + helpers/hooks/types/index
 │       │   │   │   ├── onboarding/         # OnboardingWizard + QuickMockup + steps/ + hook + styles
@@ -121,7 +125,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   │   ├── landing/     # 15 landing sections + shared.ts + index.ts
 │       │   │   ├── public/      # 12 public-facing pages (Checkout, CheckoutReturn, OrderTracking, TrackOrder, PDP + PdpGallery + PdpPersuasionBlocks, Policy, PublicStorefront, RefundRequest, StoreBlog, Wishlist)
 │       │   │   └── partner/     # 12 printing partner portal pages
-│       │   └── lib/             # 10 utility files
+│       │   └── lib/             # 14 utility files
 │       │       ├── api.ts       # Base API URL + fetch wrapper
 │       │       ├── apiClient.ts # Typed API client
 │       │       ├── validation.ts # Form validation helpers
@@ -129,6 +133,10 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │       ├── passwordStrength.ts # Password strength checker
 │       │       ├── generateFinancialReport.ts # PDF report generation
 │       │       ├── i18n.ts      # Localization helpers (ZA/EN)
+│       │       ├── money.ts     # Rand ↔ integer-cents display helpers (client-side mirror of api/src/money.ts)
+│       │       ├── thumbhash.ts # Client-side Thumbhash encode/decode for storefront blur placeholders (migration 0063)
+│       │       ├── presetVariants.ts # renderPreset — storefront_card/pdp_main webp variants at publish time (migration 0064)
+│       │       ├── ogImage.ts   # 1200×630 OG/social share image generator (migration 0065)
 │       │       ├── relatedProducts.ts # Related-products computation
 │       │       ├── sellerTools.ts # Seller-side utility helpers
 │       │       └── sw-register.ts # Service worker registration
@@ -283,11 +291,12 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Middleware chain** (in order): request timing → CORS → security headers → content-type validation → edge cache → bot protection/honeypot → auth context extraction → tiered rate limiting → CSRF verification → error handler → env var checks → auto-migration → Ozow config from D1 → route handlers
 - **Auth**: JWT (HS256) with HttpOnly cookies; role-based access (`buyer`, `seller`, `admin`) + separate partner auth
 - **CSRF**: Token-based CSRF protection (`csrf.ts`) on state-changing routes
-- **Database**: Cloudflare D1 (SQLite); auto-migrate.ts self-heals schema on first request; 62 incremental migrations
+- **Database**: Cloudflare D1 (SQLite); auto-migrate.ts self-heals schema on first request; 67 incremental migrations (latest: 0066 AI mockup wizard tables). Money columns are rebuilt as INTEGER cents via `rebuildMoneyColumnsAsCents` on startup
 - **Storage**: R2 (`ASSETS` bucket) for file uploads (designs, assets, print files, KYC docs); KV (`CONFIG_CACHE`) for caching
 - **Payments**: Ozow (SA instant EFT) with webhook idempotency + refund integration; config loaded from D1 on startup via `ozow-config-loader.ts` → cached in `ozow-config-cache.ts` (admin panel is single source of truth)
 - **Email**: Resend API with HTML templates (order confirmation, refund, shipping, etc.)
-- **AI (retired)**: Migration 0062 drops the AI credit/generation tables. AI design generation has been removed from the platform; `docs/AI_FEATURE.md` is kept for historical reference only
+- **AI (retired — seller flow)**: Migration 0062 dropped the old seller-facing AI credit/generation tables; that flow is gone. `docs/AI_FEATURE.md` is kept for historical reference only
+- **AI Mockup Wizard (admin-only, new)**: Migration 0066 introduces `garment_generation_jobs` + `garment_generation_tiles` for admin-triggered AI garment-template generation (OpenAI `gpt-image-1`). Endpoints live in `src/admin/ai-mockups.ts`; prompt library in `src/admin/garment-prompts.ts`; API client in `src/admin/openai-image.ts`. Accepted tiles are copied into `template_mockups` at publish time; wizard tables remain as an audit log. Requires the `OPENAI_API_KEY` secret
 - **Scheduled worker**: Cron trigger daily at 2am UTC (`handleScheduled`)
 - **Print system**: R2-based print file storage, partner webhook delivery, placement specs
 - **Partner system**: Contract-first onboarding, per-product pricing, platform markup, margin tracking
@@ -302,6 +311,7 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Onboarding wizard**: Guided seller setup (migration 0058, dashboard/onboarding pages)
 - **Data deletion**: POPIA/GDPR-compliant user data deletion requests (`auth-routes/data-deletion.ts`)
 - **Security**: Bot fingerprinting, known AI scraper blocking, honeypot trap (auto-blocks IPs via KV), X-Robots-Tag on all responses, CSP violation reporting, tiered rate limiting (in-memory for authenticated, KV-backed for anonymous)
+- **Money handling**: All monetary amounts are integer cents end-to-end. Conversions happen only at external boundaries — inbound rand→cents via `zarToCents()`, outbound cents→rand via `centsToZar()`/`centsToZarString()` (`src/money.ts`). D1 money columns are enforced as `INTEGER` via `rebuildMoneyColumnsAsCents` in `auto-migrate.ts`
 
 ### Frontend (Web)
 
@@ -311,7 +321,8 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Hooks-first**: 59 hook + type/utility files; no class components
 - **Context providers**: Auth (cookie-based), Cart, Dashboard, PartnerAuth (4 contexts)
 - **Animation**: Framer Motion; **Charts**: Recharts (both vendor-chunked in build)
-- **~115 page components** across root (11), admin (23), dashboard (17 root + competitions/onboarding/website-builder sub-trees), landing (15 sections + shared/index), public (12), and partner (12)
+- **~116 page components** across root (11), admin (24), dashboard (17 root + competitions/onboarding/website-builder sub-trees), landing (15 sections + shared/index), public (12), and partner (12)
+- **Image performance**: Products publish with a Thumbhash (0063) for instant blur placeholders, pre-rendered `storefront_card` and `pdp_main` webp variants (0064) to avoid shipping 3000×3600 PNGs to tiles, and a 1200×630 OG/social-share image (0065). All three are generated client-side during publish and uploaded to R2
 - **Premium elements**: 8 storefront enhancement components (ParallaxHero, CountdownTimer, SocialProofToast, ConversionBar, FeaturedSpotlight, MarqueeTicker, ScrollAnimationWrapper, SeasonalParticles)
 - **Website builder**: Drag-and-drop storefront builder with theme system and 7 config panels
 - **Partner portal**: 12 pages (dashboard, orders, order detail, shipping, finances, analytics, settings, contract, profile, subscription, templates list, template editor)
@@ -351,6 +362,7 @@ The API expects these bindings/secrets (defined in `wrangler.toml` and `.dev.var
 | `PEXELS_API_KEY` | Stock photo integration |
 | `CF_API_TOKEN` | Cloudflare API (for deployments) |
 | `CF_ACCOUNT_ID` | Cloudflare account ID |
+| `OPENAI_API_KEY` | OpenAI API key for the admin AI Mockup Wizard (`gpt-image-1`) |
 | `PLATFORM_FEE_PERCENT` | Platform fee percentage |
 | `DEFAULT_CURRENCY` | Default currency (ZAR) |
 | `API_BASE_URL` | API domain |
@@ -388,7 +400,10 @@ The API expects these bindings/secrets (defined in `wrangler.toml` and `.dev.var
 | Data deletion (POPIA/GDPR) | `apps/api/src/auth-routes/data-deletion.ts` |
 | CSRF protection | `apps/api/src/csrf.ts` |
 | Ozow config (D1-backed) | `apps/api/src/ozow-config-loader.ts`, `apps/api/src/ozow-config-cache.ts` |
-| DB schema | `apps/api/migrations/` (62 files) + `apps/api/src/auto-migrate.ts` |
+| DB schema | `apps/api/migrations/` (67 files) + `apps/api/src/auto-migrate.ts` |
+| Money helpers (server) | `apps/api/src/money.ts` |
+| Admin AI Mockup Wizard | `apps/api/src/admin/ai-mockups.ts`, `apps/api/src/admin/openai-image.ts`, `apps/api/src/admin/garment-prompts.ts`, `apps/web/src/pages/admin/AdminAiMockupWizardPage.tsx` |
+| Image perf helpers (client) | `apps/web/src/lib/thumbhash.ts`, `apps/web/src/lib/presetVariants.ts`, `apps/web/src/lib/ogImage.ts` |
 
 ## CI/CD Pipeline
 
@@ -411,7 +426,7 @@ All jobs use Node 20 on `ubuntu-latest` with npm caching.
 
 1. **Always typecheck** before considering work complete — CI enforces strict TypeScript
 2. **Run relevant tests** after changes — Vitest for unit, Playwright for E2E
-3. **Migrations are incremental** — never modify existing migration files; add new ones. `auto-migrate.ts` handles schema self-healing
+3. **Migrations are incremental** — never modify existing migration files; add new ones (next available: 0067). `auto-migrate.ts` handles schema self-healing and rebuilds all money columns as INTEGER cents on startup
 4. **All pages must be lazy-loaded** — use `lazyRetry()` and add to `App.tsx`
 5. **Cookie-based auth** — all API calls use `credentials: "include"`, never localStorage tokens
 6. **API routes are registered in `index.ts`** — import the router and `app.route("/", yourRouter)` following existing patterns
@@ -426,3 +441,5 @@ All jobs use Node 20 on `ubuntu-latest` with npm caching.
 12. **Vite proxy** — dev server proxies `/api` requests to `http://127.0.0.1:8787`; CORS is configured for localhost, Codespaces, Gitpod, and production domains
 13. **Chunk splitting** — vendor-react, vendor-charts, and vendor-motion are manually chunked; keep large dependencies in their own chunks
 14. **Bot protection** — the API blocks known AI scrapers and uses a honeypot trap; public-facing routes (stores, auth, products, checkout) are exempt from bot checks
+15. **Money is cents** — treat all money values inside the API and DB as integer cents. Convert to/from rand only at request parsing (inbound) and JSON serialization (outbound) using `src/money.ts`. Never multiply/divide rand floats for arithmetic; do math in cents
+16. **AI is admin-only** — the only AI path in the codebase is the admin garment-template wizard (`src/admin/ai-mockups.ts` + `gpt-image-1`). The old seller-facing AI generation was retired in migration 0062; don't re-add it to seller flows

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { requirePartner } from "./partner-auth";
 import { requireDatabase } from "./db";
-import { centsToZar } from "./money";
+import { centsToZar, zarToCents } from "./money";
 
 interface PartnerProfileRow {
   id: string; name: string; email: string; phone: string | null;
@@ -625,7 +625,7 @@ partnerApiRouter.post("/partner/withdrawals", async (c) => {
   }
 
   // body.amount is rand; all storage is integer cents.
-  const requestedCents = Math.round(body.amount * 100);
+  const requestedCents = zarToCents(body.amount);
 
   // Calculate available balance (integer cents math)
   const [earned, paid, pendingWd] = await Promise.all([

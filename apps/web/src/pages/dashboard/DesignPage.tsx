@@ -54,11 +54,13 @@ export function DesignPage() {
 
   useEffect(() => {
     const editParam = searchParams.get("edit");
+    const controller = new AbortController();
     Promise.all([
-      fetch(`${API}/pricing-settings`).then((r) => r.ok ? r.json() : null).catch(() => null),
-      fetch(`${API}/available-colors`).then((r) => r.ok ? r.json() : null).catch(() => null),
-      fetch(`${API}/seller/templates`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/pricing-settings`, { signal: controller.signal }).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/available-colors`, { signal: controller.signal }).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API}/seller/templates`, { signal: controller.signal }).then((r) => r.ok ? r.json() : null).catch(() => null),
     ]).then(([pricingData, colorsData, templatesData]) => {
+      if (controller.signal.aborted) return;
       if (pricingData) setPricingSettings(pricingData);
       if (colorsData?.colors) setAvailableColors(colorsData.colors);
       if (templatesData?.templates) {
@@ -72,6 +74,7 @@ export function DesignPage() {
       }
       setTemplatesLoaded(true);
     });
+    return () => controller.abort();
   }, []);
 
   const editProductId = searchParams.get("edit");
@@ -216,12 +219,18 @@ export function DesignPage() {
   // Fetch seller collections when the listing dialog opens
   useEffect(() => {
     if (!showListingDialog) return;
-    fetch(`${API}/seller/collections`, { credentials: "include" })
+    const controller = new AbortController();
+    fetch(`${API}/seller/collections`, { credentials: "include", signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
+        if (controller.signal.aborted) return;
         if (data?.collections) setAvailableCollections(data.collections);
       })
-      .catch(() => console.warn("Failed to load collections"));
+      .catch((err) => {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        console.warn("Failed to load collections");
+      });
+    return () => controller.abort();
   }, [showListingDialog]);
 
   // Design Hub state

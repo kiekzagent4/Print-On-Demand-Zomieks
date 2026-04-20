@@ -2,9 +2,38 @@ import { Hono } from "hono";
 import { requireDatabase } from "./db";
 import { requireRole, getUserContext } from "./auth";
 import { centsToZar } from "./money";
+import { kvCacheGet } from "./kv-cache";
+
+/**
+ * category_pricing_rules is effectively static config — base_fee_zar,
+ * commission_percent, seller_fee_percent change only when an admin updates
+ * them via the settings UI. Cache for 10 minutes to spare every marketplace
+ * request (which authed sellers hit, bypassing edge cache) the D1 round-trip.
+ * The 10m TTL keeps stale windows short without requiring manual invalidation
+ * after admin edits.
+ */
+type PricingRule = Record<string, unknown> | null;
+
+async function loadPricingRule(
+  kv: KVNamespace | undefined,
+  db: D1Database,
+  category: string,
+): Promise<PricingRule> {
+  return kvCacheGet<PricingRule>(
+    kv,
+    `pricing-rule:${category}`,
+    600,
+    async () =>
+      (await db
+        .prepare("SELECT base_fee_zar, commission_percent, seller_fee_percent FROM category_pricing_rules WHERE category = ?1")
+        .bind(category)
+        .first<Record<string, unknown>>()) as PricingRule,
+  );
+}
 
 type Env = {
   API_BASE_URL?: string;
+  CONFIG_CACHE?: KVNamespace;
 };
 
 type Variables = {
@@ -129,13 +158,14 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
     .bind(...binds)
     .all();
 
-  // Fetch pricing rules for this category
-  const pricingRule = await db
-    .prepare("SELECT base_fee_zar, commission_percent, seller_fee_percent FROM category_pricing_rules WHERE category = ?1")
-    .bind(category)
-    .first<Record<string, unknown>>();
+  // Pricing rule is cached per-category in KV; admin writes invalidate on
+  // short TTL rather than explicit eviction.
+  const pricingRule = await loadPricingRule((c.env as Env).CONFIG_CACHE, db, category);
 
-  const baseFee = Number(pricingRule?.base_fee_zar ?? 15);
+  // base_fee_zar is rebuilt to INTEGER cents by auto-migrate; the `?? 1500`
+  // fallback (R15 in cents) matches the seeded defaults so the math stays
+  // correct even if a category row is missing.
+  const baseFeeCents = Number(pricingRule?.base_fee_zar ?? 1500);
   const commissionPct = Number(pricingRule?.commission_percent ?? 3);
   const sellerFeePct = Number(pricingRule?.seller_fee_percent ?? 10);
 
@@ -143,11 +173,8 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
 
   const partners = (rows.results || []).map((r: Record<string, unknown>) => {
     // partner_price_zar + shipping_price_zar are integer cents post cents-migration.
-    // baseFee is rand (from platform_settings text value). Do the math in cents
-    // to stay drift-free, then expose rand for the frontend UI.
     const partnerPriceCents = Number(r.partner_price_zar);
     const shippingPriceCents = Number(r.shipping_price_zar);
-    const baseFeeCents = Math.round(baseFee * 100);
     const platformMarkupCents = baseFeeCents + Math.round(partnerPriceCents * commissionPct / 100);
     const basePriceCents = partnerPriceCents + platformMarkupCents;
 
@@ -182,14 +209,14 @@ marketplaceRouter.get("/seller/marketplace/partners", async (c) => {
       colorCount: Number(r.color_count),
       sizeCount: Number(r.size_count),
       pricing: {
-        baseFee,
+        baseFee: centsToZar(baseFeeCents),
         commissionPct,
         sellerFeePct,
       },
     };
   });
 
-  return c.json({ partners, pricingRules: { baseFee, commissionPct, sellerFeePct } });
+  return c.json({ partners, pricingRules: { baseFee: centsToZar(baseFeeCents), commissionPct, sellerFeePct } });
 });
 
 /* ------------------------------------------------------------------ */
@@ -223,12 +250,12 @@ marketplaceRouter.get("/seller/marketplace/partner-template/:id", async (c) => {
     return c.json({ error: "Partner template not found." }, 404);
   }
 
-  // Fetch views, colors, sizes in parallel
+  // Fetch views, colors, sizes in parallel; pricing rule comes from KV cache.
   const [viewsResult, colorsResult, sizesResult, pricingRule] = await Promise.all([
     db.prepare("SELECT * FROM partner_template_views WHERE partner_template_id = ?1 ORDER BY sort_order").bind(ptId).all(),
     db.prepare("SELECT * FROM partner_template_colors WHERE partner_template_id = ?1 AND in_stock = 1 ORDER BY created_at").bind(ptId).all(),
     db.prepare("SELECT * FROM partner_template_sizes WHERE partner_template_id = ?1 AND in_stock = 1 ORDER BY sort_order").bind(ptId).all(),
-    db.prepare("SELECT * FROM category_pricing_rules WHERE category = ?1").bind(String(pt.category)).first<Record<string, unknown>>(),
+    loadPricingRule((c.env as Env).CONFIG_CACHE, db, String(pt.category)),
   ]);
 
   // If this wraps an admin template and has no partner-specific views/colors/sizes, fall back to admin template data
@@ -372,32 +399,32 @@ marketplaceRouter.get("/seller/marketplace/compare", async (c) => {
     .bind(...ids)
     .all();
 
-  // Fetch pricing rule for the category of the first result
+  // Fetch pricing rule (cached) for the category of the first result
   const firstRow = (rows.results || [])[0] as Record<string, unknown> | undefined;
   const category = firstRow ? String(firstRow.category) : "tshirt";
-  const pricingRule = await db
-    .prepare("SELECT * FROM category_pricing_rules WHERE category = ?1")
-    .bind(category)
-    .first<Record<string, unknown>>();
+  const pricingRule = await loadPricingRule((c.env as Env).CONFIG_CACHE, db, category);
 
-  const baseFee = Number(pricingRule?.base_fee_zar ?? 15);
+  // base_fee_zar is INTEGER cents post-migration; fallback matches seed (R15).
+  const baseFeeCents = Number(pricingRule?.base_fee_zar ?? 1500);
   const commissionPct = Number(pricingRule?.commission_percent ?? 3);
 
   const apiBase = (c.env as Env).API_BASE_URL || "";
 
   const comparisons = (rows.results || []).map((r: Record<string, unknown>) => {
-    const partnerPrice = Number(r.partner_price_zar);
-    const platformMarkup = baseFee + (partnerPrice * commissionPct / 100);
-    const basePrice = Math.round((partnerPrice + platformMarkup) * 100) / 100;
+    const partnerPriceCents = Number(r.partner_price_zar);
+    const shippingPriceCents = Number(r.shipping_price_zar);
+    const platformMarkupCents = baseFeeCents + Math.round(partnerPriceCents * commissionPct / 100);
+    const basePriceCents = partnerPriceCents + platformMarkupCents;
+    const totalCostCents = basePriceCents + shippingPriceCents;
 
     return {
       partnerTemplateId: String(r.id),
       partnerId: String(r.partner_id),
       templateName: String(r.name),
-      partnerPrice,
-      shippingPrice: Number(r.shipping_price_zar),
-      basePrice,
-      totalCost: Math.round((basePrice + Number(r.shipping_price_zar)) * 100) / 100,
+      partnerPrice: centsToZar(partnerPriceCents),
+      shippingPrice: centsToZar(shippingPriceCents),
+      basePrice: centsToZar(basePriceCents),
+      totalCost: centsToZar(totalCostCents),
       estimatedDays: Number(r.estimated_days),
       qualityNotes: r.quality_notes ? String(r.quality_notes) : null,
       partner: {

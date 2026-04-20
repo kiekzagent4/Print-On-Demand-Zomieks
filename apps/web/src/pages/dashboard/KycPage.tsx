@@ -44,6 +44,29 @@ export function KycPage() {
       return;
     }
 
+    // Client-side size + type guard. Server re-validates, but rejecting here
+    // saves the user a slow upload round-trip on a file we won't accept.
+    const MAX_ID_BYTES = 10 * 1024 * 1024; // 10 MB — IDs may be PDFs
+    const MAX_SELFIE_BYTES = 5 * 1024 * 1024; // 5 MB — photo only
+    const ID_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    const SELFIE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+    if (idDocFile.size > MAX_ID_BYTES) {
+      setMessage("ID document is larger than 10 MB. Please upload a smaller file.");
+      return;
+    }
+    if (selfieFile.size > MAX_SELFIE_BYTES) {
+      setMessage("Selfie is larger than 5 MB. Please upload a smaller photo.");
+      return;
+    }
+    if (idDocFile.type && !ID_TYPES.includes(idDocFile.type)) {
+      setMessage("ID document must be a JPEG, PNG, WebP, or PDF.");
+      return;
+    }
+    if (selfieFile.type && !SELFIE_TYPES.includes(selfieFile.type)) {
+      setMessage("Selfie must be a JPEG, PNG, or WebP image.");
+      return;
+    }
+
     setSubmitting(true);
     setMessage("");
 

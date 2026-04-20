@@ -1059,14 +1059,19 @@ templatesRouter.post("/admin/orders/download-batch", async (context) => {
     .bind(...body.orderIds)
     .all();
 
-  // #8 — Track download for all orders in batch
+  // #8 — Track download for all orders in a single batched round-trip.
+  // The earlier version awaited one UPDATE per orderId — O(N) D1 trips on
+  // every admin print-pack download.
   const userCtx = getUserContext(context);
   const adminId = userCtx?.id || "admin";
-  for (const oid of body.orderIds) {
-    await database
-      .prepare(`UPDATE orders SET print_downloaded_at = CURRENT_TIMESTAMP, print_downloaded_by = ?1 WHERE id = ?2`)
-      .bind(adminId, oid)
-      .run();
+  if (body.orderIds.length > 0) {
+    await database.batch(
+      body.orderIds.map((oid) =>
+        database
+          .prepare(`UPDATE orders SET print_downloaded_at = CURRENT_TIMESTAMP, print_downloaded_by = ?1 WHERE id = ?2`)
+          .bind(adminId, oid),
+      ),
+    );
   }
 
   const orders = (result.results || []).map((row: Record<string, unknown>) => {

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireRole, getUserContext } from "../auth";
 import { requireDatabase } from "../db";
 import { auditLog, checkRateLimit, sanitizeText } from "../security";
+import { log } from "../logger";
 
 type Variables = {
   user: {
@@ -97,7 +98,9 @@ kycRouter.put("/admin/kyc/:sellerId", async (context) => {
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
   const ua = context.req.header("user-agent") || "";
-  await auditLog(database, usr.id, `kyc_${body.status}`, "kyc", sellerId, `KYC review → ${body.status}`, ip, ua).catch(() => {});
+  await auditLog(database, usr.id, `kyc_${body.status}`, "kyc", sellerId, `KYC review → ${body.status}`, ip, ua).catch((err) => {
+    log("warn", "admin/kyc", "audit log failed for KYC review", { sellerId, status: body.status, error: String(err) });
+  });
 
   return context.json({ ok: true, status: body.status });
 });

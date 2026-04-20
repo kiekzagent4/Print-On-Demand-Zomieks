@@ -58,6 +58,13 @@ ordersRouter.post("/checkout", async (context) => {
     bank?: string;
     /** Store slug for return redirects */
     storeSlug?: string;
+    /**
+     * Client-generated idempotency key — a UUID (or similar) the browser
+     * generates once per cart checkout attempt and replays on retry. A
+     * second /checkout with the same (buyerEmail, idempotencyKey) returns
+     * the existing order's payment URL instead of creating a duplicate.
+     */
+    idempotencyKey?: string;
   };
 
   // Validate buyer email
@@ -73,6 +80,28 @@ ordersRouter.post("/checkout", async (context) => {
   }
   if (payload.buyerPhone && payload.buyerPhone.length > 20) {
     return context.json({ error: "Phone number is too long (max 20 characters)." }, 400);
+  }
+  // Cap idempotency key length — avoids unbounded input and keeps the
+  // unique index small. Anything client-generated fits well under 128.
+  const idempotencyKey = typeof payload.idempotencyKey === "string"
+    ? payload.idempotencyKey.trim().slice(0, 128) || null
+    : null;
+  const buyerEmail = payload.buyerEmail.trim().toLowerCase();
+
+  // Replay check — if the same (buyer, key) already exists, return its
+  // order_ref without touching the DB or calling Ozow a second time.
+  if (idempotencyKey) {
+    const existing = await database
+      .prepare("SELECT id, order_ref FROM orders WHERE buyer_email = ?1 AND idempotency_key = ?2")
+      .bind(buyerEmail, idempotencyKey)
+      .first<{ id: string; order_ref: string }>();
+    if (existing) {
+      return context.json({
+        orderId: existing.id,
+        orderRef: existing.order_ref,
+        replayed: true,
+      });
+    }
   }
 
   const rawQty = payload.quantity && payload.quantity > 0 ? Math.floor(payload.quantity) : 1;
@@ -215,26 +244,44 @@ ordersRouter.post("/checkout", async (context) => {
         `INSERT INTO orders (
           id, order_ref, product_id, seller_id, buyer_email, buyer_name, buyer_phone, shipping_address, quantity, unit_price, subtotal,
           platform_fee, seller_amount, currency, tshirt_color, tshirt_size, shipping_amount, vat_amount,
-          partner_id, partner_template_id, partner_price_at_order,
+          partner_id, partner_template_id, partner_price_at_order, idempotency_key,
           status, fulfillment_status
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, 'pending_payment', 'awaiting_payment')`
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, 'pending_payment', 'awaiting_payment')`
       )
       .bind(
-        orderId, orderRef, payload.productId, sellerId, payload.buyerEmail,
+        orderId, orderRef, payload.productId, sellerId, buyerEmail,
         payload.buyerName?.trim() || null,
         payload.buyerPhone?.trim() || null,
         payload.shippingAddress?.trim() || null,
         quantity, unitPrice, subtotal, platformFee, sellerAmount,
         context.env.DEFAULT_CURRENCY || "ZAR", payload.tshirtColor || "#FFFFFF", tshirtSize,
         shippingAmount, vatAmount,
-        productPartnerId, productPartnerTemplateId, partnerPriceAtOrder
+        productPartnerId, productPartnerTemplateId, partnerPriceAtOrder,
+        idempotencyKey,
       ),
     database
       .prepare(`INSERT INTO payments (id, order_id, provider, provider_reference, amount, status) VALUES (?1, ?2, 'ozow', ?3, ?4, 'initiated')`)
       .bind(paymentId, orderId, providerReference, checkoutTotal),
   ];
 
-  await database.batch(batchStatements);
+  try {
+    await database.batch(batchStatements);
+  } catch (err) {
+    // Race: two concurrent /checkout calls with the same idempotency key
+    // raced past the SELECT above. The unique index makes the INSERT fail
+    // on the loser — re-read the winner and return its order_ref so the
+    // client still gets a usable response.
+    if (idempotencyKey) {
+      const winner = await database
+        .prepare("SELECT id, order_ref FROM orders WHERE buyer_email = ?1 AND idempotency_key = ?2")
+        .bind(buyerEmail, idempotencyKey)
+        .first<{ id: string; order_ref: string }>();
+      if (winner) {
+        return context.json({ orderId: winner.id, orderRef: winner.order_ref, replayed: true });
+      }
+    }
+    throw err;
+  }
 
   // Create order template snapshot (non-blocking — best effort)
   try {

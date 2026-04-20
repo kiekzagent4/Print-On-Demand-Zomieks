@@ -19,6 +19,23 @@ const CACHEABLE_PATTERNS: { pattern: RegExp; ttl: number }[] = [
   { pattern: /^\/assets\/[^/]+$/, ttl: 86400 },         // R2 assets (immutable)
 ];
 
+/**
+ * Auth-bearing cookie names. If any of these are present on the request we
+ * skip the edge cache entirely — the app uses cookie auth (no bearer tokens),
+ * so an `Authorization` header check alone would let an authed response be
+ * served back to an anon user (or vice versa). Keep this list in sync with
+ * `apps/api/src/cookies.ts`.
+ */
+const AUTH_COOKIE_NAMES = ["zomieks_access", "zomieks_refresh", "zomieks_partner"];
+
+function hasAuthCookie(cookieHeader: string | undefined): boolean {
+  if (!cookieHeader) return false;
+  for (const name of AUTH_COOKIE_NAMES) {
+    if (cookieHeader.includes(`${name}=`)) return true;
+  }
+  return false;
+}
+
 function getCacheTtl(path: string): number | null {
   for (const { pattern, ttl } of CACHEABLE_PATTERNS) {
     if (pattern.test(path)) return ttl;
@@ -38,8 +55,10 @@ export function edgeCacheMiddleware(): MiddlewareHandler {
       return;
     }
 
-    // Skip caching for authenticated requests
-    if (context.req.header("Authorization")) {
+    // Skip caching for authenticated requests. The app uses cookie auth, so
+    // both bearer tokens *and* auth cookies must disqualify a request from
+    // reading or populating the shared edge cache.
+    if (context.req.header("Authorization") || hasAuthCookie(context.req.header("cookie"))) {
       await next();
       return;
     }
@@ -80,7 +99,7 @@ export function edgeCacheMiddleware(): MiddlewareHandler {
         headers.set("Cache-Control", `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 5}`);
       }
       headers.set("X-Cache-Status", "MISS");
-      headers.set("Vary", "Accept-Encoding");
+      headers.set("Vary", "Accept-Encoding, Cookie");
 
       const cacheResponse = new Response(cloned.body, {
         status: cloned.status,

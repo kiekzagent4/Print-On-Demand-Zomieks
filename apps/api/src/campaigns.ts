@@ -67,6 +67,15 @@ campaignsRouter.post("/seller/campaigns", async (c) => {
   if (!body.name) {
     return c.json({ error: "Campaign name is required." }, 400);
   }
+  if (body.name.length > 120) {
+    return c.json({ error: "Campaign name is too long (max 120 characters)." }, 400);
+  }
+  if (body.notes && body.notes.length > 1000) {
+    return c.json({ error: "Notes are too long (max 1000 characters)." }, 400);
+  }
+  if (body.platform && body.platform.length > 40) {
+    return c.json({ error: "Platform label is too long." }, 400);
+  }
 
   const budgetVal = body.budget || body.budgetZar || 0;
   const startDate = body.startDate || new Date().toISOString().slice(0, 10);
@@ -111,6 +120,15 @@ campaignsRouter.put("/seller/campaigns/:id", async (c) => {
     status?: string;
     notes?: string;
   };
+  if (body.name !== undefined && body.name.length > 120) {
+    return c.json({ error: "Campaign name is too long (max 120 characters)." }, 400);
+  }
+  if (body.notes !== undefined && body.notes.length > 1000) {
+    return c.json({ error: "Notes are too long (max 1000 characters)." }, 400);
+  }
+  if (body.platform !== undefined && body.platform.length > 40) {
+    return c.json({ error: "Platform label is too long." }, 400);
+  }
 
   const existing = await db
     .prepare("SELECT id FROM seller_campaigns WHERE id = ?1 AND seller_id = ?2")

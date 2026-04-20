@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { getUserContext, requireRole } from "./auth";
 import { requireDatabase } from "./db";
-import { addLedgerEntry } from "./ledger";
+import { addLedgerEntry, prepareLedgerEntry } from "./ledger";
 import { auditLog } from "./security";
 import { getSandboxData } from "./sandbox-helpers";
 import { centsToZar, centsToZarString, zarToCents } from "./money";
+import { log } from "./logger";
 
 type Env = {
   WITHDRAWAL_MIN_ZAR?: string;
@@ -455,29 +456,51 @@ payoutsRouter.post("/seller/withdrawals", async (context) => {
     return context.json({ error: "Insufficient available balance." }, 400);
   }
 
+  // Balance was already debited above (conditional UPDATE) — commit the
+  // matching withdrawal row + ledger entry together so we never end up with
+  // a debited balance but no audit trail for it. If the batch fails between
+  // the debit and the INSERT, run a compensating re-credit so the seller's
+  // balance doesn't get stranded in the `pending` bucket with no request.
   const withdrawalId = crypto.randomUUID();
-  await database
-    .prepare(
-      `
-      INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
-      VALUES (?1, ?2, ?3, ?4, 'requested')
-      `
-    )
-    .bind(withdrawalId, user.id, amountCents, payload.bankAccountMasked)
-    .run();
-
-  await addLedgerEntry(database, {
-    sellerId: user.id,
-    type: "withdrawal",
-    amount: -amountCents,
-    referenceType: "withdrawal",
-    referenceId: withdrawalId,
-    description: `Withdrawal request R${centsToZarString(amountCents)}`,
-  });
+  try {
+    await database.batch([
+      database.prepare(
+        `INSERT INTO withdrawal_requests (id, seller_id, amount, bank_account_masked, status)
+         VALUES (?1, ?2, ?3, ?4, 'requested')`
+      ).bind(withdrawalId, user.id, amountCents, payload.bankAccountMasked),
+      prepareLedgerEntry(database, {
+        sellerId: user.id,
+        type: "withdrawal",
+        amount: -amountCents,
+        referenceType: "withdrawal",
+        referenceId: withdrawalId,
+        description: `Withdrawal request R${centsToZarString(amountCents)}`,
+      }),
+    ]);
+  } catch (err) {
+    // Compensate: restore available / subtract pending. If this also
+    // fails we log loudly — the seller's balance will need manual fix.
+    try {
+      await database.prepare(
+        `UPDATE seller_balances
+         SET available_amount = available_amount + ?1,
+             pending_amount = MAX(pending_amount - ?1, 0),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE seller_id = ?2`
+      ).bind(amountCents, user.id).run();
+    } catch (compensateErr) {
+      log("error", "payouts", "withdrawal compensation failed — balance stranded in pending", {
+        sellerId: user.id, amountCents, original: String(err), compensate: String(compensateErr),
+      });
+    }
+    throw err;
+  }
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
   const ua = context.req.header("user-agent") || "";
-  await auditLog(database, user.id, "withdrawal_requested", "withdrawal", withdrawalId, `Amount: R${payload.amount}`, ip, ua).catch(() => {});
+  await auditLog(database, user.id, "withdrawal_requested", "withdrawal", withdrawalId, `Amount: R${payload.amount}`, ip, ua).catch((err) => {
+    log("warn", "payouts", "audit log failed for withdrawal_requested", { withdrawalId, error: String(err) });
+  });
 
   return context.json({ id: withdrawalId, status: "requested", etaBusinessDays: "3-5" }, 201);
 });
@@ -579,50 +602,57 @@ payoutsRouter.post("/admin/withdrawals/:id/process", async (context) => {
     }
   }
 
-  // Update withdrawal status + payment reference
-  await database.prepare(
+  // withdrawal.amount is integer cents; balances and ledger are cents.
+  const withdrawalCents = Number(withdrawal.amount);
+  const statusUpdate = database.prepare(
     `UPDATE withdrawal_requests
      SET status = ?1, notes = ?2, payment_reference = COALESCE(?3, payment_reference), updated_at = CURRENT_TIMESTAMP
      WHERE id = ?4`
-  ).bind(payload.status, payload.notes || null, payload.paymentReference || null, id).run();
-
-  // withdrawal.amount is integer cents; balances and ledger are cents.
-  const withdrawalCents = Number(withdrawal.amount);
+  ).bind(payload.status, payload.notes || null, payload.paymentReference || null, id);
 
   if (payload.status === "paid") {
-    await database.prepare(
-      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
-    ).bind(withdrawalCents, String(withdrawal.seller_id)).run();
-
-    await addLedgerEntry(database, {
-      sellerId: String(withdrawal.seller_id),
-      type: "withdrawal_paid",
-      amount: -withdrawalCents,
-      referenceType: "withdrawal",
-      referenceId: id,
-      description: `Withdrawal paid R${centsToZarString(withdrawalCents)}${payload.paymentReference ? ` (Ref: ${payload.paymentReference})` : ""}`,
-    });
-  }
-
-  if (payload.status === "rejected") {
-    await database.prepare(
-      `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), available_amount = available_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
-    ).bind(withdrawalCents, String(withdrawal.seller_id)).run();
-
-    await addLedgerEntry(database, {
-      sellerId: String(withdrawal.seller_id),
-      type: "withdrawal_reversal",
-      amount: withdrawalCents,
-      referenceType: "withdrawal",
-      referenceId: id,
-      description: `Withdrawal reversed (rejected) R${centsToZarString(withdrawalCents)}`,
-    });
+    // Atomic: status → paid, balance pending→0, ledger entry.
+    await database.batch([
+      statusUpdate,
+      database.prepare(
+        `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+      ).bind(withdrawalCents, String(withdrawal.seller_id)),
+      prepareLedgerEntry(database, {
+        sellerId: String(withdrawal.seller_id),
+        type: "withdrawal_paid",
+        amount: -withdrawalCents,
+        referenceType: "withdrawal",
+        referenceId: id,
+        description: `Withdrawal paid R${centsToZarString(withdrawalCents)}${payload.paymentReference ? ` (Ref: ${payload.paymentReference})` : ""}`,
+      }),
+    ]);
+  } else if (payload.status === "rejected") {
+    // Atomic: status → rejected, balance reversed, ledger reversal.
+    await database.batch([
+      statusUpdate,
+      database.prepare(
+        `UPDATE seller_balances SET pending_amount = MAX(pending_amount - ?1, 0), available_amount = available_amount + ?1, updated_at = CURRENT_TIMESTAMP WHERE seller_id = ?2`
+      ).bind(withdrawalCents, String(withdrawal.seller_id)),
+      prepareLedgerEntry(database, {
+        sellerId: String(withdrawal.seller_id),
+        type: "withdrawal_reversal",
+        amount: withdrawalCents,
+        referenceType: "withdrawal",
+        referenceId: id,
+        description: `Withdrawal reversed (rejected) R${centsToZarString(withdrawalCents)}`,
+      }),
+    ]);
+  } else {
+    // Non-balance-affecting status transitions (processing, etc.)
+    await statusUpdate.run();
   }
 
   const user = getUserContext(context);
   const ip = context.req.header("cf-connecting-ip") || "unknown";
   const ua = context.req.header("user-agent") || "";
-  await auditLog(database, user.id, `withdrawal_${payload.status}`, "withdrawal", id, `Status: ${currentStatus} → ${payload.status}`, ip, ua).catch(() => {});
+  await auditLog(database, user.id, `withdrawal_${payload.status}`, "withdrawal", id, `Status: ${currentStatus} → ${payload.status}`, ip, ua).catch((err) => {
+    log("warn", "payouts", "audit log failed for withdrawal status change", { withdrawalId: id, status: payload.status, error: String(err) });
+  });
 
   return context.json({ ok: true });
 });
@@ -869,7 +899,9 @@ payoutsRouter.put("/bank_details", async (context) => {
 
   const ip = context.req.header("cf-connecting-ip") || "unknown";
   const ua = context.req.header("user-agent") || "";
-  await auditLog(database, user.id, "bank_details_updated", "seller", user.id, "Bank details changed", ip, ua).catch(() => {});
+  await auditLog(database, user.id, "bank_details_updated", "seller", user.id, "Bank details changed", ip, ua).catch((err) => {
+    log("warn", "payouts", "audit log failed for bank_details_updated", { sellerId: user.id, error: String(err) });
+  });
 
   return context.json({ ok: true });
 });

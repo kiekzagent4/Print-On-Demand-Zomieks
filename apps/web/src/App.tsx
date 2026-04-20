@@ -152,6 +152,8 @@ const AdminWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminWithdraw
 // const AdminPartnerWithdrawalsPage = lazyRetry(() => import("./pages/admin/AdminPartnerWithdrawalsPage").then(m => ({ default: m.AdminPartnerWithdrawalsPage })));
 const CheckoutReturnPage = lazyRetry(() => import("./pages/public/CheckoutReturnPage").then(m => ({ default: m.CheckoutReturnPage })));
 const RefundRequestPage = lazyRetry(() => import("./pages/public/RefundRequestPage").then(m => ({ default: m.RefundRequestPage })));
+const ReviewSubmitPage = lazyRetry(() => import("./pages/public/ReviewSubmitPage").then(m => ({ default: m.ReviewSubmitPage })));
+const AdminReviewsPage = lazyRetry(() => import("./pages/admin/AdminReviewsPage").then(m => ({ default: m.AdminReviewsPage })));
 const VerifyEmailPage = lazyRetry(() => import("./pages/VerifyEmailPage").then(m => ({ default: m.VerifyEmailPage })));
 const VerifyEmailRequiredPage = lazyRetry(() => import("./pages/VerifyEmailRequiredPage").then(m => ({ default: m.VerifyEmailRequiredPage })));
 const NotFoundPage = lazyRetry(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
@@ -205,6 +207,7 @@ export function App() {
             <Route path="/track" element={<OrderTrackingPage />} />
             <Route path="/track/:orderRef" element={<OrderTrackingPage />} />
             <Route path="/refund" element={<RefundRequestPage />} />
+            <Route path="/review/:token" element={<ReviewSubmitPage />} />
             <Route path="/policies/:type" element={<PolicyPage />} />
           </Route>
 
@@ -270,6 +273,7 @@ export function App() {
               <Route path="/admin/kyc" element={<AdminKycPage />} />
               <Route path="/admin/orders" element={<AdminOrdersPage />} />
               <Route path="/admin/policies" element={<AdminPoliciesPage />} />
+              <Route path="/admin/reviews" element={<AdminReviewsPage />} />
               <Route path="/admin/settings" element={<AdminSettingsPage />} />
               <Route path="/admin/settings/email" element={<AdminEmailSettingsPage />} />
               <Route path="/admin/settings/ozow" element={<AdminOzowSettingsPage />} />

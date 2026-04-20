@@ -21,11 +21,38 @@ import {
 } from "./PdpPersuasionBlocks";
 import { PdpGallery } from "./PdpGallery";
 
-/* ---- Inline Reviews Component ---- */
+/* ---- Inline Reviews Component ----
+ * PDP review polish (plan1.md M6): large summary header, per-review
+ * verified-purchase badge, photo thumbs (click-to-zoom), filter chips
+ * (All / N-stars / With photos), sort (recent / most helpful), helpful-vote
+ * thumbs-up backed by /products/:productId/reviews/:reviewId/helpful with
+ * optimistic local increment + KV-side dedupe per (review, IP).
+ *
+ * Free-form submission form is preserved so casual buyers without a
+ * magic-link can still drop a review (verified badge stays off in that
+ * case). The token-driven /review/:token page is the canonical path for
+ * verified reviews.
+ */
+type ReviewRow = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  buyer_name: string | null;
+  created_at: string;
+  verified_purchase?: number;
+  photo_url?: string | null;
+  helpful_count?: number;
+};
+
+type ReviewFilter = "all" | "5" | "4" | "3" | "2" | "1" | "photos";
+type ReviewSort = "recent" | "helpful";
+
 function ProductReviews({ productId }: { productId: string }) {
-  const [reviews, setReviews] = useState<Array<{ id: string; rating: number; comment: string; buyer_name: string; created_at: string }>>([]);
+  const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [avg, setAvg] = useState(0);
   const [total, setTotal] = useState(0);
+  const [filter, setFilter] = useState<ReviewFilter>("all");
+  const [sort, setSort] = useState<ReviewSort>("recent");
   const [showForm, setShowForm] = useState(false);
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
@@ -33,14 +60,25 @@ function ProductReviews({ productId }: { productId: string }) {
   const [formComment, setFormComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [helpfulVoted, setHelpfulVoted] = useState<Record<string, boolean>>({});
+  const [zoomedPhoto, setZoomedPhoto] = useState<string | null>(null);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const r = await fetch(`${API_BASE}/products/${productId}/reviews`, { signal });
+    if (signal?.aborted) return;
+    if (!r.ok) return;
+    const data = await r.json();
+    if (signal?.aborted) return;
+    setReviews(data.reviews || []);
+    setAvg(data.averageRating || 0);
+    setTotal(data.totalReviews || 0);
+  }, [productId]);
 
   useEffect(() => {
-    fetch(`${API_BASE}/products/${productId}/reviews`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
-        if (data) { setReviews(data.reviews || []); setAvg(data.averageRating || 0); setTotal(data.totalReviews || 0); }
-      }).catch(() => {});
-  }, [productId]);
+    const controller = new AbortController();
+    refresh(controller.signal).catch(() => { /* aborted or network */ });
+    return () => controller.abort();
+  }, [refresh]);
 
   const handleSubmit = async () => {
     if (!formRating || !formName.trim()) return;
@@ -54,29 +92,56 @@ function ProductReviews({ productId }: { productId: string }) {
       if (res.ok) {
         setSubmitted(true);
         setShowForm(false);
-        // Refresh reviews
-        const data = await fetch(`${API_BASE}/products/${productId}/reviews`).then((r) => r.json());
-        setReviews(data.reviews || []); setAvg(data.averageRating || 0); setTotal(data.totalReviews || 0);
+        await refresh();
       }
     } catch { /* ignore */ }
     setSubmitting(false);
   };
 
+  const handleHelpful = useCallback(async (reviewId: string) => {
+    if (helpfulVoted[reviewId]) return;
+    // Optimistic: bump the count immediately and disable the button so
+    // double-clicks don't re-send. Server-side KV dedupe is the source
+    // of truth — a duplicate submit returns alreadyVoted: true and we
+    // just leave the local state as-is.
+    setHelpfulVoted((p) => ({ ...p, [reviewId]: true }));
+    setReviews((prev) => prev.map((r) => r.id === reviewId ? { ...r, helpful_count: (r.helpful_count || 0) + 1 } : r));
+    try {
+      await fetch(`${API_BASE}/products/${productId}/reviews/${reviewId}/helpful`, { method: "POST" });
+    } catch { /* network error — keep the optimistic state */ }
+  }, [helpfulVoted, productId]);
+
   const stars = (n: number) => { const r = Math.max(0, Math.min(5, Math.round(n) || 0)); return "★".repeat(r) + "☆".repeat(5 - r); };
+
+  // Filter + sort the loaded reviews. Both happen client-side because the
+  // payload is already capped at 50 by the API; server-side filtering would
+  // multiply DB calls without saving meaningful bandwidth.
+  const visibleReviews = (() => {
+    let result = reviews;
+    if (filter === "photos") {
+      result = result.filter((r) => !!r.photo_url);
+    } else if (filter !== "all") {
+      const target = parseInt(filter, 10);
+      result = result.filter((r) => r.rating === target);
+    }
+    if (sort === "helpful") {
+      result = [...result].sort((a, b) => (b.helpful_count || 0) - (a.helpful_count || 0));
+    }
+    return result;
+  })();
+
+  // Per-rating histogram for the summary card. 5★ at top so the visual
+  // matches how shoppers read it.
+  const histogram = [5, 4, 3, 2, 1].map((n) => ({
+    rating: n,
+    count: reviews.filter((r) => r.rating === n).length,
+  }));
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}
       style={{ marginTop: "3rem", paddingTop: "2rem", borderTop: "1px solid #e5e7eb" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-        <div>
-          <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#1a1a1a", margin: 0 }}>Customer Reviews</h2>
-          {total > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
-              <span style={{ color: "#f59e0b", fontSize: "1rem" }}>{stars(avg)}</span>
-              <span style={{ fontSize: "0.85rem", color: "#6b7280" }}>{avg} out of 5 ({total} {total === 1 ? "review" : "reviews"})</span>
-            </div>
-          )}
-        </div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem", flexWrap: "wrap", gap: 12 }}>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#1a1a1a", margin: 0 }}>Customer Reviews</h2>
         {!showForm && !submitted && (
           <button type="button" onClick={() => setShowForm(true)}
             style={{ padding: "8px 16px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", cursor: "pointer", fontSize: "0.82rem", fontWeight: 600 }}>
@@ -85,23 +150,80 @@ function ProductReviews({ productId }: { productId: string }) {
         )}
       </div>
 
-      {/* Review form */}
+      {/* ReviewSummary — large average + per-rating histogram */}
+      {total > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2rem", padding: "1.5rem", background: "#fafafa", border: "1px solid #f3f4f6", borderRadius: 12, marginBottom: "1.5rem", alignItems: "center" }}>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: "3rem", fontWeight: 800, color: "#1a1a1a", lineHeight: 1 }}>{avg.toFixed(1)}</div>
+            <div style={{ color: "#f59e0b", fontSize: "1.1rem", marginTop: 4 }}>{stars(avg)}</div>
+            <div style={{ fontSize: "0.78rem", color: "#6b7280", marginTop: 2 }}>{total} {total === 1 ? "review" : "reviews"}</div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+            {histogram.map((h) => {
+              const pct = total > 0 ? (h.count / total) * 100 : 0;
+              return (
+                <div key={h.rating} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.78rem", color: "#4b5563" }}>
+                  <span style={{ width: 24 }}>{h.rating}★</span>
+                  <div style={{ flex: 1, height: 8, background: "#e5e7eb", borderRadius: 4, overflow: "hidden" }}>
+                    <div style={{ height: "100%", width: `${pct}%`, background: "#fbbf24", transition: "width 0.3s ease" }} />
+                  </div>
+                  <span style={{ width: 24, textAlign: "right" }}>{h.count}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Filter + sort row — only meaningful with reviews loaded */}
+      {total > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: "1rem" }}>
+          {(["all", "5", "4", "3", "2", "1", "photos"] as ReviewFilter[]).map((f) => (
+            <button key={f} type="button" onClick={() => setFilter(f)}
+              aria-pressed={filter === f}
+              style={{
+                padding: "6px 12px",
+                borderRadius: 999,
+                border: filter === f ? "2px solid #7b2cbf" : "1px solid #d1d5db",
+                background: filter === f ? "rgba(123,44,191,0.08)" : "#fff",
+                color: filter === f ? "#7b2cbf" : "#475569",
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}>
+              {f === "all" ? "All" : f === "photos" ? "📷 With photos" : `${f}★`}
+            </button>
+          ))}
+          <span style={{ flex: 1 }} />
+          <label style={{ fontSize: "0.78rem", color: "#6b7280", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            Sort:
+            <select value={sort} onChange={(e) => setSort(e.target.value as ReviewSort)}
+              style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid #d1d5db", background: "#fff", fontSize: "0.78rem" }}>
+              <option value="recent">Most recent</option>
+              <option value="helpful">Most helpful</option>
+            </select>
+          </label>
+        </div>
+      )}
+
+      {/* Free-form submission form (kept for sellers who haven't been emailed) */}
       {showForm && (
         <div style={{ background: "#f9fafb", borderRadius: 12, padding: 20, marginBottom: 20, border: "1px solid #e5e7eb" }}>
           <div style={{ display: "grid", gap: 12 }}>
             <div style={{ display: "flex", gap: 4 }}>
               {[1, 2, 3, 4, 5].map((n) => (
                 <button key={n} type="button" onClick={() => setFormRating(n)}
+                  aria-label={`${n} star${n === 1 ? "" : "s"}`}
                   style={{ fontSize: "1.5rem", background: "none", border: "none", cursor: "pointer", color: n <= formRating ? "#f59e0b" : "#d1d5db" }}>
                   ★
                 </button>
               ))}
             </div>
-            <input type="text" placeholder="Your name" value={formName} onChange={(e) => setFormName(e.target.value)}
+            <input type="text" placeholder="Your name" value={formName} onChange={(e) => setFormName(e.target.value)} maxLength={100}
               style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }} />
             <input type="email" placeholder="Email (optional)" value={formEmail} onChange={(e) => setFormEmail(e.target.value)}
               style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }} />
-            <textarea placeholder="Your review..." value={formComment} onChange={(e) => setFormComment(e.target.value)} rows={3}
+            <textarea placeholder="Your review..." value={formComment} onChange={(e) => setFormComment(e.target.value)} rows={3} maxLength={2000}
               style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem", resize: "vertical" }} />
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" onClick={handleSubmit} disabled={submitting || !formName.trim()}
@@ -120,23 +242,64 @@ function ProductReviews({ productId }: { productId: string }) {
       {submitted && <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px 16px", marginBottom: 16, fontSize: "0.85rem", color: "#065f46" }}>Thank you for your review!</div>}
 
       {/* Review list */}
-      {reviews.length > 0 ? (
+      {visibleReviews.length > 0 ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {reviews.map((r) => (
+          {visibleReviews.map((r) => (
             <div key={r.id} style={{ padding: "14px 16px", borderRadius: 10, background: "#f9fafb", border: "1px solid #f3f4f6" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>{r.buyer_name || "Anonymous"}</span>
                   <span style={{ color: "#f59e0b", fontSize: "0.82rem" }}>{stars(r.rating)}</span>
+                  {r.verified_purchase ? (
+                    <span title="Verified purchase — this buyer ordered through Zomieks"
+                      style={{ padding: "2px 8px", background: "#dcfce7", color: "#166534", borderRadius: 4, fontSize: "0.68rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>
+                      ✓ Verified
+                    </span>
+                  ) : null}
                 </div>
                 <span style={{ fontSize: "0.72rem", color: "#9ca3af" }}>{new Date(r.created_at).toLocaleDateString("en-ZA")}</span>
               </div>
-              {r.comment && <p style={{ margin: 0, fontSize: "0.85rem", color: "#4b5563", lineHeight: 1.5 }}>{r.comment}</p>}
+              {r.comment && <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "#4b5563", lineHeight: 1.5 }}>{r.comment}</p>}
+              {r.photo_url ? (
+                <button type="button" onClick={() => setZoomedPhoto(r.photo_url!)}
+                  aria-label="View attached photo full-size"
+                  style={{ marginTop: 10, padding: 0, background: "none", border: "none", cursor: "zoom-in" }}>
+                  <img src={r.photo_url} alt="Buyer photo" width={96} height={96}
+                    style={{ width: 96, height: 96, objectFit: "cover", borderRadius: 8, border: "1px solid #e5e7eb" }}
+                    loading="lazy" decoding="async" />
+                </button>
+              ) : null}
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+                <button type="button" onClick={() => handleHelpful(r.id)} disabled={!!helpfulVoted[r.id]}
+                  aria-label={helpfulVoted[r.id] ? "You marked this review as helpful" : "Mark this review as helpful"}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    border: "1px solid #e5e7eb",
+                    background: helpfulVoted[r.id] ? "#dcfce7" : "#fff",
+                    color: helpfulVoted[r.id] ? "#166534" : "#475569",
+                    fontSize: "0.72rem",
+                    fontWeight: 600,
+                    cursor: helpfulVoted[r.id] ? "default" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}>
+                  <span aria-hidden>👍</span>
+                  Helpful{r.helpful_count ? ` (${r.helpful_count})` : ""}
+                </button>
+              </div>
             </div>
           ))}
         </div>
+      ) : reviews.length > 0 ? (
+        <p style={{ color: "#9ca3af", fontSize: "0.88rem", textAlign: "center", padding: "2rem 0" }}>No reviews match this filter.</p>
       ) : !submitted && (
         <p style={{ color: "#9ca3af", fontSize: "0.88rem", textAlign: "center", padding: "2rem 0" }}>No reviews yet. Be the first to review this product!</p>
+      )}
+
+      {zoomedPhoto && (
+        <ImageZoomModal src={zoomedPhoto} alt="Buyer photo" onClose={() => setZoomedPhoto(null)} />
       )}
     </motion.div>
   );

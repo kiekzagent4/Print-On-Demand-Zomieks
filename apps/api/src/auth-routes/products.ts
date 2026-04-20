@@ -418,6 +418,20 @@ productsRouter.delete("/products/:id", async (context) => {
   const user = getUserContext(context);
   const id = context.req.param("id");
 
+  // Verify ownership BEFORE the cleanup cascade. The previous version
+  // deleted product_collection_items / product_reviews / wishlist_items by
+  // product_id with no ownership filter, so any authenticated seller could
+  // submit another seller's product id and wipe out that product's reviews
+  // and wishlist entries (the final DELETE FROM products was scoped but by
+  // then the cascade had already run).
+  const owned = await database
+    .prepare("SELECT 1 FROM products WHERE id = ?1 AND seller_id = ?2")
+    .bind(id, user.id)
+    .first();
+  if (!owned) {
+    return context.json({ error: "Product not found or not owned by you." }, 404);
+  }
+
   // Clean up related records that might block deletion (FK without CASCADE)
   try {
     await database.batch([

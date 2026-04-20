@@ -46,11 +46,11 @@ partnerAuthRouter.post("/partner/register", async (c) => {
   const db = requireDatabase(c);
   if (!db) return c.json({ error: "Database unavailable." }, 500);
 
-  // Rate limit: 3 registrations per hour per IP
+  // Rate limit: 3 registrations per hour per IP (CGNAT protection cap)
   const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "unknown";
   const kv = (c.env as Record<string, unknown>).KV as KVNamespace | undefined;
-  const allowed = await checkRateLimit(`partner_register:${ip}`, 3, 3600_000, kv);
-  if (!allowed) {
+  const ipAllowed = await checkRateLimit(`partner_register:ip:${ip}`, 3, 3600_000, kv);
+  if (!ipAllowed) {
     return c.json({ error: "Too many registration attempts. Please try again later." }, 429);
   }
 
@@ -72,6 +72,14 @@ partnerAuthRouter.post("/partner/register", async (c) => {
   if (!body.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
     return c.json({ error: "A valid email address is required." }, 400);
   }
+  // Second rate-limit bucket keyed to the (normalised) email so an attacker
+  // on a rotating IP can't retry the same email endlessly, and a shared-IP
+  // (CGNAT) victim can't starve everyone else's attempts at their account.
+  const normalisedEmail = body.email.toLowerCase().trim();
+  const emailAllowed = await checkRateLimit(`partner_register:email:${normalisedEmail}`, 2, 3600_000, kv);
+  if (!emailAllowed) {
+    return c.json({ error: "Too many registration attempts for this email. Please try again later." }, 429);
+  }
   if (!body.phone) {
     return c.json({ error: "Phone number is required for partner onboarding." }, 400);
   }
@@ -86,7 +94,7 @@ partnerAuthRouter.post("/partner/register", async (c) => {
     return c.json({ error: "Company name too long (max 200 characters)." }, 400);
   }
 
-  const email = body.email.toLowerCase().trim();
+  const email = normalisedEmail;
   const name = body.name.trim();
 
   // Check email uniqueness

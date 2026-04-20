@@ -291,7 +291,8 @@ printRoutes.get("/print-files/:orderId/:filename", async (context) => {
   // Log download event
   const database = requireDatabase(context);
   if (database) {
-    logPrintEvent(orderId, "print_files_downloaded", user.id, { filename }, database).catch(() => {});
+    logPrintEvent(orderId, "print_files_downloaded", user.id, { filename }, database)
+      .catch((err) => console.warn("[print:event-log] failed:", orderId, String(err)));
   }
 
   return new Response(object.body, { headers });
