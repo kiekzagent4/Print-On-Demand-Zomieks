@@ -58,8 +58,22 @@ setup_secrets() {
 PROD_API_URL="${PROD_API_URL:-}"
 PROD_WEB_URL="${PROD_WEB_URL:-}"
 
+check_wrangler_placeholders() {
+  # Fail loudly if wrangler.toml still has the public-clone placeholders.
+  # Otherwise `wrangler deploy` fails with a confusing "account not found"
+  # or silently targets the wrong account.
+  local toml="$ROOT/apps/api/wrangler.toml"
+  if grep -qE 'YOUR_(CLOUDFLARE_ACCOUNT_ID|D1_DATABASE_ID|KV_NAMESPACE_ID)' "$toml"; then
+    err "apps/api/wrangler.toml still contains YOUR_* placeholders."
+    err "Replace account_id, database_id, and the KV namespace id with real values before deploying."
+    grep -nE 'YOUR_(CLOUDFLARE_ACCOUNT_ID|D1_DATABASE_ID|KV_NAMESPACE_ID)' "$toml" >&2
+    exit 1
+  fi
+}
+
 deploy_api() {
   log "Deploying API to Cloudflare Workers..."
+  check_wrangler_placeholders
   cd "$ROOT/apps/api"
 
   # Type check first
@@ -112,6 +126,7 @@ deploy_all() {
 # Run database migrations on production (use with caution)
 migrate_db() {
   log "Applying D1 migrations to production..."
+  check_wrangler_placeholders
   cd "$ROOT/apps/api"
   warn "This will modify the PRODUCTION database!"
   read -rp "Continue? (yes/no): " confirm

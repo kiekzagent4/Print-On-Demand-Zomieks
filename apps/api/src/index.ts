@@ -453,32 +453,70 @@ app.onError((err, c) => {
 
 // Startup env var warnings — runs once per isolate. Emits a single deduped line
 // per missing var so repeated cold starts don't flood the logs.
+// Production-environment safety gate. Runs once per isolate cold-start.
+//
+// In production (SITE_BASE_URL points at zomieks.com / zomieks.co.za):
+//   - Any of these conditions cause the worker to refuse every request with a
+//     503, forcing the operator to fix config before traffic can reach handlers:
+//       * JWT_SECRET is the public example value → sessions can be forged
+//       * TURNSTILE_SECRET_KEY is unset → CAPTCHA silently passes, bots walk in
+//       * ENABLE_DEV_HTTP_ROUTES === "true" → dev routes would be live in prod
+//   - Missing non-critical secrets (Ozow, Resend) log a warning but allow
+//     traffic, since checkout/email endpoints already handle absence gracefully.
+// In dev, everything is downgraded to a warning so local development doesn't
+// need every secret set.
+const DEV_JWT_EXAMPLE = "dev-only-change-in-production-32chars!";
 let envChecked = false;
+let envFailReason: string | null = null;
 app.use("*", async (context, next) => {
   if (!envChecked) {
     envChecked = true;
     const env = context.env as Record<string, unknown>;
-    const critical = [
-      "RESEND_API_KEY",
-      "OZOW_SITE_CODE",
-      "OZOW_PRIVATE_KEY",
-      "TURNSTILE_SECRET_KEY",
-      "JWT_SECRET",
-    ];
     const siteUrl = String(env.SITE_BASE_URL || "");
-    const isProduction = siteUrl.includes("zomieks.com");
-    const missing = critical.filter((key) => !env[key]);
-    if (missing.length > 0) {
+    const isProduction = siteUrl.includes("zomieks.com") || siteUrl.includes("zomieks.co.za");
+
+    const warnMissing = ["RESEND_API_KEY", "OZOW_SITE_CODE", "OZOW_PRIVATE_KEY"]
+      .filter((key) => !env[key]);
+    if (warnMissing.length > 0) {
       const payload = JSON.stringify({
         type: "ENV_CHECK",
-        level: isProduction ? "critical" : "warning",
-        missing,
+        level: isProduction ? "warning" : "info",
+        missing: warnMissing,
         env: isProduction ? "production" : "dev",
         ts: new Date().toISOString(),
       });
-      if (isProduction) console.error(payload);
-      else console.warn(payload);
+      console.warn(payload);
     }
+
+    if (isProduction) {
+      const failures: string[] = [];
+      if (!env.JWT_SECRET || env.JWT_SECRET === DEV_JWT_EXAMPLE) {
+        failures.push("JWT_SECRET is missing or set to the public example value");
+      }
+      if (!env.TURNSTILE_SECRET_KEY) {
+        failures.push("TURNSTILE_SECRET_KEY is missing — CAPTCHA would silently pass");
+      }
+      if (env.ENABLE_DEV_HTTP_ROUTES === "true") {
+        failures.push("ENABLE_DEV_HTTP_ROUTES is 'true' in production");
+      }
+      if (failures.length > 0) {
+        envFailReason = failures.join("; ");
+        console.error(JSON.stringify({
+          type: "ENV_CHECK",
+          level: "critical",
+          failures,
+          env: "production",
+          action: "refusing to serve traffic until fixed",
+          ts: new Date().toISOString(),
+        }));
+      }
+    }
+  }
+  if (envFailReason) {
+    return context.json(
+      { error: "service_misconfigured", detail: "Operator action required. See worker logs." },
+      503,
+    );
   }
   await next();
 });
