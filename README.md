@@ -6,6 +6,8 @@ Built on **Cloudflare Workers + D1 + R2 + KV**, React 18, and a custom Canvas 2D
 
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
+> **Official deployment:** [www.zomieks.com](https://www.zomieks.com) is the canonical, operator-run instance of ZomieksPOD. "Zomieks" and the Zomieks logo are trademarks of the project maintainers. The AGPL covers the source code — it does **not** grant permission to use the Zomieks name or branding for a forked deployment. If you self-host, please rebrand.
+
 ---
 
 ## Quick start (local)
@@ -220,3 +222,5 @@ ZomieksPOD is licensed under the **GNU Affero General Public License v3.0** — 
 - Commercial use is permitted, but derivative works offered as a hosted service must remain open source.
 
 Need a commercial license without the AGPL obligations? Contact the maintainers.
+
+Copyright © 2026 ZomieksPOD maintainers. All rights reserved for the "Zomieks" name and logo.

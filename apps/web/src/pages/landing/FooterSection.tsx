@@ -54,7 +54,15 @@ export function FooterSection({ onShowLuluEgg }: FooterSectionProps) {
           <p style={{ color: "#64748b", fontSize: "0.85rem", margin: 0 }}>
             &copy; {new Date().getFullYear()} Zomieks. All rights reserved. Built with{" "}<span className="lulu-heart" onClick={onShowLuluEgg} title="psst… click me 🤫">♥</span>{" "}for South African creators.
           </p>
-          <div style={{ display: "flex", gap: "1.5rem" }}>
+          <div style={{ display: "flex", gap: "1.5rem", alignItems: "center" }}>
+            <a
+              href="https://github.com/zomieks/ZomieksPOD"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "#64748b", fontSize: "0.85rem", textDecoration: "none" }}
+            >
+              Source (AGPL-3.0)
+            </a>
             <span style={{ color: "#64748b", fontSize: "0.85rem" }}>🇿🇦 South Africa</span>
             <span style={{ color: "#64748b", fontSize: "0.85rem" }}>ZAR</span>
           </div>
