@@ -12,7 +12,7 @@ ZomieksPOD is a South African print-on-demand (POD) e-commerce platform. Sellers
 zomieks-pod/                    # npm workspaces monorepo
 ├── apps/
 │   ├── api/                    # Cloudflare Workers API (Hono framework)
-│   │   ├── src/                # 46 root route/utility files + admin/, auth-routes/, types/, __tests__/ subdirs
+│   │   ├── src/                # 47 root route/utility files + admin/, auth-routes/, types/, __tests__/ subdirs
 │   │   │   ├── index.ts        # App entry, middleware chain & route registration
 │   │   │   ├── auth.ts         # JWT middleware (HS256) + cookie-based auth
 │   │   │   ├── security.ts     # Password hashing (PBKDF2-SHA256), rate limiting, CSP, bot protection
@@ -115,7 +115,7 @@ zomieks-pod/                    # npm workspaces monorepo
 │       │   │   └── premium-elements/ # 8 storefront premium elements + index.ts (ConversionBar, CountdownTimer, FeaturedSpotlight, MarqueeTicker, ParallaxHero, ScrollAnimationWrapper, SeasonalParticles, SocialProofToast)
 │       │   ├── dev/             # Dev-mode helpers (claudeInspector support)
 │       │   ├── styles/          # Shared stylesheets
-│       │   ├── pages/           # ~115 page components
+│       │   ├── pages/           # ~117 page components
 │       │   │   ├── (11 root pages)     # Landing, Login, Register, Error/NotFound, ForgotPassword, ResetPassword, AdminLogin, PartnerLogin, PartnerRegister, VerifyEmail, VerifyEmailRequired
 │       │   │   ├── admin/       # 24 admin panel pages (incl. AdminAiMockupWizardPage for the AI garment-template wizard)
 │       │   │   ├── dashboard/   # 17 root seller dashboard pages + 3 sub-dirs (Overview, Products, Sales, Finances, Analytics, Collections, Competitions, DesignHub, DesignHubDetail, Design, Kyc, Marketplace, MyPlans, Settings, WebsiteBuilder, Affiliate, ProductRowActions)
@@ -321,7 +321,7 @@ cd apps/web && npm run build && npx wrangler pages deploy dist  # Deploy Web →
 - **Hooks-first**: 59 hook + type/utility files; no class components
 - **Context providers**: Auth (cookie-based), Cart, Dashboard, PartnerAuth (4 contexts)
 - **Animation**: Framer Motion; **Charts**: Recharts (both vendor-chunked in build)
-- **~116 page components** across root (11), admin (24), dashboard (17 root + competitions/onboarding/website-builder sub-trees), landing (15 sections + shared/index), public (12), and partner (12)
+- **~117 page components** across root (11), admin (24), dashboard (17 root + competitions/onboarding/website-builder sub-trees), landing (15 sections + shared/index), public (13), and partner (12)
 - **Image performance**: Products publish with a Thumbhash (0063) for instant blur placeholders, pre-rendered `storefront_card` and `pdp_main` webp variants (0064) to avoid shipping 3000×3600 PNGs to tiles, and a 1200×630 OG/social-share image (0065). All three are generated client-side during publish and uploaded to R2
 - **Premium elements**: 8 storefront enhancement components (ParallaxHero, CountdownTimer, SocialProofToast, ConversionBar, FeaturedSpotlight, MarqueeTicker, ScrollAnimationWrapper, SeasonalParticles)
 - **Website builder**: Drag-and-drop storefront builder with theme system and 7 config panels
