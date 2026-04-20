@@ -519,14 +519,6 @@ export function ProductsPage() {
             >
               Create your first design
             </motion.button>
-            <button
-              type="button"
-              className="btn-outline"
-              onClick={() => navigate("/dashboard/onboarding")}
-              style={{ padding: "0 18px" }}
-            >
-              Use the quick-start wizard
-            </button>
           </div>
 
           <p style={{ marginTop: 18, fontSize: "0.75rem", color: "#94a3b8" }}>

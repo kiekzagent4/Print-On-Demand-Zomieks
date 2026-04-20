@@ -19,8 +19,6 @@ export type AuthUser = {
   storeSlug?: string;
   isEmailVerified?: boolean;
   isSandbox?: boolean;
-  onboardingStep?: number;
-  onboardingCompletedAt?: string | null;
 };
 
 type AuthContextValue = {

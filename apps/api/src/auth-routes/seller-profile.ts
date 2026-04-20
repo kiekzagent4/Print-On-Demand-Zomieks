@@ -305,67 +305,7 @@ sellerProfileRouter.get("/seller/transactions/export", async (context) => {
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* Seller: Onboarding wizard                                           */
-/* ------------------------------------------------------------------ */
-
-sellerProfileRouter.get("/seller/onboarding", async (context) => {
-  const authError = requireRole(context, ["seller", "admin"]);
-  if (authError) return authError;
-  const user = getUserContext(context);
-  const database = requireDatabase(context);
-  if (!database) return context.json({ error: "DB not configured" }, 503);
-
-  const row = await database
-    .prepare("SELECT onboarding_step, onboarding_completed_at FROM sellers WHERE id = ?1")
-    .bind(user.id)
-    .first<{ onboarding_step: number; onboarding_completed_at: string | null }>();
-
-  return context.json({
-    step: row?.onboarding_step ?? 0,
-    completedAt: row?.onboarding_completed_at ?? null,
-  });
-});
-
-sellerProfileRouter.put("/seller/onboarding", async (context) => {
-  const authError = requireRole(context, ["seller", "admin"]);
-  if (authError) return authError;
-  const user = getUserContext(context);
-  const database = requireDatabase(context);
-  if (!database) return context.json({ error: "DB not configured" }, 503);
-
-  const body = await context.req.json<{ step: number }>();
-  const step = Number(body.step);
-  if (!Number.isInteger(step) || step < 1 || step > 5) {
-    return context.json({ error: "Step must be 1-5" }, 400);
-  }
-
-  // Use MAX to prevent regression
-  const completedAt = step >= 5 ? ", onboarding_completed_at = datetime('now')" : "";
-  await database
-    .prepare(`UPDATE sellers SET onboarding_step = MAX(COALESCE(onboarding_step, 0), ?1)${completedAt} WHERE id = ?2`)
-    .bind(step, user.id)
-    .run();
-
-  const updated = await database
-    .prepare("SELECT onboarding_step, onboarding_completed_at FROM sellers WHERE id = ?1")
-    .bind(user.id)
-    .first<{ onboarding_step: number; onboarding_completed_at: string | null }>();
-
-  return context.json({ ok: true, step: updated?.onboarding_step ?? step, completedAt: updated?.onboarding_completed_at ?? null });
-});
-
-sellerProfileRouter.post("/seller/onboarding/dismiss", async (context) => {
-  const authError = requireRole(context, ["seller", "admin"]);
-  if (authError) return authError;
-  const user = getUserContext(context);
-  const database = requireDatabase(context);
-  if (!database) return context.json({ error: "DB not configured" }, 503);
-
-  await database
-    .prepare("UPDATE sellers SET onboarding_completed_at = datetime('now') WHERE id = ?1")
-    .bind(user.id)
-    .run();
-
-  return context.json({ ok: true });
-});
+/* The three /seller/onboarding endpoints (GET step, PUT step, POST dismiss)
+   and the "Launch in 2 minutes" wizard they backed were removed. The
+   sellers.onboarding_step + onboarding_completed_at columns are left in
+   place (non-destructive) but nothing reads or writes them anymore. */

@@ -10,13 +10,11 @@ sessionRouter.get("/auth/session", async (context) => {
   // Validate the seller still exists in DB (catches stale sessions after DB reset)
   let isEmailVerified = false;
   let isSandbox = false;
-  let onboardingStep = 0;
-  let onboardingCompletedAt: string | null = null;
   if (user.role === "seller" && user.id !== "guest-user") {
     const database = requireDatabase(context);
     if (database) {
       const sellerRow = await database
-        .prepare("SELECT id, is_email_verified, is_sandbox, onboarding_step, onboarding_completed_at FROM sellers WHERE id = ?1")
+        .prepare("SELECT id, is_email_verified, is_sandbox FROM sellers WHERE id = ?1")
         .bind(user.id)
         .first<Record<string, unknown>>();
       if (!sellerRow) {
@@ -24,13 +22,11 @@ sessionRouter.get("/auth/session", async (context) => {
       }
       isEmailVerified = !!sellerRow.is_email_verified;
       isSandbox = !!sellerRow.is_sandbox;
-      onboardingStep = Number(sellerRow.onboarding_step) || 0;
-      onboardingCompletedAt = sellerRow.onboarding_completed_at ? String(sellerRow.onboarding_completed_at) : null;
     }
   }
 
   return context.json({
-    user: { ...user, isEmailVerified, isSandbox, onboardingStep, onboardingCompletedAt },
+    user: { ...user, isEmailVerified, isSandbox },
     valid: true,
     saOnly: true
   });
@@ -45,13 +41,11 @@ sessionRouter.get("/auth/me", async (context) => {
 
   let isEmailVerified = false;
   let isSandboxMe = false;
-  let onboardingStepMe = 0;
-  let onboardingCompletedAtMe: string | null = null;
   if (user.role === "seller") {
     const database = requireDatabase(context);
     if (database) {
       const sellerRow = await database
-        .prepare("SELECT id, is_email_verified, is_sandbox, onboarding_step, onboarding_completed_at FROM sellers WHERE id = ?1")
+        .prepare("SELECT id, is_email_verified, is_sandbox FROM sellers WHERE id = ?1")
         .bind(user.id)
         .first<Record<string, unknown>>();
       if (!sellerRow) {
@@ -59,13 +53,11 @@ sessionRouter.get("/auth/me", async (context) => {
       }
       isEmailVerified = !!sellerRow.is_email_verified;
       isSandboxMe = !!sellerRow.is_sandbox;
-      onboardingStepMe = Number(sellerRow.onboarding_step) || 0;
-      onboardingCompletedAtMe = sellerRow.onboarding_completed_at ? String(sellerRow.onboarding_completed_at) : null;
     }
   }
 
   return context.json({
-    user: { ...user, isEmailVerified, isSandbox: isSandboxMe, onboardingStep: onboardingStepMe, onboardingCompletedAt: onboardingCompletedAtMe },
+    user: { ...user, isEmailVerified, isSandbox: isSandboxMe },
   });
 });
 

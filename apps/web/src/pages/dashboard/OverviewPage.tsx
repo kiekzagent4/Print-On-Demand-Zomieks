@@ -135,7 +135,6 @@ const stagger = {
 };
 
 /* ---------- localStorage helpers for dismissals (per-user, 30-day expiry) ---------- */
-const ONBOARDING_DISMISSED_KEY = "zomieks_onboarding_dismissed";
 const ALERT_DISMISSED_PREFIX = "zomieks_alert_dismissed_";
 const DISMISS_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -160,7 +159,7 @@ function setDismissed(key: string) {
   try { localStorage.setItem(key, JSON.stringify({ ts: Date.now() })); } catch { /* ignore */ }
 }
 
-/* ---------- (Old OnboardingChecklist removed — replaced by /dashboard/onboarding wizard) ---------- */
+/* ---------- Old onboarding flows (checklist + wizard) have been removed. ---------- */
 
 /* ---------- Engagement Alert ---------- */
 const EngagementAlert = memo(function EngagementAlert({
@@ -242,7 +241,6 @@ export function OverviewPage() {
   const [affiliateStats, setAffiliateStats] = useState<{ totalReferred: number; totalSubscribed: number; totalEarnings: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const uid = user?.id;
-  const [onboardingDismissed, setOnboardingDismissed] = useState(() => isDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid)));
   const isSandboxMode = !!user?.isSandbox;
 
   useEffect(() => {
@@ -295,17 +293,7 @@ export function OverviewPage() {
     return [...map.values()].sort((a, b) => a.day.localeCompare(b.day));
   }, [dateRange, dailyRaw]);
 
-  /* ---- Onboarding wizard redirect ---- */
   const navigate = useNavigate();
-  const needsOnboarding = !isSandboxMode && user && !user.onboardingCompletedAt;
-  const showOnboardingBanner = needsOnboarding && vm.products.length > 0;
-
-  useEffect(() => {
-    if (needsOnboarding && vm.products.length === 0 && !vm.loadingProducts) {
-      navigate("/dashboard/onboarding", { replace: true });
-    }
-  }, [needsOnboarding, vm.products.length, vm.loadingProducts, navigate]);
-
   const publishedCount = vm.products.filter((p) => p.status === "published").length;
   const monthlyOrders = summary.orders_30d ?? 0;
 
@@ -349,49 +337,6 @@ export function OverviewPage() {
 
   return (
     <>
-      {/* Onboarding resume banner */}
-      {showOnboardingBanner && !onboardingDismissed && (
-        <motion.div
-          className="card"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          style={{
-            marginBottom: "var(--space-6)", display: "flex", alignItems: "center",
-            justifyContent: "space-between", gap: 16, padding: "14px 20px",
-            background: "linear-gradient(135deg, #f8f7ff, #f0fdf4)",
-            border: "1px solid #ede9fe", borderRadius: "var(--radius-lg, 16px)",
-          }}
-        >
-          <div>
-            <strong style={{ fontSize: "0.9rem" }}>Continue setting up your store</strong>
-            <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "#6b7280" }}>
-              Step {(user?.onboardingStep ?? 0) + 1} of 5 — pick up where you left off
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-            <Link to="/dashboard/onboarding"
-              style={{
-                padding: "7px 16px", borderRadius: 8, border: "none",
-                background: brandGradient, color: tokens.colors.textInverse,
-                fontWeight: 600, fontSize: "0.82rem", textDecoration: "none",
-              }}>
-              Resume
-            </Link>
-            <button type="button" onClick={() => {
-              setDismissed(userKey(ONBOARDING_DISMISSED_KEY, uid));
-              setOnboardingDismissed(true);
-              authFetch(`${API}/seller/onboarding/dismiss`, { method: "POST" }).catch(() => {});
-            }}
-              style={{
-                padding: "7px 12px", borderRadius: 8, border: "1px solid #d1d5db",
-                background: "#fff", color: "#6b7280", fontSize: "0.78rem", cursor: "pointer",
-              }}>
-              Dismiss
-            </button>
-          </div>
-        </motion.div>
-      )}
-
       {/* First-sale success panel — replaces the bland "0 sales" engagement
           alert. Shown ONLY when the seller has published a product but has no
           orders yet, which is the highest-leverage moment in the journey. */}
