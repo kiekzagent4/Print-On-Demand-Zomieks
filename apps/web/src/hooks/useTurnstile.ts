@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const SITE_KEY = "YOUR_TURNSTILE_SITE_KEY";
-const IS_DEV = import.meta.env.DEV;
+// Cloudflare Turnstile site key (public — pairs with TURNSTILE_SECRET_KEY on the API).
+// Provide via apps/web/.env.local or build-time env: VITE_TURNSTILE_SITE_KEY=0x...
+// When missing the hook falls through to a "dev-bypass" token so local and
+// contributor builds work without provisioning Turnstile; production deploys
+// should always set it.
+const SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || "";
+const IS_DEV = import.meta.env.DEV || !SITE_KEY;
 
 declare global {
   interface Window {

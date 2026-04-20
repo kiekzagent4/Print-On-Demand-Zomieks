@@ -17,6 +17,11 @@ CREDENTIALS.md
 .venv/
 .vscode/settings.json
 
+# Claude Code machine-local permission cache — has captured exported secrets
+# in bash-allowlist entries before. Never track.
+.claude/settings.local.json
+.claude/settings.local.*.json
+
 # TypeScript compilation output (tsc emitted .js alongside .tsx/.ts sources)
 apps/web/src/**/*.js
 apps/web/vite.config.js

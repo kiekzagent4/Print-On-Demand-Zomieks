@@ -1,7 +1,9 @@
 name = "zomieks-api"
 main = "src/index.ts"
 compatibility_date = "2026-04-18"
-account_id = "1842cd01813277b018d4172a14a00f17"
+# Replace with your Cloudflare account ID (dash.cloudflare.com → right sidebar).
+# For local dev with `wrangler dev`, this is optional.
+account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
 
 [vars]
 PLATFORM_FEE_PERCENT = "15"
@@ -42,19 +44,22 @@ API_BASE_URL = "https://api.zomieks.com"
 #   CF_ACCOUNT_ID=...
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Create with: wrangler d1 create zomieks-pod  (copy the returned database_id below)
 [[d1_databases]]
 binding = "DB"
 database_name = "zomieks-pod"
-database_id = "2da020e9-3899-4315-8300-856ce479acee"
+database_id = "YOUR_D1_DATABASE_ID"
 
+# Create with: wrangler r2 bucket create zomieks-pod-assets
 [[r2_buckets]]
 binding = "ASSETS"
 bucket_name = "zomieks-pod-assets"
 
-# KV namespace for caching config, pricing, and frequently-read data
+# KV namespace for caching config, pricing, and frequently-read data.
+# Create with: wrangler kv namespace create CONFIG_CACHE  (copy the returned id below)
 [[kv_namespaces]]
 binding = "CONFIG_CACHE"
-id = "922f0fbf6a704298b20fe5ccb9cbc880"
+id = "YOUR_KV_NAMESPACE_ID"
 
 # Smart Placement: run Workers closer to D1 database to reduce latency
 [placement]

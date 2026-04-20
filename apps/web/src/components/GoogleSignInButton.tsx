@@ -4,7 +4,11 @@ import { API_BASE } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import type { AuthUser } from "../context/AuthContext";
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com";
+// Provide via apps/web/.env.local (dev) or build-time env (prod):
+//   VITE_GOOGLE_CLIENT_ID=<project>.apps.googleusercontent.com
+// When missing, the component renders nothing — public clones build cleanly
+// without provisioning a Google OAuth project on day one.
+const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || "";
 
 declare global {
   interface Window {
@@ -93,6 +97,7 @@ export function GoogleSignInButton({ text = "continue_with", onError }: GoogleSi
 
     function tryInit() {
       if (initializedRef.current || !window.google?.accounts?.id || !buttonRef.current) return;
+      if (!GOOGLE_CLIENT_ID) return; // Hidden when the client ID isn't configured.
       initializedRef.current = true;
 
       window.google.accounts.id.initialize({

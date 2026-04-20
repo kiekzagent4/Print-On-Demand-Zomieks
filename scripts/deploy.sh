@@ -51,6 +51,13 @@ setup_secrets() {
   log "Secrets setup complete!"
 }
 
+# Supply your own via environment:
+#   PROD_API_URL=https://api.your-domain.com \
+#   PROD_WEB_URL=https://www.your-domain.com \
+#   ./scripts/deploy.sh all
+PROD_API_URL="${PROD_API_URL:-}"
+PROD_WEB_URL="${PROD_WEB_URL:-}"
+
 deploy_api() {
   log "Deploying API to Cloudflare Workers..."
   cd "$ROOT/apps/api"
@@ -64,15 +71,21 @@ deploy_api() {
   npx wrangler deploy
 
   log "API deployed successfully!"
-  echo "  -> https://zomieks-api.example.workers.dev"
+  [[ -n "$PROD_API_URL" ]] && echo "  -> $PROD_API_URL"
 }
 
 deploy_web() {
   log "Deploying Web to Cloudflare Pages..."
   cd "$ROOT/apps/web"
 
+  if [[ -z "$PROD_API_URL" ]]; then
+    err "PROD_API_URL is not set — the build would bake in the wrong API origin."
+    err "export PROD_API_URL=https://api.your-domain.com  # then re-run"
+    exit 1
+  fi
+
   # Set production API URL for the build
-  export VITE_API_BASE_URL="https://zomieks-api.example.workers.dev"
+  export VITE_API_BASE_URL="$PROD_API_URL"
 
   # Type check
   log "Running type check..."
@@ -87,7 +100,7 @@ deploy_web() {
   npx wrangler pages deploy dist --project-name=zomieks-pod
 
   log "Web deployed successfully!"
-  echo "  -> https://www.zomieks.com"
+  [[ -n "$PROD_WEB_URL" ]] && echo "  -> $PROD_WEB_URL"
 }
 
 deploy_all() {

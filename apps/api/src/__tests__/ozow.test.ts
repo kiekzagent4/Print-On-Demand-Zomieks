@@ -57,13 +57,15 @@ describe("Ozow payment integration", () => {
     Optional4: "",
     Optional5: "",
     Customer: "buyer@example.com",
-    CancelUrl: "https://www.zomieks.com/checkout/cancelled?ref=ORD-ABC12345",
-    ErrorUrl: "https://www.zomieks.com/checkout/error?ref=ORD-ABC12345",
-    SuccessUrl: "https://www.zomieks.com/checkout/success?ref=ORD-ABC12345",
-    NotifyUrl: "https://zomieks-api.example.workers.dev/payments/ozow/webhook",
+    CancelUrl: "https://www.example.com/checkout/cancelled?ref=ORD-ABC12345",
+    ErrorUrl: "https://www.example.com/checkout/error?ref=ORD-ABC12345",
+    SuccessUrl: "https://www.example.com/checkout/success?ref=ORD-ABC12345",
+    NotifyUrl: "https://api.example.com/payments/ozow/webhook",
     IsTest: "false",
   };
 
+  // Arbitrary 32-hex-char string — tests only assert determinism, length,
+  // and that different inputs produce different hashes. Not a real key.
   const privateKey = "00000000000000000000000000000001";
 
   it("should generate a valid SHA-512 hash for payment initiation", async () => {

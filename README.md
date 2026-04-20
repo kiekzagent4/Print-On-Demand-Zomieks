@@ -1,109 +1,146 @@
 # ZomieksPOD
 
-South Africa's print-on-demand platform. Design custom t-shirts, build your online store, and sell — we handle printing, packing, and shipping.
+Open-source print-on-demand platform. Sellers design custom apparel with a browser-native canvas editor, build branded storefronts, and sell through an integrated checkout — the platform handles order routing, KYC-gated withdrawals, and partner printing.
 
-## Quick Start
+Built on **Cloudflare Workers + D1 + R2 + KV**, React 18, and a custom Canvas 2D design engine (no Fabric/Konva — zero external canvas deps).
 
-### Prerequisites
-- Node.js 18+
-- Wrangler CLI (`npm install -g wrangler`)
-
-### Setup
-
-```bash
-# Install dependencies
-npm install
-
-# Start the API (Cloudflare Workers dev server)
-cd apps/api
-npm run dev          # runs on http://localhost:8787
-
-# In another terminal, start the web app
-cd apps/web
-npm run dev          # runs on http://localhost:5173
-```
-
-### Database Setup
-
-```bash
-cd apps/api
-npm run db:migrate   # Apply D1 migrations
-npm run db:seed      # Seed development data
-```
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 ---
 
-## Architecture
+## Quick start (local)
+
+```bash
+# 1. Install
+git clone https://github.com/YOUR-USERNAME/ZomieksPOD.git
+cd ZomieksPOD
+npm install
+
+# 2. Configure local secrets — see SETUP below
+cp apps/api/.env.example apps/api/.dev.vars
+cp apps/web/.env.example apps/web/.env.local
+
+# 3. Run
+npm run dev:api    # http://127.0.0.1:8787
+npm run dev:web    # http://127.0.0.1:5173  (separate terminal)
+```
+
+Default seeded credentials for local dev (see `e2e/tests/helpers/credentials.ts`):
+
+| Role   | Email                  | Password               |
+|--------|------------------------|------------------------|
+| Seller | `demo@zomieks.com`     | `seller123`            |
+| Admin  | `admin@zomieks.com`    | `zomieks-admin-2026`   |
+
+Both are plaintext dev seeds auto-migrated to Argon2id hashes on first login.
+
+---
+
+## Setup — minimum viable config
+
+Create `apps/api/.dev.vars` with at least:
+
+```bash
+JWT_SECRET=any-32-byte-random-string-for-dev
+ENABLE_DEV_HTTP_ROUTES=true
+```
+
+Everything else is optional for local dev — Google Sign-In, Turnstile, Ozow, Resend, and OpenAI all degrade gracefully when unset. See `apps/api/.env.example` for the full list.
+
+---
+
+## Tech stack
+
+| Layer          | Technology                                                     |
+|----------------|----------------------------------------------------------------|
+| Frontend       | React 18 · TypeScript · Vite · Framer Motion · Recharts       |
+| API            | Hono on Cloudflare Workers                                     |
+| Database       | Cloudflare D1 (SQLite, 67 migrations)                          |
+| Object Storage | Cloudflare R2 (designs, KYC docs, print files)                |
+| Cache          | Cloudflare KV                                                  |
+| Payments       | Ozow (SA instant EFT) + refund webhooks                        |
+| Email          | Resend                                                         |
+| Auth           | JWT (HS256) + HttpOnly cookies + refresh rotation              |
+| Design engine  | Custom Canvas 2D (RAF-throttled, dirty-rect, pluggable GPU/worker backends) |
+| CAPTCHA        | Cloudflare Turnstile                                           |
+
+---
+
+## Repository layout
 
 ```
-ZomieksPOD/
+zomieks-pod/                          # npm workspaces monorepo
 ├── apps/
-│   ├── api/         # Cloudflare Workers API (Hono framework)
-│   │   ├── src/     # TypeScript source
-│   │   └── migrations/ # D1 SQL migrations (30 files)
-│   └── web/         # React SPA (Vite + TypeScript)
-│       └── src/
-│           ├── pages/       # 30+ page components
-│           ├── components/  # 25+ reusable components
-│           ├── hooks/       # 30+ custom hooks
-│           ├── context/     # Auth, Cart, Dashboard contexts
-│           └── lib/         # Utilities
-└── docs/            # Documentation
+│   ├── api/                          # Cloudflare Workers API
+│   │   ├── src/                      # Hono routes, auth, D1 helpers
+│   │   ├── migrations/               # D1 SQL migrations (0001–0066)
+│   │   └── wrangler.toml
+│   └── web/                          # React SPA
+│       └── src/                      # pages/, components/, hooks/, context/, lib/
+├── packages/
+│   └── design-tool/                  # Shared @zomieks/design-tool package
+│       └── src/engine/               # 54-file Canvas 2D engine
+├── customer-worker-1/                # Separate Cloudflare Worker (customer ops)
+├── e2e/                              # Playwright E2E tests
+├── docs/                             # Detailed docs
+└── .github/workflows/ci.yml          # Typecheck + test + build (3 jobs)
 ```
 
-### Tech Stack
-
-| Layer      | Technology                                      |
-|------------|--------------------------------------------------|
-| Frontend   | React 18, TypeScript, Vite, Framer Motion, Recharts |
-| Backend    | Hono on Cloudflare Workers                       |
-| Database   | Cloudflare D1 (SQLite)                           |
-| Storage    | Cloudflare R2 (design assets, KYC documents)     |
-| Cache      | Cloudflare KV                                    |
-| Payments   | Ozow (South African instant EFT)                 |
-| Email      | Resend API                                       |
-| Auth       | JWT (HS256) with refresh tokens                  |
+See [`CLAUDE.md`](CLAUDE.md) for the deep architectural tour.
 
 ---
 
 ## Features
 
-### For Sellers
-- Canvas design tool with image upload and text editing
-- Product template system (admin-managed base products)
-- Full website builder with 10+ themes
-- Custom storefront (nav, hero, products, footer)
-- Real-time analytics and insights
-- Financial dashboard with transaction history
-- Withdrawal system with KYC verification
-- Free and Pro subscription plans
-- Keyboard shortcuts for power users
-- Auto-save designs to localStorage
+<details>
+<summary><strong>For sellers</strong></summary>
 
-### For Buyers
-- Browse seller storefronts
-- Product detail with size/color selection
-- Multi-item shopping cart
-- Secure checkout via Ozow
-- Order tracking with email notifications
-- Policy pages (terms, privacy, refund, shipping)
+- Canvas 2D design editor with text, image, vector primitives
+- Pro tools: CMYK soft-proof, plate separations, ink-limit overlay, color-blind simulation, multi-artboards, mesh gradients, variable-width strokes, appearance stack
+- Preflight validation (0–100 score) with per-garment safezone detection
+- Storefront builder with drag-and-drop panels and 10+ themes
+- Real-time analytics, revenue forecast, customer insights, conversion funnel
+- KYC-gated withdrawal system with payment-reference tracking
+- Auto-save, undo/redo, keyboard shortcuts
 
-### For Admins
-- Full order management with batch operations
-- KYC document review and approval
-- Platform settings (pricing, shipping, VAT)
-- Product template management
-- Theme marketplace management
-- Email and payment configuration
-- User and seller oversight
-- Financial ledger and audit logs
-- Printing partner management
+</details>
 
-### For Printing Partners
-- Dedicated partner portal
-- Order queue with status management
-- Balance and payment tracking
-- Contract signing flow
+<details>
+<summary><strong>For buyers</strong></summary>
+
+- Browse seller storefronts (with optional premium elements: parallax hero, countdown timer, marquee ticker, social-proof toasts)
+- PDP with zoom, thumbhash blur placeholders, pre-rendered webp variants
+- Ozow checkout (SA instant EFT)
+- Order tracking and email notifications
+- Refund requests (phone + bank required)
+- Wishlist
+
+</details>
+
+<details>
+<summary><strong>For admins</strong></summary>
+
+- Order management with batch operations and refund-request review
+- KYC document review
+- Product template CRUD with mockup bundle pipeline
+- AI Mockup Wizard (OpenAI `gpt-image-1` — optional)
+- Platform settings (pricing, fees, Ozow credentials)
+- Sandbox demo mode (impersonate, seed fake data, edit on the fly)
+- Design Hub marketplace moderation
+- Audit log
+
+</details>
+
+<details>
+<summary><strong>For partners</strong></summary>
+
+- Dedicated partner portal (separate auth stack)
+- Order queue with status transitions
+- Balance and withdrawal tracking
+- Contract-first onboarding
+- Per-product pricing and platform markup
+
+</details>
 
 ---
 
@@ -111,89 +148,73 @@ ZomieksPOD/
 
 | Document | Description |
 |----------|-------------|
-| [Backend Documentation](docs/BACKEND.md) | API endpoints, database schema, security, configuration |
-| [Frontend Documentation](docs/FRONTEND.md) | Pages, components, state management, routing |
-| [Cloudflare Deployment Guide](docs/CLOUDFLARE_DEPLOYMENT.md) | Full deployment guide for agents and developers |
-| [User Tutorial](docs/USER_TUTORIAL.md) | Step-by-step guide for all user roles |
-| [Product Templates Guide](docs/ADMIN_PRODUCT_TEMPLATES.md) | Admin guide for managing product templates |
+| [`docs/CLOUDFLARE_DEPLOYMENT.md`](docs/CLOUDFLARE_DEPLOYMENT.md) | End-to-end deployment guide (secrets, D1, R2, KV, custom domains) |
+| [`docs/BACKEND.md`](docs/BACKEND.md) | API endpoints, DB schema, security, configuration |
+| [`docs/FRONTEND.md`](docs/FRONTEND.md) | Pages, components, state management, routing |
+| [`docs/USER_TUTORIAL.md`](docs/USER_TUTORIAL.md) | Step-by-step walkthrough for each role |
+| [`docs/ADMIN_PRODUCT_TEMPLATES.md`](docs/ADMIN_PRODUCT_TEMPLATES.md) | Admin product-template management |
+| [`docs/DESIGN_TOOL_INTEGRATION.md`](docs/DESIGN_TOOL_INTEGRATION.md) | Consuming `@zomieks/design-tool` outside this repo |
+| [`CLAUDE.md`](CLAUDE.md) | Architectural tour (written for AI agents, useful for humans too) |
 
 ---
 
-## Key Endpoints
+## Commands
 
-| Category       | Count | Examples                           |
-|----------------|-------|------------------------------------|
-| Public         | 14    | `/checkout`, `/stores/:id`, `/track-order` |
-| Auth           | 8     | `/auth/login`, `/auth/register`    |
-| Seller         | 35+   | `/products`, `/seller/storefront`  |
-| Admin          | 30+   | `/admin/orders`, `/admin/settings` |
-| Partner        | 7     | `/partner/orders`, `/partner/balance` |
+```bash
+# Dev
+npm run dev:api            # API on 8787 (wrangler dev)
+npm run dev:web            # Web on 5173 (vite)
 
-See [BACKEND.md](docs/BACKEND.md) for the complete API reference.
+# Testing
+npm run test               # Vitest across api/web/design-tool
+npm run test:coverage      # With coverage
+npm run typecheck          # Strict TS across all workspaces
+npm run e2e                # Playwright
+
+# Database (from apps/api)
+npm run db:migrate         # Apply D1 migrations locally
+npm run db:seed            # Seed development data
+npm run db:reset           # Migrate + seed
+
+# Deploy (see docs/CLOUDFLARE_DEPLOYMENT.md first)
+cd apps/api && npx wrangler deploy
+cd apps/web && VITE_API_BASE_URL=https://api.your-domain.com npx vite build \
+            && npx wrangler pages deploy dist
+```
 
 ---
 
 ## Security
 
-- PBKDF2-SHA256 password hashing (100K iterations)
-- JWT access + refresh token authentication
-- Tiered rate limiting per endpoint category
-- Content Security Policy with per-request nonces
-- HSTS, X-Frame-Options, XSS protection headers
-- Cloudflare Turnstile bot protection
-- Input sanitization and validation
+- Argon2id password hashing (OWASP 2023 parameters), legacy PBKDF2 verify for migration
+- JWT access + refresh with HttpOnly cookies and rotation on refresh
+- Tiered rate limiting (in-memory for authed, KV-backed for anonymous)
+- CSRF double-submit tokens + strict Origin/Referer checks on cookie routes
+- CSP with per-request nonces + CSP violation reporting
+- Bot protection: known-AI-scraper blocklist + honeypot trap (auto-IP block via KV)
+- `X-Robots-Tag`, HSTS, X-Frame-Options, XSS protection headers
+- Ozow webhook signature verification + idempotent processing
 - Audit logging for admin actions
-- Webhook signature verification (Ozow)
-- Idempotent webhook processing
+- POPIA/GDPR-compliant data-deletion endpoint
+
+See [`SECURITY.md`](SECURITY.md) for vulnerability reporting.
 
 ---
 
-## Deployment
+## Contributing
 
-See the full deployment guide: **[Cloudflare Deployment Guide](docs/CLOUDFLARE_DEPLOYMENT.md)**
-
-### API (Cloudflare Workers)
-```bash
-cd apps/api
-npx wrangler deploy                        # Deploy to https://zomieks-api.example.workers.dev
-```
-
-### Web (Cloudflare Pages)
-```bash
-cd apps/web
-VITE_API_BASE_URL=https://zomieks-api.example.workers.dev npx vite build
-npx wrangler pages deploy dist --project-name=zomieks-pod --branch=main --commit-dirty=true
-```
-
-### Production URLs
-| Service  | URL                                              |
-|----------|--------------------------------------------------|
-| Website  | `https://www.zomieks.com` (custom domain)        |
-| API      | `https://zomieks-api.example.workers.dev`     |
-| Pages    | `https://zomieks-pod.pages.dev` (Cloudflare CDN) |
-
----
-
-## Scripts
-
-### API (`apps/api`)
-| Script         | Command                          |
-|----------------|----------------------------------|
-| `npm run dev`  | Start dev server (port 8787)     |
-| `npm run build` | Dry-run deploy                  |
-| `npm run typecheck` | TypeScript type checking    |
-| `npm run db:migrate` | Apply D1 migrations        |
-| `npm run db:seed` | Seed development data         |
-
-### Web (`apps/web`)
-| Script         | Command                          |
-|----------------|----------------------------------|
-| `npm run dev`  | Start dev server (port 5173)     |
-| `npm run build` | Production build               |
-| `npm run typecheck` | TypeScript type checking    |
+Contributions welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch strategy, PR rules, and code style. First-time contributors: the [`good first issue`](https://github.com/YOUR-USERNAME/ZomieksPOD/labels/good%20first%20issue) label is the best place to start.
 
 ---
 
 ## License
 
-Private — All rights reserved.
+ZomieksPOD is licensed under the **GNU Affero General Public License v3.0** — see [`LICENSE`](LICENSE) for the full text.
+
+**What this means:**
+
+- You can use, modify, and self-host ZomieksPOD for any purpose.
+- If you modify ZomieksPOD and run it as a service that users interact with over a network, you must make your modified source code available to those users under the AGPL.
+- Commercial use is permitted, but derivative works offered as a hosted service must remain open source.
+
+Need a commercial license without the AGPL obligations? Contact the maintainers.

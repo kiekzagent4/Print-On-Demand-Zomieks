@@ -524,8 +524,11 @@ designMarketplaceRouter.post("/marketplace/designs/:id/purchase", async (context
     // Build Ozow payment
     const ozowSiteCode = context.env.OZOW_SITE_CODE;
     const ozowPrivateKey = context.env.OZOW_PRIVATE_KEY;
-    const siteBaseUrl = context.env.SITE_BASE_URL || "https://www.zomieks.com";
-    const apiBaseUrl = context.env.API_BASE_URL || "https://zomieks-api.example.workers.dev";
+    // Both should always be supplied via secrets in production; the
+    // fallbacks keep local dev working without every contributor having to
+    // configure SITE_BASE_URL / API_BASE_URL before first run.
+    const siteBaseUrl = context.env.SITE_BASE_URL || "http://127.0.0.1:5173";
+    const apiBaseUrl = context.env.API_BASE_URL || "http://127.0.0.1:8787";
     const isTest = context.env.OZOW_IS_TEST !== "false" ? "true" : "false";
 
     if (ozowSiteCode && ozowPrivateKey) {
