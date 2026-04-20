@@ -4,7 +4,9 @@
  * so the API self-heals when wrangler creates a fresh D1 database.
  */
 
-import { hashPassword } from "./security";
+import { hashPassword, verifyPassword } from "./security";
+
+const WELL_KNOWN_DEFAULT_ADMIN_PASSPHRASE = "zomieks-admin-2026";
 
 const createStatements: string[] = [
   // 0001
@@ -924,6 +926,30 @@ export async function runAutoMigrations(db: D1Database, env?: Record<string, str
     }
   } catch (e) {
     console.log("[auto-migrate] admin seed:", (e as Error).message.slice(0, 80));
+  }
+
+  // Warn loudly if admin-root is still using the well-known seeded passphrase.
+  // That passphrase is published in the public repo (migration 0007, README, tests),
+  // so leaving it active means anyone on the internet can log in as admin.
+  try {
+    const adminRoot = await db.prepare(
+      "SELECT id, email, passphrase_hash FROM admin_users WHERE id = 'admin-root'"
+    ).first() as { id: string; email: string; passphrase_hash: string | null } | null;
+    if (adminRoot?.passphrase_hash) {
+      const defaultStillActive = await verifyPassword(
+        WELL_KNOWN_DEFAULT_ADMIN_PASSPHRASE,
+        adminRoot.passphrase_hash
+      );
+      if (defaultStillActive) {
+        console.error(
+          "[SECURITY] admin-root is still using the publicly-known default passphrase. " +
+          "Change it NOW via the admin panel, or set ADMIN_INIT_EMAIL + ADMIN_INIT_PASSPHRASE " +
+          "and delete the admin-root row so it gets re-seeded."
+        );
+      }
+    }
+  } catch (e) {
+    console.log("[auto-migrate] admin default check:", (e as Error).message.slice(0, 80));
   }
 
   // Mark migration version in KV so subsequent cold starts skip the 80+ SQL statements
