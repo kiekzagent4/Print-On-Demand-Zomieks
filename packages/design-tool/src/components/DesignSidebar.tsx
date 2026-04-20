@@ -334,10 +334,13 @@ export function DesignSidebar({
           left: isMobile ? 0 : 72,
           right: isMobile ? 0 : "auto",
           top: isMobile ? "auto" : 0,
-          // Reserve ~110px on desktop for the dt-bottom-bar (ProfitDisplay
-          // 4-row stack + padding totals ~105px). The previous 44px let
-          // the panel overlap the bottom bar and hide its top rows.
-          bottom: isMobile ? 64 : 110,
+          // Reserve ~56px on desktop for the dt-bottom-bar. Used to be 110
+          // while the bar carried a 4-row ProfitDisplay card; that shrank
+          // to a single-row inline readout in DesignToolV2 (same day), so
+          // the bar is now ~40px of content + 20px padding. Keeping a small
+          // breathing margin above the border so the bar's top edge
+          // doesn't kiss the panel's rounded bottom.
+          bottom: isMobile ? 64 : 56,
           width: isMobile ? "auto" : 280,
           maxHeight: isMobile ? "70vh" : undefined,
           background: panelBg, backdropFilter: panelBlur,

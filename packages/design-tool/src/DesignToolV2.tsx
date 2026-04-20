@@ -32,7 +32,7 @@ import { MeasureTool } from "./controls/MeasureTool";
 import { EyedropperTool } from "./controls/EyedropperTool";
 import { ContextMenu, type ContextMenuAction } from "./controls/ContextMenu";
 import { AssetLibrary } from "./controls/AssetLibrary";
-import { ProfitDisplay } from "./components/ProfitDisplay";
+import { computeProfitBreakdown } from "./components/ProfitDisplay";
 
 import { BRAND_COLOR } from "./tokens";
 
@@ -1877,18 +1877,31 @@ export function DesignTool({
           borderTop: panelBorder,
           gap: 16, flexShrink: 0,
         }}>
-          {/* LEFT — single profit-focused pricing block. The 4-row
-              ProfitDisplay replaces the three separate CostCard tiles
-              so "Your profit" is the dominant green number the seller
-              sees; the platform fee is shown explicitly (it used to be
-              a subtitle) so the math is transparent. */}
-          <ProfitDisplay
-            basePrice={basePrice}
-            markup={markup}
-            platformFeePercent={platformFeePercent}
-            density="compact"
-            style={{ minWidth: 260 }}
-          />
+          {/* LEFT — compact single-row pricing readout. Previously used the
+              4-row ProfitDisplay card (base/sell/fee/profit) which stacked
+              to ~135px tall — that ate canvas space and overlapped the
+              floating sidebar panel when open. Inline horizontal layout
+              keeps all four numbers visible but in ~40px of vertical space.
+              Full breakdown still appears in the listing dialog post-click. */}
+          {(() => {
+            const { sellingPrice, platformFee, profit } = computeProfitBreakdown(basePrice, markup, platformFeePercent);
+            const fmt = (v: number) => `R${v.toFixed(0)}`;
+            return (
+              <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: "0.78rem", color: "#475569" }}>
+                <span><span style={{ color: "#94a3b8", marginRight: 4 }}>Base</span><strong style={{ color: "#334155" }}>{fmt(basePrice)}</strong></span>
+                <span><span style={{ color: "#94a3b8", marginRight: 4 }}>Sell</span><strong style={{ color: "#334155" }}>{fmt(sellingPrice)}</strong></span>
+                <span><span style={{ color: "#94a3b8", marginRight: 4 }}>Fee {platformFeePercent}%</span><strong style={{ color: "#334155" }}>{`− ${fmt(platformFee)}`}</strong></span>
+                <span style={{
+                  padding: "5px 12px", borderRadius: 10,
+                  background: "rgba(22,163,74,0.08)", border: "1px solid rgba(22,163,74,0.18)",
+                  color: "#16a34a", fontWeight: 700, whiteSpace: "nowrap",
+                }}>
+                  <span style={{ fontSize: "0.72rem", marginRight: 6, opacity: 0.85 }}>Your profit</span>
+                  <span style={{ fontSize: "1rem", letterSpacing: "-0.01em" }}>{fmt(profit)}</span>
+                </span>
+              </div>
+            );
+          })()}
 
 
           {/* MIDDLE — subtle viewport / export-DPI context (kept but

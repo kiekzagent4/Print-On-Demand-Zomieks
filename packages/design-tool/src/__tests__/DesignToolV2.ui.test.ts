@@ -132,16 +132,19 @@ describe("DesignTool new layout", () => {
     expect(screen.getByText("Publish")).toBeTruthy();
   });
 
-  it("shows the three cost cards in the bottom bar", () => {
+  it("shows the inline pricing readout in the bottom bar", () => {
     render(React.createElement(DesignTool, { basePrice: 180 }));
 
-    /* The flat pipe-separated pricing row was replaced with three
-       cost cards (Base cost / Selling price / Your profit). Pin the
-       new labels so a future regression that drops a card or
-       re-flattens the bar fails loudly. */
-    expect(screen.getByText(/base cost/i)).toBeTruthy();
-    expect(screen.getByText(/selling price/i)).toBeTruthy();
-    expect(screen.getByText(/your profit/i)).toBeTruthy();
+    /* Bottom-bar pricing evolved: flat pipe row → 4-row ProfitDisplay
+       card → compact single-row inline readout (2026-04-20). Labels
+       shortened to "Base / Sell / Fee / Your profit" to fit the row.
+       Pin the new labels so a future regression that drops a field
+       or reverts to the stacked card fails loudly. */
+    expect(screen.getByText(/^Base$/)).toBeTruthy();
+    expect(screen.getByText(/^Sell$/)).toBeTruthy();
+    expect(screen.getByText(/^Your profit$/)).toBeTruthy();
+    // "Fee 15%" is one span — match the fee-percent pattern generically.
+    expect(screen.getByText(/Fee\s+\d+%/)).toBeTruthy();
   });
 
   it("renders 'Publish product' as the primary CTA", () => {
