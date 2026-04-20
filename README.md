@@ -213,14 +213,21 @@ Contributions welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch st
 
 ## License
 
-ZomieksPOD is licensed under the **GNU Affero General Public License v3.0** — see [`LICENSE`](LICENSE) for the full text.
+ZomieksPOD is **dual-licensed**:
 
-**What this means:**
+1. **GNU Affero General Public License v3.0** — see [`LICENSE`](LICENSE) for the full text. Free for anyone who wants to self-host and is comfortable with AGPL's share-alike obligations.
+2. **Commercial License** — for organizations that cannot accept the AGPL's network-service source-disclosure obligation (AGPL §13). See [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) for terms and how to buy.
+
+### What the AGPL means
 
 - You can use, modify, and self-host ZomieksPOD for any purpose.
 - If you modify ZomieksPOD and run it as a service that users interact with over a network, you must make your modified source code available to those users under the AGPL.
 - Commercial use is permitted, but derivative works offered as a hosted service must remain open source.
 
-Need a commercial license without the AGPL obligations? Contact the maintainers.
+### What the commercial license means
+
+- Same code, same rights — but **without** the obligation to publish your modifications under AGPL.
+- Suitable if you want to extend ZomieksPOD with proprietary modules, integrate it into a closed-source product, or operate a hosted service without the §13 source-offer.
+- Contact the maintainers for a quote. See [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) for pricing tiers.
 
 Copyright © 2026 ZomieksPOD maintainers. All rights reserved for the "Zomieks" name and logo.
